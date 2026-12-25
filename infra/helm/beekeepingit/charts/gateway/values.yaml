@@ -59,6 +59,14 @@ powersyncRoute:
   service: powersync
   port: 8080
 
+# The IdP's token-revocation endpoint, on the auth host, split out only to add
+# the CORS headers authentik leaves off it (#830) — templates/revoke-route.yaml.
+# Same backend as `authRoutes` above.
+revokeRoute:
+  path: /application/o/revoke
+  service: authentik-server
+  port: 80
+
 ingressClassName: traefik
 selfSignedCertDays: 365
 
