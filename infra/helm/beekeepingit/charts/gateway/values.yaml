@@ -74,16 +74,20 @@ powersyncRoute:
 authRateLimits:
   enabled: false
   limits:
-    # Token bucket: `average` requests per `period`, bursts up to `burst`. A sign-in takes
-    # about 8 requests, a registration about 10.
+    # Read these as "about `burst` requests a minute", not as `average`. Traefik forgets an
+    # idle client after 1 + 1/rate seconds and then hands it a full burst again
+    # (pkg/middlewares/ratelimiter, v3), so a client that sends `burst` and pauses gets more
+    # than `average`. A LOW average is what makes that pause long: 31s and 61s here, which
+    # caps a client near 195 and 50 requests a minute. Raising `average` weakens the limit far
+    # more than it looks. A sign-in takes about 8 requests, a registration about 10.
     - name: auth-flows
       path: /api/v3/flows/executor
-      average: 60
+      average: 2
       period: 1m
       burst: 100
     - name: auth-enrollment
       path: /api/v3/flows/executor/beekeepingit-enrollment
-      average: 10
+      average: 1
       period: 1m
       burst: 50
 

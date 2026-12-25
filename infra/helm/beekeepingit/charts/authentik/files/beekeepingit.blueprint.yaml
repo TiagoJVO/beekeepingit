@@ -2296,9 +2296,16 @@ entries:
   # runs. A deny stage bound BEFORE the password stage would be checked once per flow and
   # leave an already open password prompt guessable forever.
   #
-  # The one binding with no other policy is the enrollment email stage; there the throttle is
-  # NEGATED, so "never votes" becomes "always run". Without `negate` it would skip email
-  # verification altogether. scripts/test-auth-abuse-posture.py guards that.
+  # The enrollment email binding had no policy of its own, and with only the throttle on it
+  # every registration would SKIP email verification. `policy-always-run` is there to say yes.
+  # scripts/test-auth-abuse-posture.py guards that.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-always-run
+    identifiers: { name: beekeepingit-always-run }
+    attrs:
+      name: beekeepingit-always-run
+      expression: |
+        return True
   - model: authentik_policies_expression.expressionpolicy
     id: policy-login-lockout
     identifiers: { name: beekeepingit-login-lockout }
@@ -2325,7 +2332,9 @@ entries:
         failures = Event.objects.filter(
             action="login_failed",
             created__gte=now() - WINDOW,
-            context__username=user.username,
+            # iexact: identification matches real accounts in any case, so an unknown name
+            # must lock in any case too, or the lock would reveal which accounts exist.
+            context__username__iexact=user.username,
         )
         locked = failures.filter(client_ip=client_ip).count() >= MAX_PER_SOURCE
         # Guessing spread over many addresses. Never applied to an address the owner has
@@ -2390,11 +2399,16 @@ entries:
             return False
         mailbox = re.escape(local) + r"(\+[^@]*)?@" + re.escape(domain)
 
-        live_links = FlowToken.objects.filter(
-            identifier__startswith="ak-email-stage-",
-            user__email__iregex="^" + mailbox + "$",
-        ).count()
-        throttled = live_links >= MAX_LIVE_LINKS
+        # Quoted local parts ("ana"@…) are aliases that would dodge the count; nobody needs one.
+        throttled = '"' in local or "\\" in local
+        if not throttled:
+            throttled = (
+                FlowToken.objects.filter(
+                    identifier__startswith="ak-email-stage-",
+                    user__email__iregex="^" + mailbox + "$",
+                ).count()
+                >= MAX_LIVE_LINKS
+            )
         if not throttled:
             # `to_email` is a JSON list of `addr` or `Name <addr>`; match whole addresses.
             throttled = (
@@ -2463,12 +2477,15 @@ entries:
       policy: !KeyOf policy-email-send-throttle
       target: !KeyOf binding-enrollment-user-write
       order: 5
-  # And again at the send itself. NEGATED — see the section header before touching this.
+  # And again at the send itself. policy-always-run MUST stay next to it: see the section
+  # header.
   - model: authentik_policies.policybinding
     identifiers:
       policy: !KeyOf policy-email-send-throttle
       target: !KeyOf binding-enrollment-email
       order: 5
-    attrs:
-      negate: true
-      failure_result: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-always-run
+      target: !KeyOf binding-enrollment-email
+      order: 10

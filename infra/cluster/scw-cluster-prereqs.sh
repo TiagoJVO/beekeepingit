@@ -33,8 +33,8 @@ install_cluster_prereqs() {
   # protocol v2 the Load Balancer sends the client address along and Traefik reads it, from
   # private/CGNAT (in-cluster and VPC) peers only. `gateway.authRateLimits` needs this.
   # Opt-in because both ends must agree: verify it on the cluster (docs/architecture/auth.md
-  # §8.21) before turning the limits on. Every run re-asserts the setting, so keep the
-  # variable set (cluster-ops.yml reads it from the gate environment).
+  # §8.21) before turning the limits on. Unset leaves the release as it is (helm reuses the
+  # previous values when given none), so turning it OFF again takes an explicit "false".
   local traefik_args=()
   if [ "${TRAEFIK_PROXY_PROTOCOL:-}" = "true" ]; then
     local peers='{10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10}'
@@ -43,6 +43,8 @@ install_cluster_prereqs() {
       --set "ports.websecure.proxyProtocol.trustedIPs=$peers"
       --set-string 'service.annotations.service\.beta\.kubernetes\.io/scw-loadbalancer-proxy-protocol-v2=true'
     )
+  elif [ "${TRAEFIK_PROXY_PROTOCOL:-}" = "false" ]; then
+    traefik_args=(--reset-values)
   fi
   helm upgrade --install traefik traefik/traefik \
     --namespace traefik --create-namespace --wait ${traefik_args[@]+"${traefik_args[@]}"}

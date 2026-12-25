@@ -2251,15 +2251,15 @@ deferred by D-4.
 | Password reset    | **No such flow exists**: neither the brand nor the identification stage has a recovery flow ([#883](https://github.com/TiagoJVO/beekeepingit/issues/883)) | Nothing to attack today; the guard below makes the mail throttle mandatory when one is added                                                                                                                          |
 | API               | Django REST throttle at 1000 requests per second                                                                                                          | Too high to matter                                                                                                                                                                                                    |
 
-**The controls.** The first two live in the blueprint and never limit by IP address alone, so they
-are safe wherever the client address is unknown. The third needs real addresses.
+**The controls.** The first two live in the blueprint and never limit by IP address alone, so an
+unknown client address cannot lock everybody out. The third needs real addresses.
 
 | Control         | Limit                                                                                                                                                      | Effect when hit                                                        |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | Sign-in lockout | 10 failures for one account from one address in 15 minutes                                                                                                 | That account is refused from that address, correct password included   |
 |                 | 30 failures for one account from all addresses in 15 minutes                                                                                               | Refused from every address the owner has **not** signed in from before |
 | Mail throttle   | 5 unexpired one-time links (about 31 minutes), and 10 mails in 24 hours, per **mailbox** (case and `+tag` ignored), across all accounts, flows and resends | No mail is sent and, at registration, no account is created            |
-| Gateway, per IP | Flow API: 60 requests a minute, burst 100. Registration flow, own bucket: 10 a minute, burst 50                                                            | `429` from Traefik; the rest of the auth host is unaffected            |
+| Gateway, per IP | Flow API: bursts of 100 requests, at most about 195 a minute. Registration flow, own bucket: bursts of 50, at most about 50 a minute                       | `429` from Traefik; the rest of the auth host is unaffected            |
 
 - **Every lock ends by itself.** Counts are sliding windows over Authentik's event log and flow
   tokens. Refused attempts are not counted, so a lock does not extend itself. The lockout also covers
@@ -2267,8 +2267,10 @@ are safe wherever the client address is unknown. The third needs real addresses.
 - **Checked on every attempt.** The policies run on each request to the password, MFA and email
   stages, so prompts opened before a lock are locked too. How they deny without ever being able to
   _skip_ a stage is explained in the blueprint section's header.
+- **Traefik's limit is a burst limit.** It forgets a client that stays idle for 1 + 1/rate seconds,
+  so the configured average alone does not bound anyone; the numbers above include that.
 - **Superusers are not exempt**, because the admin account is the one most worth guessing. The
-  guards against locking an operator out are the short window, the known-address exemption, and a
+  guards against locking an operator out are the short window, the known-address exemption (only where client addresses are real, see below), and a
   break-glass link that bypasses the sign-in flow:
   `kubectl exec deploy/authentik-worker -- ak create_recovery_key 10 akadmin`.
 - **If a policy errors, the stage runs normally.** Sign-in then works without the limit rather than
@@ -2281,14 +2283,18 @@ PROXY protocol, so that address is the same for every visitor and the limit woul
 `gateway.authRateLimits` is therefore **on in dev/CI and off in staging and prod**. To turn it on
 ([#882](https://github.com/TiagoJVO/beekeepingit/issues/882)): set the gate environment variable
 `TRAEFIK_PROXY_PROTOCOL=true`, re-run `cluster-ops`, confirm a failed login's event shows a public
-address, then enable the limit in the gitops values. Until then, on those clusters the per-address
-sign-in rule acts as a plain per-account rule and bulk registration is limited only per mailbox.
+address, then enable the limit in the gitops values. Until then, on those clusters every visitor counts as one address: **ten wrong
+passwords block that account's password sign-in for everyone, its owner and `akadmin` included, for
+up to 15 minutes at a time**, and bulk registration is limited only per mailbox.
 
 **Residual risks.**
 
 - Someone can deliberately trip the limits for a victim: block their sign-in from unfamiliar
-  addresses, or keep an unregistered mailbox from receiving its link, for as long as they keep going.
-  Google sign-in and existing sessions are unaffected by the first.
+  addresses (from any address while real addresses are missing), or use up a mailbox's daily mail, so
+  that an account not yet verified gets no link for up to 24 hours. They can repeat both. Google
+  sign-in and existing sessions are unaffected by the first; verified accounts by the second.
+- Failing through an account's email address also locks its username, so someone who knows both can
+  confirm they belong together.
 - One guess against each of many accounts is only slowed by the gateway limit.
 - Provider-specific aliases, such as dots in Gmail addresses, count as separate mailboxes.
 - Requests in flight at the same instant can overshoot a limit by a few.

@@ -752,6 +752,11 @@ jobs:
               echo "::error::$2 rapid requests to $1 were never rate-limited"
               exit 1
             fi
+            # Traefik drops an idle bucket after 1 + 1/rate seconds. A short pause must not
+            # buy a fresh burst (values.yaml, `authRateLimits`).
+            sleep 10
+            code=$(status "$1")
+            [ "$code" = 429 ] || { echo "::error::$1 answered $code after a 10s pause"; exit 1; }
           }
           drain "/api/v3/flows/executor/beekeepingit-enrollment/?query=" 100
           # Its own bucket: sign-in still answers while registration is throttled.

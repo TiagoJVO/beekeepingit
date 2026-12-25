@@ -5,9 +5,9 @@ Two halves, both offline and stdlib-only:
 
 1. POSTURE. The two policies in the authentik blueprint only do anything while they are bound
    to the right stage bindings with the right flags, and every way of losing that is silent:
-   the login still works, nothing is throttled. Worse, one flag is load-bearing in the other
-   direction: the enrollment email binding has no other policy, so the throttle there must be
-   negated, or it would SKIP email verification instead of guarding it.
+   the login still works, nothing is throttled. Worse, the throttle always answers False, so
+   on a binding with no other policy it would SKIP the email stage instead of guarding it:
+   the enrollment email binding needs its always-true companion.
 2. BEHAVIOR. The policy expressions are lifted out of the blueprint and executed against
    in-memory stand-ins for authentik's event log and flow tokens, so thresholds, windows and
    exemptions are tested as written. The stand-ins cannot prove that authentik calls the
@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BLUEPRINT = ROOT / "infra/helm/beekeepingit/charts/authentik/files/beekeepingit.blueprint.yaml"
 LOCKOUT = "policy-login-lockout"
 THROTTLE = "policy-email-send-throttle"
+ALWAYS = "policy-always-run"
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
 
 
@@ -96,19 +97,17 @@ def problems(text):
         if (field(entry, "stage") or "").removeprefix("!KeyOf ") not in email_stages:
             continue
         require(THROTTLE, ident)
-        others = [p for p, t in bound if t == ident and p != THROTTLE]
-        entry = bound.get((THROTTLE, ident), "")
-        inverted = field(entry, "negate") == "true" and field(entry, "failure_result") == "true"
-        if not others and not inverted:
-            found.append(f"{ident}: throttle must be negated, or it SKIPS the email stage")
-        if others and field(entry, "negate") == "true":
-            found.append(f"{ident}: a negated throttle would override {others}")
-    # Same trap on the bindings whose own policy decides whether the stage runs.
-    for policy, target in bound:
-        if policy in (LOCKOUT, THROTTLE) and target != "binding-enrollment-email":
-            for flag in ("negate", "failure_result"):
-                if field(bound[(policy, target)], flag) == "true":
-                    found.append(f"{policy} -> {target} must not set {flag}: true")
+        if not [p for (p, t), e in bound.items() if t == ident and p != THROTTLE and live(e)]:
+            found.append(f"{ident}: with no other policy, the throttle SKIPS the email stage")
+    # Registration must ALWAYS verify, so its companion policy may not depend on anything.
+    require(ALWAYS, "binding-enrollment-email")
+    if ALWAYS in by_id and expression(text, ALWAYS).strip() != "return True":
+        found.append(f"{ALWAYS} must be exactly `return True`")
+    # And neither policy may ever decide that a stage runs.
+    for (policy, target), entry in bound.items():
+        for flag in ("negate", "failure_result"):
+            if policy in (LOCKOUT, THROTTLE, ALWAYS) and field(entry, flag) == "true":
+                found.append(f"{policy} -> {target} must not set {flag}: true")
     return found
 
 
@@ -125,10 +124,11 @@ class Rows(list):
         def matches(row):
             for lookup, wanted in lookups.items():
                 path = lookup.split("__")
-                op = path.pop() if path[-1] in ("gte", "startswith", "iregex") else "exact"
+                op = path.pop() if path[-1] in ("gte", "startswith", "iregex", "iexact") else "exact"
                 got = value(row, path)
                 ok = {
                     "exact": lambda: got == wanted,
+                    "iexact": lambda: str(got).lower() == wanted.lower(),
                     "gte": lambda: got >= wanted,
                     "startswith": lambda: str(got).startswith(wanted),
                     "iregex": lambda: re.search(wanted, str(got or ""), re.I) is not None,
@@ -204,7 +204,7 @@ class PolicyCase(unittest.TestCase):
 class LoginLockout(PolicyCase):
     policy = LOCKOUT
 
-    def fail(self, username="ana", ip="203.0.113.1", times=1, minutes_ago=1):
+    def failures(self, username="ana", ip="203.0.113.1", times=1, minutes_ago=1):
         for _ in range(times):
             EVENTS.append(
                 Obj(
@@ -222,27 +222,30 @@ class LoginLockout(PolicyCase):
         return self.run_policy({"pending_user": user}, ip=ip, lang=lang)
 
     def test_ten_failures_from_one_source_lock_that_source(self):
-        self.fail(times=9)
+        self.failures(times=9)
         self.assertIsNone(self.attempt())
-        self.fail()
+        self.failures()
         self.assertIn("Too many failed", self.attempt())
 
     def test_lock_is_per_account_not_per_ip(self):
-        self.fail(times=10)
+        self.failures(times=10)
         self.assertIsNone(self.attempt(username="rui", pk=8))
         self.assertIsNone(self.attempt(ip="203.0.113.2"))
 
     def test_lock_expires_by_itself(self):
-        self.fail(times=30, minutes_ago=16)
+        self.failures(times=30, minutes_ago=16)
         self.assertIsNone(self.attempt())
 
     def test_unknown_username_locks_identically(self):
-        self.fail(username="nobody", times=10)
+        self.failures(username="nobody", times=10)
         self.assertIsNotNone(self.attempt(username="nobody", pk=None))
+        # A real account matches in any case; an unknown one must too, or the lock would
+        # reveal which of them exists.
+        self.assertIsNotNone(self.attempt(username="NOBODY", pk=None))
 
     def spread(self, total):
         for i in range(total):
-            self.fail(ip=f"198.51.100.{i}")
+            self.failures(ip=f"198.51.100.{i}")
 
     def test_distributed_guessing_locks_new_sources_only(self):
         self.spread(29)
@@ -258,11 +261,11 @@ class LoginLockout(PolicyCase):
     def test_distributed_guessing_does_not_block_an_authenticated_user_at_mfa(self):
         self.spread(30)
         self.assertIsNone(self.attempt(authenticated=True))
-        self.fail(times=10)
+        self.failures(times=10)
         self.assertIsNotNone(self.attempt(authenticated=True))
 
     def test_portuguese(self):
-        self.fail(times=10)
+        self.failures(times=10)
         self.assertIn("Demasiadas", self.attempt(lang="pt"))
 
     def test_no_pending_user(self):
@@ -309,6 +312,10 @@ class EmailThrottle(PolicyCase):
             self.token(f"Ana+{i}@Example.org")
         self.assertIsNotNone(self.send("ana@example.org"))
         self.assertIsNotNone(self.send("ANA+new@example.org"))
+
+    def test_quoted_addresses_are_refused(self):
+        self.assertIsNotNone(self.send('"ana"@example.org'))
+        self.assertIsNotNone(self.send('"a\\na"@example.org'))
 
     def test_daily_cap(self):
         self.sent("ana@example.org", times=5)
@@ -364,9 +371,8 @@ class Posture(unittest.TestCase):
                 self.assertTrue(problems(self.drop(policy, target)))
 
     def test_guard_rejects_the_verification_bypass(self):
-        self.assertIn("negate: true", self.text)
-        self.assertTrue(problems(self.text.replace("negate: true", "negate: false")))
-        self.assertTrue(problems(self.text.replace("failure_result: true", "order: 0")))
+        self.assertTrue(problems(self.drop(ALWAYS, "binding-enrollment-email")))
+        self.assertTrue(problems(self.text.replace("        return True\n", "        return False\n")))
 
     def test_guard_rejects_an_unthrottled_new_email_flow(self):
         recovery = (
