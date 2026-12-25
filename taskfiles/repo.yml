@@ -20,6 +20,7 @@ tasks:
       - task: authorization-redirect-posture
       - task: logout-invalidation-posture
       - task: authentik-brand-posture
+      - task: auth-abuse-posture
       - task: app-shell-precache
       - task: service-worker-routes
       - task: web-image-hardening
@@ -114,6 +115,11 @@ tasks:
       # phishing-appearance finding on the one page where a password is typed, and every
       # way it can silently stop holding is quiet. Its negative cases run with it.
       - ./scripts/test-authentik-brand-posture.sh
+
+  auth-abuse-posture:
+    desc: "Verify the login lockout + verification-mail throttle stay wired, and test their thresholds (#416, NFR-SEC-1)"
+    cmds:
+      - python3 scripts/test-auth-abuse-posture.py
 
   app-shell-precache:
     # The description deliberately avoids naming the build command verbatim:

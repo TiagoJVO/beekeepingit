@@ -615,6 +615,18 @@ jobs:
           kubectl -n beekeepingit-dev exec -i "$WORKER" -- \
             ak shell -c "$(cat infra/ci/authentik-federation-probe.py)"
 
+      # Login lockout + verification-mail throttle (#416, NFR-SEC-1), against the live
+      # server. Runs in the SERVER pod over its own loopback port; see the script header.
+      - name: Verify auth abuse controls (lockout + mail throttle)
+        if: steps.changes.outputs.e2e == 'true'
+        run: |
+          SERVER=$(kubectl -n beekeepingit-dev get pod \
+            -l app.kubernetes.io/name=authentik,app.kubernetes.io/component=server \
+            --field-selector=status.phase=Running \
+            -o jsonpath='{.items[0].metadata.name}')
+          kubectl -n beekeepingit-dev exec -i "$SERVER" -- \
+            python - < infra/ci/authentik-abuse-probe.py
+
       # Node itself already came from "Set up toolchains from mise.toml" above
       # (mise.toml pins the node major, the same toolchain local dev uses) — no
       # separate actions/setup-node needed.
@@ -720,6 +732,35 @@ jobs:
           # assumed, alongside the other two above.
           E2E_AUTH_ORIGIN: https://auth.beekeepingit.local:8443
         run: npm test
+
+      # The gateway's per-IP limit (#416). LAST on purpose: k3d gives every client the same
+      # address, so this drains the bucket the browser specs above share. They passing first
+      # is the other half of the assertion: a normal session never reaches the limit.
+      - name: Verify the gateway rate-limits the auth flows
+        if: steps.changes.outputs.e2e == 'true'
+        run: |
+          base="https://auth.beekeepingit.local:8443"
+          status() {
+            curl -sk -o /dev/null -w '%{http_code}\n' \
+              --resolve auth.beekeepingit.local:8443:127.0.0.1 "$base$1"
+          }
+          export -f status
+          export base
+          drain() {
+            seq 1 "$2" | xargs -P 20 -I{} bash -c "status '$1'" | sort | uniq -c | tee /tmp/codes
+            if ! grep -qw 429 /tmp/codes; then
+              echo "::error::$2 rapid requests to $1 were never rate-limited"
+              exit 1
+            fi
+          }
+          drain "/api/v3/flows/executor/beekeepingit-enrollment/?query=" 100
+          # Its own bucket: sign-in still answers while registration is throttled.
+          code=$(status "/api/v3/flows/executor/default-authentication-flow/?query=")
+          [ "$code" = 200 ] || { echo "::error::sign-in answered $code"; exit 1; }
+          drain "/api/v3/flows/executor/default-authentication-flow/?query=" 250
+          # Only the flow API is limited.
+          code=$(status "/application/o/beekeepingit/.well-known/openid-configuration")
+          [ "$code" = 200 ] || { echo "::error::OIDC discovery answered $code"; exit 1; }
 
       # Playwright's own trace/screenshot/HTML report (playwright.config.ts:
       # trace: on-first-retry, screenshot: only-on-failure) — the fastest way to

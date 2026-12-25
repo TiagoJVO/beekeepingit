@@ -28,8 +28,24 @@ install_cluster_prereqs() {
   echo "installing/upgrading Traefik (ingress controller — k3d bundles this, Kapsule doesn't)"
   helm repo add traefik https://traefik.github.io/charts >/dev/null
   helm repo update traefik >/dev/null
+  # Real client addresses (#416). Kapsule's Load Balancer is a TCP proxy, so by default
+  # Traefik, and authentik behind it, see one internal address for every visitor. With PROXY
+  # protocol v2 the Load Balancer sends the client address along and Traefik reads it, from
+  # private/CGNAT (in-cluster and VPC) peers only. `gateway.authRateLimits` needs this.
+  # Opt-in because both ends must agree: verify it on the cluster (docs/architecture/auth.md
+  # §8.21) before turning the limits on. Every run re-asserts the setting, so keep the
+  # variable set (cluster-ops.yml reads it from the gate environment).
+  local traefik_args=()
+  if [ "${TRAEFIK_PROXY_PROTOCOL:-}" = "true" ]; then
+    local peers='{10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10}'
+    traefik_args=(
+      --set "ports.web.proxyProtocol.trustedIPs=$peers"
+      --set "ports.websecure.proxyProtocol.trustedIPs=$peers"
+      --set-string 'service.annotations.service\.beta\.kubernetes\.io/scw-loadbalancer-proxy-protocol-v2=true'
+    )
+  fi
   helm upgrade --install traefik traefik/traefik \
-    --namespace traefik --create-namespace --wait
+    --namespace traefik --create-namespace --wait ${traefik_args[@]+"${traefik_args[@]}"}
 
   # Dynamic DNS. Kapsule assigns Traefik's LoadBalancer a fresh IP on every
   # (re)install (we don't reserve a static one — see scaleway-up.sh's header),

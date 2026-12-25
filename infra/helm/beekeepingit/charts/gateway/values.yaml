@@ -59,6 +59,34 @@ powersyncRoute:
   service: powersync
   port: 8080
 
+# Per-client-IP request limits on the auth host (#416, NFR-SEC-1) — abuse protection for
+# the unauthenticated login/registration endpoints, not usage quotas (NFR-RL-1, D-4).
+# Rendered by templates/auth-rate-limit.yaml as one Traefik RateLimit Middleware + Ingress
+# per entry. Only authentik's flow executor API is limited: every password guess and every
+# registration goes through it, while the login page's many static assets do not.
+#
+# OFF by default, and that is the safe default: the limit is keyed on the peer address
+# Traefik sees. Behind a load balancer that does not pass the client address on, that is ONE
+# address for everybody, and one attacker could use up the whole deployment's logins. Enable
+# only where the real client IP reaches Traefik (docs/architecture/auth.md §8.21); the
+# per-account lockout and the per-mailbox mail throttle in the authentik blueprint do not
+# depend on it and are always on.
+authRateLimits:
+  enabled: false
+  limits:
+    # Token bucket: `average` requests per `period`, bursts up to `burst`. A sign-in takes
+    # about 8 requests, a registration about 10.
+    - name: auth-flows
+      path: /api/v3/flows/executor
+      average: 60
+      period: 1m
+      burst: 100
+    - name: auth-enrollment
+      path: /api/v3/flows/executor/beekeepingit-enrollment
+      average: 10
+      period: 1m
+      burst: 50
+
 ingressClassName: traefik
 selfSignedCertDays: 365
 

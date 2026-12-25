@@ -1304,6 +1304,11 @@ entries:
       target: !KeyOf flow-enrollment
       stage: !KeyOf stage-email-verification
       order: 30
+    attrs:
+      # Stage-time evaluation: the send throttle (#416, end of this file) reads
+      # the address collected by the prompt, which does not exist at plan time.
+      evaluate_on_plan: false
+      re_evaluate_policies: true
   - model: authentik_flows.flowstagebinding
     id: binding-enrollment-email-write
     identifiers:
@@ -2265,3 +2270,205 @@ entries:
       sources:
         - !Find [authentik_core.source, [slug, google]]
         - !Find [authentik_core.source, [slug, federation-stub]]
+
+  # === Abuse controls: login lockout + verification-mail throttle (#416, NFR-SEC-1) ===
+  #
+  # Abuse protection, not usage quotas (NFR-RL-1 stays deferred, D-4). Full rationale,
+  # limits and residual risks: docs/architecture/auth.md §8.21. Per-IP request limiting is
+  # the gateway's job (charts/gateway `authRateLimits`); nothing here limits by IP alone, so
+  # a deployment whose load balancer hides the client IP can never lock everybody out.
+  #
+  # WHAT AUTHENTIK DOES ON ITS OWN (2026.5.4, source-verified): it lowers a reputation score
+  # per failed login, but no default policy reads that score. `failed_attempts_before_cancel`
+  # (5) only restarts the flow, and it compares score DROPS while the score is clamped at -5,
+  # so once an address has five failures even that stops firing. Guessing was unlimited. The
+  # email stage limits its RESEND button (5 per 5 minutes per address) but not the first
+  # send of a new flow, so restarting the flow mailed without limit.
+  #
+  # Why not the built-in ReputationPolicy: its score rows live a fixed 24 hours, so a lock
+  # would too, and scoring by username alone lets anyone lock a victim out for a day.
+  #
+  # HOW A POLICY DENIES HERE. A stage's policies are re-evaluated on EVERY request to it, but
+  # a policy result can only skip the stage, and skipping the password or email stage would
+  # be a bypass. So these policies never vote: they always return False (each shares an
+  # any-mode binding with the policy that really decides), and when the limit is hit they
+  # swap the pending stage for a deny stage. If one of them errors, the original stage simply
+  # runs. A deny stage bound BEFORE the password stage would be checked once per flow and
+  # leave an already open password prompt guessable forever.
+  #
+  # The one binding with no other policy is the enrollment email stage; there the throttle is
+  # NEGATED, so "never votes" becomes "always run". Without `negate` it would skip email
+  # verification altogether. scripts/test-auth-abuse-posture.py guards that.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-login-lockout
+    identifiers: { name: beekeepingit-login-lockout }
+    attrs:
+      name: beekeepingit-login-lockout
+      expression: |
+        from datetime import timedelta
+
+        from django.utils.timezone import now
+
+        from authentik.events.models import Event
+        from authentik.stages.deny.models import DenyStage
+
+        WINDOW = timedelta(minutes=15)
+        MAX_PER_SOURCE = 10
+        MAX_PER_ACCOUNT = 30
+
+        flow_plan = request.context.get("flow_plan")
+        user = flow_plan.context.get("pending_user") if flow_plan else None
+        if not user or not flow_plan.bindings:
+            return False
+
+        client_ip = str(ak_client_ip)
+        failures = Event.objects.filter(
+            action="login_failed",
+            created__gte=now() - WINDOW,
+            context__username=user.username,
+        )
+        locked = failures.filter(client_ip=client_ip).count() >= MAX_PER_SOURCE
+        # Guessing spread over many addresses. Never applied to an address the owner has
+        # signed in from before, nor to someone who already passed the password (or Google),
+        # so an attacker cannot use it to lock the owner out of their usual connection.
+        if not locked and not hasattr(user, "backend") and failures.count() >= MAX_PER_ACCOUNT:
+            locked = not (
+                user.pk
+                and Event.objects.filter(
+                    action="login", user__pk=user.pk, client_ip=client_ip
+                ).exists()
+            )
+        if not locked:
+            return False
+
+        ak_logger.warning("login locked", username=user.username, client_ip=client_ip)
+        message = "Too many failed sign-in attempts. Please try again in 15 minutes."
+        if (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt"):
+            message = "Demasiadas tentativas de início de sessão. Tente novamente dentro de 15 minutos."
+        flow_plan.bindings[0].stage = DenyStage(
+            name="beekeepingit-login-lockout", deny_message=message
+        )
+        return False
+  # Counts mail per MAILBOX (case-insensitive, `+tag` ignored) across all accounts and flows:
+  #   * live one-time links, written synchronously with each send and kept 31 minutes, stop
+  #     bursts, including flows opened in advance and submitted together;
+  #   * the event log caps the day.
+  # Waiting on the "email sent" page and opening the link send nothing and are never blocked;
+  # the resend button (a POST) counts.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-email-send-throttle
+    identifiers: { name: beekeepingit-email-send-throttle }
+    attrs:
+      name: beekeepingit-email-send-throttle
+      expression: |
+        import re
+        from datetime import timedelta
+
+        from django.utils.timezone import now
+
+        from authentik.events.models import Event
+        from authentik.flows.models import FlowToken
+        from authentik.stages.deny.models import DenyStage
+
+        MAX_LIVE_LINKS = 5
+        MAX_PER_DAY = 10
+
+        flow_plan = request.context.get("flow_plan")
+        if not flow_plan or not flow_plan.bindings:
+            return False
+        plan_context = flow_plan.context
+        if http_request.method != "POST" and (
+            plan_context.get("is_restored") or plan_context.get("email_sent")
+        ):
+            return False
+
+        user = plan_context.get("pending_user")
+        address = user.email if user else plan_context.get("prompt_data", {}).get("email")
+        local, _, domain = (address or "").strip().partition("@")
+        local = local.split("+", 1)[0]
+        if not local or not domain:
+            return False
+        mailbox = re.escape(local) + r"(\+[^@]*)?@" + re.escape(domain)
+
+        live_links = FlowToken.objects.filter(
+            identifier__startswith="ak-email-stage-",
+            user__email__iregex="^" + mailbox + "$",
+        ).count()
+        throttled = live_links >= MAX_LIVE_LINKS
+        if not throttled:
+            # `to_email` is a JSON list of `addr` or `Name <addr>`; match whole addresses.
+            throttled = (
+                Event.objects.filter(
+                    action="email_sent",
+                    created__gte=now() - timedelta(hours=24),
+                    context__to_email__iregex='["<]' + mailbox + '[">]',
+                ).count()
+                >= MAX_PER_DAY
+            )
+        if not throttled:
+            return False
+
+        ak_logger.warning("verification email throttled", client_ip=str(ak_client_ip))
+        message = "Too many verification emails were requested for this address. Please try again later."
+        if (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt"):
+            message = "Foram pedidos demasiados emails de verificação para este endereço. Tente novamente mais tarde."
+        flow_plan.bindings[0].stage = DenyStage(
+            name="beekeepingit-email-send-throttle", deny_message=message
+        )
+        return False
+  # authentik's OWN bindings of the password and MFA stages, claimed only to hang the lockout
+  # on them. `order` is deliberately absent: it is not needed to update an existing row, and
+  # if a version bump ever drops the row the import fails loudly instead of adding a second
+  # password stage.
+  - model: authentik_flows.flowstagebinding
+    id: binding-auth-password
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage:
+        !Find [authentik_stages_password.passwordstage, [name, default-authentication-password]]
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_flows.flowstagebinding
+    id: binding-auth-mfa
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_validate.authenticatorvalidatestage,
+          [name, default-authentication-mfa-validation],
+        ]
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-login-lockout
+      target: !KeyOf binding-auth-password
+      order: 5
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-login-lockout
+      target: !KeyOf binding-auth-mfa
+      order: 5
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-email-send-throttle
+      target: !KeyOf binding-auth-email-verification
+      order: 5
+  # Before the account is written, so a refused registration leaves no junk account and does
+  # not burn the username.
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-email-send-throttle
+      target: !KeyOf binding-enrollment-user-write
+      order: 5
+  # And again at the send itself. NEGATED — see the section header before touching this.
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-email-send-throttle
+      target: !KeyOf binding-enrollment-email
+      order: 5
+    attrs:
+      negate: true
+      failure_result: true

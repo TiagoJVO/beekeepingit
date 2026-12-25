@@ -127,6 +127,23 @@ jobs:
           echo "Guard fired as expected:"
           echo "$out"
 
+      # The auth rate limits (#416) must render where they are enabled and must NOT where the
+      # gateway cannot see real client addresses yet: there, one bucket would serve everyone.
+      - name: helm template (auth rate limits on in dev, off in staging/prod)
+        if: steps.changes.outputs.helm == 'true'
+        run: |
+          set -euo pipefail
+          for want in dev:2 staging:0 prod:0; do
+            env="${want%%:*}"
+            out="$(helm template beekeepingit . -f "environments/$env.yaml" \
+              --api-versions traefik.io/v1alpha1/Middleware)"
+            got="$(grep -c '^  rateLimit:' <<<"$out" || true)"
+            if [ "$got" != "${want#*:}" ]; then
+              echo "::error::$env renders $got auth rate limits, expected ${want#*:}"
+              exit 1
+            fi
+          done
+
       # Unlike the umbrella above, this chart's four vendored dependencies are
       # remote (prometheus-community / grafana / open-telemetry chart repos), so
       # this step DOES need network access — same as any local `helm dependency
