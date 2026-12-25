@@ -31,7 +31,7 @@ sqlc = "1.31.1"                                          # typed SQL query codeg
 
 # --- Repo-hygiene linters/formatters (run today, no code packages needed) ---
 actionlint = "latest"        # GitHub Actions workflow linter
-shellcheck = "latest"        # shell script linter
+shellcheck = "0.11.0"        # shell script linter. Pinned: 0.12.0 adds SC2337, which existing workflow scripts still trip (#887)
 gitleaks = "latest"          # secret scanning
 yq = "4"                     # YAML query/extraction (scripts/check-deploy-url-drift.sh — #369)
 "npm:prettier" = "3"                 # Markdown / YAML / JSON formatter
