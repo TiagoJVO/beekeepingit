@@ -3,7 +3,6 @@ import {
   APP_ORIGIN_RE,
   AUTH_ORIGIN_RE,
   enableSemantics,
-  gotoAppRoot,
   readIdTokenClaims,
   scrollFlutterViewTo,
   submitIdpCredentials,
@@ -540,7 +539,7 @@ test("logout revokes the session — no local credential survives, and the IdP a
 });
 
 // #830: with no connection the revocation cannot happen at sign-out, so the app
-// must finish it the next time it is opened online.
+// must say so, stay usable, and finish the job when the connection returns.
 test("signing out offline revokes the refresh token once back online (#830, NFR-SEC-1)", async ({
   page,
   context,
@@ -556,13 +555,14 @@ test("signing out offline revokes the refresh token once back online (#830, NFR-
   await context.setOffline(true);
   await signOut.click();
   await expect.poll(() => page.url(), { timeout: 30_000 }).not.toMatch(/\/account/);
-  // Let the offline attempt run its course (it is bounded at 5s per step).
-  await page.waitForTimeout(12_000);
-  await context.setOffline(false);
+  // Still in the app — not on the browser's error page — and it says so.
+  await expect(page.getByText(/couldn't be cancelled on the server yet/).first()).toBeVisible({
+    timeout: 30_000,
+  });
+  expect(page.url()).toMatch(/\/login/);
 
-  await gotoAppRoot(page);
-  await enableSemantics(page);
-  await expect(page.getByRole("button", { name: /sign in/i })).toBeVisible({ timeout: 30_000 });
+  // Reconnecting is enough: no reload, no tap.
+  await context.setOffline(false);
   await expectNoPendingRevocation(page);
   expect(await redeemRefreshToken(page, credential)).toEqual({
     status: 400,

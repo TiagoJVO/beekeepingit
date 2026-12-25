@@ -2006,7 +2006,10 @@ CORS, stayed green.
   session's copy is deleted, attempted before the end-session redirect, and otherwise retried when
   the browser reports it is back online and on every later start.
 - **Race-free.** A token refresh in flight during sign-out can no longer complete it backwards: the
-  rotated token it returns is revoked instead of persisted.
+  rotated token it returns is revoked instead of persisted. The same holds for a refresh in
+  **another tab**, which sees the sign-out through the shared storage.
+- **Honest offline.** If the provider is unreachable the app skips the end-session redirect and stays
+  on the login screen. It used to navigate to the browser's error page.
 
 _Why a signed-out token is kept on the device at all._ Only the token itself can revoke it. Deleting
 it while offline would leave any copy made earlier redeemable for up to 30 days with nothing able to
@@ -2021,7 +2024,7 @@ online again on that device, the token lives until it expires. Making it server-
 invalidation flow deleting the session's `RefreshToken`s) was considered and not taken: it can only
 run when the browser reaches end-session, so it does nothing for the offline case. An **offline**
 sign-out also leaves the provider's SSO cookie in place, because the end-session redirect cannot
-complete ([#856](https://github.com/TiagoJVO/beekeepingit/issues/856) tracks one consequence). The **admin app** needs none of this: it does not request
+run ([#856](https://github.com/TiagoJVO/beekeepingit/issues/856) tracks one consequence). The **admin app** needs none of this: it does not request
 `offline_access`, so it is never issued a refresh token. A second consequence of the strict
 validation this section introduces: a **second admin tab** signing out after the first sends
 `post_logout_redirect_uri` with no `id_token_hint` (oidc-client-ts sends the former

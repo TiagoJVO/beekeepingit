@@ -98,6 +98,20 @@ class _FakeProvider {
   }
 }
 
+/// localStorage with no room left for the retry record. Throws a plain object,
+/// as a JS `QuotaExceededError` surfaces in Dart: neither Exception nor Error.
+class _FullStoragePlatform extends FakeAuthPlatform {
+  _FullStoragePlatform()
+    : super(initialUri: Uri.parse('https://app.example/?code=c&state=s'));
+
+  @override
+  void writeLocal(String key, String value) {
+    // ignore: only_throw_errors
+    if (key == kPendingRevocationsKey) throw 'QuotaExceededError';
+    super.writeLocal(key, value);
+  }
+}
+
 ProviderContainer _boot(
   _FakeProvider provider,
   FakeAuthPlatform platform, {
@@ -183,6 +197,14 @@ void main() {
       expect(platform.readLocal('bk.refresh_token'), isNull);
       expect(platform.readLocal('bk.id_token'), isNull);
       expect(provider.redeemable, {'refresh-1'}, reason: 'still offline');
+      expect(container.read(revocationPendingProvider), isTrue);
+      expect(
+        platform.assignedLocation,
+        isNull,
+        reason:
+            'redirecting to an unreachable provider would replace the app, and '
+            'with it the notice and the reconnect retry, with an error page',
+      );
       container.dispose();
 
       provider.online = true;
@@ -227,6 +249,53 @@ void main() {
       await container.read(authControllerProvider.notifier).logout();
 
       expect(provider.redeemable, isEmpty);
+    });
+
+    for (final inFlight in [true, false]) {
+      test('another open tab cannot revive the session with a refresh '
+          '${inFlight ? 'already in flight' : 'started afterwards'}', () async {
+        final provider = _FakeProvider()..expiresIn = 1;
+        final (tabA, platform) = await _signedIn(provider);
+        platform.currentUri = Uri.parse('https://app.example/home');
+        // Tab B restores its own session from the shared storage.
+        final tabB = _boot(provider, platform);
+        await tabB.read(authControllerProvider.future);
+        final notifierB = tabB.read(authControllerProvider.notifier);
+
+        Future<String?>? refreshing;
+        if (inFlight) {
+          provider.tokenGate = Completer<void>();
+          refreshing = notifierB.accessToken();
+          await pumpEventQueue();
+        } else {
+          provider.online = false;
+        }
+        await tabA.read(authControllerProvider.notifier).logout();
+        provider.online = true;
+        refreshing ??= notifierB.accessToken();
+        provider.tokenGate?.complete();
+
+        expect(await refreshing, isNull);
+        await pumpEventQueue();
+        expect(tabB.read(authControllerProvider).value, isNull);
+        expect(platform.readLocal('bk.refresh_token'), isNull);
+        if (inFlight) expect(provider.redeemable, isEmpty);
+      });
+    }
+
+    test('a refused storage write does not stop the revocation', () async {
+      final provider = _FakeProvider();
+      final platform = _FullStoragePlatform();
+      platform.writeSession('bk.oauth_state', 's');
+      platform.writeSession('bk.pkce_verifier', 'v');
+      final container = _boot(provider, platform);
+      expect(await container.read(authControllerProvider.future), isNotNull);
+
+      await container.read(authControllerProvider.notifier).logout();
+
+      expect(provider.redeemable, isEmpty);
+      expect(platform.hasAnyLocal, isFalse);
+      expect(platform.assignedLocation, contains('/end-session'));
     });
 
     test('an unconfirmed revocation (HTTP 503) stays pending', () async {

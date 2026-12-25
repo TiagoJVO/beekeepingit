@@ -50,6 +50,8 @@ class TokenRevocationQueue {
 
   bool get isEmpty => _read().isEmpty;
 
+  bool contains(String token) => _read().containsKey(token);
+
   /// Records [tokens] as owing a revocation. Synchronous and network-free, so
   /// it can run before the session's own copy is deleted.
   void add(Iterable<String> tokens) {
@@ -67,7 +69,7 @@ class TokenRevocationQueue {
     final tokens = _read().keys.toList();
     if (tokens.isEmpty) {
       // Clears a record left with nothing but expired or unreadable entries.
-      platform.removeLocal(kPendingRevocationsKey);
+      _write({});
       return;
     }
     try {
@@ -142,27 +144,50 @@ class TokenRevocationQueue {
     _write(pending);
   }
 
+  /// Entries the browser refused to store. Kept for this page's lifetime, so a
+  /// full or blocked localStorage costs the retry after a restart, not the
+  /// revocation itself.
+  final Map<String, int> _unstored = {};
+
   /// Token → sign-out time (epoch ms). Re-read from storage on every use, so
   /// an entry added while a flush is awaiting is never overwritten.
   Map<String, int> _read() {
-    final raw = platform.readLocal(kPendingRevocationsKey);
-    if (raw == null) return {};
     final oldest = DateTime.now()
         .subtract(kPendingRevocationMaxAge)
         .millisecondsSinceEpoch;
+    Object? stored;
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) return {};
-      return {
-        for (final MapEntry(:key, :value) in decoded.entries)
-          if (value is int && value > oldest) key: value,
-      };
-    } on FormatException {
-      return {};
+      stored = jsonDecode(platform.readLocal(kPendingRevocationsKey) ?? '{}');
+    } on Object catch (e) {
+      // Unreadable record, or storage refused (a raw JS object, not an
+      // Exception). An Error is still a bug or an unsupported target.
+      if (e is Error) rethrow;
     }
+    return {
+      if (stored is Map<String, dynamic>)
+        for (final MapEntry(:key, :value) in stored.entries)
+          if (value is int && value > oldest) key: value,
+      ..._unstored,
+    };
   }
 
-  void _write(Map<String, int> pending) => pending.isEmpty
-      ? platform.removeLocal(kPendingRevocationsKey)
-      : platform.writeLocal(kPendingRevocationsKey, jsonEncode(pending));
+  void _write(Map<String, int> pending) {
+    _unstored.clear();
+    try {
+      if (pending.isEmpty) {
+        platform.removeLocal(kPendingRevocationsKey);
+      } else {
+        platform.writeLocal(kPendingRevocationsKey, jsonEncode(pending));
+      }
+    } on Object catch (e, st) {
+      if (e is Error) rethrow;
+      _unstored.addAll(pending);
+      developer.log(
+        'pending revocations could not be stored — kept in memory only',
+        name: 'auth',
+        error: e,
+        stackTrace: st,
+      );
+    }
+  }
 }

@@ -233,8 +233,10 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   Client _client(Issuer issuer) =>
       Client(issuer, AppConfig.oidcClientId, httpClient: _http);
 
+  TokenRevocationQueue? _revocationQueue;
+
   TokenRevocationQueue _revocations(AuthPlatform platform) =>
-      TokenRevocationQueue(
+      _revocationQueue ??= TokenRevocationQueue(
         platform: platform,
         clientId: AppConfig.oidcClientId,
         issuer: _issuer,
@@ -255,14 +257,6 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       await revocations.flush();
       if (!ref.mounted) return;
       ref.read(revocationPendingProvider.notifier).state = !revocations.isEmpty;
-    } on Exception catch (e, st) {
-      // Storage refused (e.g. blocked site data): nothing to retry from.
-      developer.log(
-        'could not read or update pending revocations',
-        name: 'auth',
-        error: e,
-        stackTrace: st,
-      );
     } on UnsupportedError {
       // Non-web target: there is no storage, so nothing can be pending.
     }
@@ -659,6 +653,13 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     if (session == null || platform == null) return;
 
     try {
+      // Something is still unrevoked, perhaps because the provider is
+      // unreachable. Discover afresh to find out: if that fails, stay here —
+      // redirecting would replace the app, and with it the notice and the
+      // reconnect retry (#830), with the browser's error page. If it succeeds
+      // the SSO session can still be ended, so go on.
+      if (!_revocations(platform).isEmpty) ref.invalidate(oidcIssuerProvider);
+
       // Bounded for the same reason as the wipe above: everything between here
       // and `assignLocation` is best-effort, and a stall in any of it means the
       // end-session request is never sent at all (#237).
@@ -738,15 +739,6 @@ class AuthController extends AsyncNotifier<AuthSession?> {
             .add([?session?.refreshToken, ?platform.readLocal(_kRefresh)]);
       } on UnsupportedError {
         // Non-web target: there is no real session storage.
-      } on Object catch (e, st) {
-        // Storage refused the write. The local sign-out still has to happen.
-        if (e is Error) rethrow;
-        developer.log(
-          'logout(): could not record the refresh token for revocation',
-          name: 'auth',
-          error: e,
-          stackTrace: st,
-        );
       }
       try {
         platform.removeSession(_kVerifier);
@@ -848,6 +840,13 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     Duration? timeout,
   }) async {
     final epoch = _sessionEpoch;
+    // Tabs share storage but not memory, so another tab's sign-out shows only
+    // there: its token gone, or already awaiting revocation (#830).
+    final revocations = _revocations(platform);
+    if (platform.readLocal(_kRefresh) == null ||
+        revocations.contains(refreshToken)) {
+      return null;
+    }
     try {
       Future<TokenResponse> fetchToken() async {
         final issuer = await _issuer();
@@ -860,11 +859,13 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       final token = timeout == null
           ? await fetchToken()
           : await fetchToken().timeout(timeout);
-      if (epoch != _sessionEpoch) {
-        // The user signed out while this was in flight. The provider has
+      if (epoch != _sessionEpoch ||
+          platform.readLocal(_kRefresh) != refreshToken) {
+        // Signed out while this was in flight, here or in another tab, or
+        // another tab's session has taken this one's place. The provider has
         // already rotated the token, so the one just received is the live one:
         // revoke it instead of persisting a session nobody wants (#830).
-        _revocations(platform).add([?token.refreshToken]);
+        revocations.add([?token.refreshToken]);
         unawaited(_flushRevocations(platform));
         return null;
       }
