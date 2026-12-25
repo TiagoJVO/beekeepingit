@@ -2268,7 +2268,9 @@ unknown client address cannot lock everybody out. The third needs real addresses
   stages, so prompts opened before a lock are locked too. How they deny without ever being able to
   _skip_ a stage is explained in the blueprint section's header.
 - **Traefik's limit is a burst limit.** It forgets a client that stays idle for 1 + 1/rate seconds,
-  so the configured average alone does not bound anyone; the numbers above include that.
+  so the configured average alone does not bound anyone; the numbers above include that. The
+  reverse also holds: an address that never goes quiet for 31s (61s for registration), such as a
+  busy shared network, gets only 2 requests a minute (1 for registration) once its burst is spent.
 - **Superusers are not exempt**, because the admin account is the one most worth guessing. The
   guards against locking an operator out are the short window, the known-address exemption (only where client addresses are real, see below), and a
   break-glass link that bypasses the sign-in flow:

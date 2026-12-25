@@ -79,7 +79,9 @@ authRateLimits:
     # (pkg/middlewares/ratelimiter, v3), so a client that sends `burst` and pauses gets more
     # than `average`. A LOW average is what makes that pause long: 31s and 61s here, which
     # caps a client near 195 and 50 requests a minute. Raising `average` weakens the limit far
-    # more than it looks. A sign-in takes about 8 requests, a registration about 10.
+    # more than it looks. The other side of it: a client that never goes quiet that long (a busy
+    # shared address, or one that keeps retrying into 429s) gets only `average` once its burst
+    # is spent. A sign-in takes about 8 requests, a registration about 10.
     - name: auth-flows
       path: /api/v3/flows/executor
       average: 2

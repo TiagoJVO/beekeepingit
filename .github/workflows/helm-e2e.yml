@@ -753,10 +753,15 @@ jobs:
               exit 1
             fi
             # Traefik drops an idle bucket after 1 + 1/rate seconds. A short pause must not
-            # buy a fresh burst (values.yaml, `authRateLimits`).
+            # buy a fresh burst (values.yaml, `authRateLimits`). The normal refill can let one
+            # request through; a forgotten bucket would let all ten through.
             sleep 10
-            code=$(status "$1")
-            [ "$code" = 429 ] || { echo "::error::$1 answered $code after a 10s pause"; exit 1; }
+            limited=0
+            for _ in 1 2 3 4 5 6 7 8 9 10; do
+              if [ "$(status "$1")" = 429 ]; then limited=$((limited + 1)); fi
+            done
+            echo "after a 10s pause: $limited of 10 limited"
+            [ "$limited" -ge 8 ] || { echo "::error::$1 forgot its limit after a 10s pause"; exit 1; }
           }
           drain "/api/v3/flows/executor/beekeepingit-enrollment/?query=" 100
           # Its own bucket: sign-in still answers while registration is throttled.
