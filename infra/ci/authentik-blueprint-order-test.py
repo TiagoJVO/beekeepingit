@@ -10,6 +10,7 @@ import time
 
 from django.apps import apps
 from django.contrib.auth.models import AnonymousUser
+from django.core.cache import cache
 from django.db import connection
 from django.db.models.signals import post_save
 
@@ -17,8 +18,10 @@ from authentik.blueprints.models import BlueprintInstance
 from authentik.blueprints.v1.importer import Importer, transaction_rollback
 from authentik.blueprints.v1.tasks import blueprints_find
 from authentik.brands.models import Brand
+from authentik.core.api.applications import user_app_cache_key
 from authentik.core.management.commands.shell import Command as Shell
 from authentik.flows.models import Flow, FlowStageBinding
+from authentik.flows.planner import cache_key
 from authentik.policies.expression.models import ExpressionPolicy
 from authentik.policies.models import PolicyBinding
 from authentik.policies.types import PolicyRequest
@@ -220,6 +223,53 @@ def brand_file_first():
     check(f"{label}: the result is complete", wiring())
 
 
+def cache_rows():
+    """Authentik's cache is rows too, and saving a flow or a policy binding deletes some (#956).
+
+    Ours and the login file, as an upgrade applies them: ours waits after saving the login flow
+    until the other one blocks. With warm caches one of them is a deadlock victim; with empty
+    ones neither is, so the cache rows are what collides.
+    """
+    for warm in (True, False):
+        cache.clear()
+        if warm:
+            for flow in Flow.objects.all():
+                cache.set(f"{cache_key(flow)}probe", "x", 600)
+            cache.set(user_app_cache_key("probe"), "x", 600)
+        saved = threading.Event()
+
+        def on_save(sender, instance, **_):
+            if (
+                threading.current_thread().name == OURS
+                and isinstance(instance, Flow)
+                and instance.slug == LOGIN
+                and not saved.is_set()
+            ):
+                saved.set()
+                someone_waits_for_a_lock()
+
+        post_save.connect(on_save, weak=False)
+        results = together((OURS, None), (LOGIN_FILE, (OURS, saved)))
+        post_save.disconnect(on_save)
+        failures = {path: why for path, why in results.items() if why}
+        print("     reported as:", failures)
+        if warm:
+            check(
+                "warm caches: one of the two is a deadlock victim",
+                None
+                if len(failures) == 1 and "deadlock detected" in next(iter(failures.values()))
+                else f"{results}",
+            )
+            for path in failures:
+                check(f"warm caches: {path} applies again", apply(path))
+        else:
+            check(
+                "empty caches: both apply",
+                None if results == {OURS: None, LOGIN_FILE: None} else f"{results}",
+            )
+    check("cache rows: the result is complete", wiring())
+
+
 def race(label, stop):
     """Authentik's brand file, started once ours holds the login flow. With `stop`, ours also waits
     there until the brand file holds the password-change flow, which it takes first."""
@@ -279,6 +329,14 @@ def finish():
 # Files that commit from two threads need an empty database each: the .sh gives them a copy.
 if SCENARIO == "brand-first":
     brand_file_first()
+    finish()
+    sys.exit()
+if SCENARIO == "cache-rows":
+    for path in [OURS, *upstream]:
+        problem = apply(path)
+        if problem:
+            check(f"setup: {path}", problem)
+    cache_rows()
     finish()
     sys.exit()
 if SCENARIO in ("oobe-ours", "oobe-brand"):

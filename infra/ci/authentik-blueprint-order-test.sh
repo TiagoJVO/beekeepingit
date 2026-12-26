@@ -46,7 +46,7 @@ ak authentik main 'python -m lifecycle.migrate >/tmp/migrate.log 2>&1 || { tail 
 
 # The empty, migrated database, once per scenario.
 failed=0
-for scenario in brand-first oobe-ours oobe-brand main; do
+for scenario in brand-first oobe-ours oobe-brand cache-rows main; do
   db="${scenario//-/_}"
   docker exec "$name-db" createdb -U authentik -T authentik "$db"
   # shellcheck disable=SC2016 # expanded inside the container
