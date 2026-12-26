@@ -298,6 +298,10 @@ if [ -n "${email_login:-}" ]; then
       echo "the beekeepingit release is not there yet — it starts with this email login"
     else
       echo "rolling out the email login"
+      # The old marker must not outlive this: if the run fails half way and the previous login is
+      # put back, it would look rolled out while some pods hold the new one.
+      kubectl -n "$namespace" annotate secret beekeepingit-authentik-email-credentials \
+        beekeepingit.io/rolled-out-
       flux reconcile helmrelease beekeepingit -n flux-system --force
       for deployment in authentik-server authentik-worker organizations; do
         found="$(kubectl -n "$namespace" get deployment "$deployment" --ignore-not-found -o name)"

@@ -149,6 +149,9 @@ case "$*" in
   "apply -f "*) echo "kubectl apply gitops" >>"$FAKE/log" ;;
   *" get secret beekeepingit-authentik-email-credentials -o jsonpath="*)
     [ ! -e "$FAKE/marker" ] || cat "$FAKE/marker" ;;
+  *" annotate secret beekeepingit-authentik-email-credentials beekeepingit.io/rolled-out-")
+    echo "kubectl unmark" >>"$FAKE/log"
+    rm -f "$FAKE/marker" ;;
   *" annotate secret beekeepingit-authentik-email-credentials "*)
     echo "kubectl annotate" >>"$FAKE/log"
     for arg in "$@"; do
@@ -674,6 +677,14 @@ case_47() {
   says "Email: "
   run ok scaleway-down.sh
   says "Email: "
+}
+
+case_48() {
+  scenario "the old login put back after a new one half failed is rolled out again"
+  up ok
+  up fail AUTHENTIK_EMAIL_PASSWORD=another-k3y RESTART_FAILS=1
+  up ok
+  in_order "${reconcile}" deployment/authentik-server deployment/organizations "kubectl annotate"
 }
 
 # --- run --------------------------------------------------------------------

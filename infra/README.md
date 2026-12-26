@@ -750,7 +750,7 @@ per Project.
 8. Change the gitops values in three steps, each merged and checked before the next: the relay
    values for both senders, then a pod annotation on the Authentik release so that it restarts with
    them, then Mailpit off. Before each, render the chart with the gitops values and check host,
-   port, sender, TLS and Mailpit. Roll back in the same order, then change the annotation again.
+   port, sender, TLS and Mailpit. To undo them, see [Roll back](#roll-back).
 9. Run the **Email check** workflow. Then sign up with a new account and send one invitation, to a
    Gmail and an Outlook mailbox: not in spam, links work, SPF, DKIM and DMARC pass.
 10. After a week of clean DMARC reports, change `p=none` to `p=quarantine`.
@@ -803,8 +803,20 @@ step and the SMTP code.
   below a reputation score of 50. A bounced address is blocked for a week, then a month, then for
   good; five a day can be unblocked in the console. **On staging use real mailboxes only**, never
   `example.com` or `.local`.
-- **Going back to a release without #417** (rc23 or earlier): first revert the relay values and
-  delete the `beekeepingit-authentik-email-credentials` Secret.
+
+### Roll back
+
+In this order, each step checked before the next. Sign-up stops if the senders point at a Mailpit
+that is not running.
+
+1. If Mailpit is off, turn it on in the gitops values and wait until it is ready.
+2. Revert the relay values of both senders.
+3. Change the pod annotation on the Authentik release, so that it restarts with them.
+
+**Going back to a release without #417** (rc23 or earlier): do the three steps above, then delete
+the `beekeepingit-authentik-email-credentials` Secret. Do not run `cluster-ops` `up` on the old
+release while `AUTHENTIK_EMAIL_USERNAME` and `AUTHENTIK_EMAIL_PASSWORD` are set on the gate: it
+writes the Secret again, and an old release sends that login to Mailpit.
 
 ### Prod
 
