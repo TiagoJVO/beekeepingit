@@ -251,6 +251,29 @@ void main() {
 
       expect(provider.redeemed, isEmpty);
       expect(platform.readLocal('bk.refresh_token'), 'token-b');
+      await pumpEventQueue();
+      expect(provider.redeemable, isEmpty, reason: 'its own token is revoked');
+    });
+
+    test('signing in again in a second tab revokes the token it replaces, and '
+        'the first tab carries on', () async {
+      final provider = _FakeProvider()
+        ..expiresIn = 1
+        ..subject = 'user-a';
+      final (tabA, platform) = await _signedIn(provider);
+
+      platform.currentUri = Uri.parse('https://app.example/?code=c&state=s');
+      platform.writeSession('bk.oauth_state', 's');
+      platform.writeSession('bk.pkce_verifier', 'v');
+      final tabB = _boot(provider, platform);
+      await tabB.read(authControllerProvider.future);
+      await pumpEventQueue();
+      expect(provider.redeemable, {'refresh-2'});
+
+      final notifier = tabA.read(authControllerProvider.notifier);
+      expect(await notifier.accessToken(), 'access-3');
+      await pumpEventQueue();
+      expect(provider.redeemable, {platform.readLocal('bk.refresh_token')});
     });
 
     test(

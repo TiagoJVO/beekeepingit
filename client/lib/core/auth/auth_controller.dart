@@ -839,6 +839,10 @@ class AuthController extends AsyncNotifier<AuthSession?> {
 
     platform.removeSession(_kVerifier);
     platform.removeSession(_kState);
+    // Another tab may be signed in already. Its token is about to be
+    // overwritten, so revoke it rather than leave it live and forgotten (#889).
+    _revocations(platform).add([?platform.readLocal(_kRefresh)]);
+    unawaited(_flushRevocations(platform));
     return _persist(platform, token);
   }
 
@@ -888,12 +892,17 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     // there: its token gone, or already awaiting revocation (#830).
     final revocations = _revocations(platform);
     final current = platform.readLocal(_kRefresh);
-    if (current == null || revocations.contains(refreshToken)) return null;
+    if (current == null) return null;
     if (current != refreshToken) {
-      // Another tab rotated it, or another user signed in there.
+      // Another tab rotated it, or signed in anew. In the second case this
+      // tab's token is still live and nothing else remembers it, so revoke it;
+      // in the first it is already dead and revoking it changes nothing.
+      revocations.add([refreshToken]);
+      unawaited(_flushRevocations(platform));
       if (!_isSameUser(idToken, platform.readLocal(_kIdToken))) return null;
       refreshToken = current;
     }
+    if (revocations.contains(refreshToken)) return null;
     try {
       final issuer = await _issuer();
       final token = await _client(issuer)
