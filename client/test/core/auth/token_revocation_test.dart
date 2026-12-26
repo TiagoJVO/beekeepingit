@@ -363,7 +363,7 @@ void main() {
         'token': 'refresh-1',
         'token_type_hint': 'refresh_token',
       });
-      expect(platform.assignedLocation, contains('/end-session'));
+      expect(platform.assignedLocation, contains('end-session'));
       expect(platform.hasAnyLocal, isFalse, reason: 'nothing left to retry');
     });
 
@@ -530,7 +530,7 @@ void main() {
 
       expect(provider.redeemable, isEmpty);
       expect(platform.hasAnyLocal, isFalse);
-      expect(platform.assignedLocation, contains('/end-session'));
+      expect(platform.assignedLocation, contains('end-session'));
     });
 
     test('an unconfirmed revocation (HTTP 503) stays pending', () async {
@@ -543,7 +543,7 @@ void main() {
       expect(container.read(revocationPendingProvider), isTrue);
       expect(
         platform.assignedLocation,
-        contains('/end-session'),
+        contains('end-session'),
         reason: 'the SSO session must still be ended',
       );
     });

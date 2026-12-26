@@ -12,6 +12,11 @@ export interface AppConfig {
   /** IdP self-service account page — account/password stays at the IdP (D-7). */
   readonly accountUrl: string;
   /**
+   * Path on the provider's host to pass through on the way to its end-session endpoint, given that
+   * endpoint in a `next` query parameter. Empty goes there directly. See `signOut` (#958).
+   */
+  readonly signOutViaPath: string;
+  /**
    * Dev/preview-only flag that reveals the INERT quotas & rate-limit management seam
    * (NFR-RL-1 mechanism boundary / NFR-ROL-2). Quotas are DEFERRED out of v1 (D-4), so this
    * defaults to `false` and the seam ships hidden — the real screens land under EPIC-91.
@@ -24,6 +29,9 @@ export interface ConfigResult {
   /** Names of required env vars that were missing/blank. Empty when config is valid. */
   readonly missing: string[];
 }
+
+/** Authentik's "drop the unfinished flow, then go to `next`" view, which ships with the server. */
+const DEFAULT_SIGN_OUT_VIA_PATH = "/flows/-/cancel/";
 
 type RawEnv = Partial<Record<string, string>>;
 
@@ -45,6 +53,7 @@ export function readConfig(
   const oidcClientId = trimmed(env.VITE_OIDC_CLIENT_ID);
   const apiBaseUrl = trimmed(env.VITE_API_BASE_URL);
   const accountUrl = trimmed(env.VITE_ACCOUNT_URL);
+  const signOutViaPath = trimmed(env.VITE_OIDC_SIGN_OUT_VIA_PATH ?? DEFAULT_SIGN_OUT_VIA_PATH);
   const oidcRedirectUri = trimmed(env.VITE_OIDC_REDIRECT_URI) || origin;
   // Opt-in flag; anything other than the literal "true" keeps the deferred seam hidden (D-4).
   const quotasSeamEnabled = trimmed(env.VITE_FEATURE_QUOTAS_SEAM).toLowerCase() === "true";
@@ -66,6 +75,7 @@ export function readConfig(
       apiBaseUrl: apiBaseUrl.replace(/\/+$/, ""),
       // accountUrl is optional; empty string hides the "manage account" link.
       accountUrl,
+      signOutViaPath,
       quotasSeamEnabled,
     },
     missing: [],

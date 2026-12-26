@@ -33,6 +33,10 @@ const kIdpHintGoogle = 'google';
 /// [AuthController.register].
 const kRegistrationReturnParam = 'next';
 
+/// Parameter carrying the end-session request on [AppConfig.oidcSignOutViaPath]
+/// (#958). See [AuthController.logout].
+const kSignOutNextParam = 'next';
+
 /// The provider's self-service **account-creation** entry point (#647) —
 /// [AppConfig.oidcRegistrationUrl], read through a provider so tests (and a
 /// future runtime-configured deployment) can substitute it. Empty means this
@@ -693,7 +697,21 @@ class AuthController extends AsyncNotifier<AuthSession?> {
             'post_logout_redirect_uri': platform.redirectUri,
           },
         );
-        platform.assignLocation(logoutUrl.toString());
+        // By way of the provider's cancel step (#958), which only follows a
+        // return reference that names no host, hence the path.
+        const via = AppConfig.oidcSignOutViaPath;
+        platform.assignLocation(
+          (via.isEmpty
+                  ? logoutUrl
+                  : logoutUrl.replace(
+                      path: via,
+                      queryParameters: {
+                        kSignOutNextParam:
+                            '${logoutUrl.path}?${logoutUrl.query}',
+                      },
+                    ))
+              .toString(),
+        );
       } else {
         // The one path that logs the user out locally while leaving the
         // SERVER-SIDE SSO session alive — the exact guarantee auth.md §7 makes

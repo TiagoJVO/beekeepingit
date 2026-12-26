@@ -61,6 +61,9 @@ Login is **Authorization Code + PKCE** against the platform OIDC provider, drive
   holds an `id_token` (`src/auth/signOut.ts`). A second tab signing out after the first has none
   to send, and the provider answers that with a `400` (auth.md §8.18), so that tab clears its own
   copy and shows the login screen ([#831](https://github.com/TiagoJVO/beekeepingit/issues/831)).
+  The redirect passes through `VITE_OIDC_SIGN_OUT_VIA_PATH` first, so that having opened "Manage
+  account" cannot keep the session alive (auth.md §8.18,
+  [#958](https://github.com/TiagoJVO/beekeepingit/issues/958)).
 - **Who is signed in** — the shell shows the `name` claim, then the email, then a localized
   "unnamed account". It never shows `preferred_username`, which for a Google account is a generated
   key ([#838](https://github.com/TiagoJVO/beekeepingit/issues/838)).

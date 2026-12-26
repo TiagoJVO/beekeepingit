@@ -260,7 +260,9 @@ optional.
   provider confirms (auth.md §8.18, #830). Replaces the Keycloak refresh-token POST. Both parameters are
   load-bearing on the provider side: the hint is **required** once a logout allow-list exists, and
   the redirect URI must be an **exact** member of it (§8, #237) — send the app's own origin, never a
-  computed or user-supplied destination.
+  computed or user-supplied destination. The browser goes there by way of **`OIDC_SIGN_OUT_VIA_PATH`**
+  (default `/flows/-/cancel/`, a config value), with the end-session path and query in `next`, because
+  authentik ignores a sign-out while a flow is unfinished (auth.md §8.18, #958).
 - **Account (password change)** — `OIDC_ACCOUNT_URL` = `https://auth.beekeepingit.local:8443/if/user/#/settings` (a config value, not a derived path).
 - **Create account (`OIDC_REGISTRATION_URL`, #647)** — the login screen's second entry point sends the
   browser to the provider's **self-service account-creation** page, a **config value exactly like

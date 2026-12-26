@@ -11,6 +11,7 @@ const config: AppConfig = {
   oidcRedirectUri: "http://localhost:5174",
   apiBaseUrl: "https://app.example",
   accountUrl: "",
+  signOutViaPath: "",
   quotasSeamEnabled: false,
 };
 
@@ -77,5 +78,53 @@ describe("signOut (#831, NFR-SEC-1)", () => {
 
     expect(auth.signoutRedirect).not.toHaveBeenCalled();
     expect(auth.removeUser).toHaveBeenCalledOnce();
+  });
+});
+
+describe("signOut through the provider's cancel step (#958, NFR-SEC-1)", () => {
+  const viaConfig: AppConfig = { ...config, signOutViaPath: "/flows/-/cancel/" };
+  const navigate = vi.fn<(url: string) => void>();
+  const endSession = "https://auth.example/application/o/beekeepingit/end-session/";
+
+  function stubDiscovery(response: () => Promise<Response>) {
+    vi.stubGlobal("fetch", vi.fn(response));
+  }
+
+  beforeEach(async () => {
+    await userManager().storeUser(signedInUser("id-token"));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("carries the whole end-session request, as a path on the provider's own host", async () => {
+    stubDiscovery(() => Promise.resolve(Response.json({ end_session_endpoint: endSession })));
+
+    await signOut(auth, viaConfig, navigate);
+
+    expect(auth.removeUser).toHaveBeenCalledOnce();
+    expect(auth.signoutRedirect).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledOnce();
+    const url = new URL(navigate.mock.calls[0]![0]);
+    expect(url.origin + url.pathname).toBe("https://auth.example/flows/-/cancel/");
+    expect([...url.searchParams.keys()]).toEqual(["next"]);
+    const next = url.searchParams.get("next")!;
+    // The provider only follows a `next` that names no host.
+    expect(next).toMatch(/^\/application\//);
+    const request = new URL(next, url.origin);
+    expect(request.origin + request.pathname).toBe(endSession);
+    expect(request.searchParams.get("id_token_hint")).toBe("id-token");
+    expect(request.searchParams.get("post_logout_redirect_uri")).toBe(config.oidcRedirectUri);
+  });
+
+  it("is signed out here, and lets the library report it, when the provider is unreachable", async () => {
+    stubDiscovery(() => Promise.reject(new TypeError("Failed to fetch")));
+
+    await signOut(auth, viaConfig, navigate);
+
+    expect(auth.removeUser).toHaveBeenCalledOnce();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(auth.signoutRedirect).toHaveBeenCalledExactlyOnceWith({ id_token_hint: "id-token" });
   });
 });

@@ -2081,6 +2081,17 @@ validation this section introduces: a **second admin tab** signing out after the
 that case and only clears its own state
 ([#831](https://github.com/TiagoJVO/beekeepingit/issues/831), `admin/src/auth/signOut.ts`).
 
+**By way of the cancel step ([#958](https://github.com/TiagoJVO/beekeepingit/issues/958)).** At the
+pinned 2026.5.4, `EndSessionView.dispatch` answers with a bare "Logout successful" page, and ends
+nothing, whenever the browser's session holds an unfinished flow. The self-service account page
+starts one just by loading, so opening "Manage account" and then signing out left the SSO session
+alive: the next "Sign in" needed no password. Both apps therefore send the browser to authentik's
+own `/flows/-/cancel/`, with the end-session request in `next`. That view drops the unfinished flow
+and follows `next`, which it accepts only as a path on its own host. The path is a config value
+(`OIDC_SIGN_OUT_VIA_PATH`, `VITE_OIDC_SIGN_OUT_VIA_PATH`), like the account page's URL, so the apps
+stay provider-agnostic (D-7); empty goes straight to the discovered endpoint.
+`client/e2e/tests/sign-out-after-account.spec.ts` covers both apps against the live provider.
+
 **Verified by.** [`scripts/check-logout-invalidation-posture.sh`](../../scripts/check-logout-invalidation-posture.sh)
 (offline, `task repo:lint` → `task ci`) asserts the stage, its `!KeyOf` binding onto the pinned
 upstream flow, that every provider carries a logout allow-list containing the origins it must accept
