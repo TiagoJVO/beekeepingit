@@ -382,7 +382,6 @@ func createInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 		// History (FR-HIS-1, #165): the invitation's create row commits in
 		// the same local transaction as the domain insert (history.md section 4).
 		var invitation invitationRow
-		now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 		// wait is the budget 429's Retry-After.
 		var wait time.Duration
 		txErr := withTx(r.Context(), pool, func(tx pgx.Tx) error {
@@ -413,6 +412,7 @@ func createInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 			if err := recheckAdmin(r.Context(), txq, member); err != nil {
 				return err
 			}
+			now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 			sendAt, err := sender.txNow(r.Context(), txq)
 			if err != nil {
 				return err
@@ -722,7 +722,6 @@ func revokeInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 		// History (FR-HIS-1, #165): the revoke's update row commits in the
 		// same local transaction as the domain update (history.md section 4).
 		var revoked invitationRow
-		now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 		txErr := withTx(r.Context(), pool, func(tx pgx.Tx) error {
 			txq := q.WithTx(tx)
 			if _, err := txq.LockOrganizationForUpdate(r.Context(), member.OrgID); err != nil {
@@ -731,6 +730,7 @@ func revokeInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 			if err := recheckAdmin(r.Context(), txq, member); err != nil {
 				return err
 			}
+			now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 			row, err := txq.RevokeInvitation(r.Context(), sqlcgen.RevokeInvitationParams{
 				ID:             pgtype.UUID{Bytes: invitationID, Valid: true},
 				OrganizationID: member.OrgID,
@@ -802,7 +802,6 @@ func acceptPendingInvitationByEmail(ctx context.Context, pool *pgxpool.Pool, q *
 	}
 
 	var membership sqlcgen.OrganizationsMembership
-	now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 	txErr := withTx(ctx, pool, func(tx pgx.Tx) error {
 		txq := q.WithTx(tx)
 
@@ -820,6 +819,7 @@ func acceptPendingInvitationByEmail(ctx context.Context, pool *pgxpool.Pool, q *
 		if _, err := txq.LockOrganizationForUpdate(ctx, invitation.OrganizationID); err != nil {
 			return fmt.Errorf("lock organization for invitation accept: %w", err)
 		}
+		now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 
 		existing, err := txq.GetMembership(ctx, sqlcgen.GetMembershipParams{
 			OrganizationID: invitation.OrganizationID,

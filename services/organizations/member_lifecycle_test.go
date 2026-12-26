@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -454,6 +455,10 @@ func TestMemberLifecycle_RoleChangeConformsToOpenAPIContract(t *testing.T) {
 // last-admin guard). The deterministic 409 path is covered by
 // TestMemberLifecycle_LastAdminGuard; what this test pins is the invariant that
 // the race can never drop the admin count to zero.
+//
+// The loser is also refused when the lock makes it read its own membership
+// again, so this does not show that the admin count is taken under the lock;
+// TestMemberLifecycle_ConcurrentSelfRemoval_KeepsOneAdmin does.
 func TestMemberLifecycle_ConcurrentLastAdminRemoval_Serializes(t *testing.T) {
 	adminSub := "a000000e-eeee-4eee-8eee-eeeeeeeeeeee"
 	adminUserID := "a0000000-0000-7000-8000-000000000a0e"
@@ -531,6 +536,38 @@ func TestMemberLifecycle_ConcurrentLastAdminRemoval_Serializes(t *testing.T) {
 	}
 	if activeAdmins != 1 {
 		t.Fatalf("active admins after concurrent removals = %d, want exactly 1", activeAdmins)
+	}
+}
+
+// Two admins each removing themselves both pass every check on the caller, so
+// only the admin count taken under the organization lock keeps one of them.
+// Holding the lock until both are waiting makes the two overlap every time.
+func TestMemberLifecycle_ConcurrentSelfRemoval_KeepsOneAdmin(t *testing.T) {
+	cf := newCallerFixture(t)
+	creatorID := "a0000000-0000-7000-8000-000000145901"
+	ctx := context.Background()
+
+	tx := cf.lockOrganization(t)
+	remove := func(bearer, userID string) <-chan int {
+		return cf.serve(http.MethodDelete, "/v1/organizations/"+cf.orgID+"/members/"+userID, bearer)
+	}
+	first := remove(cf.adminBearer, creatorID)
+	second := remove(cf.callerBearer, cf.callerUserID)
+	cf.waitForBlockedRequests(t, 2)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+
+	codes := []int{<-first, <-second}
+	slices.Sort(codes)
+	if !slices.Equal(codes, []int{http.StatusNoContent, http.StatusConflict}) {
+		t.Errorf("self-removals = %v, want one 204 and one 409", codes)
+	}
+	var admins int
+	if err := cf.f.pool.QueryRow(ctx,
+		`SELECT count(*) FROM organizations.memberships WHERE organization_id = $1 AND role = 'admin' AND status = 'active'`,
+		cf.orgID).Scan(&admins); err != nil || admins != 1 {
+		t.Errorf("active admins = %d (err %v), want 1", admins, err)
 	}
 }
 
@@ -661,6 +698,11 @@ func (rf *reinviteFixture) lockOrganization(t *testing.T) pgx.Tx {
 
 func (rf *reinviteFixture) waitForBlockedRequest(t *testing.T) {
 	t.Helper()
+	rf.waitForBlockedRequests(t, 1)
+}
+
+func (rf *reinviteFixture) waitForBlockedRequests(t *testing.T, n int) {
+	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		var waiting int
@@ -669,12 +711,12 @@ func (rf *reinviteFixture) waitForBlockedRequest(t *testing.T) {
 		).Scan(&waiting); err != nil {
 			t.Fatalf("read pg_stat_activity: %v", err)
 		}
-		if waiting > 0 {
+		if waiting >= n {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatal("the request never blocked on the organization lock")
+	t.Fatalf("fewer than %d requests blocked on the organization lock", n)
 }
 
 // TestReinviteRemovedMember_ReactivatesMembership is #459: an invitation made

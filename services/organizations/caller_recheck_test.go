@@ -16,6 +16,7 @@ type callerFixture struct {
 
 	callerBearer, callerUserID, callerEmail string
 	plainUserID, pendingID                  string
+	newcomerBearer, newcomerEmail           string
 }
 
 func newCallerFixture(t *testing.T) *callerFixture {
@@ -29,19 +30,24 @@ func newCallerFixture(t *testing.T) *callerFixture {
 		plainUserID:  "a0000000-0000-7000-8000-000000145903",
 	}
 	plainEmail := "plain@example.com"
+	newcomerSub := "a0001459-0004-4459-8459-000000000004"
+	cf.newcomerEmail = "newcomer@example.com"
 	f := newOrgFixtureWithEmailClaims(t,
 		map[string]stubUser{
-			adminSub:  {UserID: "a0000000-0000-7000-8000-000000145901"},
-			callerSub: {UserID: cf.callerUserID, Email: cf.callerEmail},
-			plainSub:  {UserID: cf.plainUserID, Email: plainEmail},
+			adminSub:    {UserID: "a0000000-0000-7000-8000-000000145901"},
+			callerSub:   {UserID: cf.callerUserID, Email: cf.callerEmail},
+			plainSub:    {UserID: cf.plainUserID, Email: plainEmail},
+			newcomerSub: {UserID: "a0000000-0000-7000-8000-000000145904", Email: cf.newcomerEmail},
 		},
 		map[string]tokenClaim{
-			callerSub: {Email: cf.callerEmail, EmailVerified: true},
-			plainSub:  {Email: plainEmail, EmailVerified: true},
+			callerSub:   {Email: cf.callerEmail, EmailVerified: true},
+			plainSub:    {Email: plainEmail, EmailVerified: true},
+			newcomerSub: {Email: cf.newcomerEmail, EmailVerified: true},
 		},
 	)
 	adminBearer := f.token(t, adminSub)
 	cf.callerBearer = f.token(t, callerSub)
+	cf.newcomerBearer = f.token(t, newcomerSub)
 	cf.reinviteFixture = &reinviteFixture{f: f, orgID: "b0000000-0000-7000-8000-000000145901", adminBearer: adminBearer}
 	if rec := f.do(t, http.MethodPost, "/v1/organizations", adminBearer, map[string]string{"id": cf.orgID, "name": "Recheck Co."}); rec.Code != http.StatusCreated {
 		t.Fatalf("create org status = %d, body = %s", rec.Code, rec.Body.String())
@@ -53,6 +59,14 @@ func newCallerFixture(t *testing.T) *callerFixture {
 	cf.pendingID = cf.invite(t, "user").ID
 	backdateDelivery(t, f, cf.pendingID, 5*time.Minute)
 	return cf
+}
+
+// inviteNewcomer invites someone with no membership yet and returns their token.
+func (cf *callerFixture) inviteNewcomer(t *testing.T) string {
+	t.Helper()
+	cf.memberEmail = cf.newcomerEmail
+	cf.invite(t, "user")
+	return cf.newcomerBearer
 }
 
 // A request is authorized before its body is read and before it waits for the

@@ -81,7 +81,6 @@ func removeMemberHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRe
 			return
 		}
 
-		now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 		txErr := withTx(r.Context(), pool, func(tx pgx.Tx) error {
 			txq := q.WithTx(tx)
 
@@ -93,6 +92,7 @@ func removeMemberHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRe
 			if err := recheckAdmin(r.Context(), txq, actor); err != nil {
 				return err
 			}
+			now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 			before, err := txq.GetActiveMembership(r.Context(), sqlcgen.GetActiveMembershipParams{
 				OrganizationID: actor.OrgID,
 				UserID:         pgtype.UUID{Bytes: targetUserID, Valid: true},
@@ -160,7 +160,6 @@ func changeMemberRoleHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 		}
 
 		var updated sqlcgen.OrganizationsMembership
-		now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 		txErr := withTx(r.Context(), pool, func(tx pgx.Tx) error {
 			txq := q.WithTx(tx)
 
@@ -172,6 +171,7 @@ func changeMemberRoleHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 			if err := recheckAdmin(r.Context(), txq, actor); err != nil {
 				return err
 			}
+			now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 			before, err := txq.GetActiveMembership(r.Context(), sqlcgen.GetActiveMembershipParams{
 				OrganizationID: actor.OrgID,
 				UserID:         pgtype.UUID{Bytes: targetUserID, Valid: true},

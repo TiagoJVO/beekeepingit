@@ -1050,7 +1050,6 @@ func updateOrganization(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRes
 			return
 		}
 
-		now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 		var updated sqlcgen.OrganizationsOrganization
 		txErr := withTx(r.Context(), pool, func(tx pgx.Tx) error {
 			txq := q.WithTx(tx)
@@ -1076,6 +1075,7 @@ func updateOrganization(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRes
 			if err := recheckAdmin(r.Context(), txq, member); err != nil {
 				return err
 			}
+			now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 
 			if !ifMatchOK(r, etagFor(current.UpdatedAt)) {
 				return errStaleIfMatch
