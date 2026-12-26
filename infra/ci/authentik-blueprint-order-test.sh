@@ -49,6 +49,7 @@ failed=0
 for scenario in brand-first oobe-ours oobe-brand main; do
   db="${scenario//-/_}"
   docker exec "$name-db" createdb -U authentik -T authentik "$db"
+  # shellcheck disable=SC2016 # expanded inside the container
   ak "$db" "$scenario" 'ak shell -c "$(cat)"' <"$here/authentik-blueprint-order-test.py" || failed=1
 done
-exit "$failed"
+[ "$failed" = 0 ]
