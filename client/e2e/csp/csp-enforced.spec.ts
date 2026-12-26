@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test, type CspGuard } from "../tests/fixtures";
-import { enableSemantics, gotoAppRoot } from "../tests/helpers";
+import { apiariesTab, enableSemantics, gotoAppRoot } from "../tests/helpers";
 import {
   ADMIN_ORIGIN,
   APP_ORIGIN,
@@ -180,10 +180,7 @@ test.describe("field app", () => {
       .poll(() => gateway.hits, { timeout: 60_000 })
       .toContain(`POST ${APP_ORIGIN}/sync-stream/sync/stream`);
 
-    await page
-      .getByRole("button", { name: /^Apiaries/ })
-      .first()
-      .click();
+    await apiariesTab(page).click();
     await page.getByRole("button", { name: "Actions" }).click();
     await page.getByRole("button", { name: "Add apiary" }).click();
     await enableSemantics(page);

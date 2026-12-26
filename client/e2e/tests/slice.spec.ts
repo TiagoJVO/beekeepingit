@@ -3,6 +3,7 @@ import { test, expect } from "./fixtures";
 import {
   APP_ORIGIN_RE,
   AUTH_ORIGIN_RE,
+  apiariesTab,
   enableSemantics,
   readIdTokenClaims,
   scrollFlutterViewTo,
@@ -80,10 +81,8 @@ async function login(page: Page) {
 // on the apiaries list switch to the Apiaries tab first. The shell shows a
 // NavigationBar below BrandDimens.breakpointExpanded (840) and a NavigationRail
 // at or above it (#650), which is what this suite's 1280x720 viewport gets.
-// `material_ui` exposes the destinations of both as role="tab" with the label
-// as the accessible name (#909).
 async function goToApiariesTab(page: Page) {
-  await page.getByRole("tab", { name: "Apiaries", exact: true }).click();
+  await apiariesTab(page).click();
   await page.waitForURL(/\/apiaries/, { timeout: 30_000 });
   await expect(page.getByRole("heading", { name: "Apiaries" })).toBeVisible({
     timeout: 30_000,
