@@ -12,14 +12,20 @@ namespace="${1:?usage: scw-blueprint-retry.sh <namespace>}"
 limit="${BK_BLUEPRINT_WAIT_SECONDS:-900}"
 poll="${BK_BLUEPRINT_POLL_SECONDS:-15}"
 
-# Prints BKI_BLUEPRINT=<status>, plus " deadlock" when the last apply hit one.
+# Prints BKI_BLUEPRINT=<status>, plus " deadlock" when the last apply hit one; "busy" while an
+# apply of our file is still queued or running.
 status_code='
 from authentik.blueprints.models import BlueprintInstance
 from authentik.tasks.models import Task, TaskLog
 i = BlueprintInstance.objects.filter(path__endswith="/beekeepingit.yaml").first()
-t = i and Task.objects.filter(actor_name__endswith=".apply_blueprint", rel_obj_id=str(i.pk)).order_by("-mtime").first()
-dead = t and TaskLog.objects.filter(task=t, event__icontains="deadlock detected").exists()
-print("BKI_BLUEPRINT=" + (str(i.status) if i else "missing") + (" deadlock" if dead else ""))
+tasks = Task.objects.filter(actor_name__endswith=".apply_blueprint", rel_obj_id=str(i.pk) if i else "")
+last = tasks.order_by("-mtime").first()
+status = str(i.status) if i else "missing"
+if tasks.exclude(state__in=["done", "rejected"]).exists():
+    status = "busy"
+elif last and TaskLog.objects.filter(task=last, event__icontains="deadlock detected").exists():
+    status += " deadlock"
+print("BKI_BLUEPRINT=" + status)
 '
 # The status is reset first, so the next question is about this run.
 # One line, so that the warning can print it as a command.

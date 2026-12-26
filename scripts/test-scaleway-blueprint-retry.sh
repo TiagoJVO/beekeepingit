@@ -22,6 +22,8 @@ case "$*" in
     [ "$(wc -l <"$FAKE/answers")" -le 1 ] || sed -i 1d "$FAKE/answers"
     [ "$answer" != down ] || { echo "error: deployment not found" >&2; exit 1; }
     echo '{"event": "Loaded config"}'
+    # "busy" is what the script's own question answers while a task of ours is still queued.
+    case "$answer$*" in busy*state__in*) ;; busy*) answer=successful ;; esac
     echo "BKI_BLUEPRINT=$answer" ;;
   *) echo "unexpected: kubectl $*" >&2; exit 1 ;;
 esac
@@ -58,6 +60,8 @@ run healthy 0 no successful
 run deadlock-then-healed 1 no 'error deadlock' unknown successful
 run still-failing 1 yes 'error deadlock' unknown 'error deadlock'
 run another-error 0 yes error
+# A first start queues our file twice, so a success can still be followed by a failure.
+run waits-for-the-other-apply 1 no busy 'error deadlock' unknown successful
 WAIT=2 run not-up-yet 0 yes down
 run comes-up-later 0 no down missing unknown successful
 
