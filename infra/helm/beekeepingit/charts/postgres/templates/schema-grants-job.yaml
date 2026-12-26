@@ -104,6 +104,7 @@ spec:
         # Postgres at all — a failure this repo has hit repeatedly.
         app.kubernetes.io/name: postgres
     spec:
+      automountServiceAccountToken: false
       # `Never`, not `OnFailure` (#551): with OnFailure the Job controller
       # DELETES the pod once backoffLimit is exhausted, taking the psql output
       # that explains the failure with it. `Never` gives each attempt its own

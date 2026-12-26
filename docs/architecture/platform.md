@@ -223,7 +223,9 @@ GitHub Actions runs a **path-filtered monorepo** pipeline (#88, D-9; see
   EPIC-15 (a disabled placeholder job records this).
 - [`helm-ci.yml`](../../.github/workflows/helm-ci.yml) — on any change under `infra/helm/**`:
   `helm dependency build`, `helm lint`, and `helm template` (base + each environment overlay) as a
-  manifest-rendering dry-run. No live cluster is involved.
+  manifest-rendering dry-run. No live cluster is involved. It also fails if one of our pods would
+  mount a ServiceAccount token (`scripts/check-pod-token-mount.sh`, `#865`): none of them calls the
+  Kubernetes API.
 - [`helm-e2e.yml`](../../.github/workflows/helm-e2e.yml) — the live-cluster counterpart (`#154`):
   stands up an ephemeral k3d cluster via `infra/cluster/up.sh`, installs the umbrella release, waits
   for Postgres/Authentik/the domain-service Deployments, runs `helm test` (the `postgres` PostGIS
