@@ -39,6 +39,12 @@
       "matchPackageNames": ["ghcr.io/cloudnative-pg/postgis"],
       "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)-(?<patch>\\d+)\\.(?<build>\\d+)\\.(?<revision>\\d+)-(?<compatibility>.+)$"
     },
+    // A new major of Postgres needs a plan and a backup (#92).
+    {
+      "matchPackageNames": ["ghcr.io/cloudnative-pg/postgis"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
     // Held until #890: a new operator restarts the database, and staging has no backup.
     { "matchDepNames": ["ghcr.io/cloudnative-pg/charts/cloudnative-pg"], "enabled": false },
     // Our own images move with a release.
