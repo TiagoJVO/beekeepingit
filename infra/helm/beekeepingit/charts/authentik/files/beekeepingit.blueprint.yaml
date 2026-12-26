@@ -2491,8 +2491,9 @@ entries:
   # Authentik's own prompt in this flow accepts 8 characters. Its blueprint owns that prompt and
   # that rule, and writes them back whenever it is applied (first install, upgrades), so changing
   # them here would not last. Instead the prompt is always skipped and ours takes its place, with
-  # the fields and the rule of registration. Upstream sets neither of these bindings' policies, so
-  # the order in which the two files are applied does not matter.
+  # the fields and the rule of registration. Nothing in upstream's file touches these entries, so
+  # applying it again cannot undo them. If it was never applied, `!Find` below finds nothing: this
+  # whole file fails and is retried.
   #
   # The current password is not asked for: docs/architecture/auth.md §8.11 says why.
   - model: authentik_policies_expression.expressionpolicy
@@ -2502,7 +2503,9 @@ entries:
       name: beekeepingit-never-run
       expression: |
         return False
-  # Authentik's own binding, claimed without `order` for the same reason as the two above.
+  # Authentik's own binding, claimed without `order` like the two above. If a version bump gives it
+  # another order, an upgraded database holds two of them and only one is skipped: that is on the
+  # watch-list in docs/architecture/oidc-integration.md §8.
   - model: authentik_flows.flowstagebinding
     id: binding-password-change-stock-prompt
     identifiers:

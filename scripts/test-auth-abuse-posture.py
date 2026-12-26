@@ -124,7 +124,10 @@ def problems(text):
         found.append("our password-change prompt is not bound to the password-change flow")
     if f"- !KeyOf {PASSWORD_RULE}" not in by_id.get("stage-password-change-prompt", ""):
         found.append(f"the password-change prompt does not apply {PASSWORD_RULE}")
-    if int(field(by_id.get(PASSWORD_RULE, ""), "length_min") or 0) < 12:
+    rule = by_id.get(PASSWORD_RULE, "")
+    if field(rule, "check_static_rules") != "true" or field(rule, "password_field") != "password":
+        found.append(f"{PASSWORD_RULE} must check the length of the `password` field")
+    if int(field(rule, "length_min") or 0) < 12:
         found.append(f"{PASSWORD_RULE} must require at least 12 characters")
     # And none of these policies may ever decide that a stage runs.
     for (policy, target), entry in bound.items():
@@ -407,6 +410,7 @@ class Posture(unittest.TestCase):
         for old, new in (
             ("        return False\n  # Authentik's own", "        return True\n  # Authentik's own"),
             ("      length_min: 12\n", "      length_min: 8\n"),
+            ("      check_static_rules: true\n", "      check_static_rules: false\n"),
             ("      stage: !KeyOf stage-password-change-prompt\n", "      stage: !KeyOf other\n"),
             (
                 "        - !KeyOf prompt-enrollment-password-repeat\n      validation_policies:\n"

@@ -1076,7 +1076,8 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
   those user pages after sign-out. With an enterprise licence, which we do not have, these users would
   count as internal seats.
 - **Changing a password (#941).** Behind "Manage account" the new password needs 12 characters, the
-  registration rule. Authentik's own prompt accepts 8, so the blueprint always skips it and puts one
+  registration rule. Authentik's own prompt accepts 8 if they are hard to guess; ours, like
+  registration, checks only the length. The blueprint therefore always skips authentik's and puts one
   with registration's fields and rule in its place (`beekeepingit-password-change-prompt`). An
   operator who sets somebody's password in Authentik's admin interface is not held to the rule. The
   **current password is not asked for**: people who only use Google have none, and somebody who forgot
@@ -2390,7 +2391,7 @@ because a gateway that cannot see real addresses must not have it.
 
 **Tests.** `scripts/test-auth-abuse-posture.py` (in `task lint`) guards the wiring and runs the policy
 code against in-memory data. In `helm-e2e.yml`, `infra/ci/authentik-abuse-probe.py` drives the live
-server from several client addresses, and a last step checks the gateway's `429` after the browser
+server from several client addresses (and checks the password rule of §8.11), and a last step checks the gateway's `429` after the browser
 specs have passed under the same limits.
 
 ## 9. Acceptance-criteria traceability (#109)

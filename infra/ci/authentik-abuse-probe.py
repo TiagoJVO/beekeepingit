@@ -178,6 +178,13 @@ def change_password():
     if http is None:
         return
 
+    # Authentik may apply its own file after ours (an upgrade does). Our rule must survive that.
+    again = subprocess.run(
+        ["ak", "apply_blueprint", "default/flow-password-change.yaml"],
+        capture_output=True, text=True, check=False,
+    )
+    check("authentik's own blueprint is applied again", again.returncode == 0, again.stderr[-500:])
+
     def change(password):
         return Browser(ip, CHANGE_PASSWORD, http).post(password=password, password_repeat=password)
 

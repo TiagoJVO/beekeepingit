@@ -673,9 +673,10 @@ jobs:
           kubectl -n beekeepingit-dev exec -i "$WORKER" -- \
             ak shell -c "$(cat infra/ci/authentik-federation-probe.py)"
 
-      # Login lockout + verification-mail throttle (#416, NFR-SEC-1), against the live
+      # Login lockout + verification-mail throttle (#416, NFR-SEC-1) and the rule for changing a
+      # password (#941), against the live
       # server. Runs in the SERVER pod over its own loopback port; see the script header.
-      - name: Verify auth abuse controls (lockout + mail throttle)
+      - name: Verify auth abuse controls (lockout, mail throttle, password rule)
         if: steps.changes.outputs.e2e == 'true'
         run: |
           SERVER=$(kubectl -n beekeepingit-dev get pod \
