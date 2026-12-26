@@ -417,7 +417,7 @@ func createInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 			if err != nil {
 				return err
 			}
-			if wait, err = checkDeliveryBudget(r.Context(), txq, member.OrgID, sendAt); err != nil {
+			if wait, err = checkDeliveryBudget(r.Context(), txq, member.OrgID, sendAt, sender.dailyCeiling); err != nil {
 				return err
 			}
 
@@ -462,6 +462,10 @@ func createInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 				writeInvitationBudgetExceeded(w, r, wait)
 				return
 			}
+			if errors.Is(txErr, errInvitationDailyCeiling) {
+				writeInvitationDailyCeilingReached(w, r, wait)
+				return
+			}
 			if isUniqueViolation(txErr) {
 				problem.Write(w, r, problem.Conflict("this email already has a pending invitation to this organization"))
 				return
@@ -501,6 +505,9 @@ var (
 	// outbound-mail allowance (#641 security review; shared with the resend
 	// path by #854).
 	errInvitationBudget = errors.New("organization invitation budget exhausted")
+	// errInvitationDailyCeiling -- the environment has sent all the invitation
+	// email it may send in a day (#417).
+	errInvitationDailyCeiling = errors.New("daily invitation ceiling reached")
 	// errInvitationGone -- no such invitation in this organization.
 	errInvitationGone = errors.New("invitation not found")
 	// errInvitationResolved -- it exists but is no longer pending. A revoked
@@ -531,6 +538,16 @@ var (
 func writeInvitationBudgetExceeded(w http.ResponseWriter, r *http.Request, retryAfter time.Duration) {
 	problem.Write(w, r, problem.TooManyRequests(
 		fmt.Sprintf("an organization may send at most %d invitation emails per hour", maxInvitationsPerWindow),
+		int(retryAfter.Seconds())))
+}
+
+// writeInvitationDailyCeilingReached answers the environment ceiling's 429 (#417).
+func writeInvitationDailyCeilingReached(w http.ResponseWriter, r *http.Request, retryAfter time.Duration) {
+	// The default logger, not the request's: that one carries the path, which names the
+	// organization.
+	slog.WarnContext(r.Context(), "daily invitation ceiling reached")
+	problem.Write(w, r, problem.TooManyRequests(
+		"no more invitation emails can be sent today; try again later",
 		int(retryAfter.Seconds())))
 }
 
@@ -623,7 +640,7 @@ func resendInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 				return errInvitationCooling
 			}
 
-			if wait, err = checkDeliveryBudget(r.Context(), txq, member.OrgID, now); err != nil {
+			if wait, err = checkDeliveryBudget(r.Context(), txq, member.OrgID, now, sender.dailyCeiling); err != nil {
 				return err
 			}
 
@@ -656,6 +673,8 @@ func resendInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 					int(wait.Seconds())+1))
 			case errors.Is(txErr, errInvitationBudget):
 				writeInvitationBudgetExceeded(w, r, wait)
+			case errors.Is(txErr, errInvitationDailyCeiling):
+				writeInvitationDailyCeilingReached(w, r, wait)
 			default:
 				logging.FromContext(r.Context()).ErrorContext(r.Context(), "claim invitation resend failed", slog.Any("error", txErr))
 				problem.Write(w, r, problem.Internal())

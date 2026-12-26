@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -211,7 +214,7 @@ func TestCreateInvitation_FailedSendIsVisibleAndRetryable(t *testing.T) {
 	adminUserID := "a0000000-0000-7000-8000-0000000000a1"
 
 	mailer := &fakeMailer{}
-	mailer.failWith(&mail.StepError{Step: "rcpt to", Code: 550})
+	mailer.failWith(&mail.StepError{Step: "RCPT TO", Code: 550})
 
 	// A clock the test controls, so the resend cooldown can be stepped over
 	// without sleeping.
@@ -506,5 +509,144 @@ func TestFailedDelivery_DoesNotBlockAcceptOnLogin(t *testing.T) {
 
 	if rec := f.do(t, http.MethodGet, "/v1/organizations/me", inviteeBearer, nil); rec.Code != http.StatusOK {
 		t.Fatalf("accept-on-login after a failed send status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// #417 (NFR-SEC-1): one ceiling for the whole environment. The per-organization budget does not
+// stop someone who creates organizations from using up the relay's monthly quota.
+func TestInvitationDailyCeiling_CountsEveryOrganization(t *testing.T) {
+	const subA, subB = "a1111111-1111-4111-8111-111111111111", "b2222222-2222-4222-8222-222222222222"
+	mailer := &fakeMailer{}
+	now := time.Now().UTC()
+	f := newOrgFixtureWithMailer(t,
+		map[string]stubUser{
+			subA: {UserID: "a0000000-0000-7000-8000-0000000000a1"},
+			subB: {UserID: "a0000000-0000-7000-8000-0000000000b2"},
+		},
+		nil,
+		api.WithMailer(mailer, testAppBaseURL),
+		api.WithDailyCeiling(2),
+		api.WithClock(func() time.Time { return now }),
+	)
+	bearerA, bearerB := f.token(t, subA), f.token(t, subB)
+	orgA, orgB := "b0000000-0000-7000-8000-000000000a17", "b0000000-0000-7000-8000-000000000b17"
+	for bearer, orgID := range map[string]string{bearerA: orgA, bearerB: orgB} {
+		if rec := f.do(t, http.MethodPost, "/v1/organizations", bearer, map[string]string{
+			"id": orgID, "name": "Dev Apiary Co.",
+		}); rec.Code != http.StatusCreated {
+			t.Fatalf("create org status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+	}
+	invite := func(bearer, orgID, email string) *httptest.ResponseRecorder {
+		return f.do(t, http.MethodPost, "/v1/organizations/"+orgID+"/invitations", bearer,
+			map[string]string{"email": email})
+	}
+
+	first := invite(bearerA, orgA, "one@example.com")
+	if first.Code != http.StatusCreated {
+		t.Fatalf("first invitation status = %d, body = %s", first.Code, first.Body.String())
+	}
+	var created api.InvitationResponse
+	if err := json.Unmarshal(first.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if rec := invite(bearerB, orgB, "two@example.com"); rec.Code != http.StatusCreated {
+		t.Fatalf("second invitation status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	// The second organization has sent one email, far under its own budget.
+	rec := invite(bearerB, orgB, "three@example.com")
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("over-ceiling status = %d, want 429, body = %s", rec.Code, rec.Body.String())
+	}
+	// Fixed: a computed wait would tell one organization when another one sent.
+	if got := rec.Header().Get("Retry-After"); got != "3600" {
+		t.Errorf("Retry-After = %q, want 3600", got)
+	}
+	if got := strings.Count(logged.String(), "daily invitation ceiling reached"); got != 1 {
+		t.Errorf("ceiling warnings = %d, want 1: %q", got, logged.String())
+	}
+	for _, private := range []string{orgA, orgB, "@example.com"} {
+		if strings.Contains(logged.String(), private) {
+			t.Errorf("log %q names %q", logged.String(), private)
+		}
+	}
+	if strings.Contains(rec.Body.String(), "per hour") {
+		t.Errorf("body names the hourly budget: %s", rec.Body.String())
+	}
+
+	// A resend spends the same ceiling.
+	now = now.Add(2 * time.Minute)
+	resend := "/v1/organizations/" + orgA + "/invitations/" + created.ID + "/resend"
+	if rec := f.do(t, http.MethodPost, resend, bearerA, nil); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("over-ceiling resend status = %d, want 429, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := len(mailer.messages()); got != 2 {
+		t.Errorf("relay received %d messages, want 2", got)
+	}
+
+	now = now.Add(24 * time.Hour)
+	if rec := invite(bearerB, orgB, "three@example.com"); rec.Code != http.StatusCreated {
+		t.Fatalf("next day status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// Two organizations must not both take the last slot: a send waits for the ceiling's lock.
+func TestInvitationDailyCeiling_WaitsForTheCeilingLock(t *testing.T) {
+	const sub = "a1111111-1111-4111-8111-111111111111"
+	f := newOrgFixtureWithMailer(t,
+		map[string]stubUser{sub: {UserID: "a0000000-0000-7000-8000-0000000000a1"}},
+		nil,
+		api.WithMailer(&fakeMailer{}, testAppBaseURL),
+		api.WithDailyCeiling(5),
+	)
+	bearer := f.token(t, sub)
+	orgID := "b0000000-0000-7000-8000-000000000c17"
+	if rec := f.do(t, http.MethodPost, "/v1/organizations", bearer, map[string]string{
+		"id": orgID, "name": "Dev Apiary Co.",
+	}); rec.Code != http.StatusCreated {
+		t.Fatalf("create org status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	holder, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = holder.Rollback(context.Background()) }()
+	if _, err := holder.Exec(ctx,
+		"SELECT pg_advisory_xact_lock(hashtext('organizations.invitation_daily_ceiling'))"); err != nil {
+		t.Fatalf("take the lock: %v", err)
+	}
+
+	done := make(chan int, 1)
+	go func() {
+		done <- f.do(t, http.MethodPost, "/v1/organizations/"+orgID+"/invitations", bearer,
+			map[string]string{"email": "one@example.com"}).Code
+	}()
+
+	for waiting := 0; waiting == 0; {
+		select {
+		case code := <-done:
+			t.Fatalf("the invitation did not wait for the lock: status %d", code)
+		case <-time.After(20 * time.Millisecond):
+		}
+		if err := f.pool.QueryRow(ctx,
+			"SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted").Scan(&waiting); err != nil {
+			t.Fatalf("look for a waiter: %v", err)
+		}
+	}
+
+	if err := holder.Commit(ctx); err != nil {
+		t.Fatalf("release the lock: %v", err)
+	}
+	if code := <-done; code != http.StatusCreated {
+		t.Fatalf("status after the release = %d, want 201", code)
 	}
 }

@@ -379,11 +379,11 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get invitationDeliveryErrorRejected =>
-      'O servidor de email rejeitou este endereço.';
+      'O servidor de email recusou este endereço ou a mensagem.';
 
   @override
   String get invitationDeliveryErrorRelayUnavailable =>
-      'Não foi possível contactar o servidor de email.';
+      'Não foi possível entregar o email ao servidor de email. Tente novamente mais tarde.';
 
   @override
   String get invitationDeliveryErrorRenderFailed =>

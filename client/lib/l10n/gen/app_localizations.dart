@@ -676,13 +676,13 @@ abstract class AppLocalizations {
   /// Explanation for the 'rejected' delivery_error code (#641)
   ///
   /// In en, this message translates to:
-  /// **'The mail server rejected this address.'**
+  /// **'The mail server refused this address or message.'**
   String get invitationDeliveryErrorRejected;
 
   /// Explanation for the 'relay_unavailable' delivery_error code (#641)
   ///
   /// In en, this message translates to:
-  /// **'The mail server could not be reached.'**
+  /// **'The email could not be handed to the mail server. Try again later.'**
   String get invitationDeliveryErrorRelayUnavailable;
 
   /// Explanation for the 'render_failed' delivery_error code (#641)

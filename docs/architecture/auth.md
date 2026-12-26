@@ -778,15 +778,16 @@ awaiting response_ (FR-ONB-3 says the admin "can invite members by email"; #641)
   address already has an account, so it is not an account-existence oracle. Both send
   endpoints are rate limited per organization, on one shared hourly budget (an admin session
   must not be an open relay), and the delivery reason stored and shown is a short code, never
-  relay text.
-- **Environments.** Dev/CI/staging point at the in-cluster Mailpit sink (ADR-0019 §4), so the
-  whole path is exercisable end to end and no test mail can reach a real inbox
-  (`client/e2e/tests/invitation-email.spec.ts` proves it against the deployed stack).
-  **Real email still does not leave staging or prod**: that needs a relay and a sending
-  domain, which is [#417](https://github.com/TiagoJVO/beekeepingit/issues/417) — now purely
-  **deploy-time enablement**, not a code dependency. Until it lands, such an environment
-  records `delivery_status: failed` / `not_configured` per invitation, which the admin can
-  see and retry. The service never refuses to start over it.
+  relay text. Where `INVITATION_DAILY_CEILING` is set, all organizations together also have a
+  daily ceiling (#417). The subject names the organization and no person, because the relay keeps
+  subjects.
+- **Environments.** Dev/CI point at the in-cluster Mailpit sink (ADR-0019 §4), so the whole
+  path is exercisable end to end and no test mail can reach a real inbox
+  (`client/e2e/tests/invitation-email.spec.ts` proves it against the deployed stack). Staging
+  sends through Scaleway Transactional Email (#417, `infra/README.md`). `delivery_status: sent`
+  means the relay accepted the email, not that it arrived. An environment without a usable relay
+  records `failed` with `not_configured` or `relay_unavailable`, which the admin can see and
+  retry. The service never refuses to start over it.
 
 ## 8.8 As built (#28)
 
@@ -927,11 +928,12 @@ makes the claim mean something and revives that gate.
   external gitops HelmRelease. Relay **credentials** are never values: when the out-of-band
   `beekeepingit-authentik-email-credentials` Secret exists in the namespace (created by ops for a
   real relay), the template merges `username`/`password` in via `lookup`, the same
-  cluster-state-not-git idiom as the generated credentials.
+  cluster-state-not-git idiom as the generated credentials. It does so only when TLS is on, so
+  the Secret can exist before an environment leaves Mailpit (#417).
 - **Dev/CI mail sink.** New `charts/mailpit` subchart (SMTP `:1025`, message API/UI `:8025`,
   in-cluster only) captures all outbound mail — the flow is exercisable end to end with zero risk
-  of dev/CI mail reaching real inboxes. Staging keeps the sink until a real relay/domain exists;
-  prod disables it (`environments/prod.yaml`). NetworkPolicy grew an `ingressOnly` edge kind for
+  of dev/CI mail reaching real inboxes. Staging and prod disable it and use a real relay (#417,
+  `environments/*.yaml`). NetworkPolicy grew an `ingressOnly` edge kind for
   it (Authentik's pods are excluded from default-deny, so only the sink-side ingress allow may
   render — the mirror of `egressOnly`).
 - **EN/PT email content (NFR-I18N-1) — English-only today; a verified upstream limitation.**
@@ -1060,7 +1062,8 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
   with duplicate emails, identification by email resolves first-match; accounts registered here
   always have a unique username to identify by.
 - **Abuse posture (#416).** Registration is throttled per mailbox and, where the gateway sees real
-  client addresses, per IP. Limits, behavior and residual risks: §8.21.
+  client addresses, per IP. Where `authentik.email.dailyCeiling` is set, all verification email of
+  the environment also has a daily ceiling (#417). Limits, behavior and residual risks: §8.21.
 - **Onboarding (AC 4).** After verification, the ordinary first-sign-in path takes
   over: `identity` creates the profile row on first sight (FR-ONB-1), and the org gate
   auto-claims a pending invitation for the now-verified address (FR-ONB-3, §8.7) or routes to
@@ -2301,10 +2304,9 @@ pre-existing gap this change neither creates nor closes.
 **The sender.** `authentik.email.from` became `fromName` + `fromAddress`, rendered as
 `BeekeepingIT <address>`. The display name is branding and is decided here — a confirmation mail
 whose sender reads as a bare address on an unfamiliar domain is the same phishing-shaped hand-off one
-surface further on. The **address** is not ours to decide: the real sending domain and the SPF/DKIM/
-DMARC records behind it belong to [#417](https://github.com/TiagoJVO/beekeepingit/issues/417), so it
-stays an obviously-unroutable `.local` placeholder rather than an invented public domain, and #417
-sets one value per environment. Real outbound mail does not leave staging or prod until it lands.
+surface further on. The **address** is set per environment
+([#417](https://github.com/TiagoJVO/beekeepingit/issues/417)): staging sends from
+`no-reply@mail.beekeepingit-rc.melargil.pt`, while dev/CI keep the unroutable `.local` default.
 
 **The post-logout page, deliberately deprioritised.** #648's criteria were written when signing out
 parked the browser on Authentik's `ak-stage-session-end` interstitial. [#237](https://github.com/TiagoJVO/beekeepingit/issues/237)
@@ -2409,12 +2411,13 @@ deferred by D-4.
 **The controls.** The first two live in the blueprint and never limit by IP address alone, so an
 unknown client address cannot lock everybody out. The third needs real addresses.
 
-| Control         | Limit                                                                                                                                                      | Effect when hit                                                        |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Sign-in lockout | 10 failures for one account from one address in 15 minutes                                                                                                 | That account is refused from that address, correct password included   |
-|                 | 30 failures for one account from all addresses in 15 minutes                                                                                               | Refused from every address the owner has **not** signed in from before |
-| Mail throttle   | 5 unexpired one-time links (about 31 minutes), and 10 mails in 24 hours, per **mailbox** (case and `+tag` ignored), across all accounts, flows and resends | No mail is sent and, at registration, no account is created            |
-| Gateway, per IP | Flow API: bursts of 100 requests, at most about 195 a minute. Registration flow, own bucket: bursts of 50, at most about 50 a minute                       | `429` from Traefik; the rest of the auth host is unaffected            |
+| Control         | Limit                                                                                                                                                                             | Effect when hit                                                            |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Sign-in lockout | 10 failures for one account from one address in 15 minutes                                                                                                                        | That account is refused from that address, correct password included       |
+|                 | 30 failures for one account from all addresses in 15 minutes                                                                                                                      | Refused from every address the owner has **not** signed in from before     |
+| Mail throttle   | 5 unexpired one-time links (about 31 minutes), and 10 mails in 24 hours, per **mailbox** (case and `+tag` ignored), across all accounts, flows and resends                        | No mail is sent and, at registration, no account is created                |
+| Daily ceiling   | Where set (staging: 100 each), per 24 hours over the **whole environment**: verification mail (`authentik.email.dailyCeiling`) and invitation mail (`services.smtp.dailyCeiling`) | Sign-up is refused; an invitation answers `429` with a fixed `Retry-After` |
+| Gateway, per IP | Flow API: bursts of 100 requests, at most about 195 a minute. Registration flow, own bucket: bursts of 50, at most about 50 a minute                                              | `429` from Traefik; the rest of the auth host is unaffected                |
 
 - **Every lock ends by itself.** Counts are sliding windows over Authentik's event log and flow
   tokens. Refused attempts are not counted, so a lock does not extend itself. The lockout also covers

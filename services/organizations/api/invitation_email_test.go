@@ -59,7 +59,6 @@ func TestInvitationEmail_NamesOrganizationInviterAndLinksToSignUp(t *testing.T) 
 		}
 	}
 	for _, part := range []struct{ name, body string }{
-		{"subject", msg.Subject},
 		{"text", msg.TextBody},
 		{"html", msg.HTMLBody},
 	} {
@@ -209,8 +208,8 @@ func TestInvitationEmail_LongOrganizationNameIsCapped(t *testing.T) {
 		t.Fatalf("subject is %d runes, want it capped near %d", n, maxSubjectNameRunes)
 	}
 	// Truncation must not slice a multi-byte rune in half.
-	if !strings.HasPrefix(msg.Subject, "Ana") {
-		t.Errorf("subject = %q, want it to start with the inviter", msg.Subject)
+	if !strings.HasSuffix(msg.Subject, "on BeekeepingIT") {
+		t.Errorf("subject = %q, want the text after the name to survive", msg.Subject)
 	}
 }
 
@@ -247,6 +246,31 @@ func TestSignUpURL_BuiltFromConfiguredBaseOnly(t *testing.T) {
 	for base, want := range cases {
 		if got := signUpURL(base); got != want {
 			t.Errorf("signUpURL(%q) = %q, want %q", base, got, want)
+		}
+	}
+}
+
+// The relay keeps subjects for as long as the sending domain is active, so a subject names no
+// person (#417, NFR-CMP-1). The body still names the inviter (#641).
+func TestInvitationEmail_SubjectDoesNotNameTheInviter(t *testing.T) {
+	for _, locale := range []string{localeEN, localePT} {
+		msg, err := invitationEmail(locale, invitationEmailData{
+			OrganizationName: "Dev Apiary Co.",
+			InviterName:      "Ana Admin",
+			InviteeEmail:     "invitee@example.com",
+			SignUpURL:        "https://app.test/login",
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", locale, err)
+		}
+		if strings.Contains(msg.Subject, "Ana") {
+			t.Errorf("%s subject names the inviter: %q", locale, msg.Subject)
+		}
+		if !strings.Contains(msg.Subject, "Dev Apiary Co.") {
+			t.Errorf("%s subject does not name the organization: %q", locale, msg.Subject)
+		}
+		if !strings.Contains(msg.TextBody, "Ana Admin") {
+			t.Errorf("%s body does not name the inviter: %q", locale, msg.TextBody)
 		}
 	}
 }

@@ -67,6 +67,8 @@ environment) — the same cluster-state-not-git idiom as the generated credentia
 
 ### 4. Dev/CI use a Mailpit sink; prod requires a real relay
 
+_Superseded for staging by the addendum below._
+
 A new `charts/mailpit` umbrella subchart (SMTP `:1025`, HTTP API/UI `:8025`, in-cluster only,
 in-memory ring buffer) captures all dev/CI/staging outbound mail: the flow is testable end to end
 and **no dev/CI mail can ever reach a real inbox**. Staging keeps the sink until a real
@@ -102,3 +104,14 @@ branding matters.
   has its SMTP prerequisite in place; it remains out of scope here.
 - An Authentik version bump must re-validate the blueprint's flow splice points (binding orders,
   the default flows' shapes) — recorded on oidc-integration.md §8's watch-list.
+
+## Addendum (2026-12-26, #417): real email from staging
+
+Replaces §4 for staging. Staging delivers real email through Scaleway Transactional Email (D-26);
+Mailpit is for dev and CI only. The relay stays on while a cluster is paused. The login is sent
+only over TLS. "Sent" means the relay accepted the email, not that it arrived. If the relay fails,
+new sign-ups wait at the email step and see no error; the daily `email-check` workflow reports a
+login or sender the relay refuses. Both senders have a daily ceiling for the whole environment,
+because the per-mailbox and per-organization limits do not stop someone who creates accounts or
+organizations from using up the monthly quota or getting the sending domain locked. Runbook:
+[`infra/README.md`](../../infra/README.md#outbound-email-417).
