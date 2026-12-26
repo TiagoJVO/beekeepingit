@@ -45,6 +45,13 @@ class _FakeProvider {
   final List<http.Request> revocations = [];
   bool online = true;
   int revokeStatus = 200;
+
+  /// authentik marks a rotated token as used only at the end of the request,
+  /// so two overlapping refreshes of one token can both succeed.
+  bool allowsDoubleRedemption = false;
+
+  /// The signed-in user; when set, id tokens carry it as their `sub`.
+  String? subject;
   int _minted = 0;
   int expiresIn = 300;
 
@@ -72,7 +79,8 @@ class _FakeProvider {
     }
     final fields = request.bodyFields;
     if (fields['grant_type'] == 'refresh_token' &&
-        !redeemable.remove(fields['refresh_token'])) {
+        !redeemable.remove(fields['refresh_token']) &&
+        !allowsDoubleRedemption) {
       return http.Response(
         '{"error":"invalid_grant"}',
         400,
@@ -87,7 +95,9 @@ class _FakeProvider {
       jsonEncode({
         'access_token': 'access-$_minted',
         'refresh_token': refresh,
-        'id_token': 'id-$_minted',
+        'id_token': subject == null
+            ? 'id-$_minted'
+            : 'h.${base64Url.encode(utf8.encode('{"sub":"$subject"}'))}.s',
         'expires_in': expiresIn,
         'token_type': 'Bearer',
       }),
@@ -282,6 +292,54 @@ void main() {
         if (inFlight) expect(provider.redeemable, isEmpty);
       });
     }
+
+    test('two overlapping refreshes that both succeed keep the user signed in, '
+        'with one live token', () async {
+      final provider = _FakeProvider()
+        ..expiresIn = 1
+        ..allowsDoubleRedemption = true
+        ..subject = 'user-a';
+      final (container, platform) = await _signedIn(provider);
+      final notifier = container.read(authControllerProvider.notifier);
+
+      provider.tokenGate = Completer<void>();
+      final refreshes = [notifier.accessToken(), notifier.accessToken()];
+      await pumpEventQueue();
+      expect(provider.redeemable, {'refresh-2', 'refresh-3'});
+      provider.tokenGate!.complete();
+
+      expect(await Future.wait(refreshes), everyElement(isNotNull));
+      await pumpEventQueue();
+      final stored = platform.readLocal('bk.refresh_token');
+      expect(provider.redeemable, {stored});
+      expect(
+        container.read(authControllerProvider).value?.refreshToken,
+        stored,
+      );
+    });
+
+    test('a refresh never adopts a session another user started in a '
+        'different tab', () async {
+      final provider = _FakeProvider()
+        ..expiresIn = 1
+        ..subject = 'user-a';
+      final (container, platform) = await _signedIn(provider);
+      provider.tokenGate = Completer<void>();
+      final refreshing = container
+          .read(authControllerProvider.notifier)
+          .accessToken();
+      await pumpEventQueue();
+
+      final claims = base64Url.encode(utf8.encode('{"sub":"user-b"}'));
+      platform.writeLocal('bk.refresh_token', 'token-b');
+      platform.writeLocal('bk.id_token', 'h.$claims.s');
+      provider.tokenGate!.complete();
+
+      expect(await refreshing, isNull);
+      await pumpEventQueue();
+      expect(platform.readLocal('bk.refresh_token'), 'token-b');
+      expect(provider.redeemable, isEmpty);
+    });
 
     test('a refused storage write does not stop the revocation', () async {
       final provider = _FakeProvider();

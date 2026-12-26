@@ -10,6 +10,7 @@ import '../config/app_config.dart';
 import '../storage/local_prefs.dart';
 import '../sync/connectivity_signal.dart';
 import '../sync/local_store.dart';
+import '../sync/local_store_owner.dart';
 import '../sync/powersync_service.dart';
 import 'auth_platform.dart';
 import 'pkce.dart';
@@ -859,15 +860,33 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       final token = timeout == null
           ? await fetchToken()
           : await fetchToken().timeout(timeout);
-      if (epoch != _sessionEpoch ||
-          platform.readLocal(_kRefresh) != refreshToken) {
-        // Signed out while this was in flight, here or in another tab, or
-        // another tab's session has taken this one's place. The provider has
-        // already rotated the token, so the one just received is the live one:
-        // revoke it instead of persisting a session nobody wants (#830).
+      final stored = platform.readLocal(_kRefresh);
+      if (epoch != _sessionEpoch || stored != refreshToken) {
+        // Signed out while this was in flight, here or in another tab, or the
+        // stored session was replaced. The provider has already rotated the
+        // token, so the one just received is live: revoke it instead of
+        // persisting it (#830).
         revocations.add([?token.refreshToken]);
         unawaited(_flushRevocations(platform));
-        return null;
+        if (epoch != _sessionEpoch || stored == null) return null;
+
+        // Replaced by the SAME user: an overlapping refresh also succeeded.
+        // Nobody signed out, so carry on with the stored refresh token. A
+        // different user, or one that cannot be read, never gets this session.
+        final storedIdToken = platform.readLocal(_kIdToken) ?? '';
+        final subject = oidcSubject(token['id_token'] as String?);
+        final access = token.accessToken;
+        if (access == null ||
+            subject == null ||
+            subject != oidcSubject(storedIdToken)) {
+          return null;
+        }
+        return AuthSession(
+          accessToken: access,
+          refreshToken: stored,
+          idToken: storedIdToken,
+          expiresAt: _expiryOf(token),
+        );
       }
       return _persist(platform, token);
     } on OpenIdException {
@@ -904,9 +923,6 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     final idToken = (rawIdToken != null && rawIdToken.isNotEmpty)
         ? rawIdToken
         : (platform.readLocal(_kIdToken) ?? '');
-    final expiresAt =
-        token.expiresAt ??
-        DateTime.now().add(token.expiresIn ?? const Duration(minutes: 5));
 
     // Durable storage (localStorage, #390) so the session survives a
     // browser restart — see AuthPlatform.readLocal/writeLocal's own doc.
@@ -918,7 +934,11 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       accessToken: access,
       refreshToken: effectiveRefresh,
       idToken: idToken,
-      expiresAt: expiresAt,
+      expiresAt: _expiryOf(token),
     );
   }
+
+  static DateTime _expiryOf(TokenResponse token) =>
+      token.expiresAt ??
+      DateTime.now().add(token.expiresIn ?? const Duration(minutes: 5));
 }

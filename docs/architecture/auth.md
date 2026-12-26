@@ -2004,7 +2004,7 @@ CORS, stayed green.
   ([`revoke-route.yaml`](../../infra/helm/beekeepingit/charts/gateway/templates/revoke-route.yaml)),
   so the app can read the answer. Only a `200` counts as revoked. The route is separate from the
   rate-limited flow executor paths (§8.21), so a throttled address can still revoke.
-- **Durable.** The token is recorded in `localStorage` (`bk.pending_revocations`) before the
+- **Durable.** The token is recorded in `localStorage` (`bk.pending_revocations`, or in memory only if storage is refused) before the
   session's copy is deleted, attempted before the end-session redirect, and otherwise retried when
   the browser reports it is back online and on every later start.
 - **Race-free.** A token refresh in flight during sign-out can no longer complete it backwards: the
