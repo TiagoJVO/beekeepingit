@@ -628,7 +628,7 @@ func applyActivityOp(ctx context.Context, q *sqlcgen.Queries, owned, ownedJourne
 	// Strictly-newer incoming wins (sync.md §4.1).
 	// A capped re-send carries a later date each time, so one that changes
 	// nothing is not newer (#894).
-	if op.UpdatedAt.After(existing.UpdatedAt.Time) && !(op.capped && want.sameAs(current)) {
+	if op.UpdatedAt.After(existing.UpdatedAt.Time) && (!op.capped || !want.sameAs(current)) {
 		apiaryUUID, err := uuid.Parse(want.apiaryID)
 		if err != nil {
 			return OpResult{}, err

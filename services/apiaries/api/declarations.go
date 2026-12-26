@@ -330,7 +330,7 @@ func applyDeclarationOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID
 	}
 	want := mergeDeclarationOp(current, op, data)
 
-	if op.UpdatedAt.After(stored.UpdatedAt.Time) && !(op.capped && want.sameAs(current)) {
+	if op.UpdatedAt.After(stored.UpdatedAt.Time) && (!op.capped || !want.sameAs(current)) {
 		declaredOn, err := declaredOnParam(want.declaredOn)
 		if err != nil {
 			return OpResult{}, err

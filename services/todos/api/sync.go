@@ -553,7 +553,7 @@ func applyTodoOp(ctx context.Context, q *sqlcgen.Queries, owned, ownedApiaries m
 	// Strictly-newer incoming wins (sync.md §4.1).
 	// A capped re-send carries a later date each time, so one that changes
 	// nothing is not newer (#894).
-	if op.UpdatedAt.After(existing.UpdatedAt.Time) && !(op.capped && want.sameAs(current)) {
+	if op.UpdatedAt.After(existing.UpdatedAt.Time) && (!op.capped || !want.sameAs(current)) {
 		dueDateParam, err := dateParam(want.dueDate)
 		if err != nil {
 			return OpResult{}, err

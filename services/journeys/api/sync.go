@@ -483,7 +483,7 @@ func applyJourneyOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, us
 	// Strictly-newer incoming wins (sync.md §4.1).
 	// A capped re-send carries a later date each time, so one that changes
 	// nothing is not newer (#894).
-	if op.UpdatedAt.After(existing.UpdatedAt.Time) && !(op.capped && want.sameAs(current)) {
+	if op.UpdatedAt.After(existing.UpdatedAt.Time) && (!op.capped || !want.sameAs(current)) {
 		wantDefaultAttributesBytes, err := marshalDefaultAttributes(want.defaultAttributes)
 		if err != nil {
 			logging.FromContext(ctx).ErrorContext(ctx, "marshal journey default_attributes failed", slog.Any("error", err))

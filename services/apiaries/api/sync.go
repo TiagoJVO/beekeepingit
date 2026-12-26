@@ -537,7 +537,7 @@ func applyOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, userID st
 	// Strictly-newer incoming wins (§4.1).
 	// A capped re-send carries a later date each time, so one that changes
 	// nothing is not newer (#894).
-	if op.UpdatedAt.After(stored.UpdatedAt.Time) && !(op.capped && want.sameAs(current)) {
+	if op.UpdatedAt.After(stored.UpdatedAt.Time) && (!op.capped || !want.sameAs(current)) {
 		if err := q.UpdateApiary(ctx, sqlcgen.UpdateApiaryParams{
 			OrganizationID: org, ID: pgID, Name: want.name,
 			Notes:              notesParamFromState(want.notes),
@@ -667,7 +667,7 @@ func applyCounterOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, us
 	}
 
 	// Strictly-newer incoming wins (§4.1).
-	if op.UpdatedAt.After(stored.UpdatedAt.Time) && !(op.capped && incomingValue == stored.Value) {
+	if op.UpdatedAt.After(stored.UpdatedAt.Time) && (!op.capped || incomingValue != stored.Value) {
 		if err := upsertCounter(ctx, q, org, pgApiaryID, counterType, incomingValue, incomingTS); err != nil {
 			return OpResult{}, err
 		}
