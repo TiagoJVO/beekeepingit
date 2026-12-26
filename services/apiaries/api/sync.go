@@ -343,7 +343,7 @@ func validateCounterOp(i int, op Op) []problem.FieldError {
 	return errs
 }
 
-// capOp caps the op's date (#894, sync.md Â§4.3). The clock is read per op, so
+// capOp caps the op's date (#894, sync.md §4.3). The clock is read per op, so
 // two edits to one record in one batch keep their order.
 func capOp(op *Op, now time.Time) bool {
 	at := synctime.Cap(op.UpdatedAt, now)
@@ -559,6 +559,11 @@ func applyOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, userID st
 			if err := upsertCounter(ctx, q, org, pgID, counterTypeHive, want.hive, incomingTS); err != nil {
 				return OpResult{}, err
 			}
+		}
+		// Nothing differs (a re-send dated later than the first): the row moves,
+		// the history does not (#894).
+		if want.sameAs(current) {
+			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
 		}
 		changeType := history.ChangeUpdate
 		if op.Op == "delete" {

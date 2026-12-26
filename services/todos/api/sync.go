@@ -46,12 +46,13 @@ const (
 // wire shape services/sync/api/coordinator.go fans out (entity_type "todo").
 // Mirrors activities/api/sync.go's Op.
 type Op struct {
-	Op         string          `json:"op"`          // put | patch | delete
-	EntityType string          `json:"entity_type"` // todo
-	ID         string          `json:"id"`
-	Data       json.RawMessage `json:"data"`
-	UpdatedAt  time.Time       `json:"updated_at"` // device time; LWW comparator
-	capped     bool            // the server pulled a date back (capOp)
+	Op              string          `json:"op"`          // put | patch | delete
+	EntityType      string          `json:"entity_type"` // todo
+	ID              string          `json:"id"`
+	Data            json.RawMessage `json:"data"`
+	UpdatedAt       time.Time       `json:"updated_at"` // device time; LWW comparator
+	capped          bool            // the server pulled a date back (capOp)
+	completedCapped bool            // completed_at was one of them
 }
 
 // Batch is one client transaction — the body of validate/apply.
@@ -374,15 +375,8 @@ func validateTodoOp(i int, op Op, owned, ownedApiaries map[string]bool) []proble
 	return errs
 }
 
-// applyTodoBatch applies the batch in one local transaction (sync.md
-// §5.2/§6.2 "apply" phase). The cross-org assignee_id/apiary_id ownership
-// guards are resolved UP FRONT, OUTSIDE the transaction
-// (resolveAssigneeOwnership/resolveApiaryOwnership — no blocking
-// cross-service HTTP call ever runs while a pooled Postgres connection is
-// held), de-duplicated to one upstream call per distinct assignee_id/
-// apiary_id; applyTodoOp then consults those maps in-memory.
 // capOp caps the op's dates, updated_at and completed_at, with the same instant
-// (#894, sync.md Â§4.3). The clock is read per op, so two edits to one record in
+// (#894, sync.md §4.3). The clock is read per op, so two edits to one record in
 // one batch keep their order.
 func capOp(op *Op, now time.Time) bool {
 	at := synctime.Cap(op.UpdatedAt, now)
@@ -400,10 +394,17 @@ func capOp(op *Op, now time.Time) bool {
 	}
 	data["completed_at"], _ = json.Marshal(synctime.Cap(completed, now).Format(time.RFC3339Nano))
 	op.Data, _ = json.Marshal(data)
-	op.capped = true
+	op.capped, op.completedCapped = true, true
 	return true
 }
 
+// applyTodoBatch applies the batch in one local transaction (sync.md
+// §5.2/§6.2 "apply" phase). The cross-org assignee_id/apiary_id ownership
+// guards are resolved UP FRONT, OUTSIDE the transaction
+// (resolveAssigneeOwnership/resolveApiaryOwnership — no blocking
+// cross-service HTTP call ever runs while a pooled Postgres connection is
+// held), de-duplicated to one upstream call per distinct assignee_id/
+// apiary_id; applyTodoOp then consults those maps in-memory.
 func applyTodoBatch(pool *pgxpool.Pool, verifier *MemberVerifier, apiaryVerifier *ApiaryVerifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		org, userID, ok := requireOrg(w, r)
@@ -551,6 +552,12 @@ func applyTodoOp(ctx context.Context, q *sqlcgen.Queries, owned, ownedApiaries m
 	want := mergeTodoOp(current, op, data)
 
 	// Strictly-newer incoming wins (sync.md §4.1).
+	// completed_at is capped anew on each push: a to-do already done keeps the
+	// stored one, or a repeated "complete" would be a change (#894).
+	if op.completedCapped && current.status == StatusDone && want.status == StatusDone && current.completedAt != "" {
+		want.completedAt = current.completedAt
+	}
+
 	// A capped re-send carries a later date each time, so one that changes
 	// nothing is not newer (#894).
 	if op.UpdatedAt.After(existing.UpdatedAt.Time) && (!op.capped || !want.sameAs(current)) {
@@ -577,6 +584,11 @@ func applyTodoOp(ctx context.Context, q *sqlcgen.Queries, owned, ownedApiaries m
 			AssigneeID: assigneeParam, ApiaryID: apiaryParam, UpdatedAt: incomingTS, DeletedAt: want.deletedAt,
 		}); err != nil {
 			return OpResult{}, err
+		}
+		// Nothing differs (a re-send dated later than the first): the row moves,
+		// the history does not (#894).
+		if want.sameAs(current) {
+			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
 		}
 		changeType := history.ChangeUpdate
 		if op.Op == "delete" {

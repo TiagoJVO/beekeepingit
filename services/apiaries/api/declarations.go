@@ -348,6 +348,11 @@ func applyDeclarationOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID
 		}); err != nil {
 			return OpResult{}, err
 		}
+		// Nothing differs (a re-send dated later than the first): the row moves,
+		// the history does not (#894).
+		if want.sameAs(current) {
+			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
+		}
 		changeType := history.ChangeUpdate
 		if op.Op == "delete" {
 			changeType = history.ChangeDelete

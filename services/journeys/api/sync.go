@@ -338,12 +338,7 @@ func validateJourneyPlanItemOp(i int, op Op, owned map[string]bool) []problem.Fi
 	return errs
 }
 
-// applyJourneyBatch applies the batch in one local transaction. The
-// cross-org apiary_id ownership guard is resolved UP FRONT, OUTSIDE the
-// transaction (resolveApiaryOwnership — mirrors activities' own HIGH review
-// fix: no blocking cross-service HTTP call ever runs while a pooled Postgres
-// connection is held).
-// capOp caps the op's date (#894, sync.md Â§4.3). The clock is read per op, so
+// capOp caps the op's date (#894, sync.md §4.3). The clock is read per op, so
 // two edits to one record in one batch keep their order.
 func capOp(op *Op, now time.Time) bool {
 	at := synctime.Cap(op.UpdatedAt, now)
@@ -352,6 +347,11 @@ func capOp(op *Op, now time.Time) bool {
 	return op.capped
 }
 
+// applyJourneyBatch applies the batch in one local transaction. The
+// cross-org apiary_id ownership guard is resolved UP FRONT, OUTSIDE the
+// transaction (resolveApiaryOwnership — mirrors activities' own HIGH review
+// fix: no blocking cross-service HTTP call ever runs while a pooled Postgres
+// connection is held).
 func applyJourneyBatch(pool *pgxpool.Pool, verifier *ApiaryVerifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		org, userID, ok := requireOrg(w, r)
@@ -494,6 +494,11 @@ func applyJourneyOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, us
 			Status: want.status, DefaultAttributes: wantDefaultAttributesBytes, UpdatedAt: incomingTS, DeletedAt: want.deletedAt,
 		}); err != nil {
 			return OpResult{}, err
+		}
+		// Nothing differs (a re-send dated later than the first): the row moves,
+		// the history does not (#894).
+		if want.sameAs(current) {
+			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
 		}
 		changeType := history.ChangeUpdate
 		if op.Op == "delete" {
