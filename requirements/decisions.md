@@ -6,7 +6,7 @@ wins over earlier requirement wording.
 > Decisions are the working **default, not immutable**. If contradicting one makes sense,
 > propose it to the user; on confirmation, update it here (and the affected requirements).
 
-_Last updated: 2026-08-31._
+_Last updated: 2026-12-26._
 
 ---
 
@@ -361,6 +361,8 @@ Core technology decisions (2026-06-27). Detail and rationale in
     with M12** — story-ready but judged non-critical, so it now sits behind the native rollout
     alongside Import instead of ahead of it. (Originally worded as "out of Phase 2 into Phase 6";
     the phase labels are retired per the 2026-09-03 revision below, the substance is unchanged.)
+- **Two kinds of milestone (2026-12-26).** **M** milestones deliver features; **H** milestones harden
+  what is already built. Which ones exist, and what is in them, is only on GitHub.
 - **Streams:** the cross-cutting concerns — **offline/sync (EPIC-06)**, **history/audit (EPIC-07)**,
   **i18n/a11y (EPIC-11)**, **security/compliance/DR (EPIC-14)**, **platform rollout (EPIC-15)** — are
   **continuous streams, not milestones**: their epics carry **no milestone** (labeled **`stream`**) and
@@ -375,8 +377,8 @@ Core technology decisions (2026-06-27). Detail and rationale in
   resolves — `Q-MAP`/`Q-DIST`/`Q-SEARCH` → M2 (`Q-DIST`/`Q-SEARCH` resolved, `Q-MAP` narrowed-open).
   `Q-JOUR` → M4, `Q-TODO` → M5, `Q-IMP` → M12, `Q-AICLOUD` → M8, `Q-NOTIF` → M9 are now all
   **resolved** — see D-21 (Q-JOUR), D-23 (Q-TODO), D-25 (Q-IMP), D-22 (Q-AICLOUD), D-24 (Q-NOTIF).
-- **Keeps:** the **D-10** rollout order (PWA → Android → iOS) and **D-4** deferrals (billing/quotas
-  EPIC-90/91 stay milestone-less) unchanged — this only re-slices _how_ the work is bucketed.
+- **Keeps:** the **D-10** rollout order (PWA → Android → iOS) and **D-4** deferrals (billing/quotas)
+  unchanged — this only re-slices _how_ the work is bucketed.
 - **Refines:** the flat-milestone framing and the `backlog-management` skill (streams are now a
   first-class kind). Touches D-4, D-10, EPIC-06/07/11/14/15. Applied to GitHub Issues 2026-07-11.
 
@@ -900,8 +902,15 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   scoped routes; `groups` never authorizes; non-operators unaffected, test-proven). The sixth,
   the member-name roster (`GET .../members/names`), was added by the user's decision of
   2026-12-26 (#922).
+- **Two-step verification (product owner, 2026-12-26, #898, #964).** Required for platform operators and
+  for Authentik's own administrator (`akadmin`), which can reset an operator's second step;
+  optional for everyone else, organization admins included. An operator who loses their device signs
+  in with recovery codes, stored separately. The second step is never recovered by email: if an
+  operator's codes are lost too, an Authentik administrator resets it by hand. D-7 is unchanged:
+  this lives in Authentik. **Decided, not built yet:** #896 (setup and recovery codes), then #964
+  (enforcement).
 - **Touches:** NFR-ROL-1, NFR-ROL-2, NFR-SEC-1, FR-TEN-2, FR-HIS-1, D-3, D-7, ADR-0002, ADR-0004,
-  `docs/architecture/auth.md` §3.3/§5.3, EPIC-10 (#11), EPIC-18 (#463), #464.
+  `docs/architecture/auth.md` §3.3/§5.3, EPIC-10 (#11), EPIC-18 (#463), #464, #896, #898, #964.
 
 ## D-33 — M6 Export reprioritized to pair with M12 Import; GDPR consent/privacy-policy split out
 
@@ -1174,6 +1183,22 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
 - **Supersedes:** none. **Touches:** `FR-TEN-1`, `FR-TEN-2`, `FR-OF-1`, `NFR-SEC-1`, `D-3`, `D-7`
   (the offline-login grace window this bounds on the local-data dimension), `D-10`, `#664`, `#125`
   (the membership-loss purge this joins), `#658`.
+
+---
+
+## D-39 — Recurring maintenance runs through GitHub, with patch deadlines
+
+- **Decision (product owner, 2026-12-26, #540).** No recurring maintenance process may depend on
+  Claude or on somebody remembering it. It runs through GitHub: scheduled workflows, update bots,
+  and the issues they open. A pull request opened by a bot never merges by itself.
+- **Patch deadlines.** A critical fix is deployed within **7 days** and a high one within **30**,
+  counted from the first scan that sees a fix. Everything else waits for the monthly update.
+- The issue that lists what must be fixed, and by when, **may be public**.
+- **Mostly not built yet.** The weekly scan of our own images opens that issue, with those deadlines
+  ([platform.md](../docs/architecture/platform.md)). Still missing: third-party images (#994),
+  update bots for everything we run (#996), the certificate warning (#997), and the monthly update
+  and the other recurring tasks (#540).
+- **Touches:** `NFR-SEC-1`, `NFR-MNT-1`, `NFR-OBS-1`, D-27 (a fix still ships by a release), #993.
 
 ---
 
