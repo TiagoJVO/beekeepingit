@@ -1,175 +1,128 @@
-# Re-scan the images that are ALREADY PUBLISHED, on a timer (#718, NFR-SEC-1).
+# Weekly: scan the images that each environment RUNS, and keep ONE issue about what must be fixed
+# (#540, #718, NFR-SEC-1).
 #
-# WHY THIS EXISTS
-# ---------------
-# Every other scan in this repo is triggered by a change: build-publish.yml scans a
-# component only when files under that component changed, and security-scan.yml runs on
-# pull_request/push. So an image whose folder nobody touches is never looked at again —
-# its known vulnerabilities accumulate with CI green the whole time, because the check
-# that would catch them simply does not run.
+# Why a timer: every other scan runs on a change, so an image nobody touches is never looked at
+# again. Dependabot does not cover it: it sees a newer base image TAG, not a vulnerability found
+# inside the tag we already use.
 #
-# That is not hypothetical. admin/ sat on nginx:1.27-alpine (Alpine 3.21.3) while client/
-# had moved to 3.24.1 — three Alpine branches of unpatched packages — and nothing went red
-# for months, because admin/ had not changed. It surfaced only when someone read the two
-# Dockerfiles side by side (#719).
+# Which images: the tags in the gitops repo (`apps/<env>/beekeepingit-helmrelease.yaml`), which is
+# what Flux deploys. Not `latest`: only local dev clusters use it. An environment that never had a
+# release (tag v0.0.0, prod today) is skipped, and is covered from its first one. The third-party
+# images (Postgres, PowerSync, Authentik, MinIO, Traefik) are NOT scanned here.
 #
-# WHY DEPENDABOT DOES NOT COVER THIS
-# ----------------------------------
-# The `docker` ecosystem in ../dependabot.yml watches the base image TAG in each
-# Dockerfile: it opens a PR when `nginx:1.31-alpine` is superseded by a newer tag. It says
-# nothing about a vulnerability newly discovered INSIDE the tag you are already pinned to,
-# which is the case that actually bites. Only a scan of the built image finds that, and
-# Trivy — which this repo already runs — is that scan. The only missing ingredient was a
-# clock, which is all this workflow adds.
+# What happens with the result (scripts/image-rescan.py):
+#   * HIGH/CRITICAL with a fix, or a secret in an image: opens the issue, assigned to the repository
+#     owner, or updates it, with a deadline per finding (critical 7 days, high 30, from
+#     the first scan that saw a fix). New or late findings also add a comment, because an edited
+#     issue notifies nobody.
+#   * An image that could not be scanned: the same. Not scanned is never clean.
+#   * No fix published yet: run summary only. There is nothing to act on.
+#   * All clean: closes the issue.
+# The run is also red whenever there is something to do. Red alone was not enough: this scan failed
+# every week from 2026-10-05 to 2026-12-21 and nobody acted on it.
 #
-# WHAT IT REPORTS, AND THE DISTINCTION THAT MATTERS (#718 AC 3)
-# ------------------------------------------------------------
-# Two passes per image, because "vulnerable" splits into two very different situations:
-#
-#   * FIXABLE (`ignore-unfixed: true`) — an upstream fix exists, so rebuilding and
-#     republishing the image clears it. This FAILS the job: it is actionable today, and a
-#     failed scheduled run is what reaches a human (GitHub emails the repo owner).
-#   * UNFIXED — no fix published anywhere yet. Reported into the run summary but NOT
-#     failed: there is nothing to act on, and failing on it would train everyone to ignore
-#     this workflow, which is the only failure mode that would make it worthless.
-#
-# The 2026-09-05 libuuid case is the worked example: Trivy reported it as fixed-in-2.42.3-r0
-# (so, FIXABLE and reported here) even though Alpine had not yet shipped it to v3.24. That
-# is the right call — a human then decides between waiting, rebasing, or removing the
-# package, exactly as #719 did.
-#
-# This workflow deliberately only REPORTS. It does not rebuild or republish: a rebuild on a
-# timer would move `latest`, which the dev cluster's Flux HelmRelease pulls, and quietly
-# changing what is deployed is a decision for a person, not a cron (D-27, ADR-0018).
+# It never rebuilds or publishes: what is deployed changes by a release (D-27, ADR-0018).
 name: image-rescan
 
 on:
-  # Weekly. The minute is deliberately not :00 — every repo that asks for "Monday morning"
-  # lands on the hour and the runner queue feels it.
+  # Weekly, away from :00, when every repo asks for a runner.
   schedule:
     - cron: "17 6 * * 1"
-  # So a human can answer "is anything vulnerable right now?" without waiting for Monday.
   workflow_dispatch:
 
+permissions: {}
+
+# One at a time, so that two runs cannot open two issues.
 concurrency:
   group: image-rescan
   cancel-in-progress: false
 
 jobs:
-  # Same derivation as build-publish.yml's `detect`: a directory holding a Dockerfile IS a
-  # published component, so the list cannot drift as services are added. It is NOT filtered
-  # by "changed files" here — the whole point is to look at the ones nobody has touched.
-  discover:
-    name: discover published images
+  scan:
+    name: scan released images
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
-    outputs:
-      matrix: ${{ steps.scan.outputs.matrix }}
+      packages: read # pull the published images from ghcr.io
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: List every component that publishes an image
-        id: scan
+      - name: Check out what each environment runs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: TiagoJVO/beekeepingit-gitops
+          path: gitops
+          persist-credentials: false
+
+      - name: List the images
         run: |
           set -euo pipefail
-          components="$(find . -type f -name Dockerfile \
-            -not -path './.git/*' -not -path '*/.claude/*' -not -path '*/node_modules/*' \
-            -printf '%h\n' | sed 's|^\./||' | sort -u)"
-
-          owner="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
-          include=""
-          for dir in $components; do
-            name="$(echo "$dir" | tr '/' '-')"
-            include="${include}{\"component\":\"${name}\",\"image\":\"ghcr.io/${owner}/beekeepingit/${name}\"},"
+          mkdir rescan
+          args=()
+          for env in staging prod; do
+            yq -o=json '.spec.values' "gitops/apps/${env}/beekeepingit-helmrelease.yaml" > "${RUNNER_TEMP}/${env}.json"
+            args+=("${env}=${RUNNER_TEMP}/${env}.json")
           done
-          include="${include%,}"
+          python3 scripts/image-rescan.py images "ghcr.io/${GITHUB_REPOSITORY,,}" "${args[@]}" > rescan/images.json
+          cat rescan/images.json
 
-          echo "matrix={\"include\":[${include}]}" >> "$GITHUB_OUTPUT"
-          echo "Components: [${include}]"
-
-  rescan:
-    name: rescan ${{ matrix.component }}
-    needs: discover
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: read # pull the published image from ghcr.io
-    strategy:
-      # Every image is scanned even when an earlier one is vulnerable — a single bad image
-      # must not hide the state of the rest, which is the whole report.
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
-    steps:
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # A component can have a Dockerfile without ever having been published — a new
-      # service before its first merge to main. That is not a vulnerability, so it must not
-      # read as one: skip cleanly and say so in the summary.
-      - name: Check the image exists
-        id: exists
-        run: |
-          set -uo pipefail
-          # `docker buildx imagetools inspect`, not `docker manifest inspect`: the latter
-          # still needs the experimental CLI flag on some Docker versions, and buildx is
-          # preinstalled on the runners.
-          if docker buildx imagetools inspect "${{ matrix.image }}:latest" >/dev/null 2>&1; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "found=false" >> "$GITHUB_OUTPUT"
-            echo "### ⏭️ ${{ matrix.component }} — never published" >> "$GITHUB_STEP_SUMMARY"
-            echo "\`${{ matrix.image }}:latest\` does not exist yet; nothing to scan." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      # Pass 1 — informational. Everything, fix or no fix, into the run summary so the
-      # unfixed ones are visible without being alarms.
-      - name: Report every HIGH/CRITICAL (including ones with no fix yet)
-        if: steps.exists.outputs.found == 'true'
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
         with:
-          scan-type: image
-          image-ref: ${{ matrix.image }}:latest
-          severity: HIGH,CRITICAL
-          ignore-unfixed: false
-          exit-code: "0" # informational only — see the header comment
-          output: trivy-all.txt
+          version: v0.70.0
+          cache: true
 
-      - name: Add the findings to the run summary
-        if: steps.exists.outputs.found == 'true'
+      # A failed scan leaves no report, which the next job reads as "not scanned", and does not
+      # stop the others.
+      - name: Scan them
         run: |
           set -euo pipefail
-          {
-            echo "### ${{ matrix.component }}"
-            echo
-            echo '```text'
-            cat trivy-all.txt || echo "(no output)"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          jq -r '.[] | "\(.env)-\(.component) \(.ref)"' rescan/images.json | while read -r name ref; do
+            echo "::group::${ref}"
+            trivy image --image-src remote --severity HIGH,CRITICAL --format json \
+              --output "rescan/${name}.json" "$ref" < /dev/null \
+              || { rm -f "rescan/${name}.json"; echo "::error::could not scan ${ref}"; }
+            echo "::endgroup::"
+          done
 
-      # Pass 2 — the gate. Only vulnerabilities an upstream fix already exists for, i.e.
-      # the ones a rebuild would actually clear. This is what turns the run red, and a red
-      # scheduled run is what GitHub emails the repo owner about.
-      - name: Fail on anything a rebuild would fix
-        if: steps.exists.outputs.found == 'true'
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
-          scan-type: image
-          image-ref: ${{ matrix.image }}:latest
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
+          name: rescan
+          path: rescan/
 
-      - name: Say what a failure means
-        if: failure() && steps.exists.outputs.found == 'true'
-        run: |
-          {
-            echo
-            echo "> **${{ matrix.component }} has HIGH/CRITICAL vulnerabilities with an upstream fix available.**"
-            echo "> The published image is stale, not the Dockerfile — rebuilding and republishing"
-            echo "> it is what clears these. If a fix is listed but not yet in the base distro's"
-            echo "> repository, see #719 for the alternative (drop the package that pulls it in)."
-          } >> "$GITHUB_STEP_SUMMARY"
+  report:
+    name: update the issue
+    needs: scan
+    # Also when the scan broke: that must reach someone too.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Without it the script finds no list of images and reports a broken scan.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: rescan
+          path: rescan
+
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/image-rescan.py report rescan

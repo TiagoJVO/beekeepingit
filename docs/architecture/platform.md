@@ -222,6 +222,12 @@ GitHub Actions runs a **path-filtered monorepo** pipeline (#88, D-9; see
   domain services (`identity`/`organizations`/`apiaries`/`sync`) each ship a `Dockerfile`, so the
   matrix builds real components on every change. macOS/iOS runners are deferred to M5 /
   EPIC-15 (a disabled placeholder job records this).
+- [`image-rescan.yml`](../../.github/workflows/image-rescan.yml) — weekly **Trivy scan of the
+  images each environment runs** (the tags in the gitops repo). A HIGH/CRITICAL with a fix, or an
+  image that could not be scanned, opens or updates **one issue** assigned to the repository owner;
+  a clean scan closes it. The issue shows a deadline per finding, counted from the first scan that
+  saw a fix: critical 7 days, high 30. Everything else waits for the monthly update. Third-party
+  images (Postgres, PowerSync, Authentik, MinIO, Traefik) are not scanned.
 - [`helm-ci.yml`](../../.github/workflows/helm-ci.yml) — on any change under `infra/helm/**`:
   `helm dependency build`, `helm lint`, and `helm template` (base + each environment overlay) as a
   manifest-rendering dry-run. No live cluster is involved. It also fails if one of our pods would
