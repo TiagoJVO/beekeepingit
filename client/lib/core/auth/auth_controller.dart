@@ -628,9 +628,11 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     // followed by 60s of ZERO network activity and no navigation. A timeout
     // here degrades to exactly the failure this catch block already accepts.
     try {
+      // The store providers depend on this one (#842), so they are reached
+      // through the container: `ref` would report a circular dependency.
       final store =
           await (_injectedLocalStore ??
-                  () => ref.read(localStoreProvider.future))()
+                  () => ref.container.read(localStoreProvider.future))()
               .timeout(_authNetworkTimeout);
       await store.clear().timeout(_authNetworkTimeout);
     } catch (e, st) {
@@ -664,8 +666,8 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     // KnownOwner cached from the session that is going away — re-stamping
     // `bk.local_store_subject` with a subject whose session just ended, which
     // is exactly the identifier `clearPerUserPrefs` is there to drop.
-    if (ref.mounted) ref.invalidate(storeOwnerProvider);
-    if (ref.mounted) ref.invalidate(powerSyncProvider);
+    if (ref.mounted) ref.container.invalidate(storeOwnerProvider);
+    if (ref.mounted) ref.container.invalidate(powerSyncProvider);
 
     // Clear local session state — the redirect below may never complete
     // offline, but the user must still end up locally logged out.

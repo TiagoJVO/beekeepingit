@@ -34,9 +34,9 @@ sealed class StoreOwner {
 /// No session at all: signed out, or a boot that resolved logged-out (an
 /// expired refresh token, a first run).
 ///
-/// **Defers, does not purge.** Nobody is being shown anything yet — the
-/// router keeps an unauthenticated user on `/login` — so there is no leak to
-/// close here, and the next open that *does* carry a subject decides. Purging
+/// **Defers, does not purge.** `powerSyncProvider` does not even open the
+/// store then (#842), so there is no leak to close here, and the next open that
+/// *does* carry a subject decides. Purging
 /// on this case instead would destroy the returning user's own unsynced field
 /// work every time their refresh token expired, which is exactly what #664's
 /// second acceptance criterion forbids.

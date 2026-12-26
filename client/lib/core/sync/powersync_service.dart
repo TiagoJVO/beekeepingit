@@ -92,8 +92,8 @@ final localPrefsProvider = Provider<LocalPrefs>((ref) => createLocalPrefs());
 ///
 /// `ref.read`, not `ref.watch`: a re-classification must never rebuild
 /// [powerSyncProvider], which would tear down and reopen the database on
-/// every token refresh. A *login* arrives as a fresh page load (the OIDC
-/// redirect), so the provider is built from scratch with the new subject.
+/// every token refresh. Signing in or out does rebuild it
+/// ([_rebuildOnSignInOrOut], #842), after invalidating this provider.
 final storeOwnerProvider = FutureProvider<StoreOwner>((ref) async {
   final session = await ref.read(authControllerProvider.future);
   return storeOwnerFromSession(
@@ -152,9 +152,14 @@ class TeardownGuard {
 /// `ref` to hang shared state off of.
 final _teardownGuard = TeardownGuard();
 
-/// Forgets teardowns a previous test left pending.
+/// Hands a test the teardowns still pending and forgets them, so one waiting on
+/// an open that never completes cannot hold up the next test.
 @visibleForTesting
-void debugResetStoreTeardowns() => _teardownGuard._pending = null;
+Future<void> debugTakeStoreTeardowns() {
+  final pending = _teardownGuard.waitForPrior();
+  _teardownGuard._pending = null;
+  return pending;
+}
 
 /// #664/D-38's ownership check as [powerSyncProvider] actually performs it:
 /// run [ensureLocalStoreBelongsTo], and if it throws, make sure the database
@@ -220,6 +225,21 @@ Future<void> ensureStoreOwnershipOrTeardown({
     });
     rethrow;
   }
+}
+
+/// Rebuilds [powerSyncProvider] when the session settles on the other side of
+/// signed in than the one it was built for. A renewed token changes nothing.
+/// Returns true when that is already so: the owner was read too long ago.
+bool _rebuildOnSignInOrOut(Ref ref, {required bool signedIn}) {
+  var stale = false;
+  ref.listen<AsyncValue<AuthSession?>>(authControllerProvider, (_, auth) {
+    if (auth.isLoading || !auth.hasValue) return;
+    if ((auth.value != null) == signedIn) return;
+    stale = true;
+    ref.invalidate(storeOwnerProvider);
+    ref.invalidateSelf();
+  }, fireImmediately: true);
+  return stale;
 }
 
 /// Opens the database and makes sure it is [owner]'s before anyone reads it.
@@ -339,6 +359,11 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
   // see its doc for why that ordering is the fix and not a detail.
   final owner = await ref.read(storeOwnerProvider.future);
   if (!ref.mounted) return _abandoned();
+  // Signed out, the store is left closed, not purged (#842, D-38): it stays on
+  // disk for whoever wrote it, and nothing can read it meanwhile.
+  final signedIn = owner is! SignedOutOwner;
+  final stale = _rebuildOnSignInOrOut(ref, signedIn: signedIn);
+  if (stale || !signedIn) return _abandoned();
   final prefs = ref.read(localPrefsProvider);
 
   final pending = opening = _openOwnedDatabase(owner, prefs);

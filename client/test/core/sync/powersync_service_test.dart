@@ -13,7 +13,11 @@ import 'package:beekeepingit_client/features/organization/organization_repositor
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:powersync/powersync.dart';
+
+import '../auth/auth_controller_test.dart' show FakeAuthPlatform, fakeIssuer;
 
 /// A scripted [ConnectivityProbe] — always resolves immediately with a fixed
 /// result and counts invocations, so tests can tell whether [SyncGate]'s
@@ -93,6 +97,8 @@ class _SwitchableAuthController extends AuthController {
 
   @override
   Future<AuthSession?> build() async => initial;
+
+  void become(AuthSession? session) => state = AsyncData(session);
 }
 
 /// The browser's `localStorage`, for the store-owner marker.
@@ -158,12 +164,23 @@ Future<void> _until(bool Function() done) async {
 Future<void> _quiet() =>
     Future<void>.delayed(const Duration(milliseconds: 200));
 
+Future<void> _write(PowerSyncDatabase db, String id) => db.execute(
+  'INSERT INTO $todosTable (id, title) VALUES (?, ?)',
+  [id, 'written offline'],
+);
+
+Future<(int rows, int queued)> _count(PowerSyncDatabase db) async {
+  final rows = await db.get('SELECT count(*) AS n FROM $todosTable');
+  final queued = await db.get('SELECT count(*) AS n FROM ps_crud');
+  return (rows['n'] as int, queued['n'] as int);
+}
+
 AuthSession _sessionOf(String subject) => _sessionWith(_idTokenFor(subject));
 
 void main() {
   // The teardown guard is process-wide; a teardown waiting on an open that
   // never completes would hold up every later test.
-  tearDown(debugResetStoreTeardowns);
+  tearDown(() => debugTakeStoreTeardowns().ignore());
 
   group('the store follows the session (#694, #842, FR-OF-1, FR-TEN-1, '
       'NFR-SEC-1, D-38)', () {
@@ -177,6 +194,8 @@ void main() {
       debugOpenPowerSyncDatabase = device.open;
       addTearDown(() async {
         debugOpenPowerSyncDatabase = previous;
+        // The containers are disposed by now; let their closes finish.
+        await debugTakeStoreTeardowns();
         for (final db in device.opened) {
           if (!db.closed) await db.close();
         }
@@ -187,6 +206,16 @@ void main() {
         }
       });
     });
+
+    /// A container with the store open for whoever [auth] says.
+    Future<(ProviderContainer, PowerSyncDatabase)> openFor(
+      AuthController Function() auth,
+    ) async {
+      final container = device.container(auth);
+      container.listen(powerSyncProvider, (_, _) {});
+      final session = await container.read(powerSyncProvider.future);
+      return (container, session.db);
+    }
 
     test('disposed during the open: it is closed once open, and the next open '
         'waits for that', () async {
@@ -265,6 +294,137 @@ void main() {
       await _until(() => device.opened.single.closed);
       expect(device.prefs.values[kLocalStoreSubjectKey], 'a');
     });
+
+    test('signed out, nothing is opened, and disposing that leaves the next '
+        'sign-in free to open', () async {
+      final signedOut = device.container(() => _SwitchableAuthController(null));
+      signedOut.listen(powerSyncProvider, (_, _) {});
+      await _quiet();
+      expect(device.opens, 0);
+      signedOut.dispose();
+
+      await openFor(() => _SwitchableAuthController(_sessionOf('a')));
+      expect(device.opens, 1);
+    });
+
+    test('a session that ended since the store\'s owner was last read opens '
+        'nothing', () async {
+      final container = device.container(
+        () => _SwitchableAuthController(_sessionOf('a')),
+      );
+      await container.read(storeOwnerProvider.future);
+      (container.read(
+        authControllerProvider.notifier,
+      ) as _SwitchableAuthController).become(null);
+      container.listen(powerSyncProvider, (_, _) {});
+      await _quiet();
+
+      expect(device.opens, 0);
+    });
+
+    test('an ended session closes the store without clearing it, and the same '
+        'user finds the queued rows again', () async {
+      final (container, db) = await openFor(
+        () => _SwitchableAuthController(_sessionOf('a')),
+      );
+      await _write(db, 't1');
+      final auth = container.read(
+        authControllerProvider.notifier,
+      ) as _SwitchableAuthController;
+
+      auth.become(null);
+      await _until(() => db.closed);
+      await _quiet();
+      expect(device.opens, 1, reason: 'nothing reopens while signed out');
+
+      auth.become(_sessionOf('a'));
+      await _until(() => device.opens == 2);
+      final again = await container.read(powerSyncProvider.future);
+      expect(await _count(again.db), (1, 1));
+    });
+
+    test('another user signing in gets an emptied store', () async {
+      final (container, db) = await openFor(
+        () => _SwitchableAuthController(_sessionOf('a')),
+      );
+      await _write(db, 't1');
+      final auth = container.read(
+        authControllerProvider.notifier,
+      ) as _SwitchableAuthController;
+      auth.become(null);
+      await _until(() => db.closed);
+
+      auth.become(_sessionOf('b'));
+      await _until(() => device.opens == 2);
+      final again = await container.read(powerSyncProvider.future);
+      expect(await _count(again.db), (0, 0));
+    });
+
+    test('a renewed token does not reopen the store', () async {
+      final (container, db) = await openFor(
+        () => _SwitchableAuthController(_sessionOf('a')),
+      );
+      (container.read(
+        authControllerProvider.notifier,
+      ) as _SwitchableAuthController).become(_sessionOf('a2'));
+      await _quiet();
+
+      expect(device.opens, 1);
+      expect(db.closed, isFalse);
+    });
+
+    test(
+      'logout with an open store wipes it, closes it and ends signed out',
+      () async {
+        final platform = FakeAuthPlatform(
+          initialUri: Uri.parse('https://app.example/?code=c&state=s'),
+        );
+        platform.writeSession('bk.oauth_state', 's');
+        platform.writeSession('bk.pkce_verifier', 'v');
+        final client = MockClient(
+          (request) async => http.Response(
+            jsonEncode({
+              'access_token': 'access',
+              'refresh_token': 'refresh',
+              'id_token': _idTokenFor('a'),
+              'expires_in': 3600,
+              'token_type': 'Bearer',
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          ),
+        );
+        final container = ProviderContainer(
+          overrides: [
+            oidcIssuerProvider.overrideWith((ref) async => fakeIssuer()),
+            authControllerProvider.overrideWith(
+              () => AuthController(
+                platform: platform,
+                httpClient: client,
+                localPrefs: device.prefs,
+                authNetworkTimeout: const Duration(seconds: 30),
+              ),
+            ),
+            localPrefsProvider.overrideWithValue(device.prefs),
+            hasOrganizationProvider.overrideWithValue(false),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(powerSyncProvider, (_, _) {});
+        final db = (await container.read(powerSyncProvider.future)).db;
+        await _write(db, 't1');
+
+        await container.read(authControllerProvider.notifier).logout();
+
+        expect(container.read(authControllerProvider).value, isNull);
+        await _until(() => db.closed);
+        await _quiet();
+        expect(device.opens, 1);
+        final reopened = await device.open();
+        expect(await _count(reopened), (0, 0));
+      },
+    );
   });
 
   group(
