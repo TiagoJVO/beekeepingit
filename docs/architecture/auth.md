@@ -2272,7 +2272,8 @@ unknown client address cannot lock everybody out. The third needs real addresses
   reverse also holds: an address that never goes quiet for 31s (61s for registration), such as a
   busy shared network, gets only 2 requests a minute (1 for registration) once its burst is spent.
 - **Superusers are not exempt**, because the admin account is the one most worth guessing. The
-  guards against locking an operator out are the short window, the known-address exemption (only where client addresses are real, see below), and a
+  guards against locking an operator out are the short window, the known-address exemption (only where
+  client addresses are real, see below), and a
   break-glass link that bypasses the sign-in flow:
   `kubectl exec deploy/authentik-worker -- ak create_recovery_key 10 akadmin`.
 - **If a policy errors, the stage runs normally.** Sign-in then works without the limit rather than
@@ -2280,19 +2281,38 @@ unknown client address cannot lock everybody out. The third needs real addresses
 - **No CAPTCHA**: the sign-in page loads nothing from third parties (§8.19).
 
 **Real client addresses.** The gateway limit keys on the peer address Traefik sees, never on a
-client-supplied header. On Kapsule the Load Balancer is a TCP proxy and Traefik is installed without
-PROXY protocol, so that address is the same for every visitor and the limit would be shared by all.
-`gateway.authRateLimits` is therefore **on in dev/CI and off in staging and prod**. To turn it on
-([#882](https://github.com/TiagoJVO/beekeepingit/issues/882)): set the gate environment variable
-`TRAEFIK_PROXY_PROTOCOL=true`, re-run `cluster-ops`, confirm a failed login's event shows a public
-address, then enable the limit in the gitops values. Until then, on those clusters every visitor counts as one address: **ten wrong
-passwords block that account's password sign-in for everyone, its owner and `akadmin` included, for
-up to 15 minutes at a time**, and bulk registration is limited only per mailbox.
+client-supplied header, and the lockout uses the address Authentik records. Kapsule's Load Balancer is
+a TCP proxy, so without help both would be one internal address for every visitor: one person could use
+up everyone's sign-ins, and ten wrong passwords would lock an account for everybody. Three settings
+carry the real address through, and all three are needed
+([#882](https://github.com/TiagoJVO/beekeepingit/issues/882)):
+
+| Hop                      | Setting                                                                                                                                                                                  | Where                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Load Balancer to Traefik | PROXY protocol v2 on the Load Balancer                                                                                                                                                   | `infra/cluster/scw-cluster-prereqs.sh`, on for every Scaleway cluster |
+| Traefik                  | Reads it only from private and CGNAT peers (`proxyProtocol.trustedIPs`)                                                                                                                  | same                                                                  |
+| Traefik to Authentik     | `AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS` must cover the pod network. Authentik's default list has no `100.64.0.0/10`, which Kapsule allows for pods, and it then ignores Traefik's header | gitops, `apps/{staging,prod}/authentik-helmrelease.yaml`              |
+
+- **In-cluster calls to the public hosts** (cert-manager's HTTP-01 self-check) keep working. With PROXY
+  protocol on every port, Scaleway's controller publishes the address with `ipMode: Proxy`, so those calls
+  go through the Load Balancer; Traefik also accepts connections that carry no PROXY header.
+- **Forging an address** takes a connection from inside the cluster or its private network. Kapsule's
+  default security group blocks the node ports from the internet; opening them would let anyone forge.
+- **Switching it off**: `TRAEFIK_PROXY_PROTOCOL=false` on the gate environment, then `cluster-ops`. Turn
+  `gateway.authRateLimits` off first.
+
+**Where the gateway limit is on.** In every environment, by its own overlay; the chart default stays off,
+because a gateway that cannot see real addresses must not have it.
+
+- **dev/CI**: k3d hides client addresses, so all local browsers share one bucket.
+- **staging**: configured; the live check is tracked in #882.
+- **prod**: configuration only. There is no prod cluster, so it is **not tested live**. When one is
+  brought up, confirm that a failed login's event shows a public address before real users arrive.
 
 **Residual risks.**
 
 - Someone can deliberately trip the limits for a victim: block their sign-in from unfamiliar
-  addresses (from any address while real addresses are missing), or use up a mailbox's daily mail, so
+  addresses, or use up a mailbox's daily mail, so
   that an account not yet verified gets no link for up to 24 hours. They can repeat both. Google
   sign-in and existing sessions are unaffected by the first; verified accounts by the second.
 - Failing through an account's email address also locks its username, so someone who knows both can

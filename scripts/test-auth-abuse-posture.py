@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Guard + behavior test for the auth abuse controls (#416, NFR-SEC-1).
 
-Two halves, both offline and stdlib-only:
+Offline and stdlib-only:
 
 1. POSTURE. The two policies in the authentik blueprint only do anything while they are bound
    to the right stage bindings with the right flags, and every way of losing that is silent:
@@ -12,11 +12,14 @@ Two halves, both offline and stdlib-only:
    in-memory stand-ins for authentik's event log and flow tokens, so thresholds, windows and
    exemptions are tested as written. The stand-ins cannot prove that authentik calls the
    policies the way we think: infra/ci/authentik-abuse-probe.py proves that live in CI.
+3. CLIENT ADDRESSES. The per-IP gateway limits put everyone in one bucket unless the Scaleway
+   bring-up asks for PROXY protocol, so the Traefik install runs here with `helm` stubbed (#882).
 
 Run by `task repo:auth-abuse-posture` -> `task repo:lint`.
 """
 
 import re
+import subprocess
 import sys
 import types
 import unittest
@@ -380,6 +383,40 @@ class Posture(unittest.TestCase):
             "    identifiers:\n      stage: !KeyOf stage-email-verification\n      order: 20\n"
         )
         self.assertTrue(problems(self.text + recovery))
+
+
+class ClientAddresses(unittest.TestCase):
+    """The Traefik arguments scw-cluster-prereqs.sh really passes, with the CLIs stubbed."""
+
+    def install(self, setting):
+        script = (
+            f"set -euo pipefail; unset CF_API_TOKEN TRAEFIK_PROXY_PROTOCOL; {setting}\n"
+            "helm() { echo \"helm $*\"; }; flux() { :; }\n"
+            ". infra/cluster/scw-cluster-prereqs.sh; install_cluster_prereqs"
+        )
+        return subprocess.run(["bash", "-c", script], cwd=ROOT, capture_output=True, text=True)
+
+    def traefik(self, setting):
+        run = self.install(setting)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return next(x for x in run.stdout.splitlines() if "--install traefik" in x)
+
+    def test_real_addresses_are_the_default(self):
+        # An unset GitHub variable reaches the script as an empty string.
+        for setting in ("", "TRAEFIK_PROXY_PROTOCOL=", "TRAEFIK_PROXY_PROTOCOL=true"):
+            with self.subTest(setting=setting):
+                args = self.traefik(setting)
+                self.assertIn("scw-loadbalancer-proxy-protocol-v2=true", args)
+                self.assertIn("ports.web.proxyProtocol.trustedIPs={", args)
+                self.assertIn("ports.websecure.proxyProtocol.trustedIPs={", args)
+
+    def test_can_be_switched_off_on_both_ends(self):
+        args = self.traefik("TRAEFIK_PROXY_PROTOCOL=false")
+        self.assertNotIn("proxy", args.lower())
+        self.assertIn("--reset-values", args)
+
+    def test_a_typo_fails_instead_of_picking_a_side(self):
+        self.assertNotEqual(self.install("TRAEFIK_PROXY_PROTOCOL=off").returncode, 0)
 
 
 if __name__ == "__main__":

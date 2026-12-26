@@ -127,15 +127,18 @@ jobs:
           echo "Guard fired as expected:"
           echo "$out"
 
-      # The auth rate limits (#416) must render where they are enabled and must NOT where the
-      # gateway cannot see real client addresses yet: there, one bucket would serve everyone.
-      - name: helm template (auth rate limits on in dev, off in staging/prod)
+      # The auth rate limits (#416, #882) must render in every environment, and must NOT with the
+      # chart defaults: a gateway that cannot see real client addresses would put everyone in
+      # one bucket, so each environment opts in.
+      - name: helm template (auth rate limits on in every environment, off by default)
         if: steps.changes.outputs.helm == 'true'
         run: |
           set -euo pipefail
-          for want in dev:2 staging:0 prod:0; do
+          for want in dev:2 staging:2 prod:2 default:0; do
             env="${want%%:*}"
-            out="$(helm template beekeepingit . -f "environments/$env.yaml" \
+            overlay=()
+            if [ "$env" != default ]; then overlay=(-f "environments/$env.yaml"); fi
+            out="$(helm template beekeepingit . "${overlay[@]}" \
               --api-versions traefik.io/v1alpha1/Middleware)"
             got="$(grep -c '^  rateLimit:' <<<"$out" || true)"
             if [ "$got" != "${want#*:}" ]; then
