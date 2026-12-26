@@ -384,7 +384,8 @@ Core technology decisions (2026-06-27). Detail and rationale in
 - **Keeps:** the **D-10** rollout order (PWA → Android → iOS) and **D-4** deferrals (billing/quotas)
   unchanged — this only re-slices _how_ the work is bucketed.
 - **Revised 2026-12-26: billing has a milestone.** Billing work (EPIC-90) sits in **Billing and
-  Subscription**, outside the M and H numbering. D-4 still defers it out of v1.
+  Subscription**, outside the M and H numbering, and quotas (EPIC-91) in H7. D-4 still defers both
+  out of v1.
 - **Refines:** the flat-milestone framing and the `backlog-management` skill (streams are now a
   first-class kind). Touches D-4, D-10, EPIC-06/07/11/14/15. Applied to GitHub Issues 2026-07-11.
 
@@ -908,10 +909,10 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   scoped routes; `groups` never authorizes; non-operators unaffected, test-proven). The sixth,
   the member-name roster (`GET .../members/names`), was added by the user's decision of
   2026-12-26 (#922).
-- **Two-step verification (product owner, 2026-12-26, #898).** Required for platform operators and
+- **Two-step verification (product owner, 2026-12-26, #898, #964).** Required for platform operators and
   for Authentik's own administrator (`akadmin`), which can reset an operator's second step;
-  optional for everyone else, organization admins included. Someone who loses their device signs in
-  with recovery codes, stored separately. The second step is never recovered by email: if an
+  optional for everyone else, organization admins included. An operator who loses their device signs
+  in with recovery codes, stored separately. The second step is never recovered by email: if an
   operator's codes are lost too, an Authentik administrator resets it by hand. D-7 is unchanged:
   this lives in Authentik. **Decided, not built yet:** #896 (setup and recovery codes), then #964
   (enforcement).
@@ -1196,7 +1197,7 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   Claude or on somebody remembering it. It runs through GitHub: scheduled workflows, update bots,
   and the issues they open.
 - **Patch deadlines.** A critical fix is deployed within **7 days** and a high one within **30**,
-  counted from the first scheduled check that sees a fix. Everything else waits for the monthly update.
+  counted from the first scan that sees a fix. Everything else waits for the monthly update.
 - The issue that lists what must be fixed, and by when, **may be public**.
 - **Mostly not built yet.** The weekly scan of our own images opens that issue, with those deadlines
   ([platform.md](../docs/architecture/platform.md)). Still missing: third-party images (#994),

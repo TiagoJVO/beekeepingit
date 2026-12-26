@@ -109,7 +109,7 @@ bar + the Project grouped by epic. Pick one assignment policy and apply it consi
 own** milestones — that is exactly what `**Spans:**` documents. A **cross-cutting** epic instead
 carries the `stream` label and **no** milestone at all (D-14) — only its sub-issues are milestoned.
 A fix or closing task on a built feature goes to the **H** milestone whose outcome it serves; new
-features go to an **M** milestone.
+features go to an **M** milestone, and billing to **Billing and Subscription**.
 
 ## Tooling recipes (`gh` has no first-class sub-issue commands)
 
