@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test, expect, Page } from "@playwright/test";
 import {
   apiJson,
@@ -216,6 +218,36 @@ async function completeProfile(page: Page, name: string, expectedEmail: string) 
   await page.getByText("Save profile", { exact: true }).click();
 }
 
+// The two-organization check below only has rows in some of the synced tables.
+// This one covers the rest (#897, FR-TEN-2): every Sync Rules query must filter on
+// the bucket's organization, and that organization must come from the signed token.
+test("every PowerSync query is limited to the token's organization", () => {
+  const values = readFileSync(
+    join(__dirname, "../../../infra/helm/beekeepingit/charts/powersync/values.yaml"),
+    "utf8",
+  );
+  const rules = values
+    .slice(values.indexOf("\nsyncConfig:"), values.indexOf("\nglobal:"))
+    .replace(/^\s*#.*$/gm, "");
+
+  const buckets = rules.match(/^ {4}\w+:\s*$/gm) ?? [];
+  const parameters = rules.match(/^ {6}parameters:.*$/gm) ?? [];
+  expect(buckets.length).toBeGreaterThan(0);
+  expect(parameters.map((line) => line.trim())).toEqual(
+    buckets.map(() => "parameters: SELECT request.jwt() ->> 'organization_id' AS organization_id"),
+  );
+
+  const queries = rules.split(/^ {8}- /m).slice(1);
+  expect(queries.length).toBeGreaterThan(0);
+  const unscoped = queries.filter(
+    (query) =>
+      !/ WHERE (organization_id|id) = bucket\.organization_id(\s+AND deleted_at IS NULL)?\s*$/.test(
+        query,
+      ),
+  );
+  expect(unscoped).toEqual([]);
+});
+
 test.describe("self-service registration (#366)", () => {
   test.skip(
     !MAILPIT_URL,
@@ -382,6 +414,7 @@ test.describe("self-service registration (#366)", () => {
 
     // ── FR-TEN-2: PowerSync keeps the two organizations apart (#897) ──────
     const admin = await loginAndCaptureToken(browser, ADMIN_USER, ADMIN_PASS);
+    const cleanups: Array<() => Promise<unknown>> = [];
     try {
       const seedOrg = await apiJson(admin.page, admin.token, "GET", "/organizations/me");
       expect(seedOrg.status).toBe(200);
@@ -398,18 +431,18 @@ test.describe("self-service registration (#366)", () => {
           location: { type: "Point", coordinates: [-8.0, 39.5] },
         });
         expect(created.status).toBe(201);
+        cleanups.push(() =>
+          apiJson(device.page, device.token(), "DELETE", `/apiaries/${device.apiaryId}`),
+        );
       }
 
       // Both apiaries must have reached PowerSync before anything is asserted
       // absent, or a leaked row could simply not have been replicated yet.
       for (const device of devices) {
-        await expect
-          .poll(
-            async () =>
-              (await downloadSyncedRows(device.page, device.token())).map((row) => row.id),
-            { timeout: 90_000 },
-          )
-          .toContain(device.apiaryId);
+        await expect(async () => {
+          const rows = await downloadSyncedRows(device.page, device.token());
+          expect(rows.map((row) => row.id)).toContain(device.apiaryId);
+        }).toPass({ timeout: 90_000 });
       }
 
       for (const device of devices) {
@@ -423,11 +456,8 @@ test.describe("self-service registration (#366)", () => {
           .map((row) => `${row.table}/${row.id}`);
         expect(foreign, `rows of another organization sent to ${device.orgId}`).toEqual([]);
       }
-
-      for (const device of devices) {
-        await apiJson(device.page, device.token(), "DELETE", `/apiaries/${device.apiaryId}`);
-      }
     } finally {
+      for (const cleanup of cleanups) await cleanup().catch(() => {});
       await admin.context.close();
     }
   });

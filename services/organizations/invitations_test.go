@@ -1002,11 +1002,26 @@ func TestInvitations_AdminOfAnotherOrg_Returns404(t *testing.T) {
 	}
 	for _, route := range invitationRoutes(pf.orgB, invitationID) {
 		if !strings.Contains(route.path, invitationID) {
-			continue // list and create name no invitation
+			continue // list and create name no invitation; list is covered below
 		}
 		t.Run(route.name+" the other organization's invitation under one's own", func(t *testing.T) {
 			assert404(t, route.method, route.path, route.body, "invitation not found")
 		})
 	}
+	t.Run("listing one's own invitations leaves the other organization's out", func(t *testing.T) {
+		rec := pf.f.do(t, http.MethodGet, "/v1/organizations/"+pf.orgB+"/invitations", pf.orgBAdminTok, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+		}
+		var list struct {
+			Data []api.InvitationResponse `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+			t.Fatalf("decode invitations: %v", err)
+		}
+		if len(list.Data) != 0 {
+			t.Errorf("invitations = %+v, want none", list.Data)
+		}
+	})
 	assertOnlyInvitationPending(t, pf.f, pf.orgA, invitationID)
 }
