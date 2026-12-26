@@ -179,10 +179,11 @@ install_cluster_prereqs
 if [ -n "${AUTHENTIK_EMAIL_USERNAME:-}" ] && [ -n "${AUTHENTIK_EMAIL_PASSWORD:-}" ]; then
   echo "creating/updating the beekeepingit-authentik-email-credentials Secret in $namespace"
   kubectl create namespace "$namespace" --dry-run=client -o yaml | kubectl apply -f -
-  if kubectl -n "$namespace" create secret generic beekeepingit-authentik-email-credentials \
+  applied="$(kubectl -n "$namespace" create secret generic beekeepingit-authentik-email-credentials \
     --from-file=username=<(printf %s "$AUTHENTIK_EMAIL_USERNAME") \
     --from-file=password=<(printf %s "$AUTHENTIK_EMAIL_PASSWORD") \
-    --dry-run=client -o yaml | kubectl apply -f - | grep -qv "unchanged$"; then
+    --dry-run=client -o yaml | kubectl apply -f -)"
+  if grep -qv "unchanged$" <<<"$applied"; then
     authentik_secret_changed=1
   fi
 else
@@ -211,14 +212,39 @@ fi
 if [ -n "${AUTHENTIK_GOOGLE_CLIENT_ID:-}" ] && [ -n "${AUTHENTIK_GOOGLE_CLIENT_SECRET:-}" ]; then
   echo "creating/updating the beekeepingit-authentik-google-credentials Secret in $namespace"
   kubectl create namespace "$namespace" --dry-run=client -o yaml | kubectl apply -f -
-  if kubectl -n "$namespace" create secret generic beekeepingit-authentik-google-credentials \
+  applied="$(kubectl -n "$namespace" create secret generic beekeepingit-authentik-google-credentials \
     --from-file=client-id=<(printf %s "$AUTHENTIK_GOOGLE_CLIENT_ID") \
     --from-file=client-secret=<(printf %s "$AUTHENTIK_GOOGLE_CLIENT_SECRET") \
-    --dry-run=client -o yaml | kubectl apply -f - | grep -qv "unchanged$"; then
+    --dry-run=client -o yaml | kubectl apply -f -)"
+  if grep -qv "unchanged$" <<<"$applied"; then
     authentik_secret_changed=1
   fi
 else
   echo "AUTHENTIK_GOOGLE_CLIENT_ID/AUTHENTIK_GOOGLE_CLIENT_SECRET not set — skipping the Google federation Secret (no Continue-with-Google button until it exists, by design)"
+fi
+
+# 4b-bis. First credentials of the platform operator (#899), optional. With nothing set the chart
+# generates a random password. Read by the chart when it first creates the account, and ignored
+# afterwards. Same argv-safety as above. Authentik needs no restart for it: the pods never read it.
+if [ -n "${PLATFORM_OPERATOR_EMAIL:-}" ] || [ -n "${PLATFORM_OPERATOR_PASSWORD:-}" ]; then
+  if [ -n "${PLATFORM_OPERATOR_PASSWORD:-}" ] && [ "${#PLATFORM_OPERATOR_PASSWORD}" -lt 16 ]; then
+    echo "error: PLATFORM_OPERATOR_PASSWORD must have at least 16 characters" >&2
+    exit 1
+  fi
+  # Same rule as the chart, which would otherwise refuse to render and block the whole release.
+  if [ -n "${PLATFORM_OPERATOR_EMAIL:-}" ] &&
+    ! [[ "$PLATFORM_OPERATOR_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]]; then
+    echo "error: PLATFORM_OPERATOR_EMAIL must be a plain email address" >&2
+    exit 1
+  fi
+  echo "creating/updating the beekeepingit-authentik-operator-credentials Secret in $namespace"
+  kubectl create namespace "$namespace" --dry-run=client -o yaml | kubectl apply -f -
+  kubectl -n "$namespace" create secret generic beekeepingit-authentik-operator-credentials \
+    --from-file=email=<(printf %s "${PLATFORM_OPERATOR_EMAIL:-}") \
+    --from-file=password=<(printf %s "${PLATFORM_OPERATOR_PASSWORD:-}") \
+    --dry-run=client -o yaml | kubectl apply -f -
+else
+  echo "PLATFORM_OPERATOR_EMAIL/PLATFORM_OPERATOR_PASSWORD not set — the chart generates the platform operator's password (infra/README.md)"
 fi
 
 # 4c. Roll Authentik if either credential Secret above changed. Kubernetes does

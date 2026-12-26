@@ -56,8 +56,8 @@ update check does not have to reach through a subresource.
 `nginx.conf` is in that digest because the worker stores responses **as received**: an installed
 client keeps serving the document with the headers captured when its build installed. Without it,
 a release that changes only a header would leave the worker byte-identical, fire no update check,
-and never reach an installed client — indefinitely. #89, flipping the CSP from Report-Only to
-enforcing, is exactly such a release.
+and never reach an installed client — indefinitely. #462, flipping the CSP from Report-Only to
+enforcing, was exactly such a change.
 
 **3. Two tiers.** The boot path (~6.6 MB) is precached during `install`. The CanvasKit engine,
 `assets/NOTICES` and `assets/AssetManifest.bin.json` are stored lazily. The build ships six
@@ -127,10 +127,9 @@ an install that succeeds and then boots offline into nothing.
   unregisters itself but never deletes what it stored, and those bytes compete for the quota this
   feature now needs.
 - **An XSS on the app origin is worth more than it was.** A worker at `/` scope means script
-  execution on this origin can persist itself across reloads and offline use. `nginx.conf` still
-  ships its CSP as `Content-Security-Policy-Report-Only`, so `script-src 'self'` is not actually
-  enforced today. That was already worth fixing; #89 is now worth more than it was before this
-  merged.
+  execution on this origin can persist itself across reloads and offline use. When this was
+  decided `nginx.conf` still shipped its CSP as Report-Only; since #462 `script-src 'self'` is
+  enforced, on the network and on the copy of the document this worker serves offline.
 
 ## Alternatives
 

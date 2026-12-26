@@ -194,7 +194,9 @@ jobs:
             && dart run powersync:setup_web \
             && flutter build web --release --no-web-resources-cdn \
             && dart run tool/build_app_shell_cache.dart build/web )
-          docker build -t "ghcr.io/${owner}/beekeepingit/client:e2e-${GITHUB_SHA}" client
+          docker build \
+            --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 \
+            -t "ghcr.io/${owner}/beekeepingit/client:e2e-${GITHUB_SHA}" client
           # Parse client/nginx.conf in the real base image, in the real `http {}`
           # context, before anything is deployed (#688). Without this a plain
           # syntax error in that file surfaces tens of minutes later as a pod
@@ -229,7 +231,10 @@ jobs:
                VITE_API_BASE_URL="https://app.beekeepingit.local:8443" \
                VITE_ACCOUNT_URL="https://auth.beekeepingit.local:8443/if/user/#/settings" \
                npm run build )
-          docker build -t "ghcr.io/${owner}/beekeepingit/admin:e2e-${GITHUB_SHA}" admin
+          docker build \
+            --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 \
+            --build-arg CSP_API_ORIGIN=https://app.beekeepingit.local:8443 \
+            -t "ghcr.io/${owner}/beekeepingit/admin:e2e-${GITHUB_SHA}" admin
           # Parse admin/nginx.conf in the real base image, in the real `http {}`
           # context, before anything is deployed — the same one-second gate the
           # client image gets above (#688), and it earns its place here as of
@@ -241,6 +246,39 @@ jobs:
           # the server instead of validating.
           docker run --rm --entrypoint nginx \
             "ghcr.io/${owner}/beekeepingit/admin:e2e-${GITHUB_SHA}" -t
+
+      # Node itself already came from "Set up toolchains from mise.toml" above
+      # (mise.toml pins the node major, the same toolchain local dev uses) — no
+      # separate actions/setup-node needed.
+      - name: Install e2e dependencies
+        if: steps.changes.outputs.e2e == 'true'
+        working-directory: client/e2e
+        run: npm ci
+
+      # Chromium for both suites, Firefox for the CSP one (playwright.csp.config.ts).
+      - name: Install Playwright browsers
+        if: steps.changes.outputs.e2e == 'true'
+        working-directory: client/e2e
+        run: npm run install-browsers
+
+      # The enforcing CSP, proven in a real browser against the two images just built
+      # (#462, NFR-SEC-1), with a stub standing in for the IdP and the APIs. Runs
+      # before the cluster exists on purpose: a policy that breaks either app fails
+      # here in a minute, whatever state the cluster bring-up is in.
+      - name: Prove the enforcing CSP in a real browser (both web images)
+        if: steps.changes.outputs.e2e == 'true'
+        env:
+          PWA_IMAGE: ${{ steps.pwa_image.outputs.repository }}:${{ steps.pwa_image.outputs.tag }}
+          ADMIN_IMAGE: ${{ steps.admin_image.outputs.repository }}:${{ steps.admin_image.outputs.tag }}
+        run: |
+          set -euo pipefail
+          docker run -d --name csp-pwa -p 127.0.0.1:18080:80 "$PWA_IMAGE"
+          docker run -d --name csp-admin -p 127.0.0.1:18081:80 "$ADMIN_IMAGE"
+          trap 'docker rm -f csp-pwa csp-admin' EXIT
+          cd client/e2e
+          CSP_PWA_UPSTREAM=http://127.0.0.1:18080 \
+            CSP_ADMIN_UPSTREAM=http://127.0.0.1:18081 \
+            npm run test:csp
 
       # Build the Go SERVICE images from THIS checkout (#245) — the generalization
       # of the PWA step above to the domain services (identity, organizations,
@@ -329,7 +367,7 @@ jobs:
           for attempt in 1 2 3; do
             echo "k3d image import attempt ${attempt}/3: $PWA_IMAGE"
             k3d image import "$PWA_IMAGE" -c beekeeping
-            if docker exec "$node" ctr -n k8s.io images ls -q | grep -qxF "$PWA_IMAGE"; then
+            if grep -qxF "$PWA_IMAGE" < <(docker exec "$node" ctr -n k8s.io images ls -q); then
               echo "verified: $PWA_IMAGE present in $node's containerd"
               exit 0
             fi
@@ -353,7 +391,7 @@ jobs:
           for attempt in 1 2 3; do
             echo "k3d image import attempt ${attempt}/3: $ADMIN_IMAGE"
             k3d image import "$ADMIN_IMAGE" -c beekeeping
-            if docker exec "$node" ctr -n k8s.io images ls -q | grep -qxF "$ADMIN_IMAGE"; then
+            if grep -qxF "$ADMIN_IMAGE" < <(docker exec "$node" ctr -n k8s.io images ls -q); then
               echo "verified: $ADMIN_IMAGE present in $node's containerd"
               exit 0
             fi
@@ -385,7 +423,7 @@ jobs:
             k3d image import $SERVICE_IMAGES -c beekeeping
             missing=0
             for image in $SERVICE_IMAGES; do
-              if ! docker exec "$node" ctr -n k8s.io images ls -q | grep -qxF "$image"; then
+              if ! grep -qxF "$image" < <(docker exec "$node" ctr -n k8s.io images ls -q); then
                 echo "warning: $image missing from $node's containerd after attempt ${attempt}"
                 missing=1
               fi
@@ -535,8 +573,28 @@ jobs:
           # in time. Nothing about `todos` itself is different from its siblings (same
           # servicetemplate bootstrap, same probes/resources) — this is margin, not a
           # code fix.
-          kubectl -n beekeepingit-dev wait --for=condition=available deployment \
-            -l app.kubernetes.io/part-of=beekeepingit --timeout=900s
+          #
+          # `rollout status`, not `wait --for=condition=available` (#209): right after the
+          # restart above, a Deployment is still Available through its OLD pod, so a new pod
+          # that crash-loops would pass. Retried until the shared deadline because
+          # `rollout status` also gives up at the Deployment's own 600s progress deadline.
+          set -euo pipefail
+          deadline=$((SECONDS + 900))
+          deployments="$(kubectl -n beekeepingit-dev get deployment \
+            -l app.kubernetes.io/part-of=beekeepingit -o name)"
+          if [ -z "$deployments" ]; then
+            echo "::error::no application deployment found, nothing was checked"
+            exit 1
+          fi
+          for deployment in $deployments; do
+            until kubectl -n beekeepingit-dev rollout status "$deployment" --timeout=60s; do
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "::error::$deployment is not ready within 900s"
+                exit 1
+              fi
+              sleep 5
+            done
+          done
 
       # The AC: the postgres PostGIS smoke-query hook AND the authentik readiness hook run
       # automatically. As minio/gateway grow their own `helm test` liveness hooks, they run
@@ -567,8 +625,8 @@ jobs:
             --field-selector=status.phase=Running \
             -o jsonpath='{.items[0].metadata.name}')
           for i in $(seq 1 12); do
-            if kubectl -n beekeepingit-dev exec "$SERVER" -- \
-                 curl -sf http://mailpit:8025/api/v1/messages | grep -q "helm-e2e smtp probe"; then
+            if grep -q "helm-e2e smtp probe" < <(kubectl -n beekeepingit-dev exec "$SERVER" -- \
+                 curl -sf http://mailpit:8025/api/v1/messages); then
               echo "probe email delivered after ~$((i*5))s"
               exit 0
             fi
@@ -626,20 +684,6 @@ jobs:
             -o jsonpath='{.items[0].metadata.name}')
           kubectl -n beekeepingit-dev exec -i "$SERVER" -- \
             python - < infra/ci/authentik-abuse-probe.py
-
-      # Node itself already came from "Set up toolchains from mise.toml" above
-      # (mise.toml pins the node major, the same toolchain local dev uses) — no
-      # separate actions/setup-node needed.
-      - name: Install e2e dependencies
-        if: steps.changes.outputs.e2e == 'true'
-        working-directory: client/e2e
-        run: npm ci
-
-      # Chromium only (playwright.config.ts's one project) + its OS deps.
-      - name: Install Playwright browsers
-        if: steps.changes.outputs.e2e == 'true'
-        working-directory: client/e2e
-        run: npm run install-browsers
 
       # Warm the gateway before the browser test. The domain-service readiness gate
       # above asserts the pods are Available, but Traefik's route to the PWA can still
@@ -731,7 +775,40 @@ jobs:
           # than left to the spec's default so this host is configured, not
           # assumed, alongside the other two above.
           E2E_AUTH_ORIGIN: https://auth.beekeepingit.local:8443
-        run: npm test
+        run: |
+          set -euo pipefail
+          # The operator signs in with its generated password (#899), read here as its owner would.
+          E2E_OPERATOR_PASS=$(kubectl -n beekeepingit-dev get secret \
+            beekeepingit-platform-operator -o jsonpath='{.data.password}' | base64 -d)
+          echo "::add-mask::$E2E_OPERATOR_PASS"
+          export E2E_OPERATOR_PASS
+          npm test
+
+      - name: Verify where the platform operator's credentials come from
+        if: steps.changes.outputs.e2e == 'true'
+        run: infra/ci/platform-operator-credentials-test.sh beekeepingit-dev
+
+      # Last use of the seed users, so it is safe to remove them here (#899): swap in the
+      # blueprint as rendered with seeding off, exactly what an upgrade does to an environment
+      # that once ran with it on, and check the accounts, sessions and tokens really go.
+      - name: Verify seed accounts are removed and the operator is kept
+        if: steps.changes.outputs.e2e == 'true'
+        run: |
+          set -euo pipefail
+          WORKER=$(kubectl -n beekeepingit-dev get pod \
+            -l app.kubernetes.io/name=authentik,app.kubernetes.io/component=worker \
+            --field-selector=status.phase=Running \
+            -o jsonpath='{.items[0].metadata.name}')
+          probe="$(cat infra/ci/authentik-accounts-probe.py)"
+          out="$(kubectl -n beekeepingit-dev exec "$WORKER" -- ak shell -c "$probe")" \
+            || { echo "$out"; exit 1; }
+          before="$(sed -n 's/^SEED_PROBE_BEFORE=//p' <<<"$out")"
+          helm template beekeepingit infra/helm/beekeepingit \
+            -f infra/helm/beekeepingit/environments/dev.yaml --set global.seedDevData=false \
+            --show-only charts/authentik/templates/blueprint-configmap.yaml \
+            | kubectl apply -f -
+          kubectl -n beekeepingit-dev exec "$WORKER" -- \
+            env "SEED_PROBE_BEFORE=$before" ak shell -c "$probe"
 
       # The gateway's per-IP limit (#416). LAST on purpose: k3d gives every client the same
       # address, so this drains the bucket the browser specs above share. They passing first

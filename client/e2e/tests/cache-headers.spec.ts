@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 import {
   contains,
   expectContentType,
@@ -193,7 +193,7 @@ test("the served bundle revalidates (Cache-Control: no-cache) and keeps its secu
   // ONLY IF the current level defines none of its own: a single `add_header`
   // inside a `location {}` CANCELS every server-level `add_header`. Putting the
   // Cache-Control above inside `location / {}` would therefore have silently
-  // dropped COOP/COEP, nosniff, Referrer-Policy and the Report-Only CSP from
+  // dropped COOP/COEP, nosniff, Referrer-Policy and the CSP from
   // every response served through that location, with no other test noticing.
   //
   // COOP/COEP are named explicitly because they are what breaks FIRST if that

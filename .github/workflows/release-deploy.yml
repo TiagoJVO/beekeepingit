@@ -239,6 +239,7 @@ jobs:
           echo "image=ghcr.io/${owner}/beekeepingit/client" >> "$GITHUB_OUTPUT"
 
       - name: Lint, test & build the web bundle (target-env URLs baked in)
+        id: bundle
         env:
           TARGET: ${{ needs.route.outputs.target }}
         run: |
@@ -258,6 +259,10 @@ jobs:
           else
             DART_DEFINES="--dart-define=OIDC_ISSUER=https://auth.beekeepingit.example/application/o/beekeepingit/ --dart-define=GATEWAY_BASE_URL=https://app.beekeepingit.example --dart-define=OIDC_ACCOUNT_URL=https://auth.beekeepingit.example/if/user/#/settings --dart-define=OIDC_REGISTRATION_URL=https://auth.beekeepingit.example/if/flow/beekeepingit-enrollment/ --dart-define=POWERSYNC_URL=https://app.beekeepingit.example/sync-stream/"
           fi
+          # The enforcing CSP must name the auth host this bundle calls (#462). Read
+          # it back out of the value baked in above, so it is not one more copy to
+          # keep in sync; client/render-csp.sh fails the image build if it is empty.
+          echo "csp_oidc_origin=$(sed -nE 's|.*--dart-define=OIDC_ISSUER=(https://[^/ ]+)/.*|\1|p' <<<"$DART_DEFINES")" >> "$GITHUB_OUTPUT"
           # $DART_DEFINES is intentionally unquoted below (word-splits into several
           # --dart-define flags), matching build-publish.yml's client build.
           task dart:l10n-check
@@ -298,6 +303,8 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: client
+          build-args: |
+            CSP_OIDC_ORIGIN=${{ steps.bundle.outputs.csp_oidc_origin }}
           load: true
           push: false
           tags: ${{ steps.meta.outputs.tags }}
@@ -325,6 +332,8 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: client
+          build-args: |
+            CSP_OIDC_ORIGIN=${{ steps.bundle.outputs.csp_oidc_origin }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -365,6 +374,7 @@ jobs:
           echo "image=ghcr.io/${owner}/beekeepingit/admin" >> "$GITHUB_OUTPUT"
 
       - name: Lint, test & build the admin bundle (target-env URLs baked in)
+        id: bundle
         env:
           TARGET: ${{ needs.route.outputs.target }}
         run: |
@@ -389,6 +399,11 @@ jobs:
             export VITE_API_BASE_URL="https://app.beekeepingit.example"
             export VITE_ACCOUNT_URL="https://auth.beekeepingit.example/if/user/#/settings"
           fi
+          # Same for the admin app's enforcing CSP, which names two origins (#462).
+          {
+            echo "csp_oidc_origin=$(sed -nE 's|^(https://[^/]+)/.*|\1|p' <<<"$VITE_OIDC_ISSUER")"
+            echo "csp_api_origin=${VITE_API_BASE_URL}"
+          } >> "$GITHUB_OUTPUT"
           export VITE_OIDC_CLIENT_ID="beekeepingit-admin"
           cd admin
           npm ci
@@ -410,6 +425,9 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: admin
+          build-args: |
+            CSP_OIDC_ORIGIN=${{ steps.bundle.outputs.csp_oidc_origin }}
+            CSP_API_ORIGIN=${{ steps.bundle.outputs.csp_api_origin }}
           load: true
           push: false
           tags: ${{ steps.meta.outputs.tags }}
@@ -437,6 +455,9 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: admin
+          build-args: |
+            CSP_OIDC_ORIGIN=${{ steps.bundle.outputs.csp_oidc_origin }}
+            CSP_API_ORIGIN=${{ steps.bundle.outputs.csp_api_origin }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

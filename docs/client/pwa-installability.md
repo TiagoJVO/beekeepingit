@@ -138,7 +138,7 @@ policy on the assets could serve a fresh `index.html` against a previous build's
 
 The header is set at **server** level, not inside the SPA-fallback `location {}`: in nginx an
 `add_header` inside a `location` cancels inheritance of **every** server-level `add_header`, which
-would silently drop COOP/COEP, `X-Content-Type-Options`, `Referrer-Policy` and the Report-Only
+would silently drop COOP/COEP, `X-Content-Type-Options`, `Referrer-Policy` and the
 CSP (#89).
 
 **`no-cache` does not — and cannot — give an offline reload.** It means a stored response may
@@ -313,9 +313,9 @@ new `bkit-app-shell-<BUILD_REVISION>` cache, and the deletion of every older one
 `nginx.conf`'s bytes feed that revision too, and must: the worker stores responses **as
 received**, so an installed client keeps serving the document with the headers captured when its
 build installed. A release that changes only a header would otherwise leave the worker
-byte-identical and never reach an installed client. **#89 is exactly such a release** — flipping
-the CSP from Report-Only to enforcing has to go out with a rebuilt shell, which this makes
-automatic.
+byte-identical and never reach an installed client. **#462 was exactly such a change** —
+flipping the CSP from Report-Only to enforcing had to go out with a rebuilt shell, which this
+makes automatic.
 
 Skip that generator step and the worker ships **inert**: it installs, caches nothing, handles no
 fetch, and the app silently cannot start offline again. `scripts/check-app-shell-precache-wired.sh`

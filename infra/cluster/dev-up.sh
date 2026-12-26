@@ -43,7 +43,7 @@ done
 # instead of hanging forever.
 wait_for_pod() {
   local selector="$1" timeout="$2" elapsed=0 timeout_s="${2%s}"
-  until kubectl -n "$namespace" get pod -l "$selector" --no-headers 2>/dev/null | grep -q .; do
+  until grep -q . < <(kubectl -n "$namespace" get pod -l "$selector" --no-headers 2>/dev/null); do
     elapsed=$((elapsed + 2))
     if [ "$elapsed" -ge "$timeout_s" ]; then
       echo "error: no pod matching '$selector' appeared within ${timeout}" >&2

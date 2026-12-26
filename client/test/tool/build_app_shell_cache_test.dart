@@ -211,8 +211,8 @@ void main() {
       // serving the document with the headers captured when its build
       // installed. A release that touches only nginx.conf would otherwise leave
       // the worker byte-identical, fire no update check, and never reach an
-      // installed client — #89 (flipping the CSP from Report-Only to enforcing)
-      // is exactly such a release.
+      // installed client — #462 (flipping the CSP from Report-Only to enforcing)
+      // was exactly such a change.
       writeBundle();
       // Deliberately OUTSIDE the bundle: a file inside it would already be a
       // manifest entry, and the test would pass without the header input
