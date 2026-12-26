@@ -42,12 +42,25 @@ jobs:
               - 'infra/helm/**'
               - '.github/workflows/helm-ci.yml'
               - 'scripts/check-seed-accounts-posture.py'
+              - 'scripts/check-pod-token-mount.sh'
+              - 'mise.toml'
+
+      # The version local dev and helm-e2e.yml use, so the two cannot drift apart.
+      - name: Read the Helm version from mise.toml
+        id: helm_version
+        if: steps.changes.outputs.helm == 'true'
+        working-directory: .
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^helm = "\([0-9.]*\)".*/\1/p' mise.toml)"
+          : "${version:?no helm version found in mise.toml}"
+          echo "version=v$version" >> "$GITHUB_OUTPUT"
 
       - name: Set up Helm
         if: steps.changes.outputs.helm == 'true'
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
-          version: "v3.21.2"
+          version: ${{ steps.helm_version.outputs.version }}
 
       # Every subchart is a local file:// dependency (postgres/gateway are
       # hand-rolled; authentik/minio only hold supplementary Secrets/ConfigMaps
@@ -121,12 +134,12 @@ jobs:
             echo "$out"
             exit 1
           fi
-          if ! printf '%s' "$out" | grep -q 'refusing to request a public'; then
+          if ! grep -q 'refusing to request a public' <<<"$out"; then
             echo "::error::helm template failed as expected, but not with gateway.assertPublicHostnames' message — some other render error is masking the guard."
             echo "$out"
             exit 1
           fi
-          if ! printf '%s' "$out" | grep -q 'beekeepingit\.local'; then
+          if ! grep -q 'beekeepingit\.local' <<<"$out"; then
             echo "::error::the guard fired but did not name the offending hostname; an operator needs the offending key AND value to fix the drift."
             echo "$out"
             exit 1
@@ -154,6 +167,45 @@ jobs:
             fi
           done
 
+      # Sign-out needs the revoke route (#830) in every environment, rate limits on or off. Its
+      # only middleware must be the CORS one: a throttled revocation leaves a live refresh token.
+      - name: helm template (token revocation readable and unlimited in every environment)
+        if: steps.changes.outputs.helm == 'true'
+        run: |
+          set -euo pipefail
+          for env in dev staging prod default; do
+            overlay=()
+            if [ "$env" != default ]; then overlay=(-f "environments/$env.yaml"); fi
+            out="$(helm template beekeepingit . "${overlay[@]}" \
+              --api-versions traefik.io/v1alpha1/Middleware)"
+            cors="$(grep -c '^    accessControlAllowOriginList:' <<<"$out" || true)"
+            path="$(grep -cE '^ +- path: /application/o/revoke$' <<<"$out" || true)"
+            only="$(grep -cE 'router\.middlewares: [^, ]+-revoke-cors@kubernetescrd$' <<<"$out" || true)"
+            if [ "$cors/$path/$only" != 1/1/1 ]; then
+              echo "::error::$env: expected one revoke CORS middleware, path and sole reference, got $cors/$path/$only"
+              exit 1
+            fi
+          done
+
+      # Every overlay, plus the gated Jobs that no overlay turns on (#865, NFR-SEC-1).
+      - name: No pod mounts a ServiceAccount token
+        if: steps.changes.outputs.helm == 'true'
+        run: |
+          set -euo pipefail
+          check="$GITHUB_WORKSPACE/scripts/check-pod-token-mount.sh"
+          for env in dev staging prod; do
+            helm template beekeepingit . -f "environments/$env.yaml" | "$check"
+          done
+          helm template beekeepingit . -f environments/dev.yaml \
+            --set postgres.migratorTransition.enabled=true | "$check"
+          # A pod behind a value that nothing above turns on would not be rendered.
+          missing="$(grep -rlE '^ *containers:' .. --include='*.yaml' |
+            xargs grep -L 'automountServiceAccountToken:' || true)"
+          if [ -n "$missing" ]; then
+            echo "::error::these templates have a pod without automountServiceAccountToken: $missing"
+            exit 1
+          fi
+
       # Unlike the umbrella above, this chart's four vendored dependencies are
       # remote (prometheus-community / grafana / open-telemetry chart repos), so
       # this step DOES need network access — same as any local `helm dependency
@@ -172,3 +224,13 @@ jobs:
         if: steps.changes.outputs.helm == 'true'
         working-directory: infra/helm/observability
         run: helm template observability .
+
+      # Only our own pod: the vendored charts' operators do use the API.
+      - name: The alert sink mounts no ServiceAccount token
+        if: steps.changes.outputs.helm == 'true'
+        working-directory: infra/helm/observability
+        run: |
+          set -euo pipefail
+          helm template observability . \
+            --show-only charts/alert-webhook-sink/templates/deployment.yaml |
+            "$GITHUB_WORKSPACE/scripts/check-pod-token-mount.sh"

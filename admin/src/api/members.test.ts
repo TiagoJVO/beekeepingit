@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   changeMemberRole,
   createInvitation,
+  listMemberNames,
   listMembers,
   MEMBERS_PAGE_LIMIT,
   removeMember,
@@ -48,6 +49,32 @@ describe("listMembers", () => {
     const client = mockClient({ get: vi.fn().mockResolvedValue(page) });
 
     await expect(listMembers(client, "org-1")).resolves.toEqual(page);
+  });
+});
+
+describe("listMemberNames", () => {
+  it("GETs the names page with the page limit and an encoded org id", async () => {
+    const page = {
+      data: [{ user_id: "u1", name: "Ana Silva" }],
+      page: { next_cursor: null, limit: MEMBERS_PAGE_LIMIT },
+    };
+    const get = vi.fn().mockResolvedValue(page);
+
+    await expect(listMemberNames(mockClient({ get }), "org/1")).resolves.toEqual(page);
+
+    expect(get).toHaveBeenCalledWith(
+      `/organizations/org%2F1/members/names?limit=${MEMBERS_PAGE_LIMIT}`,
+    );
+  });
+
+  it("passes the cursor for a subsequent page", async () => {
+    const get = vi.fn().mockResolvedValue({ data: [], page: { limit: MEMBERS_PAGE_LIMIT } });
+
+    await listMemberNames(mockClient({ get }), "org-1", "cursor-abc");
+
+    expect(get).toHaveBeenCalledWith(
+      `/organizations/org-1/members/names?limit=${MEMBERS_PAGE_LIMIT}&cursor=cursor-abc`,
+    );
   });
 });
 

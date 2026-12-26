@@ -57,6 +57,13 @@ Login is **Authorization Code + PKCE** against the platform OIDC provider, drive
   provisioning of that client is an **infra concern**, not app code.
 - **Token storage** — access/refresh tokens in `localStorage` via oidc-client-ts
   (`WebStorageStateStore`); silent renew keeps the access token fresh.
+- **Sign-out** — an RP-initiated logout at the provider, but only while the shared store still
+  holds an `id_token` (`src/auth/signOut.ts`). A second tab signing out after the first has none
+  to send, and the provider answers that with a `400` (auth.md §8.18), so that tab clears its own
+  copy and shows the login screen ([#831](https://github.com/TiagoJVO/beekeepingit/issues/831)).
+- **Who is signed in** — the shell shows the `name` claim, then the email, then a localized
+  "unnamed account". It never shows `preferred_username`, which for a Google account is a generated
+  key ([#838](https://github.com/TiagoJVO/beekeepingit/issues/838)).
 - **Account & password** — **out of scope, stays at the IdP** (D-7). The shell links out to
   `VITE_ACCOUNT_URL`; the app never implements account/password flows.
 
@@ -172,10 +179,18 @@ remove:  confirm dialog ─▶ DELETE /v1/organizations/{orgId}/members/{userId}
 
 - **Roster + pagination** — `useMembers` fetches the roster with `useInfiniteQuery`, keyed off
   the server's opaque `page.next_cursor` (ADR-0003 keyset pagination); pages accumulate behind a
-  "load more" affordance. The `Member` shape is `user_id`/`role`/`status` only — display names
-  live behind the separate least-privilege `.../members/names` roster, not consumed here. The
-  **role control (#75) builds on this same roster** — its per-member role picker slots into the
+  "load more" affordance. The `Member` shape is `user_id`/`role`/`status` only; names are the next
+  point. The **role control (#75) builds on this same roster** — its per-member role picker slots into the
   table's actions column (§5c).
+- **Member names** ([#815](https://github.com/TiagoJVO/beekeepingit/issues/815)) — for each loaded
+  page, `useMembers` also reads `GET .../members/names` with the same cursor. The row, its controls
+  and both confirmations show that name, cleaned of invisible and reordering characters
+  (`src/components/memberIdentity.ts`, the same rules as the field app). People choose their own
+  name, so the row and both confirmations also show the last 8 characters of the id. A member without a name,
+  or a failed names request, shows as "Member" plus those 8 characters, and never
+  turns the roster into an error. That endpoint admits members of the organization only, so a
+  platform operator (§5d) always sees the short ids
+  ([#922](https://github.com/TiagoJVO/beekeepingit/issues/922)).
 - **Invite with a role at invite time** — the invitee's role is chosen from the fixed
   `admin`/`user` model (`InvitationCreate.role`, auth.md §5.3, NFR-ROL-1) via a labelled
   `<select>`, defaulting to least-privilege `user`. Client-side email validation is a fast-feedback
@@ -350,6 +365,11 @@ an iframe to the auth host is refused, so `oidc-client-ts` cannot renew a sessio
 iframe. That never worked here anyway, because `X-Frame-Options: DENY` blocks the callback page in
 the same frame ([#891](https://github.com/TiagoJVO/beekeepingit/issues/891)).
 
+**Component tests wait for requests, not for a clock** (#707). `findBy*` and `waitFor` give up after
+one second, which includes the cost of their own first role lookup, so on a busy machine they failed
+on a loading state whose data had already arrived. Test render helpers therefore call
+`settleQueries` (`src/test/settleQueries.ts`) before the first query.
+
 **Cache policy (#677, NFR-PER-1).** Vite emits **content-hashed** asset filenames
 (`dist/assets/index-<hash>.js`, `…-<hash>.css`; `vite.config.ts` overrides none of Vite's output
 naming), so `admin/nginx.conf` serves `/assets/*` `max-age=31536000, immutable` while everything
@@ -361,14 +381,18 @@ safe target at all. Two values for one header is exactly what tempts a
 `location /assets/ { add_header … }`, and in nginx an `add_header` inside a `location` **cancels
 inheritance of every server-level `add_header`** — all four security headers above would silently
 vanish for the hashed assets with `nginx -t` green and the pod Ready (#89). The policy is
-therefore selected by an **http-level `map $uri $cache_control`** and applied as a single
-server-level header, so there stays exactly one place headers are declared;
-`admin/src/nginxConf.test.ts` gates both that and the "no `location` sets headers of its own"
-invariant, and `helm-e2e.yml` runs `nginx -t` against the built admin image the way it already does
-for the client's. What the admin app does **not** yet have is the client's second layer — a live
-probe of the served headers like `client/e2e/tests/cache-headers.spec.ts`
-([#706](https://github.com/TiagoJVO/beekeepingit/issues/706)); the policy was verified by hand
-against the built container for #677.
+therefore selected by an **http-level `map`** and applied as a single server-level header, so there
+stays exactly one place headers are declared; `admin/src/nginxConf.test.ts` gates both that and the
+"no `location` sets headers of its own" invariant, and `helm-e2e.yml` runs `nginx -t` against the
+built admin image the way it already does for the client's.
+
+**A missing asset is a `404`** ([#710](https://github.com/TiagoJVO/beekeepingit/issues/710)), not
+the SPA's `index.html`, which a browser would try to run as a script. The map keys on the status as
+well as the path, so that `404` is `no-cache`: during a release an old pod can give it for a chunk
+the new one has, and `immutable` would keep it for a year. `client/e2e/csp/csp-enforced.spec.ts`
+checks the served headers of both cases against the built image. What the admin app does **not** yet
+have is a live probe through the cluster's gateway like `client/e2e/tests/cache-headers.spec.ts`
+([#706](https://github.com/TiagoJVO/beekeepingit/issues/706)).
 
 CI wiring:
 

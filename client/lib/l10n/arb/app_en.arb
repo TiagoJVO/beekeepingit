@@ -28,6 +28,10 @@
   "@loginError": {
     "description": "Shown on the login screen when starting sign-in fails (e.g. OIDC discovery unreachable while offline); tapping \"Sign in\" again retries"
   },
+  "loginRevocationPending": "You're signed out on this device, but its saved access couldn't be cancelled on the server yet. Open the app again when you're online to finish.",
+  "@loginRevocationPending": {
+    "description": "Shown on the login screen after signing out without a connection, until the server confirms that the signed-out session's stored credential has been revoked (#830)"
+  },
   "logout": "Sign out",
   "@logout": {
     "description": "Sign-out action in the app bar"

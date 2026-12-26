@@ -11,6 +11,7 @@ import {
   isInvitableRole,
   validateInviteForm,
 } from "./inviteForm";
+import { displayName, shortMemberId } from "./memberIdentity";
 import { RoleCapabilities } from "./RoleCapabilities";
 
 /** A pending, not-yet-confirmed role change: which member, and the role the admin picked for them. */
@@ -66,7 +67,7 @@ type InviteStatus = "idle" | "inviting" | "invited";
  */
 export function MemberManagement({ config, orgId }: MemberManagementProps) {
   const { t } = useTranslation();
-  const { query, members, inviteMutation, removeMutation, changeRoleMutation } = useMembers(
+  const { query, members, names, inviteMutation, removeMutation, changeRoleMutation } = useMembers(
     config,
     orgId,
   );
@@ -276,7 +277,7 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
       // change and drop the dialog (the effect restores focus to the row control).
       setRoleChangeSuccess(
         t("members.changeRole.success", {
-          member: member.user_id,
+          member: memberLabel(member),
           role: roleLabel(targetRole),
         }),
       );
@@ -307,6 +308,23 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
     if (memberRole === "admin") return t("members.roles.admin");
     if (memberRole === "user") return t("members.roles.user");
     return memberRole;
+  }
+
+  function memberLabel(member: Member): string {
+    return (
+      displayName(names.get(member.user_id)) ??
+      t("members.roster.unnamed", { id: shortMemberId(member.user_id) })
+    );
+  }
+
+  /** People choose their own name, so two can match. The id beside it cannot be chosen. */
+  function memberIdNote(member: Member) {
+    if (!displayName(names.get(member.user_id))) return null; // already in the label
+    return (
+      <span className="muted">
+        {t("members.roster.idLabel")} <code>{shortMemberId(member.user_id)}</code>
+      </span>
+    );
   }
 
   function statusLabel(status: Member["status"]): string {
@@ -446,7 +464,7 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
               {members.map((member) => (
                 <tr key={member.user_id}>
                   <td>
-                    <code>{member.user_id}</code>
+                    <bdi>{memberLabel(member)}</bdi> {memberIdNote(member)}
                   </td>
                   <td>{roleLabel(member.role)}</td>
                   <td>{statusLabel(member.status)}</td>
@@ -459,7 +477,7 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
                       {member.status === "active" && isInvitableRole(member.role) && (
                         <div className="field field-inline">
                           <label htmlFor={`role-${member.user_id}`} className="visually-hidden">
-                            {t("members.changeRole.selectLabel", { member: member.user_id })}
+                            {t("members.changeRole.selectLabel", { member: memberLabel(member) })}
                           </label>
                           <select
                             id={`role-${member.user_id}`}
@@ -481,7 +499,9 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
                           type="button"
                           className="btn btn-secondary"
                           onClick={(e) => openRemoveDialog(member, e.currentTarget)}
-                          aria-label={t("members.remove.ariaLabel", { member: member.user_id })}
+                          aria-label={t("members.remove.ariaLabel", {
+                            member: memberLabel(member),
+                          })}
                         >
                           {t("members.remove.action")}
                         </button>
@@ -525,7 +545,8 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
           >
             <h2 id="remove-dialog-title">{t("members.remove.confirm.title")}</h2>
             <p id="remove-dialog-body">
-              {t("members.remove.confirm.body", { member: pendingRemoval.user_id })}
+              {t("members.remove.confirm.body", { member: memberLabel(pendingRemoval) })}{" "}
+              {memberIdNote(pendingRemoval)}
             </p>
 
             {removeError && (
@@ -574,7 +595,7 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
             <h2 id="role-dialog-title">{t("members.changeRole.confirm.title")}</h2>
             <p id="role-dialog-body">
               {t("members.changeRole.confirm.body", {
-                member: pendingRoleChange.member.user_id,
+                member: memberLabel(pendingRoleChange.member),
                 // Re-derive the "from" role from the live roster so a concurrent refetch can't leave
                 // the confirmation showing a stale baseline; fall back to the snapshot if the member
                 // has since dropped out of the loaded pages.
@@ -583,7 +604,8 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
                     pendingRoleChange.member.role,
                 ),
                 to: roleLabel(pendingRoleChange.targetRole),
-              })}
+              })}{" "}
+              {memberIdNote(pendingRoleChange.member)}
             </p>
 
             {roleChangeError && (

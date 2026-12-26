@@ -289,7 +289,7 @@ done <<<"$server_routed"
 # navigation quietly stops working offline. NOT_CHART_ROUTED is the escape hatch for
 # an exclusion the chart legitimately cannot declare.
 for prefix in "${prefixes[@]}"; do
-  if printf '%s\n' "$NOT_CHART_ROUTED" | grep -qxF -- "$prefix"; then
+  if grep -qxF -- "$prefix" <<<"$NOT_CHART_ROUTED"; then
     note "ok: '$prefix' is a declared non-chart exclusion (see NOT_CHART_ROUTED)"
     continue
   fi

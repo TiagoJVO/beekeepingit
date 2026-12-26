@@ -83,6 +83,13 @@ import (
 )
 
 const (
+	// maxWriteBodyBytes caps the raw request body of every write in this
+	// package that takes one (#893), via http.MaxBytesReader, so a client
+	// can't make json.Decode buffer an unbounded body. Same cap as the other
+	// services' write routes; the bodies here are a few short fields, far
+	// below it.
+	maxWriteBodyBytes = 256 << 10 // 256 KiB
+
 	maxOrgNameLength = 200
 	// maxOrgAddressLength bounds the free-text address field -- no cap
 	// existed before (MEDIUM review finding); 500 comfortably covers a
@@ -696,6 +703,7 @@ func createOrganization(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRes
 			return
 		}
 
+		r.Body = http.MaxBytesReader(w, r.Body, maxWriteBodyBytes)
 		var body organizationCreateRequest
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			problem.Write(w, r, problem.ValidationFailed("request body must be valid JSON"))
@@ -1022,6 +1030,7 @@ func updateOrganization(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRes
 		// address distinguishes "absent" (leave unchanged) from explicit null
 		// (clear) -- neither of which a plain struct decode alone can tell
 		// apart from a zero value.
+		r.Body = http.MaxBytesReader(w, r.Body, maxWriteBodyBytes)
 		var fields map[string]json.RawMessage
 		if err := json.NewDecoder(r.Body).Decode(&fields); err != nil {
 			problem.Write(w, r, problem.ValidationFailed("request body must be valid JSON"))

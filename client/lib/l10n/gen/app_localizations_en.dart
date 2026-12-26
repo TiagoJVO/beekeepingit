@@ -32,6 +32,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t sign in — check your connection and try again.';
 
   @override
+  String get loginRevocationPending =>
+      'You\'re signed out on this device, but its saved access couldn\'t be cancelled on the server yet. Open the app again when you\'re online to finish.';
+
+  @override
   String get logout => 'Sign out';
 
   @override

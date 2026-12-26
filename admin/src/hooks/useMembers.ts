@@ -1,9 +1,15 @@
 import { useMemo } from "react";
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "react-oidc-context";
 import { createApiClient } from "../api/client";
-import { changeMemberRole, createInvitation, listMembers, removeMember } from "../api/members";
-import type { InvitableRole, InvitationCreate, Member } from "../api/members";
+import {
+  changeMemberRole,
+  createInvitation,
+  listMemberNames,
+  listMembers,
+  removeMember,
+} from "../api/members";
+import type { InvitableRole, InvitationCreate, Member, MemberNameList } from "../api/members";
 import type { AppConfig } from "../config/env";
 
 /** Variables for an invite: the target org and the new-invitation body (email + role). */
@@ -23,6 +29,15 @@ export interface ChangeMemberRoleVariables {
   readonly orgId: string;
   readonly userId: string;
   readonly role: InvitableRole;
+}
+
+/** Merge the loaded pages of names into one lookup by user id. */
+function combineNames(
+  pages: readonly { readonly data: MemberNameList | undefined }[],
+): ReadonlyMap<string, string> {
+  return new Map(
+    pages.flatMap((page) => page.data?.data.map((m) => [m.user_id, m.name] as const) ?? []),
+  );
 }
 
 /**
@@ -70,9 +85,30 @@ export function useMembers(config: AppConfig, orgId: string | undefined) {
     [query.data],
   );
 
+  // Names load beside the roster, one request per loaded page, and only ever add to it: while they
+  // load or if they fail, `names` lacks those members and the roster shows their short id (#815).
+  const namesKey = useMemo(() => ["member-names", subject, orgId] as const, [subject, orgId]);
+  const names = useQueries({
+    queries: (query.data?.pageParams ?? []).map((cursor) => ({
+      queryKey: [...namesKey, cursor],
+      queryFn: () => {
+        if (!orgId) return Promise.reject(new Error("useMembers: orgId is required"));
+        return listMemberNames(client, orgId, cursor as string | null);
+      },
+      enabled: auth.isAuthenticated && Boolean(orgId),
+      retry: false,
+      staleTime: 60_000,
+    })),
+    combine: combineNames,
+  });
+
   // Return the invalidation promise so `mutateAsync` only settles once the roster refetch has
   // been kicked off — keeps the success UI in step with the refreshed table (v5 idiom).
-  const invalidateMembers = () => queryClient.invalidateQueries({ queryKey });
+  const invalidateMembers = () => {
+    // Not awaited: a slow names lookup must not hold up the result of the admin's action.
+    void queryClient.invalidateQueries({ queryKey: namesKey });
+    return queryClient.invalidateQueries({ queryKey });
+  };
 
   const inviteMutation = useMutation({
     mutationFn: (variables: InviteMemberVariables) =>
@@ -95,5 +131,5 @@ export function useMembers(config: AppConfig, orgId: string | undefined) {
     onSuccess: () => invalidateMembers(),
   });
 
-  return { query, members, inviteMutation, removeMutation, changeRoleMutation };
+  return { query, members, names, inviteMutation, removeMutation, changeRoleMutation };
 }

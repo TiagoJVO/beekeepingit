@@ -10,6 +10,7 @@ import { ApiError } from "../api/client";
 import type { AppConfig } from "../config/env";
 import * as organizations from "../api/organizations";
 import type { Organization } from "../api/organizations";
+import { settleQueries } from "../test/settleQueries";
 
 // Mock the OIDC auth context: the screen is only ever reached by an authenticated admin.
 const useAuthMock = vi.fn<() => Partial<AuthContextProps>>();
@@ -45,13 +46,19 @@ function authenticated(): Partial<AuthContextProps> {
   };
 }
 
-function renderSettings(orgId?: string): RenderResult {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+let queryClient: QueryClient;
+/** Wait for the requests an action started, as the render helper does for the first ones. */
+const settle = () => settleQueries(queryClient);
+
+async function renderSettings(orgId?: string): Promise<RenderResult> {
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <OrganizationSettings config={config} orgId={orgId} />
     </QueryClientProvider>,
   );
+  await settleQueries(queryClient);
+  return view;
 }
 
 afterEach(() => {
@@ -63,7 +70,7 @@ describe("OrganizationSettings", () => {
     useAuthMock.mockReturnValue(authenticated());
     vi.spyOn(organizations, "getOrganization").mockResolvedValue({ data: org, etag: '"v1"' });
 
-    renderSettings();
+    await renderSettings();
 
     const nameInput = await screen.findByLabelText(/organization name/i);
     expect(nameInput).toHaveValue("Apiário Central");
@@ -78,12 +85,13 @@ describe("OrganizationSettings", () => {
       etag: '"v2"',
     });
 
-    renderSettings();
+    await renderSettings();
 
     const nameInput = await screen.findByLabelText(/organization name/i);
     await userEvent.clear(nameInput);
     await userEvent.type(nameInput, "Apiário Norte");
     await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    await settle();
 
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
     // updateOrganization(client, orgId, update, etag) — assert the org-scoped args + If-Match.
@@ -104,12 +112,13 @@ describe("OrganizationSettings", () => {
       new ApiError("conflict", 409, "If-Match does not match the current version"),
     );
 
-    renderSettings();
+    await renderSettings();
 
     const nameInput = await screen.findByLabelText(/organization name/i);
     await userEvent.clear(nameInput);
     await userEvent.type(nameInput, "Apiário Norte");
     await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    await settle();
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/someone else changed this organization/i);
@@ -131,15 +140,17 @@ describe("OrganizationSettings", () => {
       new ApiError("conflict", 409, "stale"),
     );
 
-    renderSettings();
+    await renderSettings();
 
     const nameInput = await screen.findByLabelText(/organization name/i);
     await userEvent.clear(nameInput);
     await userEvent.type(nameInput, "Minha Edição");
     await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    await settle();
     await screen.findByRole("button", { name: /reload latest details/i });
 
     await userEvent.click(screen.getByRole("button", { name: /reload latest details/i }));
+    await settle();
 
     await waitFor(() => expect(getOrg).toHaveBeenCalledTimes(2));
     // The form now shows the server's latest value, not the user's stale edit.
@@ -156,12 +167,13 @@ describe("OrganizationSettings", () => {
     vi.spyOn(organizations, "getOrganization").mockResolvedValue({ data: org, etag: null });
     const update = vi.spyOn(organizations, "updateOrganization");
 
-    renderSettings();
+    await renderSettings();
 
     const nameInput = await screen.findByLabelText(/organization name/i);
     await userEvent.clear(nameInput);
     await userEvent.type(nameInput, "Apiário Norte");
     await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    await settle();
 
     expect(await screen.findByText(/could not confirm the current version/i)).toBeInTheDocument();
     expect(update).not.toHaveBeenCalled();
@@ -172,12 +184,13 @@ describe("OrganizationSettings", () => {
     vi.spyOn(organizations, "getOrganization").mockResolvedValue({ data: org, etag: '"v1"' });
     const update = vi.spyOn(organizations, "updateOrganization");
 
-    renderSettings();
+    await renderSettings();
 
     const nameInput = await screen.findByLabelText(/organization name/i);
     await userEvent.clear(nameInput);
     // Empty name alone leaves the form dirty (differs from baseline), so Save is enabled.
     await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    await settle();
 
     expect(await screen.findByText(/organization name is required/i)).toBeInTheDocument();
     expect(nameInput).toHaveAttribute("aria-invalid", "true");
@@ -194,11 +207,12 @@ describe("OrganizationSettings", () => {
       }),
     );
 
-    renderSettings();
+    await renderSettings();
 
     const nameInput = await screen.findByLabelText(/organization name/i);
     await userEvent.type(nameInput, " Extra");
     await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    await settle();
 
     expect(await screen.findByText(/organization name is required/i)).toBeInTheDocument();
     expect(nameInput).toHaveAttribute("aria-invalid", "true");
@@ -229,11 +243,9 @@ describe("OrganizationSettings", () => {
     useAuthMock.mockReturnValue(authenticated());
     vi.spyOn(organizations, "getOrganization").mockResolvedValue({ data: org, etag: '"v1"' });
 
-    const { container } = renderSettings();
+    const { container } = await renderSettings();
     await screen.findByLabelText(/organization name/i);
 
-    await waitFor(async () => {
-      expect(await axe(container)).toHaveNoViolations();
-    });
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

@@ -1066,6 +1066,25 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
   accepted posture rather than re-audited per release. The app-side changes are copy plus a
   non-visual org-state refresh (no new tap targets; the login screen's single 56px primary
   action stands).
+- **Account page (#895).** Authentik creates enrolled users as `external` by default and refuses them
+  `/if/user/`, the page behind the app's "Manage account". Both enrollment stages (this one and
+  §8.15's) therefore create `internal` users, like the seed users. Someone who registered before that
+  becomes `internal` at their next sign-in, by password or Google. Read from the source at 2026.5.4,
+  `internal` opens three things and grants no permission: Authentik's user pages, including its list
+  of applications (which shows the admin app to everyone, #940; the admin app still refuses them),
+  `/if/admin/`, which sends anyone without admin permissions back to the user pages, and a link to
+  those user pages after sign-out. With an enterprise licence, which we do not have, these users would
+  count as internal seats.
+- **Changing a password (#941).** Behind "Manage account" the new password needs 12 characters, the
+  registration rule. Authentik's own prompt accepts 8 if they are hard to guess; ours, like
+  registration, checks only the length. The blueprint therefore always skips authentik's and puts one
+  with registration's fields and rule in its place (`beekeepingit-password-change-prompt`). An
+  operator who sets somebody's password in Authentik's admin interface is not held to the rule. The
+  **current password is not asked for**: people who only use Google have none, and somebody who forgot
+  theirs could not set a new one, because there is no password reset yet
+  ([#883](https://github.com/TiagoJVO/beekeepingit/issues/883)). The risk is that whoever holds an
+  open session can change the password (#947). Live check:
+  [`infra/ci/authentik-abuse-probe.py`](../../infra/ci/authentik-abuse-probe.py).
 - **Tests (NFR-TST-1).** Live e2e
   ([`client/e2e/tests/registration.spec.ts`](../../client/e2e/tests/registration.spec.ts), run
   by `helm-e2e.yml` with the Mailpit port-forward; shared plumbing extracted to
@@ -1980,7 +1999,7 @@ be listed, or it regresses from an interstitial to a 400.
 
 **The client half had to be bounded too.** The blueprint makes the provider do the right thing; it
 cannot make the browser get there. `logout()` runs three best-effort steps before the front-channel
-redirect — the local-store wipe, discovery, and refresh-token revocation — each wrapped in a catch
+redirect — the local-store wipe, refresh-token revocation, and discovery — each wrapped in a catch
 and each, until now, awaited with no bound. A catch only handles a **throw**: when the PowerSync
 wipe simply never completed, sign-out was parked forever, with no end-session request, no
 navigation, and a UI still showing the user signed in. The un-`fixme`'d e2e caught exactly that (a
@@ -1991,21 +2010,58 @@ issued. The bound guarantees sign-out completes; it does not explain the stall, 
 local database is left un-wiped on a just-signed-out device — tracked as
 [#836](https://github.com/TiagoJVO/beekeepingit/issues/836).
 
-**What sign-out still does _not_ do.** Ending the SSO session does **not** revoke the 30-day
-`offline_access` refresh token. `EndSessionView.get` deletes only the provider's 15-minute
-`AccessToken`s, and `RefreshToken` deliberately shadows the `session` foreign key
-(`providers/oauth2/models.py`), so the refresh token outlives the session that minted it and stays
-redeemable. The only thing that kills it is the client's best-effort `cred.revoke()` in
-[`client/lib/core/auth/auth_controller.dart`](../../client/lib/core/auth/auth_controller.dart) —
-which sits inside a `try` that begins with `await _issuer()`, so an **offline** sign-out never
-reaches it and the token remains valid until it expires. Revocation is therefore **client-driven and
-best-effort, not a server-side guarantee**; making it durable is
-[#830](https://github.com/TiagoJVO/beekeepingit/issues/830). A second consequence of the strict
-validation this section introduces: a **second admin tab** signing out after the first sends
-`post_logout_redirect_uri` with no `id_token_hint` (oidc-client-ts sends the former
-unconditionally and the latter only when the shared `localStorage` user store still holds a user,
-which the first tab cleared), so it 400s instead of returning to `/login` — fail-closed, but
-user-visible: [#831](https://github.com/TiagoJVO/beekeepingit/issues/831).
+**The refresh token is revoked separately, and durably (#830).** Ending the SSO session does **not**
+touch the 30-day `offline_access` refresh token: `EndSessionView.get` deletes only the provider's
+15-minute `AccessToken`s, and `RefreshToken` deliberately shadows the `session` foreign key
+(`providers/oauth2/models.py`). Only the client's own call to the revocation endpoint kills it, and
+until #830 that call never worked — not only offline, as first reported, but **online too**.
+openid_client's `Credential.revoke()` sees `client_secret_basic` in the discovery document and adds
+an `Authorization` header; that forces a CORS preflight; and authentik's `TokenRevokeView`, unlike
+its token and userinfo views, sends no CORS headers. From the PWA's own origin the browser therefore
+never sent the POST. The failure was caught and logged as best-effort, and unit tests, which have no
+CORS, stayed green.
+
+[`token_revocation.dart`](../../client/lib/core/auth/token_revocation.dart) replaces it:
+
+- **Deliverable.** The request identifies the public client in the form body, so it is a CORS
+  "simple" request and needs no preflight.
+- **Confirmed.** The gateway adds CORS headers for the app origin on that one route
+  ([`revoke-route.yaml`](../../infra/helm/beekeepingit/charts/gateway/templates/revoke-route.yaml)),
+  so the app can read the answer. Only a `200` counts as revoked. The route is separate from the
+  rate-limited flow executor paths (§8.21), so a throttled address can still revoke.
+- **Durable.** The token is recorded in `localStorage` (`bk.pending_revocations`, or in memory only if storage is refused) before the
+  session's copy is deleted, attempted before the end-session redirect, and otherwise retried when
+  the browser reports it is back online and on every later start.
+- **Race-free.** A token refresh in flight during sign-out can no longer complete it backwards: the
+  rotated token it returns is revoked instead of persisted. The same holds for a refresh in
+  **another tab**, which sees the sign-out through the shared storage.
+- **One refresh at a time (#889).** Callers in a tab share one refresh. A tab holding an older token
+  revokes it and uses the newer stored one if that belongs to the same user; signing in over an
+  existing session revokes the token it replaces; and a rejection never deletes a token other than
+  the rejected one. A refresh that outlives the 5s boot limit still stores its result.
+- **Honest offline.** If the provider is unreachable the app skips the end-session redirect and stays
+  on the login screen. It used to navigate to the browser's error page.
+
+_Why a signed-out token is kept on the device at all._ Only the token itself can revoke it. Deleting
+it while offline would leave any copy made earlier redeemable for up to 30 days with nothing able to
+stop it. Keeping it exposes nothing that was not in the same storage a moment before, and it is
+bounded: no code path restores a session from it, it is deleted as soon as the provider confirms, and
+it is dropped after 30 days, when it has expired anyway. Meanwhile someone with access to the
+device's browser storage could still extract and redeem it, so the login screen says that the
+sign-out is unfinished rather than implying otherwise.
+
+**What sign-out still does _not_ do.** The guarantee is client-driven: if the app is never opened
+online again on that device, the token lives until it expires. Making it server-side (a policy in the
+invalidation flow deleting the session's `RefreshToken`s) was considered and not taken: it can only
+run when the browser reaches end-session, so it does nothing for the offline case. An **offline**
+sign-out also leaves the provider's SSO cookie in place, because the end-session redirect cannot
+run ([#856](https://github.com/TiagoJVO/beekeepingit/issues/856) tracks one consequence). The **admin app** needs none of this: it does not request
+`offline_access`, so it is never issued a refresh token. A second consequence of the strict
+validation this section introduces: a **second admin tab** signing out after the first has no
+`id_token` left to send (the first tab cleared the shared `localStorage` user store), and a
+`post_logout_redirect_uri` without a hint is a 400. The admin app therefore skips the provider in
+that case and only clears its own state
+([#831](https://github.com/TiagoJVO/beekeepingit/issues/831), `admin/src/auth/signOut.ts`).
 
 **Verified by.** [`scripts/check-logout-invalidation-posture.sh`](../../scripts/check-logout-invalidation-posture.sh)
 (offline, `task repo:lint` → `task ci`) asserts the stage, its `!KeyOf` binding onto the pinned
@@ -2054,7 +2110,9 @@ deploy an **empty** blueprint, with no provider and a 404 discovery document, wh
 `helm template` and every posture guard stayed green.
 
 Live, the logout e2e in
-[`client/e2e/tests/slice.spec.ts`](../../client/e2e/tests/slice.spec.ts) is un-`fixme`'d and extended
+[`client/e2e/tests/slice.spec.ts`](../../client/e2e/tests/slice.spec.ts) tries to redeem the
+signed-out refresh token, after an online and after an offline sign-out, and requires
+`invalid_grant` (#830). It is also un-`fixme`'d and extended
 past a reload (which only ever proved no **local** credential survived) to **start a new sign-in**
 and require the IdP's own credential form — the only observable proof the SSO cookie is gone.
 
@@ -2337,7 +2395,7 @@ because a gateway that cannot see real addresses must not have it.
 
 **Tests.** `scripts/test-auth-abuse-posture.py` (in `task lint`) guards the wiring and runs the policy
 code against in-memory data. In `helm-e2e.yml`, `infra/ci/authentik-abuse-probe.py` drives the live
-server from several client addresses, and a last step checks the gateway's `429` after the browser
+server from several client addresses (and checks the password rule of §8.11), and a last step checks the gateway's `429` after the browser
 specs have passed under the same limits.
 
 ## 9. Acceptance-criteria traceability (#109)

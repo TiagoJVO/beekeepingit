@@ -3,6 +3,7 @@ import { test, expect } from "./fixtures";
 import {
   apiJson,
   countMessagesTo,
+  downloadSyncedRows,
   enableSemantics,
   expectLoginCompleted,
   gotoAppRoot,
@@ -15,6 +16,9 @@ import {
   submitButton,
   submitIdpCredentials,
 } from "./helpers";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 // Anchored to the origin — see helpers.ts's APP_ORIGIN_RE note for why the
 // unanchored form is a trap (encoded redirect_uri substrings).
@@ -41,7 +45,9 @@ const AUTH_ORIGIN_RE = /^https:\/\/auth\.beekeepingit\.local/;
  *      authorize, and the app's ordinary first-sign-in onboarding takes over
  *      (FR-ONB-1 profile → invitation auto-claim / org creation, AC 4),
  *   5. onboarding to a NEW organization works for a registered user, and the
- *      creator lands as `admin` (FR-ONB-2, D-3),
+ *      creator lands as `admin` (FR-ONB-2, D-3) — and, that being the one
+ *      place this suite has two organizations, PowerSync sends neither of
+ *      them the other's rows (FR-TEN-2, #897),
  *   6. registering with an EXISTING account's email address grants nothing:
  *      it creates a distinct, unlinked account (different `sub`) with no
  *      memberships, and the original account is untouched (AC 2's
@@ -213,7 +219,52 @@ async function completeProfile(page: Page, name: string, expectedEmail: string) 
   await page.getByText("Save profile", { exact: true }).click();
 }
 
+/**
+ * Opens the page behind the app's "Manage account" link with the browser's provider session (#895).
+ * Authentik refuses that page to users of its type `external`.
+ */
+async function expectAccountPageOpens(page: Page) {
+  await page.goto("https://auth.beekeepingit.local:8443/if/user/#/settings");
+  await expect(page.getByText("Change your password")).toBeVisible({ timeout: 60_000 });
+}
+
+// The two-organization check below only has rows in some of the synced tables.
+// This one covers the rest (#897, FR-TEN-2): every Sync Rules query must filter on
+// the bucket's organization, and that organization must come from the signed token.
+test("every PowerSync query is limited to the token's organization", () => {
+  const values = readFileSync(
+    join(__dirname, "../../../infra/helm/beekeepingit/charts/powersync/values.yaml"),
+    "utf8",
+  );
+  const rules = values
+    .slice(values.indexOf("\nsyncConfig:"), values.indexOf("\nglobal:"))
+    .replace(/^\s*#.*$/gm, "");
+
+  const buckets = rules.match(/^ {4}\w+:\s*$/gm) ?? [];
+  const parameters = rules.match(/^ {6}parameters:.*$/gm) ?? [];
+  expect(buckets.length).toBeGreaterThan(0);
+  expect(parameters.map((line) => line.trim())).toEqual(
+    buckets.map(() => "parameters: SELECT request.jwt() ->> 'organization_id' AS organization_id"),
+  );
+
+  const queries = rules.split(/^ {8}- /m).slice(1);
+  expect(queries.length).toBeGreaterThan(0);
+  const unscoped = queries.filter(
+    (query) =>
+      !/ WHERE (organization_id|id) = bucket\.organization_id(\s+AND deleted_at IS NULL)?\s*$/.test(
+        query,
+      ),
+  );
+  expect(unscoped).toEqual([]);
+});
+
 test.describe("self-service registration (#366)", () => {
+  // The seed admin's bearer from the first test, reused by the second: a sign-in
+  // spends about 8 of the 100 requests the gateway's per-address limit (#416)
+  // lets this whole suite burst through, and a drained bucket hangs whichever
+  // spec signs in next. Empty in a retry's fresh worker, which signs in instead.
+  let seedAdminToken = "";
+
   test.skip(
     !MAILPIT_URL,
     "E2E_MAILPIT_URL not set — needs a fresh blueprint-seeded stack + the Mailpit sink port-forwarded (helm-e2e.yml)",
@@ -233,6 +284,7 @@ test.describe("self-service registration (#366)", () => {
     // (FR-ONB-3/#170: the accept-on-login gate this spec integrates with —
     // the invitation exists BEFORE the account does.)
     const admin = await loginAndCaptureToken(browser, ADMIN_USER, ADMIN_PASS);
+    seedAdminToken = admin.token;
     try {
       const me = await apiJson(admin.page, admin.token, "GET", "/organizations/me");
       expect(me.status).toBe(200);
@@ -326,16 +378,22 @@ test.describe("self-service registration (#366)", () => {
           timeout: 30_000,
         })
         .toBe("accepted");
+
+      await expectAccountPageOpens(page);
+      // helm-e2e.yml made this seed user `external`, like everyone who registered before #895.
+      await expectAccountPageOpens(admin.page);
     } finally {
       await admin.context.close();
     }
   });
 
-  test("register → verify → full onboarding to a new organization; the creator is admin (D-3)", async ({
+  test("register → verify → full onboarding to a new organization; the creator is admin (D-3), and neither org syncs the other's rows (FR-TEN-2)", async ({
     page,
     request,
+    browser,
   }) => {
-    test.setTimeout(420_000);
+    // The sync check adds a few API calls, and an admin login on a retry.
+    test.setTimeout(480_000);
 
     let userToken = "";
     page.on("request", (req) => {
@@ -374,6 +432,59 @@ test.describe("self-service registration (#366)", () => {
     const mine = await apiJson(page, userToken, "GET", "/organizations/me");
     expect(mine.status).toBe(200);
     expect(mine.json.role).toBe("admin");
+
+    // ── FR-TEN-2: PowerSync keeps the two organizations apart (#897) ──────
+    // Taken once: the listener above records every bearer this page sends, and the
+    // calls below send the admin's from it too.
+    const founderToken = userToken;
+    if (!seedAdminToken) {
+      const admin = await loginAndCaptureToken(browser, ADMIN_USER, ADMIN_PASS);
+      seedAdminToken = admin.token;
+      await admin.context.close();
+    }
+    const cleanups: Array<() => Promise<unknown>> = [];
+    try {
+      const seedOrg = await apiJson(page, seedAdminToken, "GET", "/organizations/me");
+      expect(seedOrg.status).toBe(200);
+      const devices = [
+        { token: seedAdminToken, orgId: seedOrg.json.id as string },
+        { token: founderToken, orgId: mine.json.id as string },
+      ].map((device) => ({ ...device, apiaryId: randomUUID() }));
+      expect(devices[0].orgId).not.toBe(devices[1].orgId);
+
+      for (const device of devices) {
+        const created = await apiJson(page, device.token, "POST", "/apiaries", {
+          id: device.apiaryId,
+          name: `Isolation ${RUN}`,
+          location: { type: "Point", coordinates: [-8.0, 39.5] },
+        });
+        expect(created.status).toBe(201);
+        cleanups.push(() => apiJson(page, device.token, "DELETE", `/apiaries/${device.apiaryId}`));
+      }
+
+      // Both apiaries must have reached PowerSync before anything is asserted
+      // absent, or a leaked row could simply not have been replicated yet.
+      for (const device of devices) {
+        await expect(async () => {
+          const rows = await downloadSyncedRows(page, device.token);
+          expect(rows.map((row) => row.id)).toContain(device.apiaryId);
+        }).toPass({ timeout: 90_000 });
+      }
+
+      for (const device of devices) {
+        const rows = await downloadSyncedRows(page, device.token);
+        expect(rows.map((row) => row.id)).toContain(device.apiaryId);
+        const foreign = rows
+          .filter((row) => {
+            const owner = row.table === "organizations" ? row.id : row.columns.organization_id;
+            return owner !== device.orgId;
+          })
+          .map((row) => `${row.table}/${row.id}`);
+        expect(foreign, `rows of another organization sent to ${device.orgId}`).toEqual([]);
+      }
+    } finally {
+      for (const cleanup of cleanups) await cleanup().catch(() => {});
+    }
   });
 
   test("registering with an existing account's email creates a distinct account and grants nothing (AC 2)", async ({
