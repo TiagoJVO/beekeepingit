@@ -19,7 +19,7 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  flutter_riverpod: ^3.4.1
+  flutter_riverpod: ^3.4.3
   go_router: ^17.2.3
   # EXACT, not a caret range, and never bumpable on its own: flutter_localizations
   # from the pinned Flutter SDK depends on one exact intl version, so any other
@@ -31,7 +31,7 @@ dependencies:
   # alone in .github/dependabot.yml.
   intl: 0.20.3
   http: ^1.6.0
-  powersync: ^2.3.2
+  powersync: ^2.4.0
   # Direct dependency so powersync_local_store.dart can import
   # package:sqlite3/common.dart (the Row type) directly — powersync 2.x
   # deprecated its package:powersync/sqlite3_common.dart re-export;
@@ -48,7 +48,7 @@ dependencies:
   openid_client: ^0.4.10
   # Map view (D-16, #34): flutter_map + MapLibre/OSM tiles per tech-stack.md;
   # latlong2 is flutter_map's LatLng type.
-  flutter_map: ^8.2.2
+  flutter_map: ^8.3.2
   latlong2: ^0.10.1
   # Device location — for both #34's map "Você" marker and #33's offline
   # proximity ordering (FR-AP-2): permission request + last-known/current
@@ -64,7 +64,7 @@ dev_dependencies:
   # Direct dev dependency so tests can fake GeolocatorPlatform.instance
   # (apiary_map_screen_test.dart, #34) — otherwise only a transitive dep of
   # geolocator.
-  geolocator_platform_interface: ^4.2.8
+  geolocator_platform_interface: ^4.3.0
   # Fake time for tests of code whose behavior IS a schedule — SyncGate's
   # probe → exponential-backoff loop (sync_gate_test.dart, FR-OF-3, #697).
   # Asserting such a schedule against a real `Future.delayed` window makes the
