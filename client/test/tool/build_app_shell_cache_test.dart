@@ -80,6 +80,8 @@ void main() {
           '/main.dart.js',
           '/sw_register.js',
           '/assets/fonts/Roboto/Roboto-Regular.ttf',
+          // The web engine reads this before it shows any bundled image (#948).
+          '/assets/AssetManifest.bin.json',
         ]),
         reason:
             'Exact, not `containsAll`: the install tier is what every user '
@@ -101,7 +103,6 @@ void main() {
           '/canvaskit/canvaskit.wasm',
           '/canvaskit/chromium/canvaskit.js',
           '/assets/NOTICES',
-          '/assets/AssetManifest.bin.json',
           '/font-fallback/NotoEmoji-Regular.ttf',
           '/font-fallback/OFL.txt',
         ]),

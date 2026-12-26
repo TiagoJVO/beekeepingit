@@ -158,7 +158,7 @@ func createTodo(pool *pgxpool.Pool, verifier *MemberVerifier, apiaryVerifier *Ap
 				// truly-unknown user (ADR-0002 scope-hiding, same convention
 				// activities' apiary_id guard uses).
 				problem.Write(w, r, problem.ValidationFailed("one or more fields are invalid",
-					problem.FieldError{Field: "assignee_id", Code: "not_found", Message: "assignee_id does not refer to a member of this organization"}))
+					problem.FieldError{Field: "assignee_id", Code: "not_found", Message: "assignee_id does not refer to a member of this organisation"}))
 				return
 			}
 		}
@@ -180,7 +180,7 @@ func createTodo(pool *pgxpool.Pool, verifier *MemberVerifier, apiaryVerifier *Ap
 				// Unknown/foreign apiary_id — 422, indistinguishable from a
 				// truly-unknown apiary (ADR-0002 scope-hiding).
 				problem.Write(w, r, problem.ValidationFailed("one or more fields are invalid",
-					problem.FieldError{Field: "apiary_id", Code: "not_found", Message: "apiary_id does not refer to an apiary of this organization"}))
+					problem.FieldError{Field: "apiary_id", Code: "not_found", Message: "apiary_id does not refer to an apiary of this organisation"}))
 				return
 			}
 		}
@@ -301,7 +301,7 @@ func updateTodo(pool *pgxpool.Pool, verifier *MemberVerifier, apiaryVerifier *Ap
 			}
 			if !belongs {
 				problem.Write(w, r, problem.ValidationFailed("one or more fields are invalid",
-					problem.FieldError{Field: "assignee_id", Code: "not_found", Message: "assignee_id does not refer to a member of this organization"}))
+					problem.FieldError{Field: "assignee_id", Code: "not_found", Message: "assignee_id does not refer to a member of this organisation"}))
 				return
 			}
 		}
@@ -319,7 +319,7 @@ func updateTodo(pool *pgxpool.Pool, verifier *MemberVerifier, apiaryVerifier *Ap
 			}
 			if !belongs {
 				problem.Write(w, r, problem.ValidationFailed("one or more fields are invalid",
-					problem.FieldError{Field: "apiary_id", Code: "not_found", Message: "apiary_id does not refer to an apiary of this organization"}))
+					problem.FieldError{Field: "apiary_id", Code: "not_found", Message: "apiary_id does not refer to an apiary of this organisation"}))
 				return
 			}
 		}

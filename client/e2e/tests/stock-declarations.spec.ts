@@ -239,10 +239,10 @@ async function backToAccount(page: Page) {
  * is a button, the destination's app-bar title is a heading.
  */
 async function openOrganizationDetails(page: Page) {
-  await page.getByRole("button", { name: "Organization details" }).click();
+  await page.getByRole("button", { name: "Organisation details" }).click();
   await page.waitForURL(/\/organization\/details/, { timeout: 30_000 });
   await enableSemantics(page);
-  await expect(page.getByRole("heading", { name: "Organization details" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "Organisation details" })).toBeVisible({
     timeout: 30_000,
   });
 }
@@ -306,7 +306,7 @@ test("registration number + declaration: recorded here, downloaded by a fresh cl
   // "Save" is MaterialLocalizations' own label, exact so it can't also match a
   // longer button that happens to contain the word.
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(snackbar(page, "Organization details saved")).toBeVisible({ timeout: 30_000 });
+  await expect(snackbar(page, "Organisation details saved")).toBeVisible({ timeout: 30_000 });
 
   // ── The declaration log, grouped by that number (FR-AP-10, #298) ──────
   await backToAccount(page);

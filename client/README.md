@@ -312,6 +312,6 @@ The PowerSync **web assets** (wasm SQLite + workers) and a few **deploy-time** w
 (OIDC issuer/host resolution, the `/sync-stream` gateway route) were validated against the
 live cluster in `#23` (#160). The full-slice **Playwright e2e** lives in
 [`e2e/`](e2e/). App icons (`web/icons/`, `web/favicon.png`) carry the Melargil bee brand mark
-(white on `#F9A825`, matching the manifest theme), rasterised from the vector logo master (#233).
+(white on `#F0A81F`, matching the manifest theme), rasterised from the vector logo master (#233).
 The in-app mark is that same file, bundled as `assets/brand/app-icon-512.png` and drawn by
 `BrandMark` (#686) — there is one brand mark, not one per source.

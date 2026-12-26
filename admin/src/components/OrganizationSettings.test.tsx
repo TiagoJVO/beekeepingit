@@ -73,7 +73,7 @@ describe("OrganizationSettings", () => {
 
     await renderSettings();
 
-    const nameInput = await screen.findByLabelText(/organization name/i);
+    const nameInput = await screen.findByLabelText(/organisation name/i);
     expect(nameInput).toHaveValue("Apiário Central");
     expect(screen.getByLabelText(/address/i)).toHaveValue("Rua das Flores 1");
   });
@@ -88,7 +88,7 @@ describe("OrganizationSettings", () => {
 
     await renderSettings();
 
-    const nameInput = await screen.findByLabelText(/organization name/i);
+    const nameInput = await screen.findByLabelText(/organisation name/i);
     await userEvent.clear(nameInput);
     await userEvent.type(nameInput, "Apiário Norte");
     await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
@@ -115,14 +115,14 @@ describe("OrganizationSettings", () => {
 
     await renderSettings();
 
-    const nameInput = await screen.findByLabelText(/organization name/i);
+    const nameInput = await screen.findByLabelText(/organisation name/i);
     await userEvent.clear(nameInput);
     await userEvent.type(nameInput, "Apiário Norte");
     await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
     await settle();
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(/someone else changed this organization/i);
+    expect(alert).toHaveTextContent(/someone else changed this organisation/i);
     expect(screen.getByRole("button", { name: /reload latest details/i })).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
@@ -143,7 +143,7 @@ describe("OrganizationSettings", () => {
 
     await renderSettings();
 
-    const nameInput = await screen.findByLabelText(/organization name/i);
+    const nameInput = await screen.findByLabelText(/organisation name/i);
     await userEvent.clear(nameInput);
     await userEvent.type(nameInput, "Minha Edição");
     await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
@@ -155,10 +155,10 @@ describe("OrganizationSettings", () => {
 
     await waitFor(() => expect(getOrg).toHaveBeenCalledTimes(2));
     // The form now shows the server's latest value, not the user's stale edit.
-    expect(await screen.findByLabelText(/organization name/i)).toHaveValue(
+    expect(await screen.findByLabelText(/organisation name/i)).toHaveValue(
       "Apiário do Outro Admin",
     );
-    expect(screen.queryByText(/someone else changed this organization/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/someone else changed this organisation/i)).not.toBeInTheDocument();
   });
 
   it("refuses to save when the current version (ETag) is unavailable (fail-safe, FR-TEN-2)", async () => {
@@ -170,7 +170,7 @@ describe("OrganizationSettings", () => {
 
     await renderSettings();
 
-    const nameInput = await screen.findByLabelText(/organization name/i);
+    const nameInput = await screen.findByLabelText(/organisation name/i);
     await userEvent.clear(nameInput);
     await userEvent.type(nameInput, "Apiário Norte");
     await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
@@ -187,13 +187,13 @@ describe("OrganizationSettings", () => {
 
     await renderSettings();
 
-    const nameInput = await screen.findByLabelText(/organization name/i);
+    const nameInput = await screen.findByLabelText(/organisation name/i);
     await userEvent.clear(nameInput);
     // Empty name alone leaves the form dirty (differs from baseline), so Save is enabled.
     await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
     await settle();
 
-    expect(await screen.findByText(/organization name is required/i)).toBeInTheDocument();
+    expect(await screen.findByText(/organisation name is required/i)).toBeInTheDocument();
     expect(nameInput).toHaveAttribute("aria-invalid", "true");
     expect(update).not.toHaveBeenCalled();
   });
@@ -210,12 +210,12 @@ describe("OrganizationSettings", () => {
 
     await renderSettings();
 
-    const nameInput = await screen.findByLabelText(/organization name/i);
+    const nameInput = await screen.findByLabelText(/organisation name/i);
     await userEvent.type(nameInput, " Extra");
     await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
     await settle();
 
-    expect(await screen.findByText(/organization name is required/i)).toBeInTheDocument();
+    expect(await screen.findByText(/organisation name is required/i)).toBeInTheDocument();
     expect(nameInput).toHaveAttribute("aria-invalid", "true");
   });
 
@@ -235,7 +235,7 @@ describe("OrganizationSettings", () => {
       </QueryClientProvider>,
     );
 
-    expect(await screen.findByLabelText(/organization name/i)).toHaveValue("Apiário Selecionado");
+    expect(await screen.findByLabelText(/organisation name/i)).toHaveValue("Apiário Selecionado");
     expect(getOrgById).toHaveBeenCalledWith(expect.anything(), "org-selected");
     expect(getMyOrg).not.toHaveBeenCalled();
   });
@@ -245,7 +245,7 @@ describe("OrganizationSettings", () => {
     vi.spyOn(organizations, "getOrganization").mockResolvedValue({ data: org, etag: '"v1"' });
 
     const { container } = await renderSettings();
-    await screen.findByLabelText(/organization name/i);
+    await screen.findByLabelText(/organisation name/i);
 
     expect(await axe(container)).toHaveNoViolations();
   });
