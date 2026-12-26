@@ -303,7 +303,7 @@ const listInvitations = `-- name: ListInvitations :many
 SELECT id, organization_id, email, role, status, delivery_status, delivery_error,
        delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
 FROM organizations.invitations
-WHERE $1::uuid IS NOT NULL
+WHERE organization_id = $1
   AND ($3::uuid IS NULL OR id < $3::uuid)
 ORDER BY id DESC
 LIMIT $2
