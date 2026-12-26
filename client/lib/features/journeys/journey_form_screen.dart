@@ -325,6 +325,7 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
                               key: const Key('journey-name-field'),
                               controller: _nameController,
                               maxLength: 200,
+                              buildCounter: fieldCounter,
                               autovalidateMode:
                                   AutovalidateMode.onUserInteraction,
                               // The form's own "required" rule first, then whatever

@@ -388,6 +388,7 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
                               key: const Key('todo-title-field'),
                               controller: _titleController,
                               maxLength: 500,
+                              buildCounter: fieldCounter,
                               autovalidateMode:
                                   AutovalidateMode.onUserInteraction,
                               // The form's own "required" rule first, then whatever
@@ -414,6 +415,7 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
                               minLines: 3,
                               maxLines: 6,
                               maxLength: 10000,
+                              buildCounter: fieldCounter,
                               textInputAction: TextInputAction.newline,
                               // Announced, not just painted (#750, FR-AX-1,
                               // D-18).

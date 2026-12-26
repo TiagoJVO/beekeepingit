@@ -598,6 +598,7 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                       _syncErrorFocusNodes['place_label'],
                                   textInputAction: TextInputAction.next,
                                   maxLength: 200,
+                                  buildCounter: fieldCounter,
                                   decoration: InputDecoration(
                                     hintText: l10n.apiaryPlaceLabelHint,
                                   ),
@@ -738,6 +739,7 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                   minLines: 3,
                                   maxLines: 6,
                                   maxLength: 10000,
+                                  buildCounter: fieldCounter,
                                   textInputAction: TextInputAction.newline,
                                   // No alignLabelWithHint: that only ever
                                   // positioned the floating label this field
@@ -773,6 +775,7 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                       _syncErrorFocusNodes['registration_number'],
                                   textInputAction: TextInputAction.done,
                                   maxLength: 50,
+                                  buildCounter: fieldCounter,
                                   decoration: InputDecoration(
                                     hintText: l10n.apiaryRegistrationNumberHint,
                                   ),

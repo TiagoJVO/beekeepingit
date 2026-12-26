@@ -213,6 +213,7 @@ class _JourneyQuickCreateSheetState
                           key: const Key('journey-quick-create-name-field'),
                           controller: _nameController,
                           maxLength: 200,
+                          buildCounter: fieldCounter,
                           autovalidateMode: AutovalidateMode.onUserInteraction,
                           // Announced, not just painted (#750, FR-AX-1,
                           // D-18).

@@ -1081,6 +1081,7 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
               key: const Key('activity-lot-batch-field'),
               controller: _lotBatchController,
               maxLength: 100,
+              buildCounter: fieldCounter,
               autovalidateMode: AutovalidateMode.onUserInteraction,
               // Announced, not just painted (#750, FR-AX-1, D-18) — and this
               // field's own `onUserInteraction` errors are exactly the ones
@@ -1227,6 +1228,7 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
       minLines: 3,
       maxLines: 6,
       maxLength: 10000,
+      buildCounter: fieldCounter,
       textInputAction: TextInputAction.newline,
       autovalidateMode: AutovalidateMode.onUserInteraction,
       // Announced, not just painted (#750, FR-AX-1, D-18).
