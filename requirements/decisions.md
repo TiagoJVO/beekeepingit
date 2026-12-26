@@ -361,12 +361,8 @@ Core technology decisions (2026-06-27). Detail and rationale in
     with M12** — story-ready but judged non-critical, so it now sits behind the native rollout
     alongside Import instead of ahead of it. (Originally worded as "out of Phase 2 into Phase 6";
     the phase labels are retired per the 2026-09-03 revision below, the substance is unchanged.)
-- **Added 2026-09 (recorded 2026-12-26): hardening milestones.** They group fixes and closing work
-  on features already built, by outcome: **H1** Offline shell restored, **H2** Portuguese is
-  trustworthy, **H3** Readable at arm's length, **H4** Usable at the apiary, **H5** Nothing lies or
-  dead-ends, **H6** Records are complete, **H7** Infra closure, **H8** AuthN/Z closure, **H9** Admin
-  App V1. The numbers are names, not an order; order comes only from `blocked-by`. GitHub shows
-  which are open.
+- **Two kinds of milestone (2026-12-26).** **M** milestones deliver features; **H** milestones harden
+  what is already built. Which ones exist, and what is in them, is only on GitHub.
 - **Streams:** the cross-cutting concerns — **offline/sync (EPIC-06)**, **history/audit (EPIC-07)**,
   **i18n/a11y (EPIC-11)**, **security/compliance/DR (EPIC-14)**, **platform rollout (EPIC-15)** — are
   **continuous streams, not milestones**: their epics carry **no milestone** (labeled **`stream`**) and
@@ -383,9 +379,6 @@ Core technology decisions (2026-06-27). Detail and rationale in
   **resolved** — see D-21 (Q-JOUR), D-23 (Q-TODO), D-25 (Q-IMP), D-22 (Q-AICLOUD), D-24 (Q-NOTIF).
 - **Keeps:** the **D-10** rollout order (PWA → Android → iOS) and **D-4** deferrals (billing/quotas)
   unchanged — this only re-slices _how_ the work is bucketed.
-- **Revised 2026-12-26: billing has a milestone.** Billing work (EPIC-90) sits in **Billing and
-  Subscription**, outside the M and H numbering, and quotas (EPIC-91) in H7. D-4 still defers both
-  out of v1.
 - **Refines:** the flat-milestone framing and the `backlog-management` skill (streams are now a
   first-class kind). Touches D-4, D-10, EPIC-06/07/11/14/15. Applied to GitHub Issues 2026-07-11.
 
