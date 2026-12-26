@@ -11,10 +11,11 @@ import {
 /**
  * The admin session against the real provider (#891, NFR-ROL-2, NFR-SEC-1, D-7).
  *
- * The 8-hour limit cannot be waited out here. What this proves is that the
+ * The 8-hour limits cannot be waited out here. What this proves is that the
  * provider does not rotate the admin refresh token, so renewing does not move
- * its expiry; scripts/check-authorization-redirect-posture.sh holds the two
- * lifetimes that add up to the limit.
+ * its expiry, and that its own login session is given 8 hours;
+ * scripts/check-authorization-redirect-posture.sh holds the lifetimes behind
+ * both.
  */
 const TEST_USER = process.env.E2E_USER ?? "test.beekeeper@beekeepingit.local";
 const TEST_PASS = process.env.E2E_PASS ?? "dev-password123";
@@ -40,6 +41,16 @@ test("an expired session renews with the same refresh token, which sign-out revo
   await adminSignIn(page, TEST_USER, TEST_PASS);
   const signOut = page.getByRole("button", { name: /sign out/i });
   await expect(signOut).toBeVisible({ timeout: 30_000 });
+
+  // The login session at the provider ends 8 hours after the password, rather
+  // than lasting as long as the browser stays open (a cookie with no expiry).
+  const session = (await page.context().cookies()).find(
+    (c) => c.name === "authentik_session" && c.domain.startsWith("auth."),
+  );
+  expect(session, "no authentik session cookie after sign-in").toBeTruthy();
+  const secondsLeft = session!.expires - Date.now() / 1000;
+  expect(secondsLeft).toBeGreaterThan(7 * 3600 + 50 * 60);
+  expect(secondsLeft).toBeLessThanOrEqual(8 * 3600);
 
   const before = (await storedUser(page))!;
   expect(before.refresh_token, "the provider issued no refresh token").toBeTruthy();

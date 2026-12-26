@@ -18,6 +18,7 @@ from authentik.core.management.commands.shell import Command as Shell
 from authentik.flows.models import Flow, FlowStageBinding
 from authentik.policies.models import PolicyBinding
 from authentik.providers.oauth2.models import OAuth2Provider
+from authentik.stages.user_login.models import UserLoginStage
 
 OURS = "mounted/ours/beekeepingit.yaml"
 BRAND = "default/default-brand.yaml"
@@ -25,6 +26,8 @@ CHANGE_FILE = "default/flow-password-change.yaml"
 LOGIN_FILE = "default/flow-default-authentication-flow.yaml"
 CHANGE = "default-password-change"
 LOGIN = "default-authentication-flow"
+# Password and enrollment sign-ins, and a returning Google user.
+LOGIN_STAGES = ("default-authentication-login", "beekeepingit-source-authentication-login")
 
 failed = []
 
@@ -71,6 +74,10 @@ def wiring():
         target=stock, policy__name="beekeepingit-never-run", enabled=True
     ).exists():
         return "authentik's own password prompt is not skipped"
+    for name in LOGIN_STAGES:
+        durations = [s.session_duration for s in UserLoginStage.objects.filter(name=name)]
+        if durations != ["hours=8"]:
+            return f"{name} has session_duration {durations}"
     return None
 
 

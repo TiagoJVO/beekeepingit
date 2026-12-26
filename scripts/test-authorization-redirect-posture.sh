@@ -192,6 +192,54 @@ expect 1 threshold-overridden
 sub_admin access-token-longer 'access_token_validity: minutes=15' 'access_token_validity: minutes=30'
 expect 1 access-token-longer
 
+# --- the login session at authentik ends 8 hours after sign-in ----------------
+# Edits one line of one login stage's entry. An empty <to> deletes the line.
+sub_stage() {
+  awk -v stage="    identifiers: { name: $2 }" -v from="$3" -v to="$4" '
+    /^  - / { here = 0 } $0 == stage { here = 1 }
+    here && $0 == from { if (to != "") print to; next } { print }' \
+    "${blueprint}" >"${tmp}/$1.yaml"
+  changed "$1"
+}
+changed() {
+  if cmp -s "${blueprint}" "${tmp}/$1.yaml"; then
+    printf '✗ [authorization-redirect-test] %s: the fixture changed nothing\n' "$1" >&2
+    failures=$((failures + 1))
+  fi
+}
+duration='      session_duration: hours=8'
+for stage in default-authentication-login beekeepingit-source-authentication-login; do
+  sub_stage "${stage}-no-duration" "${stage}" "${duration}" ''
+  expect 1 "${stage}-no-duration"
+  sub_stage "${stage}-session-cookie" "${stage}" "${duration}" '      session_duration: seconds=0'
+  expect 1 "${stage}-session-cookie"
+  sub_stage "${stage}-longer" "${stage}" "${duration}" '      session_duration: days=8'
+  expect 1 "${stage}-longer"
+  sub_stage "${stage}-overridden" "${stage}" "${duration}" "${duration}
+      session_duration: seconds=0"
+  expect 1 "${stage}-overridden"
+  sub_stage "${stage}-second-attrs" "${stage}" "${duration}" "${duration}
+    attrs: {}"
+  expect 1 "${stage}-second-attrs"
+  sub_stage "${stage}-never-updated" "${stage}" "    identifiers: { name: ${stage} }" \
+    "    identifiers: { name: ${stage} }
+    state: created"
+  expect 1 "${stage}-never-updated"
+  sub_stage "${stage}-remember-me" "${stage}" "${duration}" "${duration}
+      remember_me_offset: days=30"
+  expect 1 "${stage}-remember-me"
+  # The entry is gone, or names another stage.
+  sub_stage "${stage}-not-set" "${stage}" "    identifiers: { name: ${stage} }" \
+    '    identifiers: { name: some-other-login }'
+  expect 1 "${stage}-not-set"
+  {
+    cat "${blueprint}"
+    printf '  - model: authentik_stages_user_login.userloginstage\n'
+    printf '    identifiers: { name: %s }\n    attrs:\n%s\n' "${stage}" "${duration}"
+  } >"${tmp}/${stage}-twice.yaml"
+  expect 1 "${stage}-twice"
+done
+
 if [ "${failures}" -ne 0 ]; then
   printf '✗ [authorization-redirect-test] %d of %d case(s) failed\n' "${failures}" "${cases}" >&2
   exit 1

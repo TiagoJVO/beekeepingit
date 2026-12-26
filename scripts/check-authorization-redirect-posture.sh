@@ -102,6 +102,13 @@
 # hours after sign-in (#891): each is one quiet edit away from a session that
 # renews for ever.
 #
+# And it holds the login session at authentik to 8 hours: every `userloginstage`
+# entry sets `session_duration: hours=8` exactly once, there is exactly one entry
+# for each of the two stages our flows sign in through, and nothing sets
+# `remember_me_offset`, which would let a user extend it. A missing value is
+# authentik's default, `seconds=0`: a session that lasts as long as the browser
+# stays open.
+#
 # Deterministic and offline: no cluster. Same engine style as
 # scripts/check-federation-source-posture.sh. Exercised by
 # scripts/test-authorization-redirect-posture.sh, which runs the tampering this
@@ -121,6 +128,10 @@ blueprint="${1:-${repo_root}/infra/helm/beekeepingit/charts/authentik/files/beek
 pwa_provider_id="provider-beekeepingit"
 admin_provider_id="provider-beekeepingit-admin"
 
+# The login stages our flows use: the password and enrollment one (authentik's
+# own) and the returning-Google-user one (ours).
+login_stages="default-authentication-login beekeepingit-source-authentication-login"
+
 if [ ! -f "${blueprint}" ]; then
   printf '✗ [authorization-redirect] blueprint not found: %s\n' "${blueprint}" >&2
   exit 1
@@ -136,12 +147,13 @@ regex {{ .Values.global.adminOrigin | replace "." "\\." }}/.*
 strict {{ .Values.global.appOrigin }}
 strict {{ .Values.global.adminOrigin }}'
 
-awk -v PWA="${pwa_provider_id}" -v ADMIN="${admin_provider_id}" '
+awk -v PWA="${pwa_provider_id}" -v ADMIN="${admin_provider_id}" -v STAGES="${login_stages}" '
   function fail(msg) { printf "✗ [authorization-redirect] %s\n", msg > "/dev/stderr"; bad = 1 }
 
   BEGIN {
     n_allowed = split(ENVIRON["BKI_ALLOWED_REDIRECTS"], allowed_lines, "\n")
     for (i = 1; i <= n_allowed; i++) allowed[allowed_lines[i]] = 1
+    n_stages = split(STAGES, stage_names, " ")
   }
 
   # How many `url:` KEYS one item carries. PyYAML (what authentik loads the
@@ -194,6 +206,7 @@ awk -v PWA="${pwa_provider_id}" -v ADMIN="${admin_provider_id}" '
     flush()
     entry_model = $0; sub(/^  - model:[[:space:]]*/, "", entry_model)
     entry_id = ""; in_uris = 0; item = ""; n_items = 0
+    stage_name = ""; n_identifiers = 0; n_attrs = 0; n_durations = 0; n_durations_ok = 0; inert = 0
     next
   }
 
@@ -213,6 +226,38 @@ awk -v PWA="${pwa_provider_id}" -v ADMIN="${admin_provider_id}" '
       fail("provider `" ADMIN "` must set `" key ": " want "` exactly once. The admin session ends " \
            "8 hours after sign-in: a 7h45 refresh token that is never rotated, plus a last access " \
            "token of 15 minutes (#891, NFR-SEC-1).")
+  }
+
+  # ---- the login session limit ------------------------------------------------
+  /remember_me_offset/ {
+    fail("`remember_me_offset` is set. It lets a user keep the login session past its 8 hours " \
+         "(NFR-SEC-1).")
+  }
+  entry_model ~ /userloginstage/ {
+    if ($0 ~ /^    identifiers[[:space:]]*:/) {
+      n_identifiers++
+      if ($0 ~ /^    identifiers: \{ name: [a-z0-9-]+ \}[[:space:]]*$/) stage_name = $4
+    }
+    if ($0 ~ /^    attrs[[:space:]]*:/) n_attrs++
+    if ($0 ~ /session_duration/) n_durations++
+    if ($0 ~ /^      session_duration: hours=8[[:space:]]*$/) n_durations_ok++
+    if ($0 ~ /^    (state|conditions)[[:space:]]*:/) inert = 1
+  }
+
+  function check_login_stage() {
+    if (stage_name == "" || n_identifiers != 1) {
+      fail("a `userloginstage` entry is not identified by one `identifiers: { name: <stage> }` " \
+           "line, so this guard cannot tell which stage it sets.")
+      return
+    }
+    stage_entries[stage_name]++
+    if (n_attrs != 1 || n_durations != 1 || n_durations_ok != 1)
+      fail("login stage `" stage_name "` must set `session_duration: hours=8` exactly once, in one " \
+           "block-style `attrs:`. Without it the login session at authentik lasts as long as the " \
+           "browser stays open (NFR-SEC-1).")
+    if (inert)
+      fail("login stage `" stage_name "` has `state:` or `conditions:`, which can leave the entry " \
+           "unapplied on a cluster where the stage already exists.")
   }
 
   # ---- the redirect_uris list of the current entry ---------------------------
@@ -241,6 +286,7 @@ awk -v PWA="${pwa_provider_id}" -v ADMIN="${admin_provider_id}" '
   function flush(   i, it, url, mode, n_authz) {
     if (entry_model == "") return
     push_item()
+    if (entry_model ~ /userloginstage/) check_login_stage()
     if (entry_model !~ /authentik_providers_oauth2\.oauth2provider/) { entry_model = ""; n_items = 0; delete items; return }
 
     seen[entry_id] = 1
@@ -328,6 +374,11 @@ awk -v PWA="${pwa_provider_id}" -v ADMIN="${admin_provider_id}" '
     check_lifetime("access_token_validity", "minutes=15")
     check_lifetime("refresh_token_validity", "hours=7;minutes=45")
     check_lifetime("refresh_token_threshold", "seconds=-60")
+    for (i = 1; i <= n_stages; i++)
+      if (stage_entries[stage_names[i]] != 1)
+        fail("expected exactly one `userloginstage` entry for `" stage_names[i] "`, found " \
+             stage_entries[stage_names[i]] + 0 ". Each stage our flows sign in through must be set " \
+             "to `session_duration: hours=8` (NFR-SEC-1).")
     if (!(PWA in seen))   fail("provider entry `" PWA "` not found — this guard has drifted from the blueprint.")
     if (!(ADMIN in seen)) fail("provider entry `" ADMIN "` not found — this guard has drifted from the blueprint.")
     if (keys_in_file != lists_parsed)
@@ -336,5 +387,6 @@ awk -v PWA="${pwa_provider_id}" -v ADMIN="${admin_provider_id}" '
            "different indentation), so its entries were never checked.")
     if (bad) exit 1
     printf "✓ [authorization-redirect] all %d provider redirect URI list(s) hold only reviewed forms: rendered origins or a strict localhost dev origin, and no `[`, `]` or `\\d` anywhere\n", lists_parsed
+    printf "✓ [authorization-redirect] both login stages end the authentik session 8 hours after sign-in\n"
   }
 ' "${blueprint}"

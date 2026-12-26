@@ -1824,10 +1824,9 @@ entries:
   #     /if/flow/beekeepingit-source-authentication/.
   # The login stage is owned here too, for the same reason the flow is — an
   # upstream-owned stage reached by `!Find` would put the very race this fixes
-  # back into the fix. It carries no attrs, so it is behaviourally identical to
-  # the stage upstream creates with none (`session_duration: seconds=0`, i.e. a
-  # session cookie): the SSO session a federated login creates stays the same
-  # session object shape a password login creates.
+  # back into the fix. Its one setting is `session_duration: hours=8`, the same
+  # as the password login stage (last entry of this file): the SSO session a
+  # federated login creates ends like the one a password login creates.
   #
   # Verified by: scripts/check-federation-source-posture.sh (static — every
   # source references THIS flow by `!KeyOf`, and the flow carries its login
@@ -1866,6 +1865,7 @@ entries:
     identifiers: { name: beekeepingit-source-authentication-login }
     attrs:
       name: beekeepingit-source-authentication-login
+      session_duration: hours=8
   - model: authentik_flows.flowstagebinding
     id: binding-source-authentication-login
     identifiers:
@@ -2592,3 +2592,21 @@ entries:
       target: !Find [authentik_flows.flow, [slug, default-password-change]]
       stage: !KeyOf stage-password-change-prompt
       order: 0
+
+  # === The login session ends 8 hours after sign-in (NFR-SEC-1, D-7) ==========
+  #
+  # Authentik's own login stage, used by the default login flow and both
+  # enrollment flows. Upstream leaves it at `seconds=0`, a session that lasts as
+  # long as the browser stays open. With a fixed duration the end is set at
+  # sign-in and nothing extends it; the cookie also survives closing the browser.
+  # The apps' own refresh tokens keep their own lifetimes (auth.md §7).
+  #
+  # Keep this entry LAST, never above `flow-default-authentication`. Authentik's
+  # `flow-oobe.yaml` writes this stage too and saves the whole row, so we take
+  # its lock as late as we can. No `state: created` and no condition: the value
+  # must also reach a cluster where the stage already exists. Held by
+  # scripts/check-authorization-redirect-posture.sh.
+  - model: authentik_stages_user_login.userloginstage
+    identifiers: { name: default-authentication-login }
+    attrs:
+      session_duration: hours=8
