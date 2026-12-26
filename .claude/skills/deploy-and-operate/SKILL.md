@@ -197,6 +197,10 @@ gh api repos/TiagoJVO/beekeepingit-gitops/contents/clusters/staging/flux-system.
    `successful` with `last_applied` after the merge = done. Anything else after ~15 minutes ⇒ the
    authentik runbook below, flagged to the user.
 
+   Then check that our brand is the one served (#957), on the sign-in host:
+   `curl -s https://<auth host>/api/v3/core/brands/current/` must answer `BeekeepingIT` as
+   `branding_title`, not `authentik`.
+
 ## Runbook — rollback
 
 Revert the promotion PR's merge in the gitops repo; chart and images roll back together:
@@ -230,6 +234,12 @@ kubectl -n beekeepingit-staging rollout restart deploy/authentik-worker
 kubectl -n beekeepingit-staging exec deploy/authentik-worker -- ak shell -c \
   "from authentik.blueprints.models import BlueprintInstance; [print(i.path, '|', i.status, '|', i.last_applied) for i in BlueprintInstance.objects.all()]"
 ```
+
+Authentik's own discovery applies a file again only when its hash differs from the last one that
+succeeded: a file that succeeded once and then failed stays in `error` until its content changes. To
+apply it again by hand, use the command in
+[`infra/cluster/scw-blueprint-retry.sh`](../../../infra/cluster/scw-blueprint-retry.sh)
+(`apply_code`).
 
 Two silent failure shapes, both of which look like "the feature just isn't there":
 

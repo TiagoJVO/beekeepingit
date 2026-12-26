@@ -1095,7 +1095,8 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
   §8.15's) therefore create `internal` users, like the seed users. Someone who registered before that
   becomes `internal` at their next sign-in, by password or Google. Read from the source at 2026.5.4,
   `internal` opens three things and grants no permission: Authentik's user pages, including its list
-  of applications (which shows the admin app to everyone, #940; the admin app still refuses them),
+  of applications (the admin app is hidden from it for everybody, `meta_hide`, #940; that does not
+  change who may sign in there, and the admin app still refuses them),
   `/if/admin/`, which sends anyone without admin permissions back to the user pages, and a link to
   those user pages after sign-out. With an enterprise licence, which we do not have, these users would
   count as internal seats.
@@ -1107,7 +1108,9 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
   **current password is not asked for**: people who only use Google have none, and somebody who forgot
   theirs could not set a new one, because there is no password reset yet
   ([#883](https://github.com/TiagoJVO/beekeepingit/issues/883)). The risk is that whoever holds an
-  open session can change the password (#947). Live check:
+  open session can change the password, and that password keeps working after the session ends. That
+  includes an account that only used Google until then, which from then on also opens with a password
+  (#947). Live check:
   [`infra/ci/authentik-abuse-probe.py`](../../infra/ci/authentik-abuse-probe.py).
 - **Tests (NFR-TST-1).** Live e2e
   ([`client/e2e/tests/registration.spec.ts`](../../client/e2e/tests/registration.spec.ts), run
@@ -1856,9 +1859,10 @@ and its two guards changed — no Go service, no client, no token, no requiremen
 
 - **What "retried" costs, and why it is not a new bring-up risk.** `blueprints_discovery` is
   scheduled hourly (`ScheduleSpec(crontab=f"{fqdn_rand('blueprints_v1_discover')} * * * *")`) with
-  `send_on_startup=True`, and a watchdog `Observer` watches the blueprint directory — so an ERRORed
-  file is re-applied on the next hour, on the next worker start, or the moment the ConfigMap content
-  changes. It does mean a file that references a not-yet-created object does not apply at all until
+  `send_on_startup=True`, and a watchdog `Observer` watches the blueprint directory. Discovery applies
+  a file again only when its hash differs from `last_applied_hash`, so a file that **never** succeeded
+  is re-applied on the next hour or worker start, while one that succeeded once and failed later stays
+  in `error` until its content changes (or it is applied by hand). It does mean a file that references a not-yet-created object does not apply at all until
   it exists. That is **not** new: both flows were already `required=True`, so a lost race against
   authentik's bundled blueprints already failed the whole file (verified below, on the pre-fix
   spelling). The only behaviour this change alters is the certificate's — from "apply, silently
@@ -1877,12 +1881,18 @@ and its two guards changed — no Go service, no client, no token, no requiremen
     written.
 
   `infra/ci/authentik-blueprint-order-test.sh` (Helm CI) forces these cases with the real image, and
-  checks that a dependency which cannot be met is still an error. Known limits, from reading the source
-  at 2026.5.4: authentik's first-run file (`flow-oobe.yaml`) takes two of these locks in the opposite
-  order from authentik's own login files, so on an empty database it can deadlock with them, and with
-  ours when ours applies them. Cached policy results are rows too, so an upgrade that re-applies
-  authentik's files together with ours could also collide. Either way the losing file is retried within
-  the hour. The title of the sign-in page still depends on which file ran last (#955).
+  checks that a dependency which cannot be met is still an error.
+
+- **The first-run deadlock (#956).** Authentik's first-run file (`flow-oobe.yaml`) takes the login
+  stage and then the password-change write stage. Its login and brand files take them the other way
+  round, and so does ours when it applies those files. PostgreSQL then cancels one of the two
+  (`deadlock detected`). The order test forces it, against ours and against the brand file, and it was
+  also seen with a real worker on an empty database. No order in our file can avoid it, because
+  authentik's own files disagree. `scaleway-up.sh` ends by applying our file once more if a deadlock
+  stopped it ([`scw-blueprint-retry.sh`](../../infra/cluster/scw-blueprint-retry.sh)).
+- **Cache rows.** Authentik keeps its cache in PostgreSQL, so saving a flow, group or policy binding
+  also deletes cached flow plans and cached application lists inside the same transaction. An upgrade
+  that applies authentik's files together with ours could collide on those rows. Not reproduced.
 
 - **A second-order benefit, now structural.** Both providers reference **one** pin entry for the
   signing key. [oidc-integration.md §8](oidc-integration.md) records that the shared key is
@@ -2009,7 +2019,7 @@ by authentik itself: a `post_logout_redirect_uri` matching none of the entries i
 are this chart's own `global.appOrigin` / `global.adminOrigin`, so every environment overlay
 allow-lists exactly its own hosts, and the dev exceptions are **strict literals, one per real dev
 port** (`http://localhost:5175` for the Flutter client, `http://localhost:5174` for the admin Vite
-server) — exactly the spelling and exactly the ports the **authorization** entries use since
+server), rendered only when `global.environment` is `dev` (#835) — exactly the spelling and exactly the ports the **authorization** entries use since
 [#822](https://github.com/TiagoJVO/beekeepingit/issues/822). No regex, in any spelling: matching is
 `fullmatch`, so `http://localhost:.*` also accepts `http://localhost:@evil.example` — which a
 browser resolves to `evil.example` with `localhost:` as userinfo — while `\\d+` allow-lists Unicode
@@ -2226,6 +2236,12 @@ single entry the blueprint already carried for `branding_title`. The flow execut
 pages are two different renderers, so both grounds are painted or the theme changes under the user
 mid-journey.
 
+**The brand must be the default (#957).** Authentik serves its built-in brand unless a row has
+`default: true`, however complete ours is. Ours sets it when no other brand is the default, and leaves
+an operator's choice alone. It also pins the sign-in, sign-out and user-settings flows, because
+authentik's own `default-brand.yaml` cannot repair a row that already exists (`domain` must be unique).
+On an environment that was in that state, that file can stay in `error`; nothing depends on it.
+
 **Why the branding is CSS and not the image fields.** `branding_logo`, `branding_favicon` and
 `branding_default_flow_background` are `authentik.admin.files.fields.FileField` — a plain `TextField`
 carrying `default_validators = [validate_file_name]` — whose value must **name** something the
@@ -2295,8 +2311,15 @@ flow pages is the product name, a proper noun in both `en-GB` and `pt-PT`; every
 the email is one of Authentik's **own** msgids, copied byte-for-byte from the template it shadows, so
 the shipped `pt_PT` catalogue keeps translating it (see §8.10 — `pt-PT` negotiates to `pt`, and
 Python's gettext expands `pt` to the `pt_PT` catalogue). The flow **titles** ("Sign in", "Create your
-account") remain English: `Flow.title` is a database field with no per-locale form, which is a
-pre-existing gap this change neither creates nor closes.
+account", "Signing you in") remain English for everybody. This is a limit of the pinned version
+(#860, checked at 2026.5.4): `Flow.title` is one database string, `ChallengeStageView.format_title`
+(`flows/stage.py`) only fills in `%(app)s` and `%(user)s`, nothing looks it up in a catalogue, and the
+web interface ships `pt-BR` but no `pt-PT`. Re-check on a version bump.
+
+**The sign-in title stays ours (#955).** Authentik's login file writes "Welcome to authentik!" each
+time it is applied. The `beekeepingit-login-title` policy, on the sign-in flow next to the
+`beekeepingit_idp` redirect, sets "Sign in" back on every sign-in page. Only the first view after an
+overwrite shows the other title.
 
 **The sender.** `authentik.email.from` became `fromName` + `fromAddress`, rendered as
 `BeekeepingIT <address>`. The display name is branding and is decided here — a confirmation mail
@@ -2315,8 +2338,8 @@ and no live check is spent on it.
 
 **Guard.** [`scripts/check-authentik-brand-posture.sh`](../../scripts/check-authentik-brand-posture.sh),
 run by `task repo:lint`, asserts one live, unquoted, un-gated brand entry (a quoted model name,
-`state: absent` and `conditions:` are each a way to look present and do nothing — see §8.18), the
-primary control filled with honey, every hex present as a token in `brand_tokens.dart`, the mark
+`state: absent` and `conditions:` are each a way to look present and do nothing — see §8.18), its
+`default` line and three pinned flows, the primary control filled with honey, every hex present as a token in `brand_tokens.dart`, the mark
 inlined through `.Files.Get` and byte-identical to `client/web/icons/Icon-192.png` (Helm's
 `.Files.Get` returns the **empty string** for a missing path and raises nothing, so a renamed file
 ships an empty data URI and a green render), the email override wired and still on Authentik's
