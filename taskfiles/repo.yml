@@ -27,6 +27,7 @@ tasks:
       - task: web-image-hardening
       - task: image-rescan
       - task: scaleway-dns-teardown
+      - task: scaleway-blueprint-retry
       - task: local-kube-context
       - task: repo-map
 
@@ -156,6 +157,11 @@ tasks:
     desc: "Verify pausing/destroying the Scaleway cluster removes its Cloudflare A records before releasing the IP (#614, NFR-SEC-1)"
     cmds:
       - ./scripts/test-scaleway-dns-teardown.sh
+
+  scaleway-blueprint-retry:
+    desc: "Verify bring-up re-applies our Authentik blueprint once after a deadlock, and never fails (#956, NFR-SEC-1)"
+    cmds:
+      - ./scripts/test-scaleway-blueprint-retry.sh
 
   local-kube-context:
     desc: "Verify the local dev scripts only ever reach the local k3d cluster, whatever kube context is active (#914, NFR-SEC-1)"

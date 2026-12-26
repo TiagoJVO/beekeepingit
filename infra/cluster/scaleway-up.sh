@@ -333,3 +333,8 @@ Cluster '$cluster_name' ($env_name) ready.
     flux get kustomizations --watch
 
 EOF
+
+# Our Authentik blueprint (#956): one more apply if a deadlock stopped it. Never fails.
+if [ "${SKIP_GITOPS_BOOTSTRAP:-}" != "1" ]; then
+  "$script_dir/scw-blueprint-retry.sh" "$namespace" || true
+fi

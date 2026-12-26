@@ -188,6 +188,16 @@ awk -v PWA="${pwa_provider_id}" -v ADMIN="${admin_provider_id}" -v STAGES="${log
   # Whole-line comments only: an inline `#` here would be inside a quoted string
   # or a block scalar. Skipping them FIRST also keeps a comment between two list
   # items from being read as the end of the list.
+  # The one Helm action allowed in the list: the dev-only gate around the localhost entries
+  # (#835). Written as a YAML comment so the file stays valid YAML; Helm runs it all the same.
+  in_uris && $0 == "        # {{- if eq .Values.global.environment \"dev\" }}" && !gated {
+    push_item(); gated = 1; next
+  }
+  in_uris && gated && $0 == "        # {{- end }}" { push_item(); gated = 0; next }
+  in_uris && /\{\{-?[[:space:]]*(if|else|end|range|with)([^A-Za-z]|$)/ {
+    fail("provider `" entry_id "` has a Helm action inside `redirect_uris` other than the " \
+         "dev-only gate: " $0)
+  }
   /^[[:space:]]*#/ { next }
 
   # Every `redirect_uris:` KEY in the file, however it is written. Compared at
@@ -279,6 +289,9 @@ awk -v PWA="${pwa_provider_id}" -v ADMIN="${admin_provider_id}" -v STAGES="${log
   }
 
   function push_item() {
+    if (item != "" && gated && item !~ /url: "http:\/\/localhost:517[45]"/)
+      fail("provider `" entry_id "` has a redirect URI inside the dev-only gate that is not a " \
+           "localhost one: it would be missing outside dev.")
     if (item != "") { items[++n_items] = item; item = "" }
   }
 
@@ -286,6 +299,8 @@ awk -v PWA="${pwa_provider_id}" -v ADMIN="${admin_provider_id}" -v STAGES="${log
   function flush(   i, it, url, mode, n_authz) {
     if (entry_model == "") return
     push_item()
+    if (gated) fail("provider `" entry_id "` opens the dev-only gate and never closes it.")
+    gated = 0
     if (entry_model ~ /userloginstage/) check_login_stage()
     if (entry_model !~ /authentik_providers_oauth2\.oauth2provider/) { entry_model = ""; n_items = 0; delete items; return }
 

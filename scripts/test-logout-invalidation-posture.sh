@@ -315,6 +315,35 @@ sub_line bracketed-authorization-entry "${authz_5175}" \
   '        - { matching_mode: regex, url: "http://localhost:[0-9]+" }'
 expect 1 bracketed-authorization-entry
 
+# --- the dev-only gate around the localhost entries (#835) --------------------
+gate='        # {{- if eq .Values.global.environment "dev" }}'
+end='        # {{- end }}'
+# Replaces the LOGOUT gate's lines: the gate whose next line starts a block-style entry.
+sub_logout_gate() {
+  BK_A="$2" BK_R="$3" awk '
+    { lines[NR] = $0 }
+    END {
+      for (i = 1; i <= NR; i++) if (lines[i] == "        - matching_mode: strict" && lines[i-1] ~ /\{\{- if /) { open = i - 1; break }
+      at = 0
+      for (i = open; i <= NR; i++) if (lines[i] == ENVIRON["BK_A"]) { at = i; break }
+      for (i = 1; i <= NR; i++) {
+        if (i != at) print lines[i]; else if (ENVIRON["BK_R"] != "") print ENVIRON["BK_R"]
+      }
+    }' "${blueprint}" >"${tmp}/$1.yaml"
+}
+sub_logout_gate logout-gate-around-a-real-origin "${gate}" "${gate}
+        - matching_mode: strict
+          url: \"{{ .Values.global.appOrigin }}\"
+          redirect_uri_type: logout"
+expect 1 logout-gate-around-a-real-origin
+sub_logout_gate logout-gate-other-condition "${gate}" '        # {{- if ne .Values.global.environment "prod" }}'
+expect 1 logout-gate-other-condition
+sub_logout_gate logout-gate-never-closed "${end}" ''
+expect 1 logout-gate-never-closed
+sub_logout_gate logout-gate-with-else "${end}" "        # {{- else }}
+${end}"
+expect 1 logout-gate-with-else
+
 # --- anchor guards ----------------------------------------------------------
 # Every builder above matches by exact line. If the blueprint is reformatted a
 # builder silently produces an unmodified copy and its case "passes" for the
