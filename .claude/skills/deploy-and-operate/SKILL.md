@@ -65,7 +65,7 @@ release contents in chat — the release notes are that summary.
 | --------- | ---------------------------- | ---------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `dev`     | local k3d (`dev-up.sh`)      | `beekeepingit-dev`     | `app/auth/admin.beekeepingit.local:8443`                                                    | `branch: main` — deliberate, post-merge integration | every merge to `main` (only if GitOps was bootstrapped; `dev-up.sh` doesn't) | none                                                                    |
 | `staging` | Scaleway Kapsule (D-26)      | `beekeepingit-staging` | `beekeepingit-rc.melargil.pt` + the `auth.` and `admin.` prefixes (Cloudflare DNS, LE cert) | `tag: <release>` — moved by the promotion PR        | a `*-rc*` release's promotion PR merges                                      | `staging-gate` (ungated; secrets + `APP_HOST`/`AUTH_HOST`/`ADMIN_HOST`) |
-| `prod`    | none — inert scaffold (D-26) | `beekeepingit-prod`    | `*.beekeepingit.example` placeholders                                                       | `tag: v0.0.0` placeholder                           | never, until `Q-DR` and #90 land                                             | `production-gate` (required reviewer; no secrets set today)             |
+| `prod`    | none — inert scaffold (D-26) | `beekeepingit-prod`    | `*.beekeepingit.example` placeholders                                                       | `tag: v0.0.1-rc11`; images `v0.0.0` placeholders    | never, until `Q-DR` and #90 land                                             | `production-gate` (required reviewer; no secrets set today)             |
 
 Plain `staging` / `production` GitHub environments also exist, unprotected and empty: they are the
 **deploy record** written by the gitops repo's `notify-deploy` workflow, not a place for secrets.
@@ -82,7 +82,7 @@ Plain `staging` / `production` GitHub environments also exist, unprotected and e
 | `environments/<env>.yaml` in this repo                    | a **hand-synced mirror** of the gitops `values:` block for local `helm install` testing — never the answer to "what is deployed?" |
 | URLs baked into PWA / admin images                        | `release-deploy.yml` (`--dart-define`, `VITE_*`) — `scripts/check-deploy-url-drift.sh` fails CI if they drift from the mirror     |
 | Release pipeline                                          | `.github/workflows/release-deploy.yml` (trigger: `release: published`; 8–16 min for an rc)                                        |
-| Promotion PR                                              | gitops repo, branch `deploy/<tag>`, title `chore(deploy): staging -> <tag>`; one check (`kubeconform`), no required review        |
+| Promotion PR                                              | gitops repo, branch `deploy/<tag>`, title `chore(deploy): staging -> <tag>`; two required checks (`kubeconform`, `chart-pin`), no review        |
 | Cluster lifecycle                                         | `.github/workflows/cluster-ops.yml` → `infra/cluster/scaleway-{up,down,scale-up,scale-down}.sh`; local: `dev-up.sh`/`dev-down.sh` |
 | External credentials (Scaleway, Cloudflare, SMTP, Google) | GitHub **environment** secrets on `staging-gate` / `production-gate`; local copy in `infra/cluster/.env` (gitignored)             |
 | Outbound email (Scaleway TEM) set-up, key, rollback       | `infra/README.md` "Outbound email"; daily `email-check.yml` (to undo, follow its "Roll back" order)                               |
@@ -151,7 +151,7 @@ gh api repos/TiagoJVO/beekeepingit-gitops/contents/clusters/staging/flux-system.
    ```sh
    gh pr list -R TiagoJVO/beekeepingit-gitops --head deploy/<tag> --json number,files
    gh pr diff <n> -R TiagoJVO/beekeepingit-gitops
-   gh pr checks <n> -R TiagoJVO/beekeepingit-gitops --watch     # kubeconform
+   gh pr checks <n> -R TiagoJVO/beekeepingit-gitops --watch     # kubeconform, chart-pin
    ```
 
 6. **Merge it** — this is the deploy. Merge commit, as every promotion so far:
@@ -328,8 +328,8 @@ creating one a **second** render is needed
   `schema-grants` hook) plus no `healthChecks` means Flux never observes readiness. rc12
   crash-looped next to a serving rc11 and looked deployed. That is why step 7 reads pods and image
   tags, not the deploy record.
-- `notify-deploy` records a "deploy" on any change to the staging/prod HelmRelease file, without
-  observing Flux.
+- `notify-deploy` records a "deploy" when the first `tag:` of the staging/prod HelmRelease
+  file changes, without observing Flux.
 - PWA/admin images bake their environment's URLs at build time; one image cannot serve two
   environments. Stale URLs = login fails with `redirect_uri` mismatch.
 - Prod carries no `suspend: true`: bootstrapping a cluster against `clusters/prod/` deploys the

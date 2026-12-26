@@ -167,3 +167,11 @@ The user decided that the AI agent cuts staging releases and merges their promot
 asking. For production, the agent asks the user while planning the release and goes ahead only with
 a yes; the `production-gate` approval stays. So "a human eye on every tag bump" (Consequences) now
 holds for production only. Recorded in D-27.
+
+## Addendum (2026-12-26): the field app and the admin app share one release
+
+The product owner decided that the admin app stays in the same release as the field app; a separate
+release path is not planned (#580). One release tags every image, and its promotion PR moves them
+together, so every component needs a `tag:` line in each environment's HelmRelease: the `sed` only
+rewrites lines that exist. The gitops repo's `chart-pin` job fails a staging or prod release file
+that misses one (`scripts/check-image-tags.sh`). Prod holds `v0.0.0` until its first release.
