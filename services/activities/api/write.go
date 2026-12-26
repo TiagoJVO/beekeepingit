@@ -144,7 +144,7 @@ func createActivity(pool *pgxpool.Pool, verifier *ApiaryVerifier, journeyVerifie
 			// truly-nonexistent apiary (ADR-0002 scope-hiding, same
 			// convention apiaries' own getApiary/getApiaryDistance use).
 			problem.Write(w, r, problem.ValidationFailed("one or more fields are invalid",
-				problem.FieldError{Field: "apiary_id", Code: "not_found", Message: "apiary_id does not refer to an apiary in this organization"}))
+				problem.FieldError{Field: "apiary_id", Code: "not_found", Message: "apiary_id does not refer to an apiary in this organisation"}))
 			return
 		}
 
@@ -167,7 +167,7 @@ func createActivity(pool *pgxpool.Pool, verifier *ApiaryVerifier, journeyVerifie
 				// truly-nonexistent journey (ADR-0002 scope-hiding, same
 				// convention journeys' own getJourney uses).
 				problem.Write(w, r, problem.ValidationFailed("one or more fields are invalid",
-					problem.FieldError{Field: "journey_id", Code: "not_found", Message: "journey_id does not refer to a journey in this organization"}))
+					problem.FieldError{Field: "journey_id", Code: "not_found", Message: "journey_id does not refer to a journey in this organisation"}))
 				return
 			}
 		}
@@ -280,7 +280,7 @@ func updateActivity(pool *pgxpool.Pool, verifier *ApiaryVerifier) http.HandlerFu
 			}
 			if !belongs {
 				problem.Write(w, r, problem.ValidationFailed("one or more fields are invalid",
-					problem.FieldError{Field: "apiary_id", Code: "not_found", Message: "apiary_id does not refer to an apiary in this organization"}))
+					problem.FieldError{Field: "apiary_id", Code: "not_found", Message: "apiary_id does not refer to an apiary in this organisation"}))
 				return
 			}
 		}

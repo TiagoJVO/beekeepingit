@@ -233,7 +233,7 @@ func (r *resolver) resolveMembership(ctx context.Context, bearer, userID string)
 	case http.StatusOK:
 		return out.OrganizationID, out.Role, nil
 	case http.StatusNotFound:
-		return "", "", ptr(problem.Forbidden("caller has no active organization membership"))
+		return "", "", ptr(problem.Forbidden("caller has no active organisation membership"))
 	default:
 		return "", "", ptr(problem.Internal())
 	}

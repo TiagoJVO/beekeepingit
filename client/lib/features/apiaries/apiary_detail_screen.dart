@@ -187,7 +187,9 @@ class _ApiaryDetailBody extends StatelessWidget {
                     const SizedBox(height: 12),
                     _LocationRow(apiary: apiary),
                     const SizedBox(height: 16),
-                    _CountersSection(apiary: apiary),
+                    // Keyed, so that an open editor and its draft do not move
+                    // to the next apiary this page is reused for.
+                    _CountersSection(key: ValueKey(apiary.id), apiary: apiary),
                   ],
                 ),
               ),
@@ -439,7 +441,7 @@ class _LocationRow extends ConsumerWidget {
 /// (also keeps widget tests' pumpAndSettle safe — an indefinite spinner
 /// would never settle in the PowerSync-less test environment).
 class _CountersSection extends ConsumerStatefulWidget {
-  const _CountersSection({required this.apiary});
+  const _CountersSection({required this.apiary, super.key});
 
   final Apiary apiary;
 

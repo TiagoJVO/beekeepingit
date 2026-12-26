@@ -243,19 +243,19 @@
       }
     }
   },
-  "organizationTitle": "Your organization",
+  "organizationTitle": "Your organisation",
   "@organizationTitle": {
     "description": "Organization creation screen app bar title"
   },
-  "organizationOnboardingIntro": "Create your organization to start managing apiaries.",
+  "organizationOnboardingIntro": "Create your organisation to start managing apiaries.",
   "@organizationOnboardingIntro": {
     "description": "Intro text shown when the user has no organization yet"
   },
-  "organizationNameLabel": "Organization name",
+  "organizationNameLabel": "Organisation name",
   "@organizationNameLabel": {
     "description": "Organization name field label"
   },
-  "organizationNameRequired": "Enter an organization name.",
+  "organizationNameRequired": "Enter an organisation name.",
   "@organizationNameRequired": {
     "description": "Validation message for an empty organization name"
   },
@@ -263,15 +263,15 @@
   "@organizationAddressLabel": {
     "description": "Organization address field label"
   },
-  "organizationSaveButton": "Create organization",
+  "organizationSaveButton": "Create organisation",
   "@organizationSaveButton": {
     "description": "Submit button on the organization creation form"
   },
-  "organizationSaveSuccess": "Organization created.",
+  "organizationSaveSuccess": "Organisation created.",
   "@organizationSaveSuccess": {
     "description": "Snackbar shown after successfully creating an organization"
   },
-  "organizationSaveError": "Could not create your organization: {error}",
+  "organizationSaveError": "Could not create your organisation: {error}",
   "@organizationSaveError": {
     "description": "Error shown after a failed organization save that isn't a field-level validation error",
     "placeholders": {
@@ -280,15 +280,15 @@
       }
     }
   },
-  "organizationWaitingTitle": "Join an organization",
+  "organizationWaitingTitle": "Join an organisation",
   "@organizationWaitingTitle": {
     "description": "Title of the waiting-for-an-invitation onboarding screen."
   },
-  "organizationWaitingIntro": "If someone is inviting you to their organization, you don't need to create one. Check again once the invitation has been sent.",
+  "organizationWaitingIntro": "If someone is inviting you to their organisation, you don't need to create one. Check again once the invitation has been sent.",
   "@organizationWaitingIntro": {
     "description": "Explains that creating an organization is not required when an invitation is expected."
   },
-  "organizationWaitingHint": "The invitation must be sent to the email you signed in with. Ask the organization's admin to invite that address.",
+  "organizationWaitingHint": "The invitation must be sent to the email you signed in with. Ask the organisation's admin to invite that address.",
   "@organizationWaitingHint": {
     "description": "Tells the user which address the invitation must target."
   },
@@ -300,7 +300,7 @@
   "@organizationWaitingChecking": {
     "description": "Screen-reader label while the check is in flight."
   },
-  "organizationWaitingStillNone": "No invitation yet. Try again in a moment, or create your own organization.",
+  "organizationWaitingStillNone": "No invitation yet. Try again in a moment, or create your own organisation.",
   "@organizationWaitingStillNone": {
     "description": "Shown when a check finds no pending invitation."
   },
@@ -308,7 +308,7 @@
   "@organizationWaitingCheckError": {
     "description": "Fixed error message for a failed check - never shows the raw exception."
   },
-  "organizationWaitingCreateInsteadButton": "Create an organization instead",
+  "organizationWaitingCreateInsteadButton": "Create an organisation instead",
   "@organizationWaitingCreateInsteadButton": {
     "description": "Leaves the waiting screen for the create-organization form."
   },
@@ -316,7 +316,7 @@
   "@organizationJoinInsteadButton": {
     "description": "Leaves the create form for the waiting screen."
   },
-  "organizationCreateBlocksInvitationWarning": "Creating an organization means you can't accept an invitation to another one later. If you're expecting an invitation, wait for it instead.",
+  "organizationCreateBlocksInvitationWarning": "Creating an organisation means you can't accept an invitation to another one later. If you're expecting an invitation, wait for it instead.",
   "@organizationCreateBlocksInvitationWarning": {
     "description": "Warns that creating an organization is a one-way choice while #506 is open."
   },
@@ -517,7 +517,7 @@
   "@accountChangePasswordButton": {
     "description": "Button that opens the identity provider's account page to change password"
   },
-  "accountOrganizationSectionTitle": "Organization",
+  "accountOrganizationSectionTitle": "Organisation",
   "@accountOrganizationSectionTitle": {
     "description": "Heading above the admin-only organization actions (manage members) on the account settings screen"
   },
@@ -1158,7 +1158,7 @@
   "@apiaryMapMeasureFromMyLocation": {
     "description": "Chip/button shown in the measure overlay (ruler ON, current location available, not yet selected) that adds the user's current location as one of the two measurement endpoints (#388)"
   },
-  "apiaryMapRecenterAction": "Center on my location",
+  "apiaryMapRecenterAction": "Centre on my location",
   "@apiaryMapRecenterAction": {
     "description": "Tooltip/semantics label for the 'my location' recenter control on the full-screen apiary map that reads a fresh device fix and moves the camera onto it at street zoom (#420)"
   },
@@ -1187,15 +1187,15 @@
   "@apiaryRegistrationNumberLabel": {
     "description": "Optional beekeeper registration number field label on the apiary form, and its label on the apiary detail screen (FR-AP-9, #296)"
   },
-  "apiaryRegistrationNumberHint": "Only if different from the organization's",
+  "apiaryRegistrationNumberHint": "Only if different from the organisation's",
   "@apiaryRegistrationNumberHint": {
     "description": "Placeholder hint in the apiary form's registration number field, explaining that it is an override of the organization-wide default (FR-AP-9, #296)"
   },
-  "apiaryRegistrationNumberInherited": "From the organization",
+  "apiaryRegistrationNumberInherited": "From the organisation",
   "@apiaryRegistrationNumberInherited": {
     "description": "Marker shown next to the registration number on the apiary detail when the value is inherited from the organization rather than set on the apiary itself (FR-AP-9, #296)"
   },
-  "organizationDetailsTitle": "Organization details",
+  "organizationDetailsTitle": "Organisation details",
   "@organizationDetailsTitle": {
     "description": "Title of the organization-details screen, reached from Account — the organization's name, address and registration number, and the label of the Account entry that opens it (FR-ONB-2/FR-AP-9, #296)"
   },
@@ -1207,7 +1207,7 @@
   "@organizationRegistrationNumberHint": {
     "description": "Helper text under the organization registration number field (FR-AP-9, #296)"
   },
-  "organizationDetailsSaved": "Organization details saved",
+  "organizationDetailsSaved": "Organisation details saved",
   "@organizationDetailsSaved": {
     "description": "Confirmation shown after the organization's name, address and registration number are saved (#296)"
   },
@@ -1215,7 +1215,7 @@
   "@organizationDetailsNoChanges": {
     "description": "Shown when Save is pressed on the organization-details screen but nothing differs from the loaded values, so no request is sent — deliberately distinct from the success message, which must never stand in for a save that never happened (#296, #298)"
   },
-  "organizationDetailsSaveFailed": "Could not save the organization details",
+  "organizationDetailsSaveFailed": "Could not save the organisation details",
   "@organizationDetailsSaveFailed": {
     "description": "Error shown when saving the organization details fails, e.g. offline or not an admin (#296)"
   },
@@ -1223,7 +1223,7 @@
   "@organizationDetailsSaveConflict": {
     "description": "Error shown when the organization-details save is answered 409 because another admin changed the organization since this screen read it — the If-Match/ETag optimistic-concurrency check (#601, FR-TEN-2/FR-HIS-1). Deliberately distinct from organizationDetailsSaveFailed: retrying unchanged is exactly the wrong advice here"
   },
-  "organizationDetailsAdminOnly": "Only an organization admin can change these.",
+  "organizationDetailsAdminOnly": "Only an organisation admin can change these.",
   "@organizationDetailsAdminOnly": {
     "description": "Note shown to non-admin members, who can read but not edit the organization's details (#296, NFR-ROL-1)"
   },
@@ -1372,11 +1372,11 @@
   "@apiaryMapPickerLabel": {
     "description": "Semantics label for the embedded map-pin picker on the apiary form (#252)"
   },
-  "apiaryMapPickerRecenterAction": "Recenter on the pin",
+  "apiaryMapPickerRecenterAction": "Recentre on the pin",
   "@apiaryMapPickerRecenterAction": {
     "description": "Tooltip/semantics label for the recenter control on the apiary form's map picker that moves the camera back onto the placed pin at street zoom after panning away (#420)"
   },
-  "apiaryMapPickerMaximizeAction": "Maximize map",
+  "apiaryMapPickerMaximizeAction": "Maximise map",
   "@apiaryMapPickerMaximizeAction": {
     "description": "Tooltip/semantics label for the control on the apiary form's map picker that opens the full-screen map picker so the pin can be placed precisely (#421)"
   },

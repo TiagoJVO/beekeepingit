@@ -59,8 +59,9 @@ a release that changes only a header would leave the worker byte-identical, fire
 and never reach an installed client — indefinitely. #462, flipping the CSP from Report-Only to
 enforcing, was exactly such a change.
 
-**3. Two tiers.** The boot path (~6.6 MB) is precached during `install`. The CanvasKit engine,
-`assets/NOTICES` and `assets/AssetManifest.bin.json` are stored lazily. The build ships six
+**3. Two tiers.** The boot path (~6.6 MB) is precached during `install`, including
+`assets/AssetManifest.bin.json`, which the web build reads before it shows any bundled image
+(#948). The CanvasKit engine and `assets/NOTICES` are stored lazily. The build ships six
 mutually exclusive CanvasKit variants (~38 MB) of which a browser downloads exactly one pair;
 `install` has no browser to ask, so precaching them all would make every release a ~46 MB
 all-or-nothing download on the mobile connections FR-OF-1 and C-2 are about (NFR-PER-1).

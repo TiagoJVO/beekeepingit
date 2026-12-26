@@ -352,7 +352,7 @@ func validateTodoOp(i int, op Op, owned, ownedApiaries map[string]bool) []proble
 	// op's data at all, so a patch that doesn't carry one has nothing to
 	// check here).
 	if assigneeID != "" && !owned[assigneeID] {
-		errs = append(errs, problem.FieldError{Field: prefix + ".data.assignee_id", Code: "not_found", Message: "assignee_id does not refer to a member of this organization"})
+		errs = append(errs, problem.FieldError{Field: prefix + ".data.assignee_id", Code: "not_found", Message: "assignee_id does not refer to a member of this organisation"})
 	}
 
 	apiaryID := ""
@@ -369,7 +369,7 @@ func validateTodoOp(i int, op Op, owned, ownedApiaries map[string]bool) []proble
 	// (resolveApiaryOwnership only resolves ids that appear in a batch op's
 	// data at all), mirroring the assignee_id check above.
 	if apiaryID != "" && !ownedApiaries[apiaryID] {
-		errs = append(errs, problem.FieldError{Field: prefix + ".data.apiary_id", Code: "not_found", Message: "apiary_id does not refer to an apiary of this organization"})
+		errs = append(errs, problem.FieldError{Field: prefix + ".data.apiary_id", Code: "not_found", Message: "apiary_id does not refer to an apiary of this organisation"})
 	}
 
 	return errs

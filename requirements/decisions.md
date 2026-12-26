@@ -976,6 +976,8 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
     A future locale that orders differently means revisiting this line, not inheriting it.
   - This is the **only** place the app departs from the active locale's own conventions; numbers
     follow CLDR unchanged.
+- **English copy is British** (product owner, 2026-12-26, `#753`): user-facing `en-GB` copy uses
+  British spelling ("organisation"). Identifiers, routes, columns and keys keep `organization`.
 - **Existing profiles are migrated, not stranded.** Every stored `pt`/`en` becomes `pt-PT`/`en-GB`
   — in the database (identity migration `00005`), in the API (a submitted legacy or regional tag is
   normalized before it is stored, so a client running an older cached bundle keeps working), and in
