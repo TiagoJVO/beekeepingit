@@ -813,6 +813,14 @@ jobs:
           export E2E_OPERATOR_PASS
           npm test
 
+      # On its own: it ends every session of the user that the other specs share (#980).
+      - name: Verify that ending every session refuses the old refresh token
+        if: steps.changes.outputs.e2e == 'true'
+        working-directory: client/e2e
+        env:
+          E2E_KUBE_NAMESPACE: beekeepingit-dev
+        run: npx playwright test slice.spec.ts --grep "ending every session"
+
       - name: Verify where the platform operator's credentials come from
         if: steps.changes.outputs.e2e == 'true'
         run: infra/ci/platform-operator-credentials-test.sh beekeepingit-dev

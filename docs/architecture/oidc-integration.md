@@ -386,7 +386,13 @@ optional.
   flips the default or ops ever enable it deliberately, a reset-on-change policy on the
   user-settings write binding becomes **mandatory** — recover it from PR #411 history and
   re-verify the binding identifiers, which at 2026.5.4 were
-  `flow-default-user-settings-flow.yaml` lines 144–148: `order: 100`) — flow-email
+  `flow-default-user-settings-flow.yaml` lines 144–148: `order: 100`), **`default_user_change_username`
+  staying disabled** (same model; checked by `infra/ci/authentik-abuse-probe.py`), the names our
+  account prompt looks up in that file (`default-user-settings` stage, its `name`, `email` and
+  `locale` fields, `default-user-settings-authorization`; [auth.md §8.14](auth.md)), the internals
+  the signed-out redirect calls (`EndSessionView.resolve_provider_application`/`validate`, the flow
+  session keys; [auth.md §8.23](auth.md)), the tables the end-every-session script deletes from
+  (`infra/cluster/authentik-end-sessions.py`) — flow-email
   localization (2026.5.4 renders flow-triggered mail per the request's negotiated language and
   can never reach the shipped `pt_PT` catalog — [auth.md §8.10](auth.md),
   [#412](https://github.com/TiagoJVO/beekeepingit/issues/412); re-check whether a bump fixes

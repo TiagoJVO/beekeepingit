@@ -699,6 +699,38 @@ Authentik to apply our blueprint, and applies it once more if a first-run deadlo
 It never fails on this: it prints a `::warning::` with the command to run. This is the opposite of `dev-up.sh`, which deliberately skips
 bootstrap so the local checkout (not `main`) is what gets deployed.
 
+## End every session (#980)
+
+For a security incident. The repository owner runs it (D-27), with `kubectl` on the environment.
+It deletes login sessions, authorization codes, the refresh and access tokens of both apps, app
+passwords, API tokens, and recovery and email links. Service accounts, authentik's own tokens and
+`authentik-bootstrap-token` stay.
+
+**One person.** First make sure they cannot simply sign in again: deactivate the account in
+authentik, or reset the password and check the second factors and the linked Google account. Never
+delete the account. Then, from the repository root, with the exact username or the user id:
+
+```bash
+ns=beekeepingit-staging # the environment's namespace
+kubectl -n "$ns" exec deploy/authentik-server -- env END_SESSIONS_FOR='<username or id>' \
+  ak shell -c "$(cat infra/cluster/authentik-end-sessions.py)"
+```
+
+It stops unless exactly one account matches. Make a recovery link for them only after the run,
+never before.
+
+**Everybody.** The same command with `END_SESSIONS_FOR=everybody`. If the operator's account may be
+affected, also rotate `authentik-bootstrap-token`.
+
+**What does not end at once.** An access token already issued keeps working until it expires: up to
+15 minutes for the APIs, about 20 for sync. To stop everything at once, stop the gateway for those
+20 minutes (optional).
+
+**Phones.** At its next refresh the field app is refused and shows the login screen. Its local data
+stays, and changes not yet sent upload when the **same** person signs in again. They are lost if
+somebody else signs in on that device first, or if the account is deleted. A phone that is offline
+keeps working until it reconnects.
+
 ## Outbound email (#417)
 
 Staging, and later prod, send through **Scaleway Transactional Email** (D-26). Dev and CI use
