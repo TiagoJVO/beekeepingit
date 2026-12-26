@@ -18,6 +18,10 @@ class UnsavedChangesController extends Notifier<bool> {
   @override
   bool build() => false;
 
+  /// Whether a form is saving or deleting. Its route refuses to be left until
+  /// that ends. Not part of the state: nothing is rebuilt for it.
+  bool writing = false;
+
   void markDirty() {
     if (!state) state = true;
   }
@@ -31,19 +35,6 @@ class UnsavedChangesController extends Notifier<bool> {
 /// Read by the form routes' `onExit`.
 final unsavedChangesProvider = NotifierProvider<UnsavedChangesController, bool>(
   UnsavedChangesController.new,
-);
-
-/// How often edits have been discarded. A form route keys its screen on it, so
-/// that a discarded form a tab kept alive is not shown again (#968).
-class DiscardCount extends Notifier<int> {
-  @override
-  int build() => 0;
-
-  void increment() => state++;
-}
-
-final discardCountProvider = NotifierProvider<DiscardCount, int>(
-  DiscardCount.new,
 );
 
 /// The confirm-discard dialog (#345). Field-first (D-18): 44x44 tap targets,
@@ -114,6 +105,7 @@ mixin UnsavedChangesMixin<T extends ConsumerStatefulWidget>
     on ConsumerState<T> {
   bool _dirty = false;
   bool _suppressDirty = false;
+  bool _holdingExit = false;
 
   // Captured in initState so [dispose] can reset the shared flag without
   // touching `ref` — Riverpod forbids `ref` use once the element is
@@ -146,7 +138,22 @@ mixin UnsavedChangesMixin<T extends ConsumerStatefulWidget>
     if (mounted) setState(() {});
   }
 
+  /// Keeps the form on screen while it writes, so that a failure is shown over
+  /// the text it is about and a finished save never moves someone who has left.
+  /// Ended by [clearUnsavedChanges] on success and [releaseExit] on failure.
+  void holdExit() {
+    _holdingExit = true;
+    _guardController?.writing = true;
+  }
+
+  void releaseExit() {
+    if (!_holdingExit) return;
+    _holdingExit = false;
+    _guardController?.writing = false;
+  }
+
   void clearUnsavedChanges() {
+    releaseExit();
     _dirty = false;
     _guardController?.markClean();
   }
@@ -155,6 +162,7 @@ mixin UnsavedChangesMixin<T extends ConsumerStatefulWidget>
   void dispose() {
     // Reset the shared flag when the form leaves the tree, so a later
     // unrelated navigation isn't blocked by a stale dirty state.
+    releaseExit();
     _guardController?.markClean();
     super.dispose();
   }

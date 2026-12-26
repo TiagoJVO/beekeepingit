@@ -150,9 +150,7 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
     });
     if (!_validate()) return;
     final messenger = ScaffoldMessenger.of(context);
-    final wasDirty = hasUnsavedChanges;
-    // Leaving mid-write must not ask to discard what is being written.
-    clearUnsavedChanges();
+    holdExit();
     setState(() => _busy = true);
     try {
       final repo = await ref.read(journeysRepositoryProvider.future);
@@ -173,11 +171,12 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
         );
       }
       if (!mounted) return;
+      clearUnsavedChanges();
       context.go('/journeys');
       showAppToast(messenger, l10n.journeySaveSuccess);
     } catch (e) {
+      releaseExit();
       if (!mounted) return;
-      if (wasDirty) markUnsavedChanges();
       setState(() => _busy = false);
       showAppToast(messenger, l10n.journeySaveError('$e'));
     }
@@ -256,19 +255,18 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
   Future<void> _delete() async {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final wasDirty = hasUnsavedChanges;
-    // Leaving mid-write must not ask to discard what is being written.
-    clearUnsavedChanges();
+    holdExit();
     setState(() => _busy = true);
     try {
       final repo = await ref.read(journeysRepositoryProvider.future);
       await repo.delete(widget.journeyId!);
       if (!mounted) return;
+      clearUnsavedChanges();
       context.go('/journeys');
       showAppToast(messenger, l10n.journeyDeleteSuccess);
     } catch (e) {
+      releaseExit();
       if (!mounted) return;
-      if (wasDirty) markUnsavedChanges();
       setState(() => _busy = false);
       showAppToast(messenger, l10n.journeyDeleteError('$e'));
     }
