@@ -95,7 +95,8 @@ _compile-time_ constants, so they are written twice — once as `--dart-define`s
 [`release-deploy.yml`](../../.github/workflows/release-deploy.yml)'s `publish-client` job, once as
 hostnames in `infra/helm/beekeepingit/environments/<env>.yaml`. There is no shared source; the
 check (`task repo:deploy-urls`) fails when the two copies disagree, so a one-sided edit can't ship
-a PWA pointed at the wrong host (#369, [D-27](../../requirements/decisions.md)).
+a PWA pointed at the wrong host (#369, [D-27](../../requirements/decisions.md)). It also checks that
+both web images take their Content-Security-Policy hosts from those same baked-in URLs (#462).
 
 Note: the service-worker route check is the same shape one layer up. `client/web/service_worker.js`
 answers a navigation from the cached app shell unless the path is in its `SERVER_ROUTED_PREFIXES`

@@ -1,0 +1,76 @@
+# Dev/CI seed users (#899). templates/blueprint-configmap.yaml appends these entries to the
+# blueprint when `global.seedDevData` is on, which the values schema allows only in dev. Their
+# password is public, so they must never exist anywhere else.
+#
+# A user added here needs its removal in seed-users.absent.yaml too:
+# scripts/check-seed-accounts-posture.py fails otherwise.
+- model: authentik_core.user
+  id: user-test-beekeeper
+  identifiers: { username: test.beekeeper@beekeepingit.local }
+  attrs:
+    username: test.beekeeper@beekeepingit.local
+    name: Test Beekeeper
+    email: test.beekeeper@beekeepingit.local
+    is_active: true
+    path: users
+    # upn: sub_mode=user_upn => sub = this UUID (devseed pins it).
+    # email_verified: seeded VERIFIED (#361) — this is a dev/CI-provisioned trusted
+    # account (the address isn't a real inbox), and the walking-skeleton e2e's login
+    # must not detour through the verification email stage below. Seeding the
+    # attribute is also the documented escape hatch for ops-provisioned accounts
+    # whose address was verified out-of-band.
+    # known_emails (#364): the same escape hatch, one level down. The
+    # verification stage is what normally writes this list (it is the only
+    # writer), and these seeds never run it — so seed it too, or a federated
+    # sign-in would find no history for an account that IS verified.
+    attributes:
+      upn: "11111111-1111-4111-8111-111111111111"
+      email_verified: true
+      known_emails: [test.beekeeper@beekeepingit.local]
+    # In `platform-operator` since the Authentik cut-over (#191). Since #465 this
+    # membership is LOAD-BEARING for CI: it is the POSITIVE half of the
+    # platform-operator claim e2e (admin-token.spec.ts asserts this user's admin
+    # access token carries `platform_operator: true`). Removing it here silently
+    # turns that assertion red — pair any change with the spec.
+    groups: [!KeyOf group-platform-operator]
+    password: dev-password123
+# Second dev/CI seed user, deliberately UNVERIFIED (#361): the verification-flow
+# e2e (client/e2e/tests/verification.spec.ts) logs in as this user, expects the
+# email stage to gate the login, completes it via the Mailpit-captured link, and
+# asserts the id_token then carries email_verified=true. No group, no org
+# membership (devseed doesn't know it) — after verifying it lands on onboarding.
+- model: authentik_core.user
+  id: user-unverified-beekeeper
+  identifiers: { username: unverified.beekeeper@beekeepingit.local }
+  attrs:
+    username: unverified.beekeeper@beekeepingit.local
+    name: Unverified Beekeeper
+    email: unverified.beekeeper@beekeepingit.local
+    is_active: true
+    path: users
+    attributes: { upn: "22222222-2222-4222-8222-222222222222" }
+    password: dev-password123
+# Third dev/CI seed user, deliberately NOT in `platform-operator` (#465): the
+# NEGATIVE half of the platform-operator claim e2e
+# (client/e2e/tests/admin-token.spec.ts) logs into the ADMIN app as this user
+# and asserts the minted access token carries `platform_operator: false`.
+# Seeded VERIFIED for the same reason test.beekeeper is (see above): the claim
+# spec must not detour through the email-verification stage. No group, no org
+# membership (devseed doesn't know it) — after admin login it lands on the
+# admin app's "access required" screen, which is fine: the token is already
+# persisted by then and that is all the spec reads.
+- model: authentik_core.user
+  id: user-non-operator
+  identifiers: { username: non.operator@beekeepingit.local }
+  attrs:
+    username: non.operator@beekeepingit.local
+    name: Non Operator
+    email: non.operator@beekeepingit.local
+    is_active: true
+    path: users
+    attributes:
+      upn: "33333333-3333-4333-8333-333333333333"
+      email_verified: true
+      # Seeded for the same reason test.beekeeper is (see there) — #364.
+      known_emails: [non.operator@beekeepingit.local]
+    password: dev-password123

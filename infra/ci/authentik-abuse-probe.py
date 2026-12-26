@@ -9,6 +9,8 @@
 #
 # Everything is asserted in pairs, blocked AND not blocked: a policy that errors is skipped by
 # design, and one that denies everybody would pass a blocked-only test.
+import re
+import subprocess
 import sys
 import time
 
@@ -127,7 +129,34 @@ def mail():
     )
 
 
+def operator():
+    """The platform operator (#899) locks like everyone else; the documented link gets it back in.
+
+    One address only: the browser specs sign in as the operator from another one afterwards.
+    """
+    ip, name = "203.0.113.30", "platform-operator"
+    for _ in range(10):
+        guess(ip, name)
+    state = guess(ip, name)
+    check("the platform operator is locked after 10 failures", denied(state, LOCKED), state)
+
+    out = subprocess.run(
+        ["ak", "create_recovery_key", "10", name], capture_output=True, text=True, check=False
+    ).stdout
+    link = re.search(r"/recovery/use-token/[^\s\"]+", out)
+    check("a recovery link is created", link is not None, "no link in the output")
+    if link is None:
+        return
+    http = requests.Session()
+    http.headers.update({"X-Forwarded-For": ip, "Accept": "application/json"})
+    http.get("http://localhost:9000" + link.group(), timeout=60)
+    me = http.get("http://localhost:9000/api/v3/core/users/me/", timeout=60)
+    who = me.json().get("user", {}).get("username") if me.ok else me.status_code
+    check("the link signs the locked operator in", who == name, who)
+
+
 lockout()
+operator()
 mail()
 if failed:
     sys.exit(f"{len(failed)} abuse-control assertion(s) failed")
