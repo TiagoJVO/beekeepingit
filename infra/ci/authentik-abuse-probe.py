@@ -1,5 +1,6 @@
 # Live probe for the auth abuse controls (#416, NFR-SEC-1): the login lockout and the
-# verification-mail throttle in the authentik blueprint.
+# verification-mail throttle in the authentik blueprint, and the password rule when somebody
+# changes their password (#941).
 #
 # Runs INSIDE the authentik-server pod (`python - < this file`) against the pod's own HTTP
 # port, so it exercises the real server, flow executor, policy engine and database. Coming
@@ -16,9 +17,11 @@ import time
 
 import requests
 
-BASE = "http://localhost:9000/api/v3/flows/executor/"
+HOST = "http://localhost:9000"
+BASE = HOST + "/api/v3/flows/executor/"
 LOGIN = "default-authentication-flow"
 ENROLL = "beekeepingit-enrollment"
+CHANGE_PASSWORD = "default-password-change"
 PASSWORD = "probe-password-123456"
 RUN = str(int(time.time()))
 
@@ -31,18 +34,25 @@ def check(label, ok, detail=""):
         failed.append(label)
 
 
+def session(ip):
+    http = requests.Session()
+    http.headers.update({"X-Forwarded-For": ip, "Accept": "application/json"})
+    return http
+
+
 class Browser:
     """One visitor: own cookies, own client address."""
 
-    def __init__(self, ip, flow):
-        self.http = requests.Session()
-        self.http.headers.update({"X-Forwarded-For": ip, "Accept": "application/json"})
+    def __init__(self, ip, flow, http=None):
+        self.http = http or session(ip)
         self.url = f"{BASE}{flow}/?query="
         self.state = self.http.get(self.url, timeout=60).json()
 
     def post(self, **answer):
         body = {"component": self.state.get("component"), **answer}
-        self.state = self.http.post(self.url, json=body, timeout=60).json()
+        # Only checked once somebody is signed in.
+        csrf = {"X-authentik-CSRF": self.http.cookies.get("authentik_csrf", "")}
+        self.state = self.http.post(self.url, json=body, headers=csrf, timeout=60).json()
         return self.state
 
 
@@ -140,23 +150,58 @@ def operator():
     state = guess(ip, name)
     check("the platform operator is locked after 10 failures", denied(state, LOCKED), state)
 
+    recovery_link(ip, name)
+
+
+def recovery_link(ip, name):
+    """Sign in with a one-time link. None if that failed."""
     out = subprocess.run(
         ["ak", "create_recovery_key", "10", name], capture_output=True, text=True, check=False
     ).stdout
     link = re.search(r"/recovery/use-token/[^\s\"]+", out)
-    check("a recovery link is created", link is not None, "no link in the output")
+    check(f"a recovery link is created for {name}", link is not None, "no link in the output")
     if link is None:
-        return
-    http = requests.Session()
-    http.headers.update({"X-Forwarded-For": ip, "Accept": "application/json"})
-    http.get("http://localhost:9000" + link.group(), timeout=60)
-    me = http.get("http://localhost:9000/api/v3/core/users/me/", timeout=60)
+        return None
+    http = session(ip)
+    http.get(HOST + link.group(), timeout=60)
+    me = http.get(HOST + "/api/v3/core/users/me/", timeout=60)
     who = me.json().get("user", {}).get("username") if me.ok else me.status_code
-    check("the link signs the locked operator in", who == name, who)
+    check(f"the link signs {name} in", who == name, who)
+    return http if who == name else None
+
+
+def change_password():
+    """Changing a password follows the registration rule (#941), not authentik's own."""
+    ip, name = "203.0.113.40", f"probe.change.{RUN}"
+    register(ip, name, f"{name}@beekeepingit.local")
+    http = recovery_link(ip, name)
+    if http is None:
+        return
+
+    def change(password):
+        return Browser(ip, CHANGE_PASSWORD, http).post(password=password, password_repeat=password)
+
+    # 11 random characters: authentik's own rule (8 and hard to guess) would accept them.
+    state = change("kV9#tq2Zx!p")
+    check(
+        "a new password of 11 characters is refused, saying why",
+        "at least 12 characters" in str(state.get("response_errors")),
+        state,
+    )
+    # 12 easy ones: registration accepts them, authentik's own rule would not.
+    state = change("password1234")
+    check(
+        "a new password of 12 characters is accepted",
+        state.get("component") == "xak-flow-redirect",
+        state,
+    )
+    state = guess(ip, name, "password1234")
+    check("the new password signs in", state.get("component") == "ak-stage-email", state)
 
 
 lockout()
 operator()
+change_password()
 mail()
 if failed:
     sys.exit(f"{len(failed)} abuse-control assertion(s) failed")

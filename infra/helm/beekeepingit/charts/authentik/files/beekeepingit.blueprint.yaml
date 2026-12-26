@@ -2485,3 +2485,51 @@ entries:
       policy: !KeyOf policy-always-run
       target: !KeyOf binding-source-authentication-login
       order: 10
+
+  # === Changing a password follows the registration rule (#941, NFR-SEC-1, FR-ONB-1) ===
+  #
+  # Authentik's own prompt in this flow accepts 8 characters. Its blueprint owns that prompt and
+  # that rule, and writes them back whenever it is applied (first install, upgrades), so changing
+  # them here would not last. Instead the prompt is always skipped and ours takes its place, with
+  # the fields and the rule of registration. Upstream sets neither of these bindings' policies, so
+  # the order in which the two files are applied does not matter.
+  #
+  # The current password is not asked for: docs/architecture/auth.md §8.11 says why.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-never-run
+    identifiers: { name: beekeepingit-never-run }
+    attrs:
+      name: beekeepingit-never-run
+      expression: |
+        return False
+  # Authentik's own binding, claimed without `order` for the same reason as the two above.
+  - model: authentik_flows.flowstagebinding
+    id: binding-password-change-stock-prompt
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-password-change]]
+      stage: !Find [authentik_stages_prompt.promptstage, [name, default-password-change-prompt]]
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-never-run
+      target: !KeyOf binding-password-change-stock-prompt
+      order: 0
+  - model: authentik_stages_prompt.promptstage
+    id: stage-password-change-prompt
+    identifiers: { name: beekeepingit-password-change-prompt }
+    attrs:
+      name: beekeepingit-password-change-prompt
+      fields:
+        - !KeyOf prompt-enrollment-password
+        - !KeyOf prompt-enrollment-password-repeat
+      validation_policies:
+        - !KeyOf policy-enrollment-password
+  # Order 0, like the prompt it replaces: authentik's own write stage is at 1.
+  - model: authentik_flows.flowstagebinding
+    id: binding-password-change-prompt
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-password-change]]
+      stage: !KeyOf stage-password-change-prompt
+      order: 0
