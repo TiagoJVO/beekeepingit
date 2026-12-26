@@ -249,6 +249,9 @@ scripts as a local run. Staging runs immediately; prod waits for `production-gat
 | `scale-up`                  | recreate the pool; fails if the cluster does not exist     | **kept** |
 | `down` / `scaleway-down.sh` | destroys cluster, volumes, load balancers; needs `confirm` | **LOST** |
 
+`scale-down` and `down` first delete the environment's Cloudflare A records and stop, with nothing
+torn down, if that fails — re-run, or see `infra/README.md` "DNS records on teardown" (#614).
+
 Pause/resume is `scale-down`/`scale-up` (ADR-0022); `down` is not "stop for the day" — CNPG's
 `bootstrap.initdb` re-initialises an empty PGDATA rather than adopting an old volume. Locally,
 `dev-up.sh` does not bootstrap GitOps (that would deploy `main` over your checkout); wrap any
