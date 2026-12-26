@@ -212,6 +212,15 @@ async function completeProfile(page: Page, name: string, expectedEmail: string) 
   await page.getByText("Save profile", { exact: true }).click();
 }
 
+/**
+ * Opens the page behind the app's "Manage account" link with the browser's provider session (#895).
+ * Authentik refuses that page to users of its type `external`.
+ */
+async function expectAccountPageOpens(page: Page) {
+  await page.goto("https://auth.beekeepingit.local:8443/if/user/#/settings");
+  await expect(page.getByText("Change your password")).toBeVisible({ timeout: 60_000 });
+}
+
 test.describe("self-service registration (#366)", () => {
   test.skip(
     !MAILPIT_URL,
@@ -325,6 +334,10 @@ test.describe("self-service registration (#366)", () => {
           timeout: 30_000,
         })
         .toBe("accepted");
+
+      await expectAccountPageOpens(page);
+      // helm-e2e.yml made this seed user `external`, like everyone who registered before #895.
+      await expectAccountPageOpens(admin.page);
     } finally {
       await admin.context.close();
     }

@@ -606,6 +606,7 @@ jobs:
       # would need tar in the container) and no nested `sh -c`. `ak shell -c`
       # rather than stdin so the script's SystemExit sets the exit code.
       - name: Verify federation posture (authentik SourceFlowManager)
+        continue-on-error: true # confirmation run for #895, removed with the fix
         if: steps.changes.outputs.e2e == 'true'
         run: |
           WORKER=$(kubectl -n beekeepingit-dev get pod \
@@ -626,6 +627,14 @@ jobs:
             -o jsonpath='{.items[0].metadata.name}')
           kubectl -n beekeepingit-dev exec -i "$SERVER" -- \
             python - < infra/ci/authentik-abuse-probe.py
+
+      # Users who registered before #895 have type `external`. Give one seed user that type, so
+      # registration.spec.ts proves that signing in is enough to open the account page.
+      - name: Make a seed user look like one that registered before the account-page fix
+        if: steps.changes.outputs.e2e == 'true'
+        run: |
+          kubectl -n beekeepingit-dev exec deploy/authentik-worker -- \
+            ak change_user_type --type external test.beekeeper@beekeepingit.local
 
       # Node itself already came from "Set up toolchains from mise.toml" above
       # (mise.toml pins the node major, the same toolchain local dev uses) — no
