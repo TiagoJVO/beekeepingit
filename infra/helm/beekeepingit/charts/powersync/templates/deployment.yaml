@@ -27,6 +27,7 @@ spec:
         # don't otherwise trigger a re-read of mounted files).
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
+      automountServiceAccountToken: false
       # Hardened pod/container security context, partial (EPIC-14 #89,
       # NFR-SEC-1, trivy-config KSV-0014/KSV-0118). `journeyapps/
       # powersync-service` is a third-party image with no in-repo Dockerfile

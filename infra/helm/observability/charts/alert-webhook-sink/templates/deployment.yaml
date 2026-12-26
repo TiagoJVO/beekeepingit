@@ -23,6 +23,7 @@ spec:
         {{- include "beekeepingit.labels" . | nindent 8 }}
         app.kubernetes.io/name: alert-webhook-sink
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
       containers:

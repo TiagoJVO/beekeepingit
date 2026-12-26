@@ -43,8 +43,8 @@ type migratorTransitionFixture struct {
 	svc       *pgx.Conn // apiaries_svc — the live traffic served throughout the transition
 	migrator  *pgx.Conn // apiaries_migrator — owns everything once adopt has run
 
-	ownerDSN    string // search_path=apiaries, for driving the real dbaccess.Migrate
-	migratorDSN string
+	ownerConfig    dbaccess.Config // search_path=apiaries, for driving the real dbaccess.Migrate
+	migratorConfig dbaccess.Config
 }
 
 // newMigratorTransitionFixture builds the pre-#545 (i.e. post-#541) state a
@@ -89,12 +89,12 @@ func newMigratorTransitionFixture(t *testing.T) *migratorTransitionFixture {
 	}
 
 	f := &migratorTransitionFixture{
-		superuser:   su,
-		owner:       connect(transitionOwner, isoRolePassword),
-		svc:         connect(transitionSvcRole, isoRolePassword),
-		migrator:    connect(transitionMigrator, isoRolePassword),
-		ownerDSN:    configFor(transitionOwner, isoRolePassword, transitionSchema).DSN(),
-		migratorDSN: configFor(transitionMigrator, isoRolePassword, transitionSchema).DSN(),
+		superuser:      su,
+		owner:          connect(transitionOwner, isoRolePassword),
+		svc:            connect(transitionSvcRole, isoRolePassword),
+		migrator:       connect(transitionMigrator, isoRolePassword),
+		ownerConfig:    configFor(transitionOwner, isoRolePassword, transitionSchema),
+		migratorConfig: configFor(transitionMigrator, isoRolePassword, transitionSchema),
 	}
 
 	// schema-grants-job.yaml as it renders in the TRANSITION release (hook
@@ -115,7 +115,7 @@ func newMigratorTransitionFixture(t *testing.T) *migratorTransitionFixture {
 	// REAL dbaccess.Migrate rather than hand-written DDL, so the goose ledger
 	// is genuinely goose's, with goose's own column shape and `serial`
 	// sequence — the thing the adopt loop's relkind handling has to move.
-	if err := dbaccess.Migrate(ctx, f.ownerDSN, onlyFirstMigration(t)); err != nil {
+	if err := dbaccess.Migrate(ctx, f.ownerConfig, onlyFirstMigration(t)); err != nil {
 		t.Fatalf("pre-#545 migration as %s: %v", transitionOwner, err)
 	}
 
@@ -498,7 +498,7 @@ func TestMigratorTransition_MigrateWorksImmediatelyAfterAdopt(t *testing.T) {
 
 	// The same later migration that #541 crashlooped on, shaped like #470's
 	// `ALTER TABLE audit_log ADD COLUMN actor_scope`.
-	if err := dbaccess.Migrate(ctx, f.migratorDSN, historyTableMigrations()); err != nil {
+	if err := dbaccess.Migrate(ctx, f.migratorConfig, historyTableMigrations()); err != nil {
 		t.Fatalf("dbaccess.Migrate as %s straight after adopt: want success, got %v — the transition release's own weight-2 hook would fail here",
 			transitionMigrator, err)
 	}
