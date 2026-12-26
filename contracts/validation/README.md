@@ -232,4 +232,5 @@ everything), and every message must match the description's.
 
 `display-name.corpus.json` is separate from the sync rules: names and what each must be cleaned to
 (`null` when nothing readable is left), run by the identity service, the field app and the admin app
-(`#824`). Write invisible characters as `\u` escapes. CI runs all three when this directory changes.
+(`#824`). The cases do not cover every input: the three can differ on the mark cap for recently
+added marks, because of each runtime's Unicode version. Write invisible characters as `\u` escapes. CI runs all three when this directory changes.

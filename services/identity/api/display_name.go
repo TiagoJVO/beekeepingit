@@ -16,9 +16,16 @@ var excessMarks = regexp.MustCompile(`([\p{Mn}\p{Me}]{4})[\p{Mn}\p{Me}]+`)
 // characters that render as nothing are dropped, and stacked combining marks are
 // capped. "" means nothing readable is left.
 //
+// Dropping the invisible characters also drops the joiners and variation
+// selectors that some writing needs, and what is stored cannot be restored: the
+// Persian zero-width non-joiner, the Sinhala zero-width joiner, joined emoji
+// (a family becomes its members) and emoji colour selectors. Accepted (#824):
+// the same characters can make two names look alike.
+//
 // The field app (member_display.dart) and the admin app (memberIdentity.ts)
-// apply the same rules; contracts/validation/display-name.corpus.json holds the
-// three together.
+// apply the same rules, and contracts/validation/display-name.corpus.json runs
+// against all three. They can still differ on the mark cap for recently added
+// marks: each runtime has its own Unicode version.
 func sanitizeDisplayName(raw string) string {
 	var b strings.Builder
 	for _, r := range raw {

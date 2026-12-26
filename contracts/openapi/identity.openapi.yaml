@@ -143,7 +143,9 @@ components:
             Cleaned before it is validated and stored (#824): every kind of white space or
             blank filler becomes one space and characters that render as nothing (controls,
             bidi overrides, zero-width characters) are dropped, and at most four combining marks
-            stay on one letter (#844). A name with nothing readable
+            stay on one letter (#844). Dropping zero-width characters also drops joiners and
+            variation selectors that Persian, Sinhala and joined or coloured emoji use; the
+            stored name keeps none of them. A name with nothing readable
             left is a 422 with `name`/`required`.
         locale:
           type: string
