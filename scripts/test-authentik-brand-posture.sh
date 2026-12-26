@@ -131,6 +131,8 @@ expect_reject "an @import in the CSS (off-origin fetch on the password page)" \
   'sed -i "s|^        \.pf-c-login__footer|        @import url(https://fonts.googleapis.com/css2?family=Archivo);\n        .pf-c-login__footer|" "$BP"'
 expect_reject "a webfont added next to the inlined mark" \
   'sed -i "s|^        \.pf-c-login__footer|        @font-face{font-family:Archivo;src:url(https://fonts.gstatic.com/s/archivo.woff2)}\n        .pf-c-login__footer|" "$BP"'
+expect_reject "a comment of several lines in the {# #} form (its text is mailed, its tags run)" \
+  'printf "{# first line\n   last line #}\n" >> "$ET"'
 expect_reject "the blocktrans block re-indented to match the surrounding HTML (msgid miss)" \
   'sed -i "s/^    {% blocktrans with url=url %}/                {% blocktrans with url=url %}/" "$ET"'
 
