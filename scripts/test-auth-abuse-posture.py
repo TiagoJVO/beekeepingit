@@ -31,6 +31,7 @@ BLUEPRINT = ROOT / "infra/helm/beekeepingit/charts/authentik/files/beekeepingit.
 LOCKOUT = "policy-login-lockout"
 THROTTLE = "policy-email-send-throttle"
 ALWAYS = "policy-always-run"
+USER_TYPE = "policy-internal-user-type"
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
 
 
@@ -106,10 +107,15 @@ def problems(text):
     require(ALWAYS, "binding-enrollment-email")
     if ALWAYS in by_id and expression(text, ALWAYS).strip() != "return True":
         found.append(f"{ALWAYS} must be exactly `return True`")
-    # And neither policy may ever decide that a stage runs.
+    # The user-type policy (#895) never votes either, so on the login stage of a returning Google
+    # user it needs the same companion, or that person ends up without a session.
+    require(USER_TYPE, "binding-auth-email-verification-write")
+    require(USER_TYPE, "binding-source-authentication-login")
+    require(ALWAYS, "binding-source-authentication-login")
+    # And none of these policies may ever decide that a stage runs.
     for (policy, target), entry in bound.items():
         for flag in ("negate", "failure_result"):
-            if policy in (LOCKOUT, THROTTLE, ALWAYS) and field(entry, flag) == "true":
+            if policy in (LOCKOUT, THROTTLE, ALWAYS, USER_TYPE) and field(entry, flag) == "true":
                 found.append(f"{policy} -> {target} must not set {flag}: true")
     return found
 
@@ -376,6 +382,11 @@ class Posture(unittest.TestCase):
     def test_guard_rejects_the_verification_bypass(self):
         self.assertTrue(problems(self.drop(ALWAYS, "binding-enrollment-email")))
         self.assertTrue(problems(self.text.replace("        return True\n", "        return False\n")))
+
+    def test_guard_rejects_a_google_sign_in_without_a_login_stage(self):
+        self.assertTrue(problems(self.drop(ALWAYS, "binding-source-authentication-login")))
+        self.assertTrue(problems(self.drop(USER_TYPE, "binding-source-authentication-login")))
+        self.assertTrue(problems(self.drop(USER_TYPE, "binding-auth-email-verification-write")))
 
     def test_guard_rejects_an_unthrottled_new_email_flow(self):
         recovery = (

@@ -1184,6 +1184,7 @@ entries:
     attrs:
       name: beekeepingit-enrollment-user-write
       user_creation_mode: always_create
+      user_type: internal # see "Account page" at the end of this file (#895)
       # Active-but-unverified, NOT the upstream example's inactive-until-
       # verified — see the section comment for why (login-time self-healing;
       # the session gate is the email stages, not is_active).
@@ -1656,6 +1657,7 @@ entries:
     attrs:
       name: beekeepingit-source-enrollment-user-write
       user_creation_mode: always_create
+      user_type: internal # see "Account page" at the end of this file (#895)
       # Active immediately — unlike #366 there is no verification leg to hold
       # the account for: an unverified upstream address never reaches this
       # flow at all (the resolver denies the attempt outright).
@@ -1813,6 +1815,10 @@ entries:
       target: !KeyOf flow-source-authentication
       stage: !KeyOf stage-source-authentication-login
       order: 0
+    attrs:
+      # Stage-time evaluation, for the policies bound under "Account page" at the end.
+      evaluate_on_plan: false
+      re_evaluate_policies: true
 
   # === Google federation (#363, FR-ONB-1, FR-TEN-1, NFR-SEC-1, D-7, D-18) =====
   #
@@ -2437,4 +2443,45 @@ entries:
     identifiers:
       policy: !KeyOf policy-always-run
       target: !KeyOf binding-enrollment-email
+      order: 10
+
+  # === Account page for people who registered themselves (#895, FR-ONB-1, NFR-SEC-1) ===
+  #
+  # Authentik creates users from a user_write stage as `external`, and refuses `external` users
+  # its account page (`/if/user/`), where they change their password and set up two-step
+  # verification (which Google sign-in does not ask for yet, #896). The two enrollment stages above therefore create `internal` users.
+  #
+  # Users who already exist are changed by this policy the next time they sign in. Like the
+  # lockout above it never votes (always False) and shares its binding with a policy that
+  # decides, so an error in it cannot skip a stage or stop a sign-in. What `internal` opens is
+  # listed in docs/architecture/auth.md §8.11.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-internal-user-type
+    identifiers: { name: beekeepingit-internal-user-type }
+    attrs:
+      name: beekeepingit-internal-user-type
+      expression: |
+        flow_plan = request.context.get("flow_plan")
+        user = flow_plan.context.get("pending_user") if flow_plan else None
+        if user and user.pk and user.type == "external":
+            user.type = "internal"
+            user.save(update_fields=["type"])
+        return False
+  # Password sign-in: after the password and the email check, next to policy-mark-email-verified.
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-internal-user-type
+      target: !KeyOf binding-auth-email-verification-write
+      order: 5
+  # Google sign-in of a returning user. policy-always-run MUST stay next to it, or the login
+  # stage is skipped.
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-internal-user-type
+      target: !KeyOf binding-source-authentication-login
+      order: 5
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-always-run
+      target: !KeyOf binding-source-authentication-login
       order: 10

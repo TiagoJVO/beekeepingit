@@ -685,6 +685,14 @@ jobs:
           kubectl -n beekeepingit-dev exec -i "$SERVER" -- \
             python - < infra/ci/authentik-abuse-probe.py
 
+      # Users who registered before #895 have type `external`. Give one seed user that type, so
+      # registration.spec.ts proves that signing in is enough to open the account page.
+      - name: Make a seed user look like one that registered before the account-page fix
+        if: steps.changes.outputs.e2e == 'true'
+        run: |
+          kubectl -n beekeepingit-dev exec deploy/authentik-worker -- \
+            ak change_user_type --type external test.beekeeper@beekeepingit.local
+
       # Warm the gateway before the browser test. The domain-service readiness gate
       # above asserts the pods are Available, but Traefik's route to the PWA can still
       # answer 502 Bad Gateway for a short window after that (endpoints/first-request

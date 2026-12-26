@@ -115,7 +115,7 @@ def _run():
 
     from django.contrib.auth.models import AnonymousUser
 
-    from authentik.core.models import Application, Group, User, UserSourceConnection
+    from authentik.core.models import Application, Group, User, UserSourceConnection, UserTypes
     from authentik.brands.models import Brand
     from authentik.core.sources.flow_manager import Action
     from authentik.flows.models import FlowStageBinding
@@ -896,6 +896,8 @@ def _run():
             return planned, executed
 
         persist_user = make_user("persist", prefix + "persist@example.invalid")
+        # Like everyone who registered before #895.
+        User.objects.filter(pk=persist_user.pk).update(type=UserTypes.EXTERNAL)
         persist_ident = prefix + "sub-persist"
         persist_upn = (persist_user.attributes or {}).get("upn")
         users_before = User.objects.count()
@@ -926,6 +928,16 @@ def _run():
             "{} -> {}".format(users_before, User.objects.count()),
         )
         persist_user.refresh_from_db()
+        check(
+            "a COMPLETED federated login really signs the user in",
+            persist_user.last_login is not None,
+            "last_login is empty",
+        )
+        check(
+            "#895 a returning federated user can open the account page (type internal)",
+            persist_user.type == UserTypes.INTERNAL,
+            "got {!r}".format(persist_user.type),
+        )
         check(
             "D-7: a COMPLETED federated login leaves attributes.upn untouched",
             (persist_user.attributes or {}).get("upn") == persist_upn,
@@ -997,6 +1009,11 @@ def _run():
                 "#365 enrolled account: known_emails NOT seeded (#361 stamp policy stays the only writer)",
                 not enrolled_attrs.get("known_emails"),
                 "got {!r}".format(enrolled_attrs.get("known_emails")),
+            )
+            check(
+                "#895 enrolled account: can open the account page (type internal)",
+                enrolled.type == UserTypes.INTERNAL,
+                "got {!r}".format(enrolled.type),
             )
             check(
                 "#365 enrolled account: active",
