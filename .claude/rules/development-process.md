@@ -23,7 +23,6 @@ Every change goes through these five steps, sized to the change.
 - secrets, personal data, or sending data to a new outside service
 - deleting data, or a migration that drops or rewrites existing data
 - the Helm charts, the cloud cluster scripts, the gitops repo, or how releases reach an environment
-
 - a breaking API change
 - `requirements/`, or anything that contradicts a `D-*`
 - this process (`.claude/`, `CLAUDE.md`, `CONTRIBUTING.md`), `.github/`, or anything that weakens a
