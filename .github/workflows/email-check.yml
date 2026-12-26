@@ -1,0 +1,36 @@
+# Daily: can the staging email key still log in to the relay and send as our sender (#417)? No
+# email is sent and no cluster is touched, so a paused cluster does not matter. Sign-up shows no
+# error when the relay refuses the key, so this is how it is noticed. A failure is a red run.
+name: Email check
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  email-check:
+    name: staging email login
+    runs-on: ubuntu-latest
+    environment: staging-gate
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Log in to the relay without sending
+        env:
+          SMTP_USERNAME: ${{ secrets.AUTHENTIK_EMAIL_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.AUTHENTIK_EMAIL_PASSWORD }}
+          # The key's expiry date, YYYY-MM-DD: an environment variable, not a secret.
+          KEY_EXPIRES: ${{ vars.AUTHENTIK_EMAIL_KEY_EXPIRES }}
+        run: |
+          set -euo pipefail
+          values=infra/helm/beekeepingit/environments/staging.yaml
+          SMTP_HOST="$(yq '.services.smtp.host' "$values")"
+          SMTP_PORT="$(yq '.services.smtp.port' "$values")"
+          SMTP_FROM="$(yq '.services.smtp.from' "$values")"
+          export SMTP_HOST SMTP_PORT SMTP_FROM
+          python3 scripts/check-email-login.py
