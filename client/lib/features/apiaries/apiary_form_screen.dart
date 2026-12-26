@@ -389,6 +389,9 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
     // and this screen is popped (walking-skeleton.md §4.4: this confirms
     // the on-device write, not that it has synced — that's #58's job).
     final messenger = ScaffoldMessenger.of(context);
+    final wasDirty = hasUnsavedChanges;
+    // Leaving mid-write must not ask to discard what is being written.
+    clearUnsavedChanges();
     setState(() => _busy = true);
     // HIGH finding: no try/catch previously wrapped repo.update/create — a
     // thrown error left `_busy` stuck true forever (an indefinite spinner)
@@ -416,9 +419,6 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
           locationProvided: true,
         );
         if (!mounted) return;
-        // Save is an intentional navigation — disarm the guard so it doesn't
-        // prompt on the way out (#345).
-        clearUnsavedChanges();
         context.go('/apiaries/${widget.apiaryId}');
       } else {
         await repo.create(
@@ -432,12 +432,12 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
           locationLat: _location?.latitude,
         );
         if (!mounted) return;
-        clearUnsavedChanges();
         context.go('/apiaries');
       }
       showAppToast(messenger, l10n.apiarySaveSuccess);
     } catch (e) {
       if (!mounted) return;
+      if (wasDirty) markUnsavedChanges();
       setState(() => _busy = false);
       showAppToast(messenger, l10n.apiarySaveError('$e'));
     }
@@ -472,6 +472,9 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
   Future<void> _delete() async {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
+    final wasDirty = hasUnsavedChanges;
+    // Leaving mid-write must not ask to discard what is being written.
+    clearUnsavedChanges();
     setState(() => _busy = true);
     // HIGH finding: no try/catch previously wrapped repo.delete — a thrown
     // error left `_busy` stuck true forever with no error message.
@@ -479,11 +482,11 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
       final repo = await ref.read(apiariesRepositoryProvider.future);
       await repo.delete(widget.apiaryId!);
       if (!mounted) return;
-      clearUnsavedChanges();
       context.go('/apiaries');
       showAppToast(messenger, l10n.apiaryDeleteSuccess);
     } catch (e) {
       if (!mounted) return;
+      if (wasDirty) markUnsavedChanges();
       setState(() => _busy = false);
       showAppToast(messenger, l10n.apiaryDeleteError('$e'));
     }

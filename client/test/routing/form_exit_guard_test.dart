@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:beekeepingit_client/app.dart';
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/geo/device_location.dart';
@@ -20,6 +22,14 @@ import '../widget_test.dart' show FakeDeviceLocationService;
 /// #968 (FR-UX-1, FR-UX-2, FR-OF-1): unsaved edits in any form are not dropped
 /// however it is left. Run against the live `routerProvider`.
 class _Store implements LocalStoreEngine {
+  _Store({this.records = false});
+
+  /// Whether a read by id finds a record, different for each id.
+  final bool records;
+
+  /// Holds every write until completed.
+  Completer<void>? gate;
+
   @override
   Stream<List<Map<String, Object?>>> watch(
     String sql, [
@@ -29,14 +39,38 @@ class _Store implements LocalStoreEngine {
   Future<Map<String, Object?>?> getOptional(
     String sql, [
     List<Object?> args = const [],
-  ]) async => null;
+  ]) async {
+    if (!records) return null;
+    final id = '${args.first}';
+    return {
+      'id': id,
+      'organization_id': 'org-1',
+      'name': 'Record $id',
+      'title': 'Record $id',
+      'priority': 'medium',
+      'status': 'open',
+      'main_activity_type': 'harvest',
+      'type': 'harvest',
+      'apiary_id': 'a1',
+      'occurred_at': '2026-01-01',
+      'attributes': '{"honey_supers": ${id.endsWith('1') ? 11 : 22}}',
+      'location_lon': -8.6,
+      'location_lat': 41.1,
+      'hive_count': 0,
+    };
+  }
+
+  /// Only the journey form's apiaries are read this way.
   @override
   Future<List<Map<String, Object?>>> getAll(
     String sql, [
     List<Object?> args = const [],
-  ]) async => const [];
+  ]) async => [
+    if (records) {'apiary_id': 'a1'},
+  ];
   @override
-  Future<void> execute(String sql, [List<Object?> args = const []]) async {}
+  Future<void> execute(String sql, [List<Object?> args = const []]) async =>
+      gate?.future;
   @override
   Future<void> clear() async {}
 }
@@ -212,12 +246,14 @@ ProviderContainer _container(WidgetTester tester) =>
 
 Future<({_Organization organization, _Profile profile})> _open(
   WidgetTester tester,
-  _Form form,
-) async {
+  _Form form, {
+  _Store? store,
+}) async {
   tester.view.physicalSize = const Size(800, 2000);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
+  final local = store ?? _Store();
   final organization = _Organization();
   final profile = _Profile();
   final apiaries = [
@@ -248,16 +284,16 @@ Future<({_Organization organization, _Profile profile})> _open(
           (ref, id) => Stream.value(const <Activity>[]),
         ),
         apiariesRepositoryProvider.overrideWith(
-          (ref) async => ApiariesRepository(_Store()),
+          (ref) async => ApiariesRepository(local),
         ),
         activitiesRepositoryProvider.overrideWith(
-          (ref) async => ActivitiesRepository(_Store()),
+          (ref) async => ActivitiesRepository(local),
         ),
         journeysRepositoryProvider.overrideWith(
-          (ref) async => JourneysRepository(_Store()),
+          (ref) async => JourneysRepository(local),
         ),
         todosRepositoryProvider.overrideWith(
-          (ref) async => TodosRepository(_Store()),
+          (ref) async => TodosRepository(local),
         ),
         memberNamesProvider.overrideWith(
           (ref) async => const <String, String>{},
@@ -289,6 +325,52 @@ Future<void> _browserBack(WidgetTester tester) =>
       ),
       (_) {},
     );
+
+Future<void> _switchToHome(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('shell-tab-home')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _frames(WidgetTester tester) async {
+  for (var i = 0; i < 5; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// An edit form, for records `1` and `2` of one kind.
+class _Record {
+  const _Record(this.kind, this.location, this.field, this.shown);
+
+  final String kind;
+  final String Function(String n) location;
+  final Key field;
+  final String Function(String n) shown;
+
+  _Form form(String n) =>
+      _Form(kind, location(n), field: field, value: n == '1' ? '7' : '8');
+}
+
+final _records = [
+  _Record(
+    'apiary',
+    (n) => '/apiaries/a$n/edit',
+    _apiaryName,
+    (n) => 'Record a$n',
+  ),
+  _Record(
+    'activity',
+    (n) => '/apiaries/a1/activities/x$n/edit',
+    _honeySupers,
+    (n) => '$n$n',
+  ),
+  _Record(
+    'journey',
+    (n) => '/journeys/j$n/edit',
+    _journeyName,
+    (n) => 'Record j$n',
+  ),
+  _Record('todo', (n) => '/todos/t$n/edit', _todoTitle, (n) => 'Record t$n'),
+];
 
 typedef _Exit = Future<void> Function(WidgetTester tester);
 
@@ -344,6 +426,9 @@ void main() {
           await leave(tester);
           await tester.pumpAndSettle();
           expect(find.byKey(_dialog), findsNothing);
+          // The system Back on Account leaves the app itself.
+          final leavesApp = !form.inShell && exit == 'the OS back gesture';
+          expect(find.byKey(form.field), findsNWidgets(leavesApp ? 1 : 0));
         });
       }
 
@@ -394,6 +479,27 @@ void main() {
         expect(_location(tester), '/organization/new');
         expect(tester.takeException(), isNull);
       });
+
+      if (form.inShell) {
+        testWidgets('reopened after Discard, it is fresh and guarded', (
+          tester,
+        ) async {
+          await _open(tester, form);
+          await _edit(tester, form);
+          await _switchToHome(tester);
+          await tester.tap(find.byKey(_discard));
+          await tester.pumpAndSettle();
+
+          _router(tester).go(form.location);
+          await tester.pumpAndSettle();
+          expect(find.text(form.value), findsNothing);
+
+          await _edit(tester, form);
+          await tester.tap(find.byKey(const Key('shell-back-button')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(_dialog), findsOneWidget);
+        });
+      }
 
       if (form.save != null) {
         testWidgets('a saved form never asks', (tester) async {
@@ -453,23 +559,6 @@ void main() {
     expect(find.byKey(_dialog), findsOneWidget);
   });
 
-  testWidgets('a discarded form is guarded again when edited', (tester) async {
-    await _open(tester, _newApiary);
-    await _edit(tester, _newApiary);
-    await tester.tap(find.byKey(const Key('shell-tab-home')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(_discard));
-    await tester.pumpAndSettle();
-
-    _router(tester).go(_newApiary.location);
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(_apiaryName), 'Outra');
-    await tester.pumpAndSettle();
-    await _browserBack(tester);
-    await tester.pumpAndSettle();
-    expect(find.byKey(_dialog), findsOneWidget);
-  });
-
   testWidgets('account: a failed save leaves the edit guarded', (tester) async {
     final controllers = await _open(tester, _account);
     controllers.profile.failSave = true;
@@ -495,4 +584,101 @@ void main() {
 
     expect(find.byKey(_dialog), findsOneWidget);
   });
+
+  testWidgets('account: choosing the language already chosen is no change', (
+    tester,
+  ) async {
+    await _open(tester, _account);
+    await tester.tap(find.byKey(const Key('account-locale-field')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('English').last);
+    await tester.pumpAndSettle();
+
+    await _browserBack(tester);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(_dialog), findsNothing);
+    expect(_location(tester), '/home');
+  });
+
+  testWidgets('a rotation and a refresh keep the typed text', (tester) async {
+    final controllers = await _open(tester, _newApiary);
+    await _edit(tester, _newApiary);
+
+    for (final size in const [Size(2000, 800), Size(800, 2000)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+    }
+    controllers.organization.failRefresh();
+    await tester.pumpAndSettle();
+
+    expect(find.text(_newApiary.value), findsOneWidget);
+  });
+
+  for (final record in _records) {
+    group(record.kind, () {
+      // The tab keeps the form alive and the next one has the same route.
+      for (final typed in [true, false]) {
+        testWidgets('another record never shows this one '
+            '(${typed ? 'discarded' : 'untouched'})', (tester) async {
+          await _open(tester, record.form('1'), store: _Store(records: true));
+          expect(find.text(record.shown('1')), findsOneWidget);
+          if (typed) await _edit(tester, record.form('1'));
+          await _switchToHome(tester);
+          if (typed) {
+            await tester.tap(find.byKey(_discard));
+            await tester.pumpAndSettle();
+          }
+
+          _router(tester).go(record.form('2').location);
+          await tester.pumpAndSettle();
+
+          expect(find.text(record.shown('2')), findsOneWidget);
+        });
+      }
+
+      for (final action in ['save', 'delete']) {
+        Future<_Store> start(WidgetTester tester) async {
+          final store = _Store(records: true);
+          await _open(tester, record.form('1'), store: store);
+          await _edit(tester, record.form('1'));
+          store.gate = Completer<void>();
+          await tester.tap(find.byKey(Key('${record.kind}-$action-button')));
+          if (action == 'delete') {
+            await tester.pumpAndSettle();
+            await tester.tap(
+              find.byKey(Key('${record.kind}-delete-confirm-delete')),
+            );
+          }
+          // The spinner never settles.
+          await _frames(tester);
+          return store;
+        }
+
+        testWidgets('leaving during a $action does not ask', (tester) async {
+          final store = await start(tester);
+
+          await tester.tap(find.byKey(const Key('shell-tab-home')));
+          await _frames(tester);
+          expect(find.byKey(_dialog), findsNothing);
+
+          store.gate!.complete();
+          await tester.pumpAndSettle();
+          expect(find.byType(CircularProgressIndicator), findsNothing);
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('a failed $action leaves the edit guarded', (tester) async {
+          final store = await start(tester);
+
+          store.gate!.completeError(Exception('full'));
+          await tester.pumpAndSettle();
+          await _browserBack(tester);
+          await tester.pumpAndSettle();
+
+          expect(find.byKey(_dialog), findsOneWidget);
+        });
+      }
+    });
+  }
 }
