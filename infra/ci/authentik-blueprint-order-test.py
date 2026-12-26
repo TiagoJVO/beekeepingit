@@ -9,6 +9,7 @@ import threading
 import time
 
 from django.apps import apps
+from django.contrib.auth.models import AnonymousUser
 from django.db import connection
 from django.db.models.signals import post_save
 
@@ -17,7 +18,6 @@ from authentik.blueprints.v1.importer import Importer, transaction_rollback
 from authentik.blueprints.v1.tasks import blueprints_find
 from authentik.brands.models import Brand
 from authentik.core.management.commands.shell import Command as Shell
-from authentik.core.models import User
 from authentik.flows.models import Flow, FlowStageBinding
 from authentik.policies.expression.models import ExpressionPolicy
 from authentik.policies.models import PolicyBinding
@@ -127,7 +127,7 @@ def login_title():
     if policy is None:
         check("login title: the policy exists", "it does not")
         return
-    result = policy.passes(PolicyRequest(User.get_anonymous()))
+    result = policy.passes(PolicyRequest(AnonymousUser()))
     check("login title: the policy never decides", "it passed" if result.passing else None)
     title = Flow.objects.get(slug=LOGIN).title
     check("login title: ours again", None if title == "Sign in" else f"it is {title!r}")
