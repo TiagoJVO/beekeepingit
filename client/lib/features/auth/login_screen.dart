@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/auth_controller.dart';
 import '../../core/widgets/field_action_button.dart';
@@ -143,6 +143,21 @@ class LoginScreen extends ConsumerWidget {
                             .read(authControllerProvider.notifier)
                             .register();
                       },
+                    ),
+                  ],
+                  // An offline sign-out is only half done: say so, because the
+                  // user can act on it before handing the device over (#830).
+                  if (ref.watch(revocationPendingProvider)) ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      key: const Key('login-revocation-pending'),
+                      l10n.loginRevocationPending,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppTheme.bodyFontFamily,
+                        fontSize: 14,
+                        color: brand.onHeroSurfaceMuted,
+                      ),
                     ),
                   ],
                   if (loginError != null) ...[

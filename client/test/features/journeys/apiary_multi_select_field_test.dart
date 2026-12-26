@@ -2,9 +2,9 @@ import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/features/apiaries/apiaries_repository.dart';
 import 'package:beekeepingit_client/features/journeys/apiary_multi_select_field.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Drives [ApiaryMultiSelectField]'s callback-based selection exactly like the
 /// real owning forms (journey_form_screen.dart / journey_quick_create_sheet.dart)

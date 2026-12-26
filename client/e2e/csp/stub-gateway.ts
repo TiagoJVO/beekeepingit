@@ -1,0 +1,238 @@
+import { execFileSync } from "node:child_process";
+import { createSign, generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer } from "node:https";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+/**
+ * Stands in for the cluster in front of the two REAL web images (#462): TLS and
+ * host routing like the gateway, a stub identity provider, and just enough of
+ * the `/v1` and sync APIs for both apps to sign in and render.
+ *
+ * Documents, scripts, workers and their headers come from the images untouched,
+ * so the policy under test is the one that ships. Everything else is fake: this
+ * says nothing about authentication or the services, only about what the browser
+ * lets the apps do.
+ */
+export const APP_ORIGIN = "https://app.beekeepingit.local:8443";
+export const ADMIN_ORIGIN = "https://admin.beekeepingit.local:8443";
+export const AUTH_ORIGIN = "https://auth.beekeepingit.local:8443";
+
+const ISSUER = `${AUTH_ORIGIN}/application/o/beekeepingit/`;
+const EMAIL = "stub.beekeeper@beekeepingit.local";
+const NOW = "2026-01-01T00:00:00Z";
+const ORGANIZATION = {
+  id: "11111111-1111-4111-8111-111111111111",
+  name: "Stub Apiaries",
+  address: "",
+  role: "admin",
+  created_by: "22222222-2222-4222-8222-222222222222",
+  created_at: NOW,
+  updated_at: NOW,
+};
+const PROFILE = {
+  id: ORGANIZATION.created_by,
+  name: "Stub Beekeeper",
+  email: EMAIL,
+  locale: "en",
+  profile_complete: true,
+  created_at: NOW,
+  updated_at: NOW,
+};
+
+export interface StubGateway {
+  /** `METHOD origin/path` of every request the stubs (not the images) answered. */
+  readonly hits: string[];
+  close(): Promise<void>;
+}
+
+const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+
+function jwt(claims: Record<string, unknown>): string {
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const body = `${encode({ alg: "RS256", typ: "JWT", kid: "stub" })}.${encode(claims)}`;
+  return `${body}.${createSign("RSA-SHA256").update(body).sign(privateKey, "base64url")}`;
+}
+
+function selfSignedCertificate(): { key: Buffer; cert: Buffer } {
+  const dir = mkdtempSync(join(tmpdir(), "csp-stub-"));
+  try {
+    const key = join(dir, "key.pem");
+    const cert = join(dir, "cert.pem");
+    execFileSync(
+      "openssl",
+      ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1"].concat([
+        "-subj",
+        "/CN=beekeepingit.local",
+        "-keyout",
+        key,
+        "-out",
+        cert,
+      ]),
+      // Git Bash would otherwise rewrite "/CN=…" into a Windows path.
+      { stdio: "ignore", env: { ...process.env, MSYS_NO_PATHCONV: "1" } },
+    );
+    return { key: readFileSync(key), cert: readFileSync(cert) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function readBody(request: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+export async function startStubGateway(upstreams: {
+  pwa: string;
+  admin: string;
+}): Promise<StubGateway> {
+  const hits: string[] = [];
+  // Authorization codes, so the ID token carries the client and nonce asked for.
+  const codes = new Map<string, { clientId: string; nonce: string | null }>();
+
+  const proxy = (upstream: string, request: IncomingMessage, response: ServerResponse) => {
+    const forwarded = httpRequest(
+      new URL(request.url ?? "/", upstream),
+      { method: request.method, headers: request.headers },
+      (answer) => {
+        response.writeHead(answer.statusCode ?? 502, answer.rawHeaders);
+        answer.pipe(response);
+      },
+    );
+    forwarded.on("error", (error) => {
+      response.writeHead(502).end(`upstream ${upstream}: ${error.message}`);
+    });
+    request.pipe(forwarded);
+  };
+
+  const json = (response: ServerResponse, status: number, body: unknown) => {
+    response.writeHead(status, { "content-type": "application/json", etag: '"stub"' });
+    response.end(JSON.stringify(body));
+  };
+
+  const identityProvider = async (url: URL, request: IncomingMessage, response: ServerResponse) => {
+    switch (url.pathname) {
+      case "/application/o/beekeepingit/.well-known/openid-configuration":
+        return json(response, 200, {
+          issuer: ISSUER,
+          authorization_endpoint: `${AUTH_ORIGIN}/authorize`,
+          token_endpoint: `${AUTH_ORIGIN}/token`,
+          jwks_uri: `${AUTH_ORIGIN}/jwks`,
+          userinfo_endpoint: `${AUTH_ORIGIN}/userinfo`,
+          revocation_endpoint: `${AUTH_ORIGIN}/revoke`,
+          end_session_endpoint: `${AUTH_ORIGIN}/end-session`,
+          response_types_supported: ["code"],
+          subject_types_supported: ["public"],
+          id_token_signing_alg_values_supported: ["RS256"],
+          token_endpoint_auth_methods_supported: ["none"],
+        });
+      case "/authorize": {
+        // No login form: whoever arrives is signed in.
+        const code = `code-${codes.size + 1}`;
+        codes.set(code, {
+          clientId: url.searchParams.get("client_id") ?? "",
+          nonce: url.searchParams.get("nonce"),
+        });
+        const back = new URL(url.searchParams.get("redirect_uri") ?? APP_ORIGIN);
+        back.searchParams.set("code", code);
+        back.searchParams.set("state", url.searchParams.get("state") ?? "");
+        return response.writeHead(302, { location: back.href }).end();
+      }
+      case "/token": {
+        const form = new URLSearchParams(await readBody(request));
+        const grant = codes.get(form.get("code") ?? "");
+        const issued = Math.floor(Date.now() / 1000);
+        const claims = {
+          iss: ISSUER,
+          sub: PROFILE.id,
+          aud: grant?.clientId ?? form.get("client_id") ?? "",
+          iat: issued,
+          exp: issued + 3600,
+          email: EMAIL,
+          email_verified: true,
+          name: PROFILE.name,
+          ...(grant?.nonce ? { nonce: grant.nonce } : {}),
+        };
+        return json(response, 200, {
+          access_token: jwt(claims),
+          id_token: jwt(claims),
+          refresh_token: "stub-refresh-token",
+          token_type: "Bearer",
+          expires_in: 3600,
+        });
+      }
+      case "/jwks":
+        return json(response, 200, {
+          keys: [{ ...publicKey.export({ format: "jwk" }), kid: "stub", alg: "RS256", use: "sig" }],
+        });
+      default:
+        return json(response, 404, { error: "not_found" });
+    }
+  };
+
+  const api = (url: URL, response: ServerResponse) => {
+    if (url.pathname === "/v1/profile") return json(response, 200, PROFILE);
+    if (url.pathname === "/v1/organizations/me") return json(response, 200, ORGANIZATION);
+    if (url.pathname === "/v1/sync/token") {
+      const issued = Math.floor(Date.now() / 1000);
+      return json(response, 200, {
+        token: jwt({ sub: PROFILE.id, aud: "powersync", iat: issued, exp: issued + 3600 }),
+      });
+    }
+    if (url.pathname === "/sync-stream/sync/stream") {
+      // Held open like a real stream with nothing new to say.
+      response.writeHead(200, { "content-type": "application/x-ndjson" });
+      return response.write(`${JSON.stringify({ token_expires_in: 3600 })}\n`);
+    }
+    if (url.pathname.startsWith("/sync-stream/")) return json(response, 200, {});
+    if (url.pathname === `/v1/organizations/${ORGANIZATION.id}/members`) {
+      return json(response, 200, {
+        data: [{ user_id: PROFILE.id, email: EMAIL, name: PROFILE.name, role: "admin" }],
+        page: { next_cursor: null, has_more: false },
+      });
+    }
+    return json(response, 200, { data: [], page: { next_cursor: null, has_more: false } });
+  };
+
+  const server = createServer(selfSignedCertificate(), (request, response) => {
+    const origin = `https://${request.headers.host ?? ""}`;
+    const url = new URL(request.url ?? "/", origin);
+    const stubbed =
+      origin === AUTH_ORIGIN ||
+      (origin === APP_ORIGIN && /^\/(v1|sync-stream)\//.test(url.pathname));
+
+    if (!stubbed) {
+      return proxy(origin === ADMIN_ORIGIN ? upstreams.admin : upstreams.pwa, request, response);
+    }
+
+    hits.push(`${request.method} ${origin}${url.pathname}`);
+    // The admin app calls both stubs cross-origin and the PWA calls the IdP so.
+    response.setHeader("access-control-allow-origin", request.headers.origin ?? "*");
+    response.setHeader("access-control-allow-headers", "authorization, content-type, if-match");
+    response.setHeader("access-control-allow-methods", "GET, POST, PATCH, DELETE");
+    response.setHeader("access-control-expose-headers", "etag");
+    if (request.method === "OPTIONS") return response.writeHead(204).end();
+    if (origin === AUTH_ORIGIN) return void identityProvider(url, request, response);
+    return api(url, response);
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(Number(new URL(APP_ORIGIN).port), "127.0.0.1", resolve);
+  });
+  console.log(`[csp] stub gateway on ${(server.address() as AddressInfo).port}`);
+
+  return {
+    hits,
+    close: () =>
+      new Promise((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
+  };
+}

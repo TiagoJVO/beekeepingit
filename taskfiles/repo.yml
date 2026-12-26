@@ -6,7 +6,7 @@ silent: true
 
 tasks:
   lint:
-    desc: "Repo hygiene: format + Markdown + Actions + shell + secrets + deploy URLs + scope mappings + redirect URIs + logout invalidation + authentik branding + app-shell precache + service-worker routes + web image hardening + Scaleway DNS teardown + repo map"
+    desc: "Repo hygiene: format + Markdown + Actions + shell + secrets + deploy URLs + scope mappings + redirect URIs + logout invalidation + authentik branding + app-shell precache + service-worker routes + web image hardening + Scaleway DNS teardown + local kube context + repo map"
     cmds:
       - task: format-check
       - task: markdown
@@ -25,6 +25,7 @@ tasks:
       - task: service-worker-routes
       - task: web-image-hardening
       - task: scaleway-dns-teardown
+      - task: local-kube-context
       - task: repo-map
 
   format:
@@ -143,6 +144,11 @@ tasks:
     desc: "Verify pausing/destroying the Scaleway cluster removes its Cloudflare A records before releasing the IP (#614, NFR-SEC-1)"
     cmds:
       - ./scripts/test-scaleway-dns-teardown.sh
+
+  local-kube-context:
+    desc: "Verify the local dev scripts only ever reach the local k3d cluster, whatever kube context is active (#914, NFR-SEC-1)"
+    cmds:
+      - ./scripts/test-local-kube-context.sh
 
   repo-map:
     desc: "Verify every top-level directory has its CLAUDE.md map row + README.md tree line (definition-of-done)"

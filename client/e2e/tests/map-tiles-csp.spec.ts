@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 import { gotoSameOriginDocument } from "./helpers";
 
 /**
@@ -8,20 +8,14 @@ import { gotoSameOriginDocument } from "./helpers";
  * `flutter_map` fetches every tile through `package:http`, whose web
  * implementation is an `XMLHttpRequest` — so on the web a tile is governed by
  * the CSP's `connect-src`, not `img-src`, even though the bytes end up in an
- * `ImageProvider`. Until #671 `connect-src` named neither tile host. That was
- * invisible only because the deployed header is
- * `Content-Security-Policy-Report-Only`: flipping it to the enforcing name,
- * which is the entire point of #462, would have blanked the apiary map, the
- * embedded location picker and the full-screen picker at once — `nginx -t`
- * green, pod Ready, nothing red.
+ * `ImageProvider`. Until #671 `connect-src` named neither tile host, and an
+ * enforcing policy like that blanks the apiary map, the embedded location picker
+ * and the full-screen picker at once — `nginx -t` green, pod Ready, nothing red.
  *
- * WHY THE POLICY IS RE-SERVED AS ENFORCING RATHER THAN READ. A report-only
- * header does not block, so "the app still worked" proves nothing about the day
- * #462 lands. This spec therefore takes the policy string the PWA container
- * ACTUALLY SHIPS, serves a document from the app's own origin carrying that
- * exact string under the enforcing header name, and makes the browser decide.
- * It is the deployed policy, enforced, in a real browser, against the image
- * built from this commit — not a restatement of it.
+ * WHY THE POLICY IS RE-SERVED ON A BARE DOCUMENT. This spec takes the policy the
+ * PWA container ACTUALLY SHIPS, serves a document from the app's own origin
+ * carrying that exact string, and makes the browser decide, so nothing the app
+ * does can be mistaken for the policy's verdict.
  *
  * WHY IT DOES NOT DRIVE THE FLUTTER MAP ITSELF. Every map view is behind an
  * OIDC login, and the property under test is not "does flutter_map render" (six
@@ -105,6 +99,7 @@ interface Violation {
 test.describe("map tiles under an enforcing CSP (#671)", () => {
   test("the shipped policy permits every tile host and still blocks everything else", async ({
     page,
+    csp,
   }) => {
     // A boot, one ~1.4 MB same-origin read and four intercepted requests. The
     // suite default is 240s; 180s is deliberate slack over a cold k3d gateway
@@ -116,24 +111,12 @@ test.describe("map tiles under an enforcing CSP (#671)", () => {
     // ── 1. The policy under test is the one the container ships ──────────
     const appDocument = await gotoSameOriginDocument(page);
     const headers = appDocument.headers();
-    // Report-only TODAY, and this spec is the reason it can stop being: #462
-    // flips the header name once a real browser has validated the policy, which
-    // is what happens below. So take whichever name the container sends,
-    // preferring the enforcing one — after #462 lands this spec keeps working
-    // and simply stops having to re-serve anything to make the point.
-    const enforced = headers["content-security-policy"];
-    const policy = enforced ?? headers["content-security-policy-report-only"] ?? "";
-
+    const policy = headers["content-security-policy"] ?? "";
     expect(
       policy,
-      "the PWA container sent no Content-Security-Policy header under either name — " +
-        "everything below would be enforcing a policy this test invented",
-    ).not.toBe("");
-    expect(policy).toContain("connect-src");
-    console.log(
-      `[#671] policy under test came from Content-Security-Policy` +
-        `${enforced ? "" : "-Report-Only"}`,
-    );
+      "the PWA container sent no enforcing Content-Security-Policy — everything below would " +
+        "be testing a policy this test invented",
+    ).toContain("connect-src");
 
     // ── 2. Positive evidence: the bundle really does call these hosts ─────
     // Without this, renaming a tile provider in the app would leave this spec
@@ -260,5 +243,10 @@ test.describe("map tiles under an enforcing CSP (#671)", () => {
       `expected a connect-src violation for ${blockedProbe.origin}, got ` +
         JSON.stringify(allViolations),
     ).toBe(true);
+
+    // The control above was provoked; anything else still fails the test.
+    expect(
+      csp.take().filter((violation) => !violation.blocked.startsWith(blockedProbe.origin)),
+    ).toEqual([]);
   });
 });

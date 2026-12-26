@@ -34,7 +34,7 @@ import { describe, expect, it } from "vitest";
  *    level declares none of its own: a single `add_header` inside a `location`
  *    CANCELS every server-level one. One there would silently strip
  *    `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` and the
- *    Report-Only CSP from every response served through that location, and
+ *    CSP from every response served through that location, and
  *    nothing else in this repo would notice.
  *
  * A live probe against the running container proves the OUTCOME and is the
@@ -97,7 +97,7 @@ describe("the admin bundle's cache policy (#677)", () => {
       httpLevel,
       "the $cache_control map must sit at http level (outside `server {}`) — nginx rejects " +
         "`map` inside a server block",
-    ).toContain("map $uri $cache_control {");
+    ).toContain('map "$status $uri" $cache_control {');
   });
 
   it("revalidates everything by default", () => {
@@ -113,7 +113,14 @@ describe("the admin bundle's cache policy (#677)", () => {
     // build is a new URL, so the bytes behind one of these names can never
     // change and `immutable` has a genuinely safe target here (unlike the
     // Flutter client, whose bundle has NO hashed names at all — #621).
-    expect(httpLevel).toMatch(/"~\^\/assets\/"\s+"max-age=31536000, immutable";/);
+    // Only when the file was served: during a release an old pod can answer 404
+    // for a new chunk, and `immutable` would pin that 404 for a year (#710).
+    expect(httpLevel).toMatch(/"~\^\(200\|206\|304\) \/assets\/"\s+"max-age=31536000, immutable";/);
+  });
+
+  it("answers 404 for a missing asset instead of the SPA's index.html (#710)", () => {
+    // index.html in place of a script dies in the browser as a parse error.
+    expect(locationBlocks).toMatch(/location \^~ \/assets\/ \{\s*try_files \$uri =404;\s*\}/);
   });
 
   it("keeps the premise of `immutable` true: Vite's default hashed output", () => {
@@ -154,7 +161,7 @@ describe("nginx's add_header inheritance trap (#89)", () => {
       "add_header Referrer-Policy strict-origin-when-cross-origin always;",
     );
     expect(serverLevel).toContain("add_header X-Frame-Options DENY always;");
-    expect(serverLevel).toContain("add_header Content-Security-Policy-Report-Only ");
+    expect(serverLevel).toContain('add_header Content-Security-Policy "');
   });
 
   it("lets no location block set headers of its own", () => {
@@ -173,8 +180,27 @@ describe("nginx's add_header inheritance trap (#89)", () => {
       locationBlocks,
       "a location{} may not set headers: an `add_header` there cancels inheritance of ALL " +
         "server-level add_header directives — X-Content-Type-Options, Referrer-Policy, " +
-        "X-Frame-Options, the Report-Only CSP and Cache-Control would all silently vanish for " +
+        "X-Frame-Options, the CSP and Cache-Control would all silently vanish for " +
         "that location — and an `expires` there emits a SECOND, conflicting Cache-Control (#89)",
     ).not.toMatch(/add_header|expires\s/);
+  });
+});
+
+describe("the Content-Security-Policy (#462)", () => {
+  const policies = [...directives.matchAll(/add_header Content-Security-Policy\S* "([^"]*)"/g)];
+  const connectSrc = /(?:^|;)\s*connect-src ([^;]*)/
+    .exec(policies[0]?.[1] ?? "")?.[1]
+    ?.split(/\s+/);
+
+  it("is sent once, enforcing", () => {
+    expect(policies).toHaveLength(1);
+    expect(directives, "a Report-Only header blocks nothing").not.toContain("Report-Only");
+  });
+
+  it("takes both first-party origins from the image build, never from a literal", () => {
+    // `render-csp.sh` replaces these when the image is built and refuses to when
+    // the bundle does not call the origin it was given. A literal host would be
+    // right in one environment and break sign-in in every other.
+    expect(connectSrc).toEqual(["'self'", "__CSP_OIDC_ORIGIN__", "__CSP_API_ORIGIN__"]);
   });
 });

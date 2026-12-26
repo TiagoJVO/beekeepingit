@@ -48,13 +48,21 @@ import (
 const MigrationTimeout = 2 * time.Minute
 
 // Migrate applies all pending "up" migrations found in migrations (an
-// os.DirFS or embed.FS rooted at a migrations directory) against dsn.
+// os.DirFS or embed.FS rooted at a migrations directory) against the database
+// cfg describes.
+//
+// It takes a Config, not a DSN, so that it can validate it (#285), as Connect
+// does: a DSN is already past the point where a bad SearchPath can be caught.
 //
 // It goes through database/sql (not pgxpool) because that's what goose's
 // Provider expects; the app's own queries still go through the pgxpool pool
 // returned by Connect.
-func Migrate(ctx context.Context, dsn string, migrations fs.FS) error {
-	db, err := sql.Open("pgx", dsn)
+func Migrate(ctx context.Context, cfg Config, migrations fs.FS) error {
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+
+	db, err := sql.Open("pgx", cfg.DSN())
 	if err != nil {
 		return fmt.Errorf("dbaccess: open migration connection: %w", err)
 	}

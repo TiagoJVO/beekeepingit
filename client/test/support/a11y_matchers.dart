@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shared a11y/field-first test helpers (#79, #80) — generalizes the
 /// tap-target check `apiaries_list_screen_test.dart` introduced

@@ -370,9 +370,11 @@ String _buildRevision(
   // serving the document with the headers captured when its build installed.
   // Without this, a release that changes ONLY nginx.conf leaves the worker's
   // bytes identical, fires no update check, and never reaches installed clients
-  // — indefinitely. #89 (flipping the CSP from Report-Only to enforcing) is
-  // exactly such a release: it would apply to new visitors and silently not
-  // apply to everyone who already has the app, with every gate green.
+  // — indefinitely. #462 (flipping the CSP from Report-Only to enforcing)
+  // was exactly such a change: it would have applied to new visitors and
+  // silently not to everyone who already has the app, with every gate green.
+  // The CSP's per-environment origin is filled in after this runs, and needs no
+  // input of its own: it comes from the same value compiled into main.dart.js.
   for (final file in servedHeaderConfig) {
     buffer.writeln(
       'headers ${sha256.convert(file.readAsBytesSync())} ${file.path}',

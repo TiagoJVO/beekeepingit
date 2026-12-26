@@ -248,7 +248,7 @@ func newActivitiesFixtureWithJourneys(t *testing.T, knownApiaryIDs, knownJourney
 	// SearchPath matches infra/helm's DB_SEARCH_PATH=activities (schema-per-
 	// service, D-6), same convention as apiaries/organizations.
 	dbCfg.SearchPath = "activities"
-	if err := dbaccess.Migrate(ctx, dbCfg.DSN(), store.MigrationsFS()); err != nil {
+	if err := dbaccess.Migrate(ctx, dbCfg, store.MigrationsFS()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	pool, err := dbaccess.Connect(ctx, dbCfg)

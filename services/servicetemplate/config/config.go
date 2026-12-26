@@ -121,9 +121,8 @@ func LoadDB() (dbaccess.Config, error) {
 		return dbaccess.Config{}, errors.Join(errs...)
 	}
 
-	// Validate HERE, unlike Load. A serving process reaches dbaccess.Connect,
-	// which validates on the way in; the migrate admin process calls Migrate
-	// and exits, so without this its Config would never be validated at all.
+	// Fail at load time rather than when Migrate, which validates too (#285),
+	// is reached: this Config belongs to a job holding DDL rights.
 	// SearchPath is the one that matters — it is concatenated into the DSN's
 	// `options=-c search_path=` and an unvalidated value can inject further
 	// connection options, which in this job would carry database-OWNER

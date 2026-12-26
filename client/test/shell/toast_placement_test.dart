@@ -30,9 +30,9 @@ import 'package:beekeepingit_client/features/sync/sync_rejected_repository.dart'
 import 'package:beekeepingit_client/features/todos/todos_repository.dart';
 import 'package:beekeepingit_client/shell/sync_status.dart';
 import 'package:beekeepingit_client/theming/brand_dimens.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../widget_test.dart' show FakeDeviceLocationService;
 

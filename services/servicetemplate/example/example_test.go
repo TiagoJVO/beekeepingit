@@ -119,7 +119,7 @@ func TestExampleService_EndToEnd(t *testing.T) {
 	dbCfg := dbaccess.Config{
 		Host: host, Port: port.Port(), User: dbUser, Password: dbPass, Database: dbName, SSLMode: "disable",
 	}
-	if err := dbaccess.Migrate(ctx, dbCfg.DSN(), dbaccess.MigrationsFS()); err != nil {
+	if err := dbaccess.Migrate(ctx, dbCfg, dbaccess.MigrationsFS()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	pool, err := dbaccess.Connect(ctx, dbCfg)

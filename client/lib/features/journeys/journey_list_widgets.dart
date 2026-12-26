@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/locale_formatting.dart';
 import '../../core/widgets/tap_target.dart';

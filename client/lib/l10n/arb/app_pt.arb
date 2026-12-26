@@ -7,6 +7,7 @@
   "loginWithGoogleButton": "Continuar com a Google",
   "loginCreateAccountButton": "Criar conta",
   "loginError": "Não foi possível iniciar sessão — verifique a ligação e tente novamente.",
+  "loginRevocationPending": "A sessão foi terminada neste dispositivo, mas o acesso guardado ainda não foi cancelado no servidor. Volte a abrir a aplicação quando tiver ligação para concluir.",
   "logout": "Terminar sessão",
   "apiariesTitle": "Apiários",
   "apiariesEmpty": "Ainda não há apiários. Crie o seu primeiro apiário para começar.",

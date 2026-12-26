@@ -11,6 +11,9 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091 # resolved at runtime next to this script
 . "$script_dir/env.sh"
 namespace="beekeepingit-dev"
+# Named on every call that reaches a cluster, so none of them lands on whatever
+# other context is active (#914).
+kube_context="k3d-beekeeping"
 
 for bin in k3d kubectl helm flock git; do
   if ! command -v "$bin" >/dev/null 2>&1; then
@@ -24,12 +27,12 @@ if k3d cluster list beekeeping >/dev/null 2>&1; then
   # These manifests live in the beekeepingit-gitops repo now (D-27/ADR-0018);
   # resolve a checkout (shallow clone, or a BEEKEEPINGIT_GITOPS_DIR override).
   gitops_dir="$("$script_dir/gitops-dir.sh")"
-  "$script_dir/with-lock.sh" kubectl delete --ignore-not-found \
+  "$script_dir/with-lock.sh" kubectl --context "$kube_context" delete --ignore-not-found \
     -f "$gitops_dir/apps/dev/authentik-helmrelease.yaml" \
     -f "$gitops_dir/apps/dev/minio-helmrelease.yaml"
 
   echo "uninstalling the beekeepingit umbrella release"
-  "$script_dir/with-lock.sh" helm uninstall beekeepingit --namespace "$namespace" || true
+  "$script_dir/with-lock.sh" helm --kube-context "$kube_context" uninstall beekeepingit --namespace "$namespace" || true
 else
   echo "cluster 'beekeeping' does not exist — skipping release teardown"
 fi

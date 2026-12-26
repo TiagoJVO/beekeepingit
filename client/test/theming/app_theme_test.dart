@@ -1,8 +1,8 @@
 import 'package:beekeepingit_client/theming/app_theme.dart';
 import 'package:beekeepingit_client/theming/brand_tokens.dart';
 import 'package:beekeepingit_client/theming/brand_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The font family every `Text` reading [text] *actually renders with* — the
 /// effective style after `DefaultTextStyle` inheritance and any widget-level
@@ -263,6 +263,53 @@ void main() {
           AppTheme.displayFontFamily,
         );
       });
+    }
+  });
+
+  // #909: `material_ui` lightens this by default, so the theme pins it. Opened
+  // for real, because the default comes from `showDialog`/`showModalBottomSheet`
+  // and not from the theme data.
+  group('modal scrim', () {
+    for (final (name, theme) in [
+      ('light', AppTheme.light()),
+      ('dark', AppTheme.dark()),
+    ]) {
+      for (final (kind, open) in <(String, void Function(BuildContext))>[
+        (
+          'dialog',
+          (context) => showDialog<void>(
+            context: context,
+            builder: (_) => const AlertDialog(title: Text('Open')),
+          ),
+        ),
+        (
+          'bottom sheet',
+          (context) => showModalBottomSheet<void>(
+            context: context,
+            builder: (_) => const Text('Open'),
+          ),
+        ),
+      ]) {
+        testWidgets('$name: a $kind dims the screen by 54%', (tester) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: theme,
+              home: const Scaffold(body: Text('Behind')),
+            ),
+          );
+          open(tester.element(find.text('Behind')));
+          await tester.pumpAndSettle();
+
+          expect(find.text('Open'), findsOneWidget);
+          expect(
+            tester
+                .widgetList<ModalBarrier>(find.byType(ModalBarrier))
+                .last
+                .color,
+            Colors.black54,
+          );
+        });
+      }
     }
   });
 }

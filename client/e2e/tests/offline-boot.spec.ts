@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { test, expect } from "./fixtures";
 import { enableSemantics, gotoAppRoot } from "./helpers";
 
 /**
@@ -73,6 +74,7 @@ type ShellState = {
   cacheNames: string[];
   entries: string[];
   runtimeManifest: string[];
+  pageLoaded: string[];
 };
 
 // Everything the online half needs to know about the worker, read from the page
@@ -107,6 +109,9 @@ async function readShellState(page: Page): Promise<ShellState> {
       cacheNames,
       entries,
       runtimeManifest: [...runtimeBlock.matchAll(/url: "([^"]+)"/g)].map((match) => match[1]),
+      pageLoaded: performance
+        .getEntriesByType("resource")
+        .map((entry) => new URL(entry.name).pathname),
     };
   }, CACHE_PREFIX);
 }
@@ -186,20 +191,33 @@ test("the shell is precached online, and the app renders from it with the networ
   // loaded, which is an independent async fetch inside the worker — nothing the
   // steps above wait on. Poll: this is the entry the offline reload most
   // depends on, and reading it once would be a race, not an assertion.
+  //
+  // Wait for ALL of what the page loaded, not for the first engine file: the
+  // worker stores the reported files one by one, so stopping at the first left
+  // it still filling the cache while the offline half below ran (#945).
   await expect
     .poll(
-      async () => (await readShellState(page)).entries.filter((p) => p.startsWith("/canvaskit/")),
+      async () => {
+        const { entries, runtimeManifest, pageLoaded } = await readShellState(page);
+        return {
+          engineStored: entries.some((path) => path.startsWith("/canvaskit/")),
+          notYetStored: runtimeManifest.filter(
+            (path) => pageLoaded.includes(path) && !entries.includes(path),
+          ),
+        };
+      },
       {
         timeout: 60_000,
         message:
-          "the CanvasKit variant this browser booted was never stored — an offline boot " +
-          "has no engine to paint with. The worker cannot know at install time which of " +
-          "the six shipped variants a browser wants, so sw_register.js reports what the " +
-          "page actually loaded; this failing means that report never arrived, or the " +
-          "engine moved out of the RUNTIME manifest.",
+          "a lazily cached file this page loaded was never stored — and without the " +
+          "CanvasKit variant this browser booted, an offline boot has no engine to paint " +
+          "with. The worker cannot know at install time which of the six shipped variants " +
+          "a browser wants, so sw_register.js reports what the page actually loaded; this " +
+          "failing means that report never arrived, or the engine moved out of the " +
+          "RUNTIME manifest.",
       },
     )
-    .not.toEqual([]);
+    .toEqual({ engineStored: true, notYetStored: [] });
 
   const online = await readShellState(page);
 
@@ -317,28 +335,36 @@ test("the shell is precached online, and the app renders from it with the networ
   // come off the wire and the offline half below would prove much less than it
   // claims. So: take a path the worker DOES handle but has not cached — a
   // RUNTIME entry for an engine variant this browser never booted — and require
-  // the worker's own fallback to fail too.
+  // the worker's own fallback to fail too. It has to be an engine variant: any
+  // other RUNTIME file is one the page may load, and so one the worker may
+  // store after `online` was read and then rightly answer from cache (#945).
   const uncachedManifestPath = online.runtimeManifest.find(
-    (path) => !online.entries.includes(path),
+    (path) =>
+      path.startsWith("/canvaskit/") &&
+      !online.entries.includes(path) &&
+      !online.pageLoaded.includes(path),
   );
   expect(
     uncachedManifestPath,
-    "the deployed manifest has no un-stored RUNTIME entry, so this control " +
-      "cannot be run — pick a different worker-handled path",
+    "the deployed manifest has no engine variant this browser left unloaded, so " +
+      "this control cannot be run — pick a different worker-handled path",
   ).toBeTruthy();
 
-  const workerProbeOffline = await page.evaluate(
-    (path: string) =>
-      fetch(path)
-        .then((response) => `HTTP ${response.status}`)
-        .catch(() => "rejected"),
-    uncachedManifestPath as string,
-  );
+  // Whether the path was cached is part of the answer: a 200 from Cache Storage
+  // and a 200 off the wire look the same from here and mean opposite things.
+  const workerProbeOffline = await page.evaluate(async (path: string) => {
+    const cached = (await caches.match(path)) !== undefined;
+    const outcome = await fetch(path)
+      .then((response) => `HTTP ${response.status}`)
+      .catch(() => "rejected");
+    return { cached, outcome };
+  }, uncachedManifestPath as string);
   expect(
     workerProbeOffline,
     "the SERVICE WORKER's own fetch still reached the network, so a cache miss " +
-      "below could be silently served online and prove nothing",
-  ).toBe("rejected");
+      "below could be silently served online and prove nothing (`cached: true` " +
+      "means the probe path was in the cache instead, and says nothing about the network)",
+  ).toEqual({ cached: false, outcome: "rejected" });
 
   // ── Offline: a full reload must render the app, not an error page ──────
   //

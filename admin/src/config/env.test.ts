@@ -18,6 +18,7 @@ describe("readConfig", () => {
       oidcRedirectUri: "http://localhost:5174",
       apiBaseUrl: "https://app.example",
       accountUrl: validEnv.VITE_ACCOUNT_URL,
+      signOutViaPath: "/flows/-/cancel/",
       quotasSeamEnabled: false,
     });
   });
@@ -46,6 +47,13 @@ describe("readConfig", () => {
       "http://localhost:5174",
     );
     expect(config?.oidcRedirectUri).toBe("https://admin.example/cb");
+  });
+
+  it("lets a deployment replace the sign-out step, or turn it off with an empty value (#958)", () => {
+    const via = (path: string) =>
+      readConfig({ ...validEnv, VITE_OIDC_SIGN_OUT_VIA_PATH: path }).config?.signOutViaPath;
+    expect(via("/other/")).toBe("/other/");
+    expect(via("")).toBe("");
   });
 
   it("strips a trailing slash from the API base URL", () => {

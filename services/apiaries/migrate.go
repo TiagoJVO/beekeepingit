@@ -36,7 +36,7 @@ func runMigrate(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, dbaccess.MigrationTimeout)
 	defer cancel()
-	if err := dbaccess.Migrate(ctx, dbCfg.DSN(), store.MigrationsFS()); err != nil {
+	if err := dbaccess.Migrate(ctx, dbCfg, store.MigrationsFS()); err != nil {
 		return fmt.Errorf("migrate db: %w", err)
 	}
 	return nil

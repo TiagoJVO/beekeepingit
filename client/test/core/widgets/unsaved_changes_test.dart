@@ -1,9 +1,9 @@
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/core/widgets/unsaved_changes.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../support/a11y_matchers.dart';
 

@@ -1,9 +1,9 @@
 import 'package:beekeepingit_client/core/l10n/locale_formatting.dart';
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Locale-aware date/number formatting (NFR-I18N-1, #77 AC). No screen shows
 /// a date or decimal number yet (see locale_formatting.dart's doc comment),

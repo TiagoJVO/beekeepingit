@@ -31,6 +31,12 @@ import (
 	"github.com/TiagoJVO/beekeepingit/services/shared/history"
 )
 
+// maxWriteBodyBytes caps the raw request body of the create and update routes
+// (#893), via http.MaxBytesReader, so a client can't make json.Decode buffer an
+// unbounded body. Same cap as the activities, journeys and todos write routes:
+// the largest field here is notes, at maxNotesLength.
+const maxWriteBodyBytes = 256 << 10 // 256 KiB
+
 const maxNameLength = 200
 const maxNotesLength = 10000
 const maxPlaceLabelLength = 200
@@ -91,6 +97,7 @@ func createApiary(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
+		r.Body = http.MaxBytesReader(w, r.Body, maxWriteBodyBytes)
 		var body apiaryCreateRequest
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			problem.Write(w, r, problem.ValidationFailed("request body must be valid JSON"))
@@ -334,6 +341,7 @@ func updateApiary(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
+		r.Body = http.MaxBytesReader(w, r.Body, maxWriteBodyBytes)
 		var fields map[string]json.RawMessage
 		if err := json.NewDecoder(r.Body).Decode(&fields); err != nil {
 			problem.Write(w, r, problem.ValidationFailed("request body must be valid JSON"))

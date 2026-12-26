@@ -126,7 +126,7 @@ func newApiariesFixture(t *testing.T) *apiariesFixture {
 	// runtime pool so a future migration reintroducing an unqualified
 	// PostGIS reference fails here the same way it fails in prod.
 	dbCfg.SearchPath = "apiaries"
-	if err := dbaccess.Migrate(ctx, dbCfg.DSN(), store.MigrationsFS()); err != nil {
+	if err := dbaccess.Migrate(ctx, dbCfg, store.MigrationsFS()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	pool, err := dbaccess.Connect(ctx, dbCfg)

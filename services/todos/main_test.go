@@ -248,7 +248,7 @@ func newTodosFixtureWithApiaries(t *testing.T, memberships map[string]string, kn
 	// SearchPath matches infra/helm's DB_SEARCH_PATH=todos (schema-per-
 	// service, D-6), same convention as activities/apiaries/organizations.
 	dbCfg.SearchPath = "todos"
-	if err := dbaccess.Migrate(ctx, dbCfg.DSN(), store.MigrationsFS()); err != nil {
+	if err := dbaccess.Migrate(ctx, dbCfg, store.MigrationsFS()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	pool, err := dbaccess.Connect(ctx, dbCfg)

@@ -34,7 +34,10 @@ confirm (`kubectl get`, `kubectl rollout status`, `flux get`, and a read-only
   command**, not run;
 - destroy a cluster (`cluster-ops` `down`, `scaleway-down.sh`);
 - handle a credential value (`gh secret set` is the user's, at a prompt);
-- cut a bare (non-`-rc`) tag — that targets prod, which D-26 keeps closed until `Q-DR` and #90.
+- release to **production** (a tag without `-rc`) unless the user said yes while the release was
+  being planned (D-27). D-26 also keeps prod closed until `Q-DR` and #90.
+
+**Staging** releases need no question: cut the `-rc` tag and merge its promotion PR (D-27).
 
 `cluster-ops` `up` / `scale-down` / `scale-up` are idempotent and non-destructive; the agent may
 dispatch them when asked.

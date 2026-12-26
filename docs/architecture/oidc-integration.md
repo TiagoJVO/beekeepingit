@@ -256,10 +256,13 @@ optional.
   behind the existing `AuthPlatform` seam. **Not** `openid_client_browser` (implicit flow).
 - **Logout** — persist the **`id_token`**; front-channel **GET** to `end_session_endpoint` with
   `id_token_hint` + `post_logout_redirect_uri` (clear local state **first** for offline-degrade);
-  optional `revocation_endpoint`. Replaces the Keycloak refresh-token POST. Both parameters are
+  the refresh token is revoked separately at the discovered `revocation_endpoint`, retried until the
+  provider confirms (auth.md §8.18, #830). Replaces the Keycloak refresh-token POST. Both parameters are
   load-bearing on the provider side: the hint is **required** once a logout allow-list exists, and
   the redirect URI must be an **exact** member of it (§8, #237) — send the app's own origin, never a
-  computed or user-supplied destination.
+  computed or user-supplied destination. The browser goes there by way of **`OIDC_SIGN_OUT_VIA_PATH`**
+  (default `/flows/-/cancel/`, a config value), with the end-session path and query in `next`, because
+  authentik ignores a sign-out while a flow is unfinished (auth.md §8.18, #958).
 - **Account (password change)** — `OIDC_ACCOUNT_URL` = `https://auth.beekeepingit.local:8443/if/user/#/settings` (a config value, not a derived path).
 - **Create account (`OIDC_REGISTRATION_URL`, #647)** — the login screen's second entry point sends the
   browser to the provider's **self-service account-creation** page, a **config value exactly like
@@ -383,7 +386,13 @@ optional.
   [#412](https://github.com/TiagoJVO/beekeepingit/issues/412); re-check whether a bump fixes
   `User.locale()`'s in-request ordering or adds a negotiable `pt-pt`; the flow-executor **web**
   catalogs similarly ship `pt-BR` but no `pt-PT`, so the enrollment UI renders English for a
-  pt-PT browser) — and the **enrollment-flow splice points (#366,
+  pt-PT browser) — the **bindings of authentik's own that our policies hang on** (password and MFA in
+  `default-authentication-flow`, #416; the prompt in `default-password-change`, #941): if a release
+  changes the `order` of one, or renames its stage, an upgraded database keeps the old row next to the
+  new one, and the new one has no policy. A fresh CI cluster cannot show that, so compare those
+  upstream blueprint files on every bump — the **paths of authentik's own files that our blueprint
+  applies when they are missing**, and the order in which its brand file takes its locks (#953,
+  [auth.md §8.17](auth.md)) — and the **enrollment-flow splice points (#366,
   [auth.md §8.11](auth.md))**: the default identification stage's `enrollment_flow` link and
   the reused `default-authentication-login` stage must survive a bump (the identification-stage
   entry also **restates `user_fields: [email, username]`** — the importer validates an update

@@ -3,9 +3,9 @@ import 'package:beekeepingit_client/features/members/members_repository.dart';
 import 'package:beekeepingit_client/features/todos/todo_assignee_picker_field.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:beekeepingit_client/theming/app_theme.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 const _roster = {'m1': 'Maria Silva', 'm2': 'Joao Costa'};
 

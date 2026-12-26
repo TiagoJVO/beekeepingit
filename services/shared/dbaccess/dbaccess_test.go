@@ -18,13 +18,14 @@ import (
 )
 
 // TestMigrate_InvalidDSN proves Migrate fails fast and with a wrapped,
-// descriptive error when given a DSN goose/pgx cannot even parse — MEDIUM
+// descriptive error when its Config renders a DSN goose/pgx cannot even parse — MEDIUM
 // item #2: the only prior coverage of Migrate was the happy path inside
 // TestConnectMigrateQuery. No Postgres instance is needed here: pgx's stdlib
 // driver parses the DSN lazily on first use (not at sql.Open), and that
 // parse failure surfaces synchronously, before any network call.
 func TestMigrate_InvalidDSN(t *testing.T) {
-	err := dbaccess.Migrate(context.Background(), "not-a-valid-dsn :: at all", dbaccess.MigrationsFS())
+	cfg := dbaccess.Config{Host: "127.0.0.1", Port: "not-a-port", User: "u", Password: "p", Database: "d", SSLMode: "disable"}
+	err := dbaccess.Migrate(context.Background(), cfg, dbaccess.MigrationsFS())
 	if err == nil {
 		t.Fatal("Migrate() error = nil, want a non-nil error for an unparseable DSN")
 	}
@@ -33,13 +34,46 @@ func TestMigrate_InvalidDSN(t *testing.T) {
 	}
 }
 
+// TestMigrate_InvalidConfig proves Migrate validates its Config before opening a
+// connection, as Connect does (#285). The search path is the case that matters:
+// DSN() concatenates it into libpq's `options`, so an unvalidated one could
+// inject connection options into a run holding DDL rights. Nothing listens on
+// the port, so a Migrate that skips validation fails with a dial error instead.
+func TestMigrate_InvalidConfig(t *testing.T) {
+	tests := []struct {
+		name    string
+		cfg     dbaccess.Config
+		wantErr string
+	}{
+		{
+			name: "search path injects a connection option",
+			cfg: dbaccess.Config{
+				Host: "127.0.0.1", Port: "1", User: "u", Database: "d", SSLMode: "disable",
+				SearchPath: "public -c statement_timeout=1",
+			},
+			wantErr: "not a valid schema identifier",
+		},
+		{name: "empty config", cfg: dbaccess.Config{}, wantErr: "host, user and database are required"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := dbaccess.Migrate(context.Background(), tt.cfg, dbaccess.MigrationsFS())
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("Migrate() error = %v, want it to contain %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 // TestMigrate_ConnectionFailure proves Migrate also fails (rather than
 // hanging or panicking) when the DSN parses fine but the target is
 // unreachable — the other half of MEDIUM item #2's "not just the happy
-// path" ask, distinct from the parse-failure case above. connect_timeout=1
-// keeps this fast and deterministic without a real Postgres instance.
+// path" ask, distinct from the parse-failure case above. Port 1
+// refuses at once, so this needs no real Postgres instance.
 func TestMigrate_ConnectionFailure(t *testing.T) {
-	err := dbaccess.Migrate(context.Background(), "postgres://u:p@127.0.0.1:1/d?sslmode=disable&connect_timeout=1", dbaccess.MigrationsFS())
+	cfg := dbaccess.Config{Host: "127.0.0.1", Port: "1", User: "u", Password: "p", Database: "d", SSLMode: "disable"}
+	err := dbaccess.Migrate(context.Background(), cfg, dbaccess.MigrationsFS())
 	if err == nil {
 		t.Fatal("Migrate() error = nil, want a non-nil error for an unreachable host")
 	}
@@ -95,13 +129,17 @@ func TestMigrate_HonoursContextDeadline(t *testing.T) {
 		}
 	}()
 
-	dsn := "postgres://u:p@" + listener.Addr().String() + "/d?sslmode=disable"
+	host, port, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		t.Fatalf("split listener address: %v", err)
+	}
+	cfg := dbaccess.Config{Host: host, Port: port, User: "u", Password: "p", Database: "d", SSLMode: "disable"}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
 	defer cancel()
 
 	start := time.Now()
-	err = dbaccess.Migrate(ctx, dsn, dbaccess.MigrationsFS())
+	err = dbaccess.Migrate(ctx, cfg, dbaccess.MigrationsFS())
 	elapsed := time.Since(start)
 
 	if err == nil {
@@ -188,7 +226,7 @@ func TestConnectMigrateQuery(t *testing.T) {
 		SSLMode:  "disable",
 	}
 
-	if err := dbaccess.Migrate(ctx, cfg.DSN(), dbaccess.MigrationsFS()); err != nil {
+	if err := dbaccess.Migrate(ctx, cfg, dbaccess.MigrationsFS()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 

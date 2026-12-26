@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'brand_dimens.dart';
 import 'brand_theme.dart';
@@ -344,8 +344,19 @@ abstract final class AppTheme {
         thickness: 1,
         space: 1,
       ),
+      // `material_ui` 1.12 lightened the scrim behind dialogs and sheets from
+      // 54% to 32%. Keep the darker one: it sets them apart from the screen
+      // more clearly outdoors, and the upgrade was not meant to restyle the
+      // app (#909).
+      dialogTheme: base.dialogTheme.copyWith(barrierColor: _scrim),
+      bottomSheetTheme: base.bottomSheetTheme.copyWith(
+        modalBarrierColor: _scrim,
+      ),
     );
   }
+
+  /// The barrier behind modal dialogs and bottom sheets, in both themes.
+  static const Color _scrim = Colors.black54;
 
   /// A rounded 1.5px input border at the field radius, in [color].
   static OutlineInputBorder _fieldBorder(Color color, {double width = 1.5}) {

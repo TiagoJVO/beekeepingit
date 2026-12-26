@@ -360,7 +360,9 @@ awk -v MAPPING="${link_mapping_id}" -v ENROLL_FLOW="${enroll_flow_id}" \
     # `!Find [` calls across several lines and a line-scoped rule reads none of
     # them (review finding). `[^]]*` keeps the match inside the tag`s own
     # argument list.
-    if (tolower(body) ~ /!find[^]]*(certificatekeypair|default-provider-authorization|default-provider-invalidation)/) {
+    # The one exception applies authentik`s own file when the flow is missing (#953): it asks
+    # whether the object exists and stores no reference to it.
+    if (model !~ /^authentik_blueprints[.]metaapplyblueprint$/ && tolower(body) ~ /!find[^]]*(certificatekeypair|default-provider-authorization|default-provider-invalidation)/) {
       printf("✗ [federation-source] entry `%s` (model %s) reaches a PINNED object (the self-signed certificate or a provider flow) with `!Find` — `Find.resolve` returns None silently when the target has not been created yet, and for `signing_key` the serializer ACCEPTS that null: HS256 and an empty JWKS, permanently. Use `!KeyOf` at the pin entry (#599)\n", (id == "" ? "<no id>" : id), model) > "/dev/stderr"
       status = 1
     }

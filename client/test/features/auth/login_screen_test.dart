@@ -4,10 +4,10 @@ import 'package:beekeepingit_client/core/widgets/field_action_button.dart';
 import 'package:beekeepingit_client/features/auth/login_screen.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:beekeepingit_client/theming/brand_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:openid_client/openid_client.dart';
 
 import '../../support/image_asset.dart';
@@ -95,6 +95,22 @@ void main() {
       expect(find.byKey(const Key('login-button')), findsOneWidget);
     },
   );
+
+  testWidgets('says so while a sign-out is still unconfirmed by the server, '
+      'and only then (#830)', (tester) async {
+    await tester.pumpWidget(_buildLoginScreen(overrides: const []));
+    final notice = find.byKey(const Key('login-revocation-pending'));
+    expect(notice, findsNothing);
+
+    ProviderScope.containerOf(tester.element(find.byType(LoginScreen)))
+            .read(revocationPendingProvider.notifier)
+            .state =
+        true;
+    await tester.pump();
+
+    expect(notice, findsOneWidget);
+    expect(find.byKey(const Key('login-button')), findsOneWidget);
+  });
 
   group('Continue with Google (#363)', () {
     testWidgets('the sign-in screen offers a federated action alongside the '

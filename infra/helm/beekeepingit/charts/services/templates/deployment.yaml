@@ -26,6 +26,7 @@ spec:
         {{- include "beekeepingit.labels" $root | nindent 8 }}
         app.kubernetes.io/name: {{ $name }}
     spec:
+      automountServiceAccountToken: false
       # Hardened pod/container security context (EPIC-14 #89, NFR-SEC-1,
       # trivy-config KSV-0014/KSV-0118). Safe for every service here: each
       # ships as a statically-linked Go binary on distroless:nonroot

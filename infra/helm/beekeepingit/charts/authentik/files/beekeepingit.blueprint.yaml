@@ -3,6 +3,60 @@ metadata:
   name: beekeepingit
   labels: { blueprints.goauthentik.io/instantiate: "true" }
 entries:
+  # === Authentik's own files that this one builds on (#953, NFR-TST-1) ===
+  #
+  # Authentik applies its files and ours as independent tasks, two at a time, in no fixed order.
+  # So whatever we need and is not there yet is applied here first, inside our own transaction.
+  # `path` finds the row that authentik's migrations give each of its files; without that row the
+  # entry is an error, and the file is retried like any other failure (auth.md §8.17).
+  #
+  # Only when it is missing, never always: applying a file writes to its rows and keeps them
+  # locked until we finish, which can deadlock with Authentik's own tasks. For the same reason
+  # nothing in this file may update a row of `default-password-change` (see the end of the file).
+  # Tested by infra/ci/authentik-blueprint-order-test.sh.
+  #
+  # The brand file comes first because it applies the login and password-change files itself, and so
+  # takes its locks in the order that authentik's own task does. If our brand entry created the row
+  # instead, it would not be the default brand and authentik could never add its own.
+  - model: authentik_blueprints.metaapplyblueprint
+    conditions:
+      - !Condition [NOR, !Find [authentik_brands.brand, [default, true]]]
+    attrs:
+      identifiers: { path: default/default-brand.yaml }
+  - model: authentik_blueprints.metaapplyblueprint
+    conditions:
+      - !Condition [
+          NOR,
+          !Find [
+            authentik_providers_oauth2.scopemapping,
+            [managed, goauthentik.io/providers/oauth2/scope-openid],
+          ],
+        ]
+    attrs:
+      identifiers: { path: system/providers-oauth2.yaml }
+  - model: authentik_blueprints.metaapplyblueprint
+    conditions:
+      - !Condition [
+          NOR,
+          !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]],
+        ]
+    attrs:
+      identifiers: { path: default/flow-default-provider-authorization-implicit-consent.yaml }
+  - model: authentik_blueprints.metaapplyblueprint
+    conditions:
+      - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]]
+    attrs:
+      identifiers: { path: default/flow-default-provider-invalidation.yaml }
+  - model: authentik_blueprints.metaapplyblueprint
+    conditions:
+      - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-password-change]]]
+    attrs:
+      identifiers: { path: default/flow-password-change.yaml }
+  - model: authentik_blueprints.metaapplyblueprint
+    conditions:
+      - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-authentication-flow]]]
+    attrs:
+      identifiers: { path: default/flow-default-authentication-flow.yaml }
   - model: authentik_core.group
     id: group-platform-operator
     identifiers: { name: platform-operator }
@@ -1184,6 +1238,7 @@ entries:
     attrs:
       name: beekeepingit-enrollment-user-write
       user_creation_mode: always_create
+      user_type: internal # see "Account page" at the end of this file (#895)
       # Active-but-unverified, NOT the upstream example's inactive-until-
       # verified — see the section comment for why (login-time self-healing;
       # the session gate is the email stages, not is_active).
@@ -1656,6 +1711,7 @@ entries:
     attrs:
       name: beekeepingit-source-enrollment-user-write
       user_creation_mode: always_create
+      user_type: internal # see "Account page" at the end of this file (#895)
       # Active immediately — unlike #366 there is no verification leg to hold
       # the account for: an unverified upstream address never reaches this
       # flow at all (the resolver denies the attempt outright).
@@ -1813,6 +1869,10 @@ entries:
       target: !KeyOf flow-source-authentication
       stage: !KeyOf stage-source-authentication-login
       order: 0
+    attrs:
+      # Stage-time evaluation, for the policies bound under "Account page" at the end.
+      evaluate_on_plan: false
+      re_evaluate_policies: true
 
   # === Google federation (#363, FR-ONB-1, FR-TEN-1, NFR-SEC-1, D-7, D-18) =====
   #
@@ -2438,3 +2498,94 @@ entries:
       policy: !KeyOf policy-always-run
       target: !KeyOf binding-enrollment-email
       order: 10
+
+  # === Account page for people who registered themselves (#895, FR-ONB-1, NFR-SEC-1) ===
+  #
+  # Authentik creates users from a user_write stage as `external`, and refuses `external` users
+  # its account page (`/if/user/`), where they change their password and set up two-step
+  # verification (which Google sign-in does not ask for yet, #896). The two enrollment stages above therefore create `internal` users.
+  #
+  # Users who already exist are changed by this policy the next time they sign in. Like the
+  # lockout above it never votes (always False) and shares its binding with a policy that
+  # decides, so an error in it cannot skip a stage or stop a sign-in. What `internal` opens is
+  # listed in docs/architecture/auth.md §8.11.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-internal-user-type
+    identifiers: { name: beekeepingit-internal-user-type }
+    attrs:
+      name: beekeepingit-internal-user-type
+      expression: |
+        flow_plan = request.context.get("flow_plan")
+        user = flow_plan.context.get("pending_user") if flow_plan else None
+        if user and user.pk and user.type == "external":
+            user.type = "internal"
+            user.save(update_fields=["type"])
+        return False
+  # Password sign-in: after the password and the email check, next to policy-mark-email-verified.
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-internal-user-type
+      target: !KeyOf binding-auth-email-verification-write
+      order: 5
+  # Google sign-in of a returning user. policy-always-run MUST stay next to it, or the login
+  # stage is skipped.
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-internal-user-type
+      target: !KeyOf binding-source-authentication-login
+      order: 5
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-always-run
+      target: !KeyOf binding-source-authentication-login
+      order: 10
+
+  # === Changing a password follows the registration rule (#941, NFR-SEC-1, FR-ONB-1) ===
+  #
+  # Authentik's own prompt in this flow accepts 8 characters. Its blueprint owns that prompt and
+  # that rule, and writes them back whenever it is applied (first install, upgrades), so changing
+  # them here would not last. Instead the prompt is always skipped and ours takes its place, with
+  # the fields and the rule of registration. Nothing in upstream's file touches these entries, so
+  # applying it again cannot undo them.
+  #
+  # The current password is not asked for: docs/architecture/auth.md §8.11 says why.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-never-run
+    identifiers: { name: beekeepingit-never-run }
+    attrs:
+      name: beekeepingit-never-run
+      expression: |
+        return False
+  # Authentik's own binding, claimed without `order` like the two above, but `created`: it is looked
+  # up and never written. Authentik's brand file locks this row and then the login flow; we hold the
+  # login flow by now, so an update here would deadlock with it (#953). If a version bump gives it
+  # another order, an upgraded database holds two of them and only one is skipped: that is on the
+  # watch-list in docs/architecture/oidc-integration.md §8.
+  - model: authentik_flows.flowstagebinding
+    id: binding-password-change-stock-prompt
+    state: created
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-password-change]]
+      stage: !Find [authentik_stages_prompt.promptstage, [name, default-password-change-prompt]]
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-never-run
+      target: !KeyOf binding-password-change-stock-prompt
+      order: 0
+  - model: authentik_stages_prompt.promptstage
+    id: stage-password-change-prompt
+    identifiers: { name: beekeepingit-password-change-prompt }
+    attrs:
+      name: beekeepingit-password-change-prompt
+      fields:
+        - !KeyOf prompt-enrollment-password
+        - !KeyOf prompt-enrollment-password-repeat
+      validation_policies:
+        - !KeyOf policy-enrollment-password
+  # Order 0, like the prompt it replaces: authentik's own write stage is at 1.
+  - model: authentik_flows.flowstagebinding
+    id: binding-password-change-prompt
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-password-change]]
+      stage: !KeyOf stage-password-change-prompt
+      order: 0

@@ -47,7 +47,7 @@ func run(ctx context.Context) error {
 	logger := logging.NewLogger(cfg, providers.LoggerProvider)
 	slog.SetDefault(logger)
 
-	if err := dbaccess.Migrate(ctx, cfg.DB.DSN(), dbaccess.MigrationsFS()); err != nil {
+	if err := dbaccess.Migrate(ctx, cfg.DB, dbaccess.MigrationsFS()); err != nil {
 		return fmt.Errorf("migrate db: %w", err)
 	}
 	pool, err := dbaccess.Connect(ctx, cfg.DB)

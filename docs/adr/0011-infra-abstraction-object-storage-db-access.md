@@ -50,7 +50,7 @@ modules import), containing:
    S3/another provider later purely by changing `Config` — no separate interface/mock layer
    needed on top.
 2. **`dbaccess`** — `Connect(ctx, Config) (*pgxpool.Pool, error)` (fails fast: pings before
-   returning), `Migrate(ctx, dsn, fs.FS)` running versioned migrations via
+   returning), `Migrate(ctx, Config, fs.FS)` running versioned migrations via
    [`goose`](https://github.com/pressly/goose)'s `Provider` API against a `database/sql`
    connection (`pgx/v5/stdlib` driver) — the app's own queries still go through the
    `pgxpool` pool from `Connect`. `dbaccess/sqlc/` ships one minimal reference migration +

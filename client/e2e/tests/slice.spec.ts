@@ -1,7 +1,9 @@
-import { test, expect, Locator, Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { test, expect } from "./fixtures";
 import {
   APP_ORIGIN_RE,
   AUTH_ORIGIN_RE,
+  apiariesTab,
   enableSemantics,
   readIdTokenClaims,
   scrollFlutterViewTo,
@@ -76,43 +78,11 @@ async function login(page: Page) {
 }
 
 // After login the app lands on the Home tab (D-35, #658). Flows that operate
-// on the apiaries list switch to the Apiaries tab first. Below
-// BrandDimens.breakpointExpanded (840) the bottom nav is a Material 3
-// NavigationBar, whose destinations Flutter web exposes as role="tab"
-// (SemanticsRole.tab, navigation_bar.dart) with the tab label as the
-// accessible name. At/above it (#650) the shell swaps in a NavigationRail
-// instead — navigation_rail.dart sets no SemanticsRole at all, so its
-// destination (a plain `Semantics(container: true, selected: ...)` around an
-// InkWell) renders as role="button" on Flutter web, not role="tab". Playwright
-// here runs devices["Desktop Chrome"] at 1280x720, ABOVE the breakpoint, so
-// only the rail's chrome is ever on screen in this suite — the locator has to
-// match the rail's role, not the bar's. It stays chrome-agnostic (`.or(...)`)
-// rather than hard-coding "button" so it keeps working unmodified if a future
-// change narrows this suite's viewport back under 840.
-//
-// The rail destination's accessible name is NOT the bare label. Flutter's
-// NavigationRail merges a second `Semantics(label: indexLabel)` node into each
-// destination, where `indexLabel` is
-// `MaterialLocalizations.tabLabel(tabIndex:, tabCount:)` — see
-// navigation_rail.dart's `indexLabel:` at the `_RailDestination` call site and
-// the `Semantics(label: widget.indexLabel)` it renders. The compiled node is
-// therefore `<flt-semantics role="button" aria-current="false">` whose text is
-// "Apiaries" + newline + "Tab 1 of 5", which Playwright normalises to the
-// accessible name "Apiaries Tab 1 of 5" — read off the semantics DOM captured
-// in this suite's own failing run, not inferred. NavigationBar instead wraps
-// its destinations in `Semantics(role: SemanticsRole.tab, selected: ...)` and
-// adds no index label, which is why the bar matcher above can stay an exact
-// string while this one cannot. So the button matcher admits that one suffix
-// and nothing else, still anchored at BOTH ends: an unanchored substring match
-// against an ARB label that can change independently of this file would let a
-// future same-substring button silently win `.first()` instead of failing
-// loudly, in this CI-only lane with no fast local feedback.
+// on the apiaries list switch to the Apiaries tab first. The shell shows a
+// NavigationBar below BrandDimens.breakpointExpanded (840) and a NavigationRail
+// at or above it (#650), which is what this suite's 1280x720 viewport gets.
 async function goToApiariesTab(page: Page) {
-  await page
-    .getByRole("tab", { name: "Apiaries" })
-    .or(page.getByRole("button", { name: /^Apiaries(?: Tab \d+ of \d+)?$/ }))
-    .first()
-    .click();
+  await apiariesTab(page).click();
   await page.waitForURL(/\/apiaries/, { timeout: 30_000 });
   await expect(page.getByRole("heading", { name: "Apiaries" })).toBeVisible({
     timeout: 30_000,
@@ -466,6 +436,7 @@ test("logout revokes the session — no local credential survives, and the IdP a
   // which clears local state, redirects to end_session_endpoint with the
   // id_token_hint, then back to the app's post_logout_redirect_uri).
   await login(page);
+  const credential = await readRefreshCredential(page);
 
   // Logout moved off the apiaries list's app bar to the Account screen (app-
   // shell IA rework, #197/#172): open Account from the shell header (its
@@ -514,6 +485,16 @@ test("logout revokes the session — no local credential survives, and the IdP a
   await expect(page.getByRole("button", { name: /sign in/i })).toBeVisible();
   expect(page.url()).toMatch(/\/login/);
 
+  // #830: ending the SSO session does not kill the 30-day refresh token — the
+  // app's own revocation has to. No record left pending means the app could
+  // READ the provider's confirmation (the gateway's CORS headers on the revoke
+  // route); the redemption attempt then proves it against the live provider.
+  await expectNoPendingRevocation(page);
+  expect(await redeemRefreshToken(page, credential)).toEqual({
+    status: 400,
+    error: "invalid_grant",
+  });
+
   // (b) NFR-SEC-1: the SERVER-SIDE SSO session was ended too, not just the
   // local token cache. Start a new sign-in: with the provider session gone the
   // browser is held at the IdP's own credential form. If the session had
@@ -526,6 +507,81 @@ test("logout revokes the session — no local credential survives, and the IdP a
   await expect(page.getByLabel(/username|email/i).first()).toBeVisible({ timeout: 30_000 });
   expect(page.url()).not.toMatch(APP_ORIGIN_RE);
 });
+
+// #830: with no connection the revocation cannot happen at sign-out, so the app
+// must say so, stay usable, and finish the job when the connection returns.
+test("signing out offline revokes the refresh token once back online (#830, NFR-SEC-1)", async ({
+  page,
+  context,
+}) => {
+  await login(page);
+  const credential = await readRefreshCredential(page);
+
+  await page.getByRole("button", { name: "Account settings" }).click();
+  await enableSemantics(page);
+  const signOut = page.getByRole("button", { name: "Sign out" });
+  await scrollFlutterViewTo(page, signOut);
+
+  await context.setOffline(true);
+  await signOut.click();
+  await expect.poll(() => page.url(), { timeout: 30_000 }).not.toMatch(/\/account/);
+  // Still in the app — not on the browser's error page — and it says so.
+  await expect(page.getByText(/couldn't be cancelled on the server yet/).first()).toBeVisible({
+    timeout: 30_000,
+  });
+  expect(page.url()).toMatch(/\/login/);
+
+  // Reconnecting is enough: no reload, no tap.
+  await context.setOffline(false);
+  await expectNoPendingRevocation(page);
+  expect(await redeemRefreshToken(page, credential)).toEqual({
+    status: 400,
+    error: "invalid_grant",
+  });
+});
+
+interface RefreshCredential {
+  token: string;
+  tokenEndpoint: string;
+  clientId: string;
+}
+
+async function readRefreshCredential(page: Page): Promise<RefreshCredential> {
+  const claims = await readIdTokenClaims(page);
+  const token = await page.evaluate(() => window.localStorage.getItem("bk.refresh_token"));
+  if (!token) throw new Error("signed in, but no refresh token was stored");
+  return {
+    token,
+    // The provider's token endpoint is a sibling of its per-application issuer.
+    tokenEndpoint: new URL("../token/", String(claims.iss)).toString(),
+    clientId: String(claims.aud),
+  };
+}
+
+async function expectNoPendingRevocation(page: Page) {
+  await expect
+    .poll(() => page.evaluate(() => window.localStorage.getItem("bk.pending_revocations")), {
+      timeout: 30_000,
+      message: "the app never got the provider's confirmation that the refresh token was revoked",
+    })
+    .toBeNull();
+}
+
+// Runs in the page for the same reasons as `serverApiary` below.
+async function redeemRefreshToken(page: Page, credential: RefreshCredential) {
+  return page.evaluate(async ({ token, tokenEndpoint, clientId }) => {
+    const res = await fetch(tokenEndpoint, {
+      method: "POST",
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: token,
+        client_id: clientId,
+      }),
+    });
+    const body = await res.json();
+    return { status: res.status, error: body.error as string | undefined };
+  }, credential);
+}
 
 // The server's view of the (uniquely-named) apiary, via the same list
 // endpoint the app uses. Runs the request INSIDE the page: same-origin (no

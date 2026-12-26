@@ -29,5 +29,5 @@
   // Mirrors the format:check globs in package.json exactly, so a new root-level
   // file (Playwright's conventional global-setup.ts, say) cannot end up
   // format-checked but not typechecked.
-  "include": ["tests/**/*.ts", "*.ts"]
+  "include": ["tests/**/*.ts", "csp/**/*.ts", "*.ts"]
 }

@@ -65,7 +65,7 @@ func TestOrganizationsService_ResolveActiveMembership(t *testing.T) {
 	}
 	// Migrations no longer create the schema (infra's job in-cluster).
 	createSchema(ctx, t, dbCfg, "organizations")
-	if err := dbaccess.Migrate(ctx, dbCfg.DSN(), store.MigrationsFS()); err != nil {
+	if err := dbaccess.Migrate(ctx, dbCfg, store.MigrationsFS()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	pool, err := dbaccess.Connect(ctx, dbCfg)
@@ -184,7 +184,7 @@ func TestOrganizationsSchema_OrganizationsIsTheDocumentedTenancyException(t *tes
 		Host: host, Port: port.Port(), User: dbUser, Password: dbPass, Database: dbName, SSLMode: "disable",
 	}
 	createSchema(ctx, t, dbCfg, "organizations")
-	if err := dbaccess.Migrate(ctx, dbCfg.DSN(), store.MigrationsFS()); err != nil {
+	if err := dbaccess.Migrate(ctx, dbCfg, store.MigrationsFS()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	pool, err := dbaccess.Connect(ctx, dbCfg)

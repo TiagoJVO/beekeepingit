@@ -63,6 +63,15 @@ jobs:
           changed="$(git diff --name-only "$base" "$HEAD_SHA")"
           echo "Changed files:"; echo "$changed"
 
+          # The client is built and tested with the Flutter SDK pinned in the
+          # repo-root mise.toml, so moving that pin changes the client without
+          # touching client/ (#909). Without this, a PR that only moves the pin
+          # skips the client build and goes green unverified.
+          if git diff "$base" "$HEAD_SHA" -- mise.toml | grep -E '^[+-]flutter = ' >/dev/null; then
+            echo "Flutter pin changed: building client."
+            changed="${changed}"$'\n'"client/ (flutter pin)"
+          fi
+
           # Every directory holding a Dockerfile is a buildable component.
           components="$(find . -type f -name Dockerfile \
             -not -path './.git/*' -not -path '*/.claude/*' -not -path '*/node_modules/*' \
@@ -72,7 +81,7 @@ jobs:
           include=""
           for dir in $components; do
             # Affected if any changed file lives under the component directory.
-            if echo "$changed" | grep -q "^${dir}/"; then
+            if grep -q "^${dir}/" <<<"$changed"; then
               name="$(echo "$dir" | tr '/' '-')"
               image="ghcr.io/${owner}/beekeepingit/${name}"
               # Every component (Go service, the Flutter PWA, or the React admin app) is one
@@ -113,7 +122,7 @@ jobs:
       - name: Set up toolchains from mise.toml
         id: mise
         continue-on-error: true
-        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
       # Retried once. The mise setup downloads a release binary from GitHub and
       # has failed transiently in CI: release-deploy run 33490109770 lost an
@@ -125,7 +134,7 @@ jobs:
       # again. A second failure fails the job, as it should.
       - name: Set up toolchains from mise.toml (retry)
         if: steps.mise.outcome == 'failure'
-        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
       # AC #2: lint → test → build the deployable artifact, scoped to just this
       # component (#23) — the repo-wide hygiene + library-module checks run in
@@ -134,6 +143,7 @@ jobs:
       # by the component's Dockerfile (which only COPYs the prebuilt artifact —
       # the per-component build context can't resolve sibling Go modules).
       - name: Lint, test & build artifact (affected component)
+        id: artifact
         env:
           COMPONENT_PATH: ${{ matrix.path }}
         run: |
@@ -174,6 +184,10 @@ jobs:
               && flutter analyze && TZ=Europe/Lisbon flutter test \
               && flutter build web --release --no-web-resources-cdn \
               && dart run tool/build_app_shell_cache.dart build/web )
+            # The origins the image's enforcing CSP allows (#462). No --dart-define
+            # above, so the bundle calls app_config.dart's local dev defaults;
+            # render-csp.sh fails the image build if these stop matching it.
+            echo "csp_oidc_origin=https://auth.beekeepingit.local:8443" >> "$GITHUB_OUTPUT"
           elif [ -f "$COMPONENT_PATH/package.json" ]; then
             # npm component (the React admin app, #72/#449): lint → test → build the static
             # Vite bundle into dist/, which the component's Dockerfile then COPYs. Vite bakes
@@ -197,6 +211,10 @@ jobs:
                  VITE_API_BASE_URL="https://app.beekeepingit.local:8443" \
                  VITE_ACCOUNT_URL="https://auth.beekeepingit.local:8443/if/user/#/settings" \
                  npm run build )
+            {
+              echo "csp_oidc_origin=https://auth.beekeepingit.local:8443"
+              echo "csp_api_origin=https://app.beekeepingit.local:8443"
+            } >> "$GITHUB_OUTPUT"
           else
             echo "::error::unknown component type at $COMPONENT_PATH (no go.mod, pubspec.yaml, or package.json)"
             exit 1
@@ -239,6 +257,10 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.path }}
+          # Web images only: empty for a Go service, whose Dockerfile declares neither.
+          build-args: |
+            CSP_OIDC_ORIGIN=${{ steps.artifact.outputs.csp_oidc_origin }}
+            CSP_API_ORIGIN=${{ steps.artifact.outputs.csp_api_origin }}
           load: true
           push: false
           tags: ${{ steps.meta.outputs.tags }}
@@ -276,7 +298,7 @@ jobs:
       # Publish only on merge to main; PRs build + scan but never push.
       - name: Log in to ghcr.io
         if: github.event_name == 'push'
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -287,6 +309,10 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.path }}
+          # Web images only: empty for a Go service, whose Dockerfile declares neither.
+          build-args: |
+            CSP_OIDC_ORIGIN=${{ steps.artifact.outputs.csp_oidc_origin }}
+            CSP_API_ORIGIN=${{ steps.artifact.outputs.csp_api_origin }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

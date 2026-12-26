@@ -1,9 +1,9 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart' as ll;
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/geo/device_location.dart';
 import '../../core/geo/haversine.dart';
@@ -442,6 +442,8 @@ class _Map extends StatelessWidget {
     return FlutterMap(
       mapController: controller,
       options: MapOptions(
+        interactionOptions: mapInteractionOptions,
+        backgroundGridOptions: mapBackgroundGridOptions,
         initialCenter: points.isEmpty ? _fallbackCenter : points.first,
         initialZoom: _fallbackZoom,
         initialCameraFit: initialCameraFit,

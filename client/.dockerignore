@@ -1,9 +1,9 @@
 # Build context for client/Dockerfile, which CI and the deploy script build as
 # `docker build -t <image> client`. Patterns are relative to this directory.
 #
-# The image COPYs exactly two things — `nginx.conf` and `build/web` — so most of
-# what follows only shrinks the context uploaded to the daemon. The first block
-# is different: it changes what the image actually serves.
+# The image uses exactly three things — `nginx.conf`, `render-csp.sh` and
+# `build/web` — so most of what follows only shrinks the context uploaded to the
+# daemon. The first block is different: it changes what the image actually serves.
 
 # CanvasKit's symbolication tables (#701). A release `flutter build web` emits
 # ~8.6 MB of `canvaskit/*.js.symbols`, and `COPY build/web` would ship and

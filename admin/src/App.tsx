@@ -1,7 +1,10 @@
+import { useState } from "react";
 import { AuthProvider } from "react-oidc-context";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { readConfig } from "./config/env";
+import type { AppConfig } from "./config/env";
 import { buildOidcConfig } from "./auth/oidcConfig";
+import { AdminUserManager } from "./auth/adminUserManager";
 import { AdminGuard } from "./auth/AdminGuard";
 import { ConfigError } from "./components/ConfigError";
 
@@ -17,8 +20,19 @@ export function App() {
     return <ConfigError missing={missing} />;
   }
 
+  return <ConfiguredApp config={config} />;
+}
+
+function ConfiguredApp({ config }: { config: AppConfig }) {
+  // Built once: the manager holds the renewal timers and the session.
+  const [auth] = useState(() => {
+    const { onSigninCallback, ...settings } = buildOidcConfig(config);
+    const userManager = new AdminUserManager(settings, config.signOutViaPath);
+    return { onSigninCallback, userManager };
+  });
+
   return (
-    <AuthProvider {...buildOidcConfig(config)}>
+    <AuthProvider {...auth}>
       <QueryClientProvider client={queryClient}>
         <AdminGuard config={config} />
       </QueryClientProvider>

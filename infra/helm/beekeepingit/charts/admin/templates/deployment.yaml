@@ -23,6 +23,7 @@ spec:
         {{- include "beekeepingit.labels" . | nindent 8 }}
         app.kubernetes.io/name: admin
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: admin
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"

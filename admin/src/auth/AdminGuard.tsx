@@ -8,6 +8,8 @@ import { useMembershipRole } from "../hooks/useMembershipRole";
 import { useOrganizations } from "../hooks/useOrganizations";
 import { decideAccess } from "./access";
 import { decideOperatorGate } from "./operatorAccess";
+import { signOut } from "./signOut";
+import { displayName } from "../components/memberIdentity";
 import { Loading } from "../components/Loading";
 import { LoginScreen } from "../components/LoginScreen";
 import { AccessDenied } from "../components/AccessDenied";
@@ -47,8 +49,8 @@ export function AdminGuard({ config }: AdminGuardProps) {
   }, [auth]);
 
   const onSignOut = useCallback(() => {
-    void auth.signoutRedirect();
-  }, [auth]);
+    void signOut(auth, config);
+  }, [auth, config]);
 
   const roleErrorKind = roleQuery.error instanceof ApiError ? roleQuery.error.kind : undefined;
 
@@ -61,7 +63,10 @@ export function AdminGuard({ config }: AdminGuardProps) {
     roleErrorKind,
   });
 
-  const userName = auth.user?.profile.name ?? auth.user?.profile.preferred_username ?? "";
+  // Never `preferred_username`: for a Google account it is a generated key, not a name (#838).
+  const profile = auth.user?.profile;
+  const userName =
+    displayName(profile?.name) ?? displayName(profile?.email) ?? t("app.unnamedAccount");
 
   // The operator gate is consulted ONLY when the organization-tier decision above is exactly
   // "denied: no-org" — every other outcome (admin, not-admin, loading, login, errors) renders

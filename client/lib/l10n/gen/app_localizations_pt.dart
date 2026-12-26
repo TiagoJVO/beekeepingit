@@ -32,6 +32,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'Não foi possível iniciar sessão — verifique a ligação e tente novamente.';
 
   @override
+  String get loginRevocationPending =>
+      'A sessão foi terminada neste dispositivo, mas o acesso guardado ainda não foi cancelado no servidor. Volte a abrir a aplicação quando tiver ligação para concluir.';
+
+  @override
   String get logout => 'Terminar sessão';
 
   @override

@@ -1012,7 +1012,16 @@ void main() {
       // it has to match the allow-list exactly, and it is never computed from
       // anything a caller supplies.
       expect(platform.assignedLocation, isNotNull);
-      final logoutUri = Uri.parse(platform.assignedLocation!);
+      // #958: by way of the provider's cancel step, which drops a flow left
+      // unfinished there (the account page leaves one) and then follows `next`.
+      // The provider refuses a `next` that names a host, so it must be a path.
+      final assigned = Uri.parse(platform.assignedLocation!);
+      expect(assigned.origin, Uri.parse(_endSessionUrl).origin);
+      expect(assigned.path, '/flows/-/cancel/');
+      expect(assigned.queryParameters.keys, ['next']);
+      final next = assigned.queryParameters['next']!;
+      expect(next, startsWith('/end-session?'));
+      final logoutUri = assigned.resolve(next);
       expect(
         '${logoutUri.scheme}://${logoutUri.host}${logoutUri.path}',
         _endSessionUrl,
@@ -1080,7 +1089,7 @@ void main() {
             'the front-channel end-session redirect must still be issued — '
             'that is the only thing that ends the provider SSO session',
       );
-      expect(platform.assignedLocation, contains(_endSessionUrl));
+      expect(platform.assignedLocation, contains('end-session'));
       expect(notifier.state.value, isNull);
       expect(platform.hasAnySession, isFalse);
     });
