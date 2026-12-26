@@ -40,15 +40,16 @@ merge it.
 
 ## What the person reviews
 
-Never the whole diff. The comment from step 5 lists only the points that need a person, usually one
-to five. For each point:
+Never the whole diff. The comment from step 5 lists every change that matches the list above, grouped
+into as few points as possible, and nothing else. For each point:
 
 - what changes, in plain words, and what could go wrong
-- a link to the exact lines, only if reading them helps
+- a link to the exact lines, for whoever wants to check
 - the question to answer, with a recommendation
 
-It ends by saying what the agents already checked. Ask the user these points one at a time. Once all
-are approved and the Definition of Done holds, merge.
+It ends with what the agents checked and what they could not. Ask the user these points one at a
+time; ask again about any point whose code changes after approval. Once all are approved and the
+Definition of Done holds, merge.
 
 ## One PR, several issues
 
