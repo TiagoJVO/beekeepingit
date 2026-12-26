@@ -23,8 +23,12 @@ class _WebAuthPlatform implements AuthPlatform {
   void assignLocation(String url) => web.window.location.assign(url);
 
   @override
-  void replaceLocation(Uri uri) =>
-      web.window.history.replaceState(null, '', uri.toString());
+  void replaceLocation(Uri uri) => web.window.history.replaceState(
+    // The router's own state, which this entry may already hold.
+    web.window.history.state,
+    '',
+    uri.toString(),
+  );
 
   @override
   String? readSession(String key) => web.window.sessionStorage.getItem(key);

@@ -40,5 +40,25 @@ abstract interface class AuthPlatform {
   Future<T> withLock<T>(String name, Duration wait, Future<T> Function() body);
 }
 
+/// What the provider adds to the address when it sends the browser back.
+const _callbackParams = {'code', 'state', 'session_state', 'iss'};
+
+/// [address] without the sign-in callback's parameters, and nothing else
+/// changed: the router's `#` route stays, and no bare `?` is left (#912).
+Uri withoutCallbackParams(Uri address) {
+  final kept = {
+    for (final MapEntry(:key, :value) in address.queryParametersAll.entries)
+      if (!_callbackParams.contains(key)) key: value,
+  };
+  return Uri(
+    scheme: address.scheme,
+    host: address.host,
+    port: address.hasPort ? address.port : null,
+    path: address.path,
+    queryParameters: kept.isEmpty ? null : kept,
+    fragment: address.hasFragment ? address.fragment : null,
+  );
+}
+
 /// Constructs the platform implementation for the current target.
 AuthPlatform createAuthPlatform() => makeAuthPlatform();

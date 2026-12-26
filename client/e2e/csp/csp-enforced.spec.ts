@@ -173,6 +173,8 @@ test.describe("field app", () => {
     });
 
     await signInToPwa(page);
+    // The browser's own address, which the callback's `?` has left (#912).
+    await expect.poll(() => page.evaluate(() => location.href)).toBe(`${APP_ORIGIN}/#/home`);
     expect(gateway.hits).toContain(`POST ${AUTH_ORIGIN}/token`);
     // Sent by PowerSync's worker once its wasm database is open, so the worker,
     // the wasm and the connection all survived the policy.

@@ -2517,6 +2517,10 @@ names another user, which is why the id token is written first. The tab revokes 
 leaves the stored ones alone, and closes the local store without emptying it
 ([sync.md §3.5](sync.md#35-local-data-lifecycle--purge-on-logout-membership-loss--subject-change-125-664)).
 
+**The callback parameters leave the address alone otherwise (#912).** After the code
+exchange the app removes `code`, `state`, `session_state` and `iss` from the address as it
+is then, keeping the `#` route and the history entry's state.
+
 ## 9. Acceptance-criteria traceability (#109)
 
 - [x] **OIDC provider application + client + roles (`admin`/`user`)** documented (NFR-ROL) — §3

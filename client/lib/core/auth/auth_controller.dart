@@ -306,7 +306,9 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       final code = uri.queryParameters['code'];
       if (code != null) {
         final session = await _exchangeCallback(platform, uri.queryParameters);
-        platform.replaceLocation(uri.replace(queryParameters: {}));
+        // The current address, not the one read at boot: the router may have
+        // added its route since (#912).
+        platform.replaceLocation(withoutCallbackParams(platform.currentUri));
         return session;
       }
       // Durable storage (localStorage, #390) is the primary source; a

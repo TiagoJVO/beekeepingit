@@ -321,10 +321,8 @@ Future<PowerSyncSession> _abandoned() => Completer<PowerSyncSession>().future;
 /// on the first frame, which `ref.listen`s `todosStreamProvider`, which awaits
 /// `todosRepositoryProvider` — and that awaits *this* provider ahead of any
 /// auth or org gate. So this body runs on every cold start, racing
-/// `AuthController.build()`. Nothing downstream broke on that (the connector
-/// simply gets no credentials yet), but #664's ownership check does depend on
-/// knowing who is signing in, which is why it awaits [storeOwnerProvider]
-/// rather than sampling the auth state.
+/// `AuthController.build()`. That is why it awaits [storeOwnerProvider] rather
+/// than sampling the auth state, and stays pending while signed out (#842).
 ///
 /// Exposes the live [BeekeepingitConnector] and [SyncGate] too (not just the
 /// db): #58's manual "sync now" needs to bypass the gate and

@@ -725,6 +725,25 @@ void main() {
       },
     );
 
+    test('the address is cleaned as it is after the exchange, so a route the '
+        'router added meanwhile stays (#912)', () async {
+      final platform = FakeAuthPlatform(
+        initialUri: Uri.parse('https://app.example/?code=c&state=s'),
+      );
+      platform.writeSession('bk.oauth_state', 's');
+      platform.writeSession('bk.pkce_verifier', 'v');
+      final client = MockClient((req) async {
+        platform.currentUri = Uri.parse(
+          'https://app.example/?code=c&state=s#/login',
+        );
+        return _tokenResponse(req);
+      });
+
+      await _container(platform, client).read(authControllerProvider.future);
+
+      expect(platform.replacedUri.toString(), 'https://app.example/#/login');
+    });
+
     test(
       'mismatched state throws (rejects CSRF) and session stays logged out',
       () async {
