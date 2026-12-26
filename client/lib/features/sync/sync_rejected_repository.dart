@@ -25,6 +25,7 @@ class RejectedOp {
     this.displayName,
     this.activityType,
     this.journeyId,
+    this.counterType,
   });
 
   /// The dead-letter row id — the handle the "Dismiss" action deletes by.
@@ -116,6 +117,9 @@ class RejectedOp {
   /// other entity type, and null if the payload is missing/malformed or
   /// predates this field (a pre-existing dead-letter row).
   final String? journeyId;
+
+  /// The counter an `apiary_counter` op was about.
+  final String? counterType;
 }
 
 /// Reads and dismisses rejected-op dead-letter rows against the local store
@@ -168,6 +172,7 @@ class SyncRejectedRepository {
           ? _nonEmptyString(payloadData?['type'])
           : null,
       journeyId: payloadData?['journey_id'] as String?,
+      counterType: _nonEmptyString(payloadData?['counter_type']),
     );
   }
 

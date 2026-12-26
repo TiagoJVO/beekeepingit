@@ -242,6 +242,9 @@ func validateApiaryOp(i int, op Op) []problem.FieldError {
 	if data.HiveCount != nil && *data.HiveCount < 0 {
 		errs = append(errs, problem.FieldError{Field: prefix + ".data.hive_count", Code: "out_of_range", Message: "hive_count must be >= 0"})
 	}
+	if data.HiveCount != nil && *data.HiveCount > maxCounterValue {
+		errs = append(errs, problem.FieldError{Field: prefix + ".data.hive_count", Code: "too_large", Message: "hive_count must be at most 1000"})
+	}
 	if data.Notes != nil && len(*data.Notes) > 10000 {
 		errs = append(errs, problem.FieldError{Field: prefix + ".data.notes", Code: "too_long", Message: "notes must be at most 10000 characters"})
 	}
@@ -331,6 +334,8 @@ func validateCounterOp(i int, op Op) []problem.FieldError {
 		}
 	} else if *data.Value < 0 {
 		errs = append(errs, problem.FieldError{Field: prefix + ".data.value", Code: "out_of_range", Message: "value must be >= 0"})
+	} else if *data.Value > maxCounterValue {
+		errs = append(errs, problem.FieldError{Field: prefix + ".data.value", Code: "too_large", Message: "value must be at most 1000"})
 	}
 	return errs
 }

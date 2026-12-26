@@ -434,11 +434,46 @@ void main() {
     },
   );
 
+  testWidgets('a counter\'s Fix opens the apiary, where counters are edited '
+      '(#644)', (tester) async {
+    final store = _FakeRejectedStore([
+      _row(id: 'r1', fixApiaryId: 'apiary-42'),
+    ]);
+    await tester.pumpWidget(_harness(store));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('needs-fix-fix-r1')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('apiary apiary-42'), findsOneWidget);
+  });
+
+  for (final (locale, title, problem) in const [
+    ('en', 'Count change: Supers', 'Count: the highest value is 1000.'),
+    ('pt', 'Alteração de contagem: Alças', 'Contagem: o valor máximo é 1000.'),
+  ]) {
+    testWidgets('a refused counter names the counter and the limit ($locale) '
+        '(#644)', (tester) async {
+      final store = _FakeRejectedStore([
+        _row(
+          id: 'r1',
+          payload: '{"data":{"counter_type":"super","value":1001}}',
+          errorDetail: '{"errors":[{"field":"data.value","code":"too_large"}]}',
+        ),
+      ]);
+      await tester.pumpWidget(_harness(store, locale: Locale(locale)));
+      await tester.pumpAndSettle();
+
+      expect(find.text(title), findsOneWidget);
+      expect(find.text(problem), findsOneWidget);
+    });
+  }
+
   testWidgets('Fix deep-links to the offending apiary\'s edit screen', (
     tester,
   ) async {
     final store = _FakeRejectedStore([
-      _row(id: 'r1', fixApiaryId: 'apiary-42'),
+      _row(id: 'r1', entityType: 'apiary', fixApiaryId: 'apiary-42'),
     ]);
     await tester.pumpWidget(_harness(store));
     await tester.pumpAndSettle();
@@ -745,7 +780,7 @@ void main() {
 /// action can navigate to per entity type (#379's fix plan item 5 — see
 /// `sync_needs_fix_screen.dart`'s `_navigateToFix`), plus `/account`, with
 /// the repository backed by the in-memory [store].
-Widget _harness(_FakeRejectedStore store) {
+Widget _harness(_FakeRejectedStore store, {Locale? locale}) {
   final router = GoRouter(
     initialLocation: '/sync-needs-fix',
     routes: [
@@ -759,6 +794,12 @@ Widget _harness(_FakeRejectedStore store) {
         name: 'apiaryEdit',
         builder: (context, state) =>
             Scaffold(body: Text('edit ${state.pathParameters['id']}')),
+      ),
+      GoRoute(
+        path: '/apiaries/:id',
+        name: 'apiaryDetail',
+        builder: (context, state) =>
+            Scaffold(body: Text('apiary ${state.pathParameters['id']}')),
       ),
       GoRoute(
         path: '/stock-declarations',
@@ -810,6 +851,7 @@ Widget _harness(_FakeRejectedStore store) {
       ),
     ],
     child: MaterialApp.router(
+      locale: locale,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: kSupportedLocales,
       routerConfig: router,

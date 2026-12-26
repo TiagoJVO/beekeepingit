@@ -701,6 +701,15 @@
   "@syncNeedsFixCounterLabel": {
     "description": "Needs-fix list row title for a rejected apiary hive-counter write (#256)"
   },
+  "syncNeedsFixNamedCounterLabel": "Count change: {type}",
+  "@syncNeedsFixNamedCounterLabel": {
+    "description": "Needs-fix row title naming the counter that was refused (#644)",
+    "placeholders": {
+      "type": {
+        "type": "String"
+      }
+    }
+  },
   "syncNeedsFixDeclarationLabel": "Stock declaration change",
   "@syncNeedsFixDeclarationLabel": {
     "description": "Needs-fix list row title for a rejected stock-declaration write (#298)"
@@ -788,6 +797,10 @@
   "syncNeedsFixRuleNonNegative": "this must be 0 or more.",
   "@syncNeedsFixRuleNonNegative": {
     "description": "Needs-fix rule fragment replacing the generic out-of-range copy for the count fields whose only bound is >= 0 — an apiary's hive count, a counter's value, and a stock declaration's total (#443, #600)"
+  },
+  "syncNeedsFixRuleCounterTooLarge": "the highest value is 1000.",
+  "@syncNeedsFixRuleCounterTooLarge": {
+    "description": "Rule fragment for a counter above its limit of 1000 (#644, D-20)"
   },
   "syncNeedsFixRuleLatitudeRange": "this must be between -90 and 90.",
   "@syncNeedsFixRuleLatitudeRange": {

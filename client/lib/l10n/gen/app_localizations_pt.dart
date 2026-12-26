@@ -581,6 +581,11 @@ class AppLocalizationsPt extends AppLocalizations {
   String get syncNeedsFixCounterLabel => 'Alteração de nº de colmeias';
 
   @override
+  String syncNeedsFixNamedCounterLabel(String type) {
+    return 'Alteração de contagem: $type';
+  }
+
+  @override
   String get syncNeedsFixDeclarationLabel =>
       'Alteração de declaração de existências';
 
@@ -644,6 +649,9 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get syncNeedsFixRuleNonNegative => 'isto tem de ser 0 ou mais.';
+
+  @override
+  String get syncNeedsFixRuleCounterTooLarge => 'o valor máximo é 1000.';
 
   @override
   String get syncNeedsFixRuleLatitudeRange =>

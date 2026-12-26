@@ -985,6 +985,12 @@ abstract class AppLocalizations {
   /// **'Hive count change'**
   String get syncNeedsFixCounterLabel;
 
+  /// Needs-fix row title naming the counter that was refused (#644)
+  ///
+  /// In en, this message translates to:
+  /// **'Count change: {type}'**
+  String syncNeedsFixNamedCounterLabel(String type);
+
   /// Needs-fix list row title for a rejected stock-declaration write (#298)
   ///
   /// In en, this message translates to:
@@ -1092,6 +1098,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'this must be 0 or more.'**
   String get syncNeedsFixRuleNonNegative;
+
+  /// Rule fragment for a counter above its limit of 1000 (#644, D-20)
+  ///
+  /// In en, this message translates to:
+  /// **'the highest value is 1000.'**
+  String get syncNeedsFixRuleCounterTooLarge;
 
   /// Needs-fix rule fragment for an out-of-range latitude (#443)
   ///

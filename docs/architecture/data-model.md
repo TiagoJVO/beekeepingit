@@ -354,7 +354,9 @@ counter_type text, value int CHECK ≥ 0)` with **`UNIQUE (organization_id, apia
   **event record** (how many hives a given harvest touched); the two are complementary, not
   redundant. Writes ride the offline-sync path as their own `apiary_counter` op (record-level LWW
   keyed by `(apiary_id, counter_type)`, upsert semantics) and are audited in `apiaries.audit_log`
-  under `entity_type = 'apiary_counter'` like any other change (FR-HIS). The client's REST/sync
+  under `entity_type = 'apiary_counter'` like any other change (FR-HIS). **A new value is at most
+  1000** (#644, D-20), checked by the client and the service, not by the database, so older higher
+  values stay. The client's REST/sync
   reads still expose a top-level `hive_count` field (resolved from the counter, 0 when absent) so
   the decoupling is invisible to API consumers.
 - **Beekeeper registration number — an organization default with a per-apiary override**

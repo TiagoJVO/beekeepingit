@@ -577,6 +577,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncNeedsFixCounterLabel => 'Hive count change';
 
   @override
+  String syncNeedsFixNamedCounterLabel(String type) {
+    return 'Count change: $type';
+  }
+
+  @override
   String get syncNeedsFixDeclarationLabel => 'Stock declaration change';
 
   @override
@@ -638,6 +643,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncNeedsFixRuleNonNegative => 'this must be 0 or more.';
+
+  @override
+  String get syncNeedsFixRuleCounterTooLarge => 'the highest value is 1000.';
 
   @override
   String get syncNeedsFixRuleLatitudeRange =>
