@@ -36,7 +36,7 @@ beekeepingit/
 │                      #   library, #85) + servicetemplate/ (shared service template, #20)
 ├── client/            # Flutter PWA — shell, routing, theming, state mgmt, sync, i18n (#21)
 ├── admin/             # React + TS web admin app — online-only, OIDC + admin-role guard (#72)
-├── .claude/           # AI rules + settings (SessionStart workflow hook)
+├── .claude/           # AI rules, skills + settings
 ├── .github/           # Issue templates, PR template, label taxonomy
 ├── taskfiles/         # Per-language task definitions (go-task)
 ├── scripts/           # Dev scripts (bootstrap, hooks)

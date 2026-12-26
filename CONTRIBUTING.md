@@ -5,6 +5,8 @@ small, reviewable changes. Keep it simple.
 
 > Most work is implemented by Claude. When **planning** a task, follow the workflow in
 > [CLAUDE.md](CLAUDE.md) and read the sources of truth in [requirements/](requirements/).
+> How a change is planned, reviewed and merged is in the
+> [development process](.claude/rules/development-process.md).
 
 ## Getting set up
 
@@ -21,9 +23,9 @@ Then run everything through the task runner — `task lint`, `task format`, `tas
 
 ## Workflow (GitHub Flow)
 
-1. Create a short-lived branch off `main` for **one** task.
+1. Create a short-lived branch off `main` for one task, or for a few related ones.
 2. Make small, focused commits.
-3. Open a pull request early; keep it small.
+3. Open a pull request; keep it easy to review.
 4. Ensure CI passes; address review.
 5. Squash-merge to `main`; delete the branch.
 
@@ -62,7 +64,7 @@ docs(requirements): clarify journey stats (FR-JO-1)
 
 ## Pull requests
 
-- One logical change per PR; use `Closes #<issue>`.
+- Related issues can share a PR, with one `Closes #<issue>` each.
 - Fill in [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) — its
   **Definition of Done** section is the single checklist (the
   [`definition-of-done` rule](.claude/rules/definition-of-done.md) just points at it), and its

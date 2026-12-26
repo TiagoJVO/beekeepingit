@@ -10,11 +10,3 @@ now, in one of three ways:
 
 **Nothing gets parked.** Not in a chat note, not in a TODO comment, not in a Markdown ledger. A PR
 is finished when it owes nothing, or when every remaining item is an Issue linked from it.
-
-## Don't use ECC's epic/project commands
-
-`/epic-claim`, `/epic-sync`, `/epic-decompose`, `/epic-validate`, the rest of `/epic-*`, and
-`/projects` write a coordination block and `coordination:*` labels into the issue body. That is
-exactly the duplication of native GitHub fields the `backlog-management` skill forbids. **Claiming
-an issue here is the native assignee field** (`gh issue edit <n> --add-assignee <actor>`); parent,
-type, milestone and dependencies stay in their native panels.
