@@ -212,5 +212,53 @@ void main() {
       expect(paths.first, contains('/v1/organizations/org-1/members/names'));
       expect(paths, hasLength(2)); // followed the cursor to the 2nd page
     });
+
+    // #825: the roster read follows the server's cursor, so a faulty one must
+    // not keep it going for ever. The mock fails after 50 requests, which is
+    // what ends an unbounded loop here instead of hanging the run.
+    Future<(Map<String, String>, List<Uri>)> readRoster(
+      String Function(int request) nextCursor,
+    ) async {
+      final requests = <Uri>[];
+      final container = _containerWithMockClient((request) async {
+        requests.add(request.url);
+        if (requests.length > 50) return http.Response('', 500);
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {'user_id': 'u${requests.length}', 'name': 'Ana'},
+            ],
+            'page': {'next_cursor': nextCursor(requests.length), 'limit': 200},
+          }),
+          200,
+        );
+      });
+      addTearDown(container.dispose);
+      final names = await container
+          .read(membersRepositoryProvider)
+          .listMemberNames('org-1');
+      return (names, requests);
+    }
+
+    test('stops when the server repeats a cursor', () async {
+      final (names, requests) = await readRoster((_) => 'c2');
+
+      expect(requests, hasLength(2));
+      expect(names.keys, ['u1', 'u2']);
+    });
+
+    test('stops when the cursors go round in a longer cycle', () async {
+      final (_, requests) = await readRoster((n) => n.isOdd ? 'a' : 'b');
+
+      expect(requests, hasLength(3));
+    });
+
+    test('stops at ten pages of 200, keeping the names read', () async {
+      final (names, requests) = await readRoster((n) => 'c$n');
+
+      expect(requests, hasLength(10));
+      expect(requests.first.queryParameters['limit'], '200');
+      expect(names, hasLength(10));
+    });
   });
 }

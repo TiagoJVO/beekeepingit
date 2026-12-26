@@ -307,11 +307,16 @@ harvest, which requires visiting all apiaries).
 - **FR-ONB-3** — **Organization membership & invitations**: the org admin can
   **invite members by email**; invited users join the existing organization. The
   org creator is the first admin (see NFR-ROL-1). _(Detail still open: invite
-  expiry/re-invite, removing members, transferring admin.)_
+  expiry, transferring admin.)_
   - _Clarified (D-3 / #362):_ an invitation is claimed on login **only** by a
     caller with **no** active membership. An invitation sent to someone who
     already belongs to an organization stays `pending` and is never
     auto-claimed — the single-active-membership invariant wins.
+  - _Clarified (D-3 / #459):_ an admin can **re-invite a removed member**, who
+    comes back on their old membership at the new invitation's role. Only an
+    invitation made **after** the removal does that: an older one still pending
+    never brings the same account back. A new account with the same address is
+    not covered (#970).
 
 ## Accounts & Subscription (FR-AU)
 

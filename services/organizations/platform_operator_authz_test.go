@@ -10,14 +10,14 @@ package main
 // member_lifecycle_test.go do.
 //
 // Coverage map (#466 AC):
-//   - TestPlatformOperator_CrossOrg_AllFiveEndpoints_Succeed: the positive
+//   - TestPlatformOperator_CrossOrg_AllSixEndpoints_Succeed: the positive
 //     case -- a verified operator, member of NO organization, reaches all
-//     five platform-path-enabled endpoints on an org it does not belong to.
-//   - TestPlatformOperator_NonOperatorCallers_StillGet404_OnAllFiveEndpoints:
+//     six platform-path-enabled endpoints on an org it does not belong to.
+//   - TestPlatformOperator_NonOperatorCallers_StillGet404_OnAllSixEndpoints:
 //     the adversarial regression this story lives or dies on -- an org admin
 //     of a DIFFERENT org, and a caller with an active token but no
 //     organization at all, both still get 404 (never 403, never data) on
-//     every one of the five endpoints. Proves ADR-0002 is untouched for
+//     every one of the six endpoints. Proves ADR-0002 is untouched for
 //     everyone without the claim.
 //   - TestPlatformOperator_GroupsClaimAlone_DoesNotGrantAccess: the
 //     `groups` landmine (#465 handoff comment) -- a token carrying
@@ -152,10 +152,10 @@ func newPlatformOrgFixture(t *testing.T) *platformOrgFixture {
 	}
 }
 
-// TestPlatformOperator_CrossOrg_AllFiveEndpoints_Succeed is the #466 positive
+// TestPlatformOperator_CrossOrg_AllSixEndpoints_Succeed is the #466 positive
 // AC: a verified platform operator -- a member of NO organization -- reaches
 // every platform-path-enabled endpoint on org A, which it does not belong to.
-func TestPlatformOperator_CrossOrg_AllFiveEndpoints_Succeed(t *testing.T) {
+func TestPlatformOperator_CrossOrg_AllSixEndpoints_Succeed(t *testing.T) {
 	pf := newPlatformOrgFixture(t)
 	f := pf.f
 	operatorTok := f.platformOperatorToken(t, pf.operatorSub)
@@ -192,6 +192,22 @@ func TestPlatformOperator_CrossOrg_AllFiveEndpoints_Succeed(t *testing.T) {
 		t.Fatalf("operator list members status = %d, want 200, body = %s", recMembers.Code, recMembers.Body.String())
 	}
 
+	// GET /organizations/{orgId}/members/names (#922): 200, the names of org
+	// A's members.
+	recNames := f.do(t, http.MethodGet, "/v1/organizations/"+pf.orgA+"/members/names", operatorTok, nil)
+	if recNames.Code != http.StatusOK {
+		t.Fatalf("operator list member names status = %d, want 200, body = %s", recNames.Code, recNames.Body.String())
+	}
+	var names struct {
+		Data []api.MemberNameResponse `json:"data"`
+	}
+	if err := json.Unmarshal(recNames.Body.Bytes(), &names); err != nil {
+		t.Fatalf("decode member names: %v", err)
+	}
+	if len(names.Data) != 2 {
+		t.Errorf("member names = %+v, want org A's two members", names.Data)
+	}
+
 	// PATCH /organizations/{orgId}/members/{userId}: promote the plain member
 	// to admin -- 200.
 	recRole := f.do(t, http.MethodPatch, "/v1/organizations/"+pf.orgA+"/members/"+pf.orgAMemberID, operatorTok,
@@ -209,7 +225,7 @@ func TestPlatformOperator_CrossOrg_AllFiveEndpoints_Succeed(t *testing.T) {
 	}
 }
 
-// TestPlatformOperator_NonOperatorCallers_StillGet404_OnAllFiveEndpoints is
+// TestPlatformOperator_NonOperatorCallers_StillGet404_OnAllSixEndpoints is
 // the adversarial regression this story lives or dies on (#466 AC3):
 // ADR-0002's 404-not-403 rule must be COMPLETELY unaffected for any caller
 // that does not carry the verified claim. Two such callers are exercised
@@ -218,7 +234,7 @@ func TestPlatformOperator_CrossOrg_AllFiveEndpoints_Succeed(t *testing.T) {
 // token but no organization at all. Neither is a platform operator, so both
 // must get 404 on every single one -- never 403 (which would confirm org A
 // exists), never data.
-func TestPlatformOperator_NonOperatorCallers_StillGet404_OnAllFiveEndpoints(t *testing.T) {
+func TestPlatformOperator_NonOperatorCallers_StillGet404_OnAllSixEndpoints(t *testing.T) {
 	pf := newPlatformOrgFixture(t)
 	f := pf.f
 
@@ -250,6 +266,9 @@ func TestPlatformOperator_NonOperatorCallers_StillGet404_OnAllFiveEndpoints(t *t
 			}
 			if rec := f.do(t, http.MethodGet, "/v1/organizations/"+pf.orgA+"/members", tc.bearer, nil); rec.Code != http.StatusNotFound {
 				t.Errorf("list members status = %d, want 404, body = %s", rec.Code, rec.Body.String())
+			}
+			if rec := f.do(t, http.MethodGet, "/v1/organizations/"+pf.orgA+"/members/names", tc.bearer, nil); rec.Code != http.StatusNotFound {
+				t.Errorf("list member names status = %d, want 404, body = %s", rec.Code, rec.Body.String())
 			}
 			if rec := f.do(t, http.MethodPatch, memberPath, tc.bearer, map[string]string{"role": "admin"}); rec.Code != http.StatusNotFound {
 				t.Errorf("change-role status = %d, want 404, body = %s", rec.Code, rec.Body.String())
@@ -296,6 +315,9 @@ func TestPlatformOperator_GroupsClaimAlone_DoesNotGrantAccess(t *testing.T) {
 	if rec := f.doWithHeaders(t, http.MethodPatch, "/v1/organizations/"+pf.orgA, groupsTok,
 		map[string]string{"If-Match": "*"}, map[string]string{"name": "Should Not Apply"}); rec.Code != http.StatusNotFound {
 		t.Errorf("PATCH org with groups-only token status = %d, want 404, body = %s", rec.Code, rec.Body.String())
+	}
+	if rec := f.do(t, http.MethodGet, "/v1/organizations/"+pf.orgA+"/members/names", groupsTok, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("list member names with groups-only token status = %d, want 404, body = %s", rec.Code, rec.Body.String())
 	}
 }
 

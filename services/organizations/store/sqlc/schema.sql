@@ -56,7 +56,9 @@ CREATE TABLE organizations.invitations (
     last_delivery_at  TIMESTAMPTZ,
     invited_by      UUID NOT NULL,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- #864 (migration 00009): one entry per delivery attempt.
+    delivery_attempt_times TIMESTAMPTZ[] NOT NULL DEFAULT '{}'
 );
 
 -- organizations.audit_log (00003, #165) — append-only history for

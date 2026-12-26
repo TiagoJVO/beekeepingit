@@ -188,12 +188,14 @@ remove:  confirm dialog ─▶ DELETE /v1/organizations/{orgId}/members/{userId}
 - **Member names** ([#815](https://github.com/TiagoJVO/beekeepingit/issues/815)) — for each loaded
   page, `useMembers` also reads `GET .../members/names` with the same cursor. The row, its controls
   and both confirmations show that name, cleaned of invisible and reordering characters
+  and with stacked combining marks capped at four ([#844](https://github.com/TiagoJVO/beekeepingit/issues/844))
   (`src/components/memberIdentity.ts`, the same rules as the field app). People choose their own
   name, so the row and both confirmations also show the last 8 characters of the id. A member without a name,
   or a failed names request, shows as "Member" plus those 8 characters, and never
-  turns the roster into an error. That endpoint admits members of the organization only, so a
-  platform operator (§5d) always sees the short ids
-  ([#922](https://github.com/TiagoJVO/beekeepingit/issues/922)).
+  turns the roster into an error. Where a name sits inside a sentence (both confirmations, the
+  role-change message and the "Signed in as" line) it is wrapped in Unicode isolates, so a
+  right-to-left name cannot reorder the words after it
+  ([#845](https://github.com/TiagoJVO/beekeepingit/issues/845)).
 - **Invite with a role at invite time** — the invitee's role is chosen from the fixed
   `admin`/`user` model (`InvitationCreate.role`, auth.md §5.3, NFR-ROL-1) via a labelled
   `<select>`, defaulting to least-privilege `user`. Client-side email validation is a fast-feedback

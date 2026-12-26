@@ -291,6 +291,23 @@ void main() {
     expect(find.text('Enter your name.'), findsOneWidget);
   });
 
+  // #824: a name of characters that render as nothing is as empty as a blank one.
+  testWidgets('rejects a name made only of invisible characters', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildScreen(_FakeProfileController(_profile())));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('account-name-field')),
+      '\u200B\u202E',
+    );
+    await tester.tap(find.byKey(const Key('account-save-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Enter your name.'), findsOneWidget);
+  });
+
   testWidgets('submits updated profile fields and shows success', (
     tester,
   ) async {

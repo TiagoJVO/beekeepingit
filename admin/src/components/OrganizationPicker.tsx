@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../api/client";
 import type { OrganizationSummary } from "../api/organizations";
 import type { useOrganizations } from "../hooks/useOrganizations";
+import { isolated } from "./memberIdentity";
 
 type OrganizationsQuery = ReturnType<typeof useOrganizations>["query"];
 
@@ -62,7 +63,7 @@ export function OrganizationPicker({
         <div className="stack" style={{ maxWidth: "40rem", width: "100%" }}>
           <div className="card stack" aria-labelledby="org-picker-heading">
             <h1 id="org-picker-heading">{t("orgPicker.heading")}</h1>
-            <p className="muted">{t("orgPicker.intro", { name: userName })}</p>
+            <p className="muted">{t("orgPicker.intro", { name: isolated(userName) })}</p>
 
             <form className="stack" onSubmit={handleSearchSubmit} role="search">
               <div className="field">

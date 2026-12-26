@@ -6,8 +6,8 @@
 // header/query param) may act on an organization it is NOT a member of, for
 // the explicit, per-endpoint allowlist this story wires it into:
 // organizations.go's getOrganization/updateOrganization, invitations.go's
-// listMembersHandler, and member_lifecycle.go's removeMemberHandler /
-// changeMemberRoleHandler.
+// listMembersHandler/listMemberNamesHandler, and member_lifecycle.go's
+// removeMemberHandler / changeMemberRoleHandler.
 //
 // SECURITY CONTRACT (read before touching this file):
 //
@@ -115,8 +115,9 @@ func isPlatformOperator(r *http.Request) bool {
 // requirePlatformOperatorOrOrgMember is requireOrgMember's platform-path
 // counterpart (#466): a verified platform operator may act on ANY
 // organization via {orgId}; every other caller goes through requireOrgMember
-// completely unchanged. Wired into organizations.go's getOrganization (the
-// one read-level, non-admin-gated route in this story's scope).
+// completely unchanged. Wired into the two read-level, non-admin-gated routes:
+// organizations.go's getOrganization and invitations.go's
+// listMemberNamesHandler.
 func requirePlatformOperatorOrOrgMember(w http.ResponseWriter, r *http.Request, q *sqlcgen.Queries, resolver UserResolver) (callerMembership, bool) {
 	if isPlatformOperator(r) {
 		return platformOperatorMembership(w, r, q, resolver)

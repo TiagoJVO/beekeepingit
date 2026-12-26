@@ -81,7 +81,6 @@ func removeMemberHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRe
 			return
 		}
 
-		now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 		txErr := withTx(r.Context(), pool, func(tx pgx.Tx) error {
 			txq := q.WithTx(tx)
 
@@ -90,6 +89,10 @@ func removeMemberHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRe
 			if _, err := txq.LockOrganizationForUpdate(r.Context(), actor.OrgID); err != nil {
 				return fmt.Errorf("lock organization: %w", err)
 			}
+			if err := recheckAdmin(r.Context(), txq, actor); err != nil {
+				return err
+			}
+			now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 			before, err := txq.GetActiveMembership(r.Context(), sqlcgen.GetActiveMembershipParams{
 				OrganizationID: actor.OrgID,
 				UserID:         pgtype.UUID{Bytes: targetUserID, Valid: true},
@@ -157,7 +160,6 @@ func changeMemberRoleHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 		}
 
 		var updated sqlcgen.OrganizationsMembership
-		now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 		txErr := withTx(r.Context(), pool, func(tx pgx.Tx) error {
 			txq := q.WithTx(tx)
 
@@ -166,6 +168,10 @@ func changeMemberRoleHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 			if _, err := txq.LockOrganizationForUpdate(r.Context(), actor.OrgID); err != nil {
 				return fmt.Errorf("lock organization: %w", err)
 			}
+			if err := recheckAdmin(r.Context(), txq, actor); err != nil {
+				return err
+			}
+			now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 			before, err := txq.GetActiveMembership(r.Context(), sqlcgen.GetActiveMembershipParams{
 				OrganizationID: actor.OrgID,
 				UserID:         pgtype.UUID{Bytes: targetUserID, Valid: true},
@@ -239,6 +245,9 @@ func guardLastAdmin(ctx context.Context, txq *sqlcgen.Queries, orgID pgtype.UUID
 // response and reports whether it wrote one. Shared by both handlers so the
 // last-admin (409) / not-found (404) / internal (500) mapping stays identical.
 func writeLifecycleError(w http.ResponseWriter, r *http.Request, err error, op string) bool {
+	if writeCallerError(w, r, err) {
+		return true
+	}
 	switch {
 	case err == nil:
 		return false

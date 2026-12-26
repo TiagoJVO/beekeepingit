@@ -62,23 +62,27 @@ not something this ADR asks the reader to trust by inspection — it is provably
 that shipped before #466, exercised by the same pre-existing test suite, unmodified (#466's PR
 proves this by running that suite verbatim alongside the new adversarial tests below).
 
-The carve-out is wired into exactly five existing routes — the set #467 (list organizations) and
-#468 (cross-org membership lookup) will need once they land, and no others:
+The carve-out is wired into exactly six existing routes — the set #467 (list organizations) and
+#468 (cross-org membership lookup) will need once they land, plus the member-name roster (added by
+the owner's decision of 2026-12-26, [#922](https://github.com/TiagoJVO/beekeepingit/issues/922),
+so the admin console shows names to an operator), and no others:
 `GET /organizations/{orgId}`, `PATCH /organizations/{orgId}`,
 `GET /organizations/{orgId}/members`, `PATCH /organizations/{orgId}/members/{userId}`,
-`DELETE /organizations/{orgId}/members/{userId}`. No new endpoint is introduced here — #466 is the
+`DELETE /organizations/{orgId}/members/{userId}`,
+`GET /organizations/{orgId}/members/names`. No new endpoint is introduced here — #466 is the
 **mechanism**, reused by the endpoints #467/#468 add.
 
-Four of the five (`PATCH /organizations/{orgId}`, `GET`/`PATCH`/`DELETE` on the members path) are a
-pure **re-point**: the handler's one line changes from calling `requireOrgAdmin` to calling
-`requirePlatformOperatorOrOrgAdmin`, nothing else moves. `GET /organizations/{orgId}` is one notch
+Five of the six (`PATCH /organizations/{orgId}`, `GET`/`PATCH`/`DELETE` on the members path, and
+the member-name roster) are a pure **re-point**: the handler's one line changes from calling
+`requireOrgAdmin` (`requireOrgMember` for the roster) to calling its platform-operator
+counterpart, nothing else moves. `GET /organizations/{orgId}` is one notch
 weaker in that specific "provably unchanged" sense: `getOrganization` used to run its own inline
 `resolveActiveMembership` + `{orgId}`-match check rather than calling `requireOrgMember` directly,
 so wiring in the platform path there is a **rewrite** — replacing that inline logic with a call to
 `requireOrgMember` (byte-for-byte the same checks, in the same order) before adding the platform
 branch in front of it. The refactor is behavior-preserving and covered by the pre-existing
 `TestGetOrganization_OtherOrg_Returns404` (run unmodified) plus this story's new adversarial tests,
-but it is a slightly different kind of change than the other four's simple re-point, worth naming
+but it is a slightly different kind of change than the other five's simple re-point, worth naming
 explicitly rather than letting "additive" quietly cover two different things.
 
 ### Why `platform_operator` and never `groups`
@@ -105,10 +109,11 @@ landmine, not just a design note.
 
 For a caller whose verified access token carries `platform_operator: true`:
 
-- The `{orgId}` path parameter on the five routes above is **not** asserted against the caller's
+- The `{orgId}` path parameter on the six routes above is **not** asserted against the caller's
   own membership (there may be none) — it only needs to name a **real** organization.
 - The caller is granted the same capability `requireOrgAdmin` would grant an actual admin of that
-  organization: read the organization, edit it, list/remove members, change roles.
+  organization: read the organization, edit it, list/remove members, change roles, read member
+  names.
 - The caller's own identity (`identity.users` row, resolved the same way the ordinary path
   resolves it) is still what lands in `organizations.audit_log.actor_user_id` for any write —
   platform actions are attributed to the real operator, never to the target org's own admin.
@@ -142,9 +147,9 @@ of, without this story pre-guessing #470's exact schema.
 
 **Update (#470, landed):** the persisted column is `organizations.audit_log.actor_scope`
 (migration `00005`) — `'member'` \| `'platform_operator'`, set by `actorScopeFor(AuthorizedVia)`
-(`api/audit.go`) at every write site this ADR's five routes reach that writes an audit row
+(`api/audit.go`) at every write site this ADR's six routes reach that writes an audit row
 (`updateOrganization`, `removeMemberHandler`, `changeMemberRoleHandler`; `getOrganization`/
-`listMembersHandler` are read-only, no audit write). See `history.md`'s "As built" note on `AUDIT_LOG`.
+`listMembersHandler`/`listMemberNamesHandler` are read-only, no audit write). See `history.md`'s "As built" note on `AUDIT_LOG`.
 
 ## Consequences
 
@@ -180,7 +185,7 @@ of, without this story pre-guessing #470's exact schema.
   own admin) is that its `actor_user_id` does not correspond to a membership row in that
   organization — inferable, not stored.~~ **Resolved by #470**: `organizations.audit_log` gained an
   `actor_scope` column (migration `00005`) written explicitly, in the same transaction as every
-  write this ADR's five routes make, directly from this ADR's own `AuthorizedVia` field — see
+  write this ADR's six routes make, directly from this ADR's own `AuthorizedVia` field — see
   `history.md`'s "As built (`organizations` only, #470...)" note and
   `services/organizations/api/audit.go`'s `actorScopeFor`.
 
@@ -198,7 +203,7 @@ of, without this story pre-guessing #470's exact schema.
   preferred a real membership match over the platform grant, entirely without touching
   `requireOrgMember`/`requireOrgAdmin`. We did not do this — **rejected**, but on **YAGNI and
   strict-superset grounds** (the platform grant is a superset of what a real membership would give
-  this caller on these five routes, so the extra probe adds a DB round-trip and a second code path
+  this caller on these six routes, so the extra probe adds a DB round-trip and a second code path
   to reason about for a case D-32 describes as atypical — "typically not a member of any
   organization" — with no observable behavior difference for the common case), not because the
   probe was architecturally unavailable. If the dual-role nuance (Consequences, above) proves

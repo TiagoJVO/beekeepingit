@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { displayName, shortMemberId } from "./memberIdentity";
 
@@ -7,7 +9,16 @@ describe("shortMemberId", () => {
   });
 });
 
+// The same cases run against the identity service and the field app (#824).
+const corpus = JSON.parse(
+  readFileSync(join(process.cwd(), "../contracts/validation/display-name.corpus.json"), "utf8"),
+) as { input: string; output: string | null }[];
+
 describe("displayName (NFR-SEC-1)", () => {
+  it.each(corpus)("agrees with the shared corpus on $input", ({ input, output }) => {
+    expect(displayName(input)).toBe(output ?? undefined);
+  });
+
   it.each([
     ["a plain name", "Ana Silva", "Ana Silva"],
     ["accents and other scripts", "João Müller عمر", "João Müller عمر"],

@@ -426,8 +426,8 @@ func WithMailer(sender mail.Sender, appBaseURL string) RouterOption {
 }
 
 // WithClock overrides the clock the delivery path stamps rows with and
-// measures the resend cooldown against. Test seam only -- production wiring
-// leaves it nil, which means time.Now.
+// measures the resend cooldown and the send budget against. Test seam only --
+// production wiring leaves it nil, which means the database's clock.
 func WithClock(now func() time.Time) RouterOption {
 	return func(s *invitationSender) { s.now = now }
 }
@@ -1050,7 +1050,6 @@ func updateOrganization(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRes
 			return
 		}
 
-		now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 		var updated sqlcgen.OrganizationsOrganization
 		txErr := withTx(r.Context(), pool, func(tx pgx.Tx) error {
 			txq := q.WithTx(tx)
@@ -1072,6 +1071,11 @@ func updateOrganization(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRes
 			if err != nil {
 				return fmt.Errorf("get organization for update: %w", err)
 			}
+			// That read locked the organization row.
+			if err := recheckAdmin(r.Context(), txq, member); err != nil {
+				return err
+			}
+			now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 
 			if !ifMatchOK(r, etagFor(current.UpdatedAt)) {
 				return errStaleIfMatch
@@ -1129,6 +1133,9 @@ func updateOrganization(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRes
 			}
 			return nil
 		})
+		if writeCallerError(w, r, txErr) {
+			return
+		}
 		if errors.Is(txErr, errStaleIfMatch) {
 			problem.Write(w, r, problem.Conflict("If-Match does not match the current version"))
 			return
