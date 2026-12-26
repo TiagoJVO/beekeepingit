@@ -113,13 +113,13 @@ class JourneysRepository {
     String? id,
     required String name,
     required String mainActivityType,
-    required String status,
     Map<String, dynamic> defaultAttributes = const {},
   }) {
     final data = <String, dynamic>{
       'name': name,
       'main_activity_type': mainActivityType,
-      'status': status,
+      // An edit never writes it: see [update].
+      if (id == null) 'status': journeyStatusOpen,
     };
     // Present only when there ARE defaults, mirroring what PowerSync actually
     // uploads: "no defaults" is stored as SQL NULL
@@ -133,7 +133,7 @@ class JourneysRepository {
     if (defaultAttributes.isNotEmpty) {
       data['default_attributes'] = defaultAttributes;
     }
-    // An edit rewrites the whole row, so it queues a `patch`; a create queues
+    // An edit queues a `patch`; a create queues
     // a `put`. Validating an edit as a `put` would apply `required` rules the
     // server applies to a `put` only (#378).
     return SyncOpDraft(
@@ -240,7 +240,7 @@ class JourneysRepository {
         .map((rows) => rows.isEmpty ? null : _fromRow(rows.first, const []));
   }
 
-  /// Updates a journey's name/main_activity_type/status and fully replaces
+  /// Updates a journey's name/main_activity_type/defaults and fully replaces
   /// its plan with [apiaryIds] (#45, FR-JO-4, D-21) — the edit form always
   /// resubmits the complete current state (mirrors
   /// add_activity_screen.dart's own convention), so this diffs the requested
@@ -251,36 +251,26 @@ class JourneysRepository {
   /// doc comment), and a newly-added one gets a fresh row; an apiary present
   /// in both is left completely untouched.
   ///
-  /// [status] is always sent (mirrors [create]'s own "open" convention) —
-  /// callers that only want to close a journey use [close], which reads the
-  /// current state and resubmits it unchanged except for `status`.
+  /// The status is left as stored: only [close] and [reopen] change it, so a
+  /// form loaded before a change synced in cannot undo it (#752).
+  ///
   /// [defaultAttributes] (#385) is REQUIRED, not optional, precisely because
   /// this is a full-resubmit write (this method's own doc comment) — an
   /// omitted value would silently WIPE the journey's stored defaults rather
   /// than preserve them, so every caller must explicitly decide what to
-  /// send (the edit form's freshly-edited state, or — [close]'s case — the
-  /// journey's own already-loaded value, unchanged).
+  /// send.
   Future<void> update(
     String id, {
     required String name,
     required String mainActivityType,
-    required String status,
     required List<String> apiaryIds,
     required Map<String, dynamic> defaultAttributes,
   }) async {
     final now = _nowIso();
-    // #378: skip the journeys-table write when name/main_activity_type/
-    // status/default_attributes haven't actually changed (e.g. [close]
-    // re-closing an already-closed journey, or an edit form saved without
-    // changes) — otherwise this still bumps updated_at, queuing a sync op
-    // whose diffed payload carries only the changed columns (PowerSync
-    // uploads a column diff, not always this full row), which the server
-    // used to reject outright ("name is required", "main_activity_type...
-    // invalid"). The plan-item diffing below is already change-scoped and
-    // unaffected. default_attributes (#385) is compared via its encoded
-    // form (mirrors activities_repository.dart's own #378 fix for
-    // `attributes`) since Map equality is reference-based, not
-    // content-based.
+    // #378: skip the journeys-table write when nothing changed — it would
+    // still bump updated_at and queue a sync op. The plan-item diffing below
+    // is already change-scoped. default_attributes (#385) is compared via its
+    // encoded form since Map equality is reference-based.
     final current = await getById(id);
     final encodedDefaultAttributes = _encodeDefaultAttributes(
       defaultAttributes,
@@ -289,14 +279,13 @@ class JourneysRepository {
         current == null ||
         current.name != name ||
         current.mainActivityType != mainActivityType ||
-        current.status != status ||
         _encodeDefaultAttributes(current.defaultAttributes) !=
             encodedDefaultAttributes;
     if (journeyRowChanged) {
       await _store.execute(
-        'UPDATE $journeysTable SET name = ?, main_activity_type = ?, status = ?, default_attributes = ?, updated_at = ? '
+        'UPDATE $journeysTable SET name = ?, main_activity_type = ?, default_attributes = ?, updated_at = ? '
         'WHERE id = ?',
-        [name, mainActivityType, status, encodedDefaultAttributes, now, id],
+        [name, mainActivityType, encodedDefaultAttributes, now, id],
       );
     }
 
@@ -329,21 +318,21 @@ class JourneysRepository {
     }
   }
 
-  /// Closes a journey (D-21: moves it from open to selectable-by-default to
-  /// hidden-by-default in the #46 activity-form picker) — reads the
-  /// journey's current name/main_activity_type/plan and resubmits them
-  /// unchanged via [update], only setting `status` to
-  /// [journeyStatusClosed]. A no-op if [id] doesn't (or no longer) exist.
-  Future<void> close(String id) async {
+  /// Closes a journey (D-21): the #46 activity-form picker then hides it by
+  /// default. A no-op if [id] doesn't exist or is already closed.
+  Future<void> close(String id) => _setStatus(id, journeyStatusClosed);
+
+  /// Reopens a closed journey (D-21, #752), with the same no-op rule.
+  Future<void> reopen(String id) => _setStatus(id, journeyStatusOpen);
+
+  /// Writes only the status, so the queued patch cannot carry a stale name,
+  /// type, defaults or plan.
+  Future<void> _setStatus(String id, String status) async {
     final journey = await getById(id);
-    if (journey == null) return;
-    await update(
-      id,
-      name: journey.name,
-      mainActivityType: journey.mainActivityType,
-      status: journeyStatusClosed,
-      apiaryIds: journey.apiaryIds,
-      defaultAttributes: journey.defaultAttributes,
+    if (journey == null || journey.status == status) return;
+    await _store.execute(
+      'UPDATE $journeysTable SET status = ?, updated_at = ? WHERE id = ?',
+      [status, _nowIso(), id],
     );
   }
 

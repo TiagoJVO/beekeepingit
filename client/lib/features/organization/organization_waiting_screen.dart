@@ -110,7 +110,9 @@ class _OrganizationWaitingScreenState
       // 375x812 phone; see the band's own note.
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
+          constraints: const BoxConstraints(
+            maxWidth: BrandDimens.maxWidthContent,
+          ),
           child: SingleChildScrollView(
             // The bottom gutter is the chrome band, not a gutter (#789): the
             // one toast this page raises ("Could not check for an invitation

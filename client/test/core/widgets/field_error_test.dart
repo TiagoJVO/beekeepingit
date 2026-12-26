@@ -476,4 +476,28 @@ void main() {
       handle.dispose();
     });
   });
+
+  testWidgets('fieldCounter shows n/max and announces what is left (#803)', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TextFormField(
+            initialValue: 'abc',
+            maxLength: 10,
+            buildCounter: fieldCounter,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('3/10'), findsOneWidget);
+    expect(
+      tester.getSemantics(find.text('3/10')).label,
+      '7 characters remaining',
+    );
+    handle.dispose();
+  });
 }

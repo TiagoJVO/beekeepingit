@@ -20,6 +20,10 @@ import 'tap_target.dart';
 ///   replace the location rather than popping), so the shell consults
 ///   [unsavedChangesProvider] instead and prompts before navigating.
 ///
+/// A form on its own route outside the shell guards the route with `onExit`
+/// instead (app_router.dart), which also sees the browser's back button on
+/// web.
+///
 /// Read-only screens don't mix in [UnsavedChangesMixin], so they never touch
 /// the provider and navigate freely (state stays `false`).
 class UnsavedChangesController extends Notifier<bool> {

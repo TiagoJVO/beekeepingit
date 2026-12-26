@@ -100,17 +100,25 @@ class FakeLocalStore implements LocalStoreEngine {
         'apiary_id': args[2],
         'created_at': args[3],
       });
-    } else if (normalized.startsWith('UPDATE $journeysTable'.toUpperCase())) {
-      // SET name = ?, main_activity_type = ?, status = ?,
-      //     default_attributes = ?, updated_at = ? WHERE id = ?
+    } else if (normalized.startsWith(
+      'UPDATE $journeysTable SET status'.toUpperCase(),
+    )) {
+      // SET status = ?, updated_at = ? WHERE id = ?
       journeysUpdateCalls++;
-      final id = args[5];
+      statusStatements.add(sql);
+      final row = rows.firstWhere((r) => r['id'] == args[2]);
+      row['status'] = args[0];
+      row['updated_at'] = args[1];
+    } else if (normalized.startsWith('UPDATE $journeysTable'.toUpperCase())) {
+      // SET name = ?, main_activity_type = ?, default_attributes = ?,
+      //     updated_at = ? WHERE id = ?
+      journeysUpdateCalls++;
+      final id = args[4];
       final row = rows.firstWhere((r) => r['id'] == id);
       row['name'] = args[0];
       row['main_activity_type'] = args[1];
-      row['status'] = args[2];
-      row['default_attributes'] = args[3];
-      row['updated_at'] = args[4];
+      row['default_attributes'] = args[2];
+      row['updated_at'] = args[3];
     } else {
       throw UnsupportedError('FakeLocalStore.execute: unhandled SQL: $sql');
     }
@@ -121,6 +129,9 @@ class FakeLocalStore implements LocalStoreEngine {
   /// a no-op update()/close() genuinely performs no write (#378), not just
   /// that the row's own fields happen to end up unchanged.
   int journeysUpdateCalls = 0;
+
+  /// The SQL of each status-only write (close/reopen).
+  final List<String> statusStatements = [];
 
   @override
   Future<void> clear() async {
@@ -433,7 +444,6 @@ void main() {
         id,
         name: 'New name',
         mainActivityType: 'harvest',
-        status: journeyStatusOpen,
         apiaryIds: const [],
         defaultAttributes: const {},
       );
@@ -474,7 +484,6 @@ void main() {
         id,
         name: 'Journey',
         mainActivityType: 'harvest',
-        status: journeyStatusOpen,
         apiaryIds: const ['a1'],
         defaultAttributes: const {},
       );
@@ -494,7 +503,6 @@ void main() {
         id,
         name: 'Journey',
         mainActivityType: 'harvest',
-        status: journeyStatusOpen,
         apiaryIds: const ['a1', 'a2'],
         defaultAttributes: const {},
       );
@@ -518,7 +526,6 @@ void main() {
         id,
         name: 'Journey',
         mainActivityType: 'harvest',
-        status: journeyStatusOpen,
         apiaryIds: const ['a1', 'a3'], // a2 removed, a3 added, a1 unchanged
         defaultAttributes: const {},
       );
@@ -527,26 +534,31 @@ void main() {
       expect(a1Row['id'], originalRowId);
     });
 
-    test('updates name/main_activity_type/status', () async {
-      final id = await repo.create(
-        name: 'Old name',
-        mainActivityType: 'harvest',
-        apiaryIds: const [],
-      );
+    test(
+      'updates name/main_activity_type, keeping the stored status (#752)',
+      () async {
+        final id = await repo.create(
+          name: 'Old name',
+          mainActivityType: 'harvest',
+          apiaryIds: const [],
+        );
 
-      await repo.update(
-        id,
-        name: 'New name',
-        mainActivityType: 'feeding',
-        status: journeyStatusOpen,
-        apiaryIds: const [],
-        defaultAttributes: const {},
-      );
+        await repo.close(id);
 
-      final journey = await repo.getById(id);
-      expect(journey!.name, 'New name');
-      expect(journey.mainActivityType, 'feeding');
-    });
+        await repo.update(
+          id,
+          name: 'New name',
+          mainActivityType: 'feeding',
+          apiaryIds: const [],
+          defaultAttributes: const {},
+        );
+
+        final journey = await repo.getById(id);
+        expect(journey!.name, 'New name');
+        expect(journey.mainActivityType, 'feeding');
+        expect(journey.status, journeyStatusClosed);
+      },
+    );
 
     test('replaces default_attributes wholesale (#385)', () async {
       final id = await repo.create(
@@ -560,7 +572,6 @@ void main() {
         id,
         name: 'Journey',
         mainActivityType: 'treatment',
-        status: journeyStatusOpen,
         apiaryIds: const [],
         defaultAttributes: const {
           'treatment_context': 'disease_specific',
@@ -588,7 +599,6 @@ void main() {
         id,
         name: 'Journey',
         mainActivityType: 'feeding',
-        status: journeyStatusOpen,
         apiaryIds: const [],
         defaultAttributes: const {},
       );
@@ -611,7 +621,6 @@ void main() {
         id,
         name: 'Journey',
         mainActivityType: 'harvest',
-        status: journeyStatusOpen,
         apiaryIds: const ['a1'], // plan unchanged too
         defaultAttributes: const {},
       );
@@ -634,7 +643,6 @@ void main() {
           id,
           name: 'Journey',
           mainActivityType: 'feeding',
-          status: journeyStatusOpen,
           apiaryIds: const [],
           defaultAttributes: const {'feed_type': 'Xarope 1:1'},
         );
@@ -661,7 +669,6 @@ void main() {
         id,
         name: 'Journey',
         mainActivityType: 'feeding',
-        status: journeyStatusOpen,
         apiaryIds: const [],
         defaultAttributes: const {'feed_type': 'Candi'},
       );
@@ -709,8 +716,7 @@ void main() {
     });
 
     test('closing an already-closed journey performs no journeys-table write '
-        '(#378 — close() resubmits name/type unchanged, must not needlessly '
-        'queue a sync op on a repeat close)', () async {
+        '(#378 — a repeat close must not queue a sync op)', () async {
       final id = await repo.create(
         name: 'Journey',
         mainActivityType: 'harvest',
@@ -723,6 +729,56 @@ void main() {
       await repo.close(id); // already closed
 
       expect(store.journeysUpdateCalls, callsAfterFirstClose);
+    });
+  });
+
+  group('JourneysRepository.reopen() (#752, D-21)', () {
+    Future<String> createClosed() async {
+      final id = await repo.create(
+        name: 'Journey',
+        mainActivityType: 'harvest',
+        apiaryIds: const ['a1'],
+        defaultAttributes: const {'lot_batch': 'LOTE-2026-07'},
+      );
+      await repo.close(id);
+      return id;
+    }
+
+    test('sets status to open, keeping name/type/plan/defaults', () async {
+      final id = await createClosed();
+
+      await repo.reopen(id);
+
+      final journey = await repo.getById(id);
+      expect(journey!.status, journeyStatusOpen);
+      expect(journey.name, 'Journey');
+      expect(journey.mainActivityType, 'harvest');
+      expect(journey.apiaryIds, ['a1']);
+      expect(journey.defaultAttributes, {'lot_batch': 'LOTE-2026-07'});
+    });
+
+    test('close and reopen write only status and updated_at', () async {
+      final id = await createClosed();
+
+      await repo.reopen(id);
+
+      const narrow =
+          'UPDATE journeys SET status = ?, updated_at = ? WHERE id = ?';
+      expect(store.statusStatements, [narrow, narrow]);
+      expect(store.journeysUpdateCalls, 2);
+    });
+
+    test('writes nothing for an open journey or an unknown id', () async {
+      final id = await repo.create(
+        name: 'Journey',
+        mainActivityType: 'harvest',
+        apiaryIds: const [],
+      );
+
+      await repo.reopen(id);
+      await repo.reopen('missing');
+
+      expect(store.journeysUpdateCalls, 0);
     });
   });
 
@@ -770,7 +826,6 @@ void main() {
         id,
         name: 'Journey',
         mainActivityType: 'harvest',
-        status: journeyStatusOpen,
         apiaryIds: const [],
         defaultAttributes: const {},
       );
@@ -1304,7 +1359,6 @@ void main() {
         id,
         name: 'Journey',
         mainActivityType: 'harvest',
-        status: journeyStatusOpen,
         apiaryIds: const ['a1', 'a2'],
         defaultAttributes: const {},
       );
@@ -1329,7 +1383,6 @@ void main() {
       final draft = JourneysRepository.draftForSave(
         name: 'Colheita de Primavera',
         mainActivityType: 'harvest',
-        status: journeyStatusOpen,
         defaultAttributes: const {'lot_batch': 'L-2026-01'},
       );
 
@@ -1359,7 +1412,6 @@ void main() {
         id: 'j1',
         name: 'Colheita',
         mainActivityType: 'harvest',
-        status: journeyStatusOpen,
       );
       expect(draft.op, 'patch');
       expect(draft.id, 'j1');
@@ -1372,7 +1424,6 @@ void main() {
       final drafted = JourneysRepository.draftForSave(
         name: 'x',
         mainActivityType: 'harvest',
-        status: journeyStatusOpen,
       ).data!.keys.toSet();
       expect(journeyFormSyncCheckedColumns.difference(drafted), isEmpty);
     });
@@ -1387,7 +1438,6 @@ void main() {
       final draft = JourneysRepository.draftForSave(
         name: 'Colheita',
         mainActivityType: 'harvest',
-        status: journeyStatusOpen,
       );
       expect(draft.data!.containsKey('default_attributes'), isFalse);
     });

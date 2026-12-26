@@ -1,3 +1,4 @@
+import '../../core/calendar_days.dart';
 import 'todo_priority.dart';
 import 'todos_repository.dart';
 
@@ -39,10 +40,10 @@ int dueSoonWindowDays(String priority) => switch (priority) {
 /// compare). Shared with `todo_filters.dart`'s own calendar-window presets so
 /// "which day is this" is answered one way across the feature.
 ///
-/// Deliberately NOT the UTC normalization [_daysBetween] uses: this one is
-/// only ever compared with another value from the same function (equality,
-/// `isBefore`), where the timezone cancels out, while [_daysBetween]
-/// SUBTRACTS two instants and would lose an hour to a DST transition (#665).
+/// Deliberately NOT the UTC normalization [daysBetweenCalendarDays] uses: this
+/// one is only ever compared with another value from the same function
+/// (equality, `isBefore`), where the timezone cancels out, while a subtraction
+/// of two local midnights would lose an hour to a DST transition (#665).
 DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
 /// True when [todo] is open (not done) and its due date has already passed
@@ -62,23 +63,6 @@ bool isOverdue(Todo todo, DateTime today) {
   return dateOnly(DateTime.parse(dueDate)).isBefore(dateOnly(today));
 }
 
-/// Whole days between two calendar days, counted on **UTC** midnights — the
-/// client's one day-difference convention, shared verbatim with
-/// `apiary_visit_recency.dart`'s `_daysBetween` and `home_screen.dart`'s
-/// `_daysLate`.
-///
-/// Subtracting LOCAL midnights instead would silently lose an hour across a
-/// spring-forward DST transition, and [Duration.inDays] truncates that 23-hour
-/// day straight off the count: a real 3-day gap read as 2, bucketing a todo
-/// [TodoDueBucket.dueSoon] — and firing its D-24 reminder — a day early
-/// (#665). These UTC instants are never stored or displayed; they exist only
-/// for this subtraction.
-int _daysBetween(DateTime from, DateTime to) => DateTime.utc(
-  to.year,
-  to.month,
-  to.day,
-).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
-
 /// The due-date bucket [todo] currently falls in relative to [today], or
 /// null when it isn't due-soon/overdue at all (no due date, already done, or
 /// due further out than its own priority's window). Reuses this file's own
@@ -94,7 +78,7 @@ TodoDueBucket? todoDueBucket(Todo todo, DateTime today) {
   if (isOverdue(todo, today)) return TodoDueBucket.overdue;
 
   final due = DateTime.parse(dueDate);
-  final daysUntilDue = _daysBetween(today, due);
+  final daysUntilDue = daysBetweenCalendarDays(today, due);
   if (daysUntilDue >= 0 && daysUntilDue <= dueSoonWindowDays(todo.priority)) {
     return TodoDueBucket.dueSoon;
   }

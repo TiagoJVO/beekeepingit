@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/auth/auth_controller.dart';
 import '../core/sync/powersync_schema.dart';
+import '../core/widgets/unsaved_changes.dart';
 import '../features/account/account_screen.dart';
 import '../features/activities/activities_list_screen.dart';
 import '../features/activities/activity_detail_screen.dart';
@@ -126,6 +127,32 @@ void _goToNotFound(GoRouter router) {
   Router.neglect(navigatorContext, () => router.go(_notFoundLocation));
 }
 
+/// `onExit` for an edit form outside the shell (#829): asks before unsaved
+/// edits are dropped. It covers what a `PopScope` cannot see, notably the
+/// browser's back button on web.
+ExitCallback _confirmDiscardOnExit(Ref ref) {
+  Future<bool>? prompt;
+  return (context, state) {
+    // Sign-out is never held up. The flag is cleared here because the screen's
+    // dispose, during the rebuild that removes it, is too late to change a
+    // provider.
+    if (!ref.read(isAuthenticatedProvider)) {
+      ref.read(unsavedChangesProvider.notifier).markClean();
+      return true;
+    }
+    // go_router calls this again for every navigation attempted while the
+    // dialog is open; they all wait for the one answer.
+    if (prompt != null) return prompt!;
+    if (!ref.read(unsavedChangesProvider)) return true;
+    return prompt = showDiscardChangesDialog(context)
+        .then((discard) {
+          if (discard) ref.read(unsavedChangesProvider.notifier).markClean();
+          return discard;
+        })
+        .whenComplete(() => prompt = null);
+  };
+}
+
 final routerProvider = Provider<GoRouter>((ref) {
   // Re-evaluate redirects whenever auth, the profile fetch, or the
   // organization fetch itself changes (listening to the raw providers, not
@@ -244,6 +271,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'organizationWaiting',
         builder: (context, state) => const OrganizationWaitingScreen(),
       ),
+      // The leaves outside the shell have no navigation chrome, so each has its
+      // own Back, under one rule (#820): Back goes to the leaf's parent.
+      // Account's parent is `/home`; every screen listed in Account has
+      // `/account`. A second entry point may name itself in the URL, and Back
+      // then returns there (`/stock-declarations?from=needs-fix`).
       GoRoute(
         path: '/organization/members',
         name: 'organizationMembers',
@@ -263,6 +295,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/organization/details',
         name: 'organizationDetails',
+        onExit: _confirmDiscardOnExit(ref),
         builder: (context, state) => const OrganizationDetailsScreen(),
       ),
       // The stock-declaration log (#298, FR-AP-10). A normal authenticated
@@ -273,7 +306,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/stock-declarations',
         name: 'stockDeclarations',
-        builder: (context, state) => const StockDeclarationsScreen(),
+        // `?from=needs-fix` sends Back to that list (#819). A query, not
+        // `extra`, so it survives a reload; only the known value counts, the
+        // query text is never used as a location.
+        builder: (context, state) =>
+            state.uri.queryParameters['from'] == 'needs-fix'
+            ? const StockDeclarationsScreen(backLocation: '/sync-needs-fix')
+            : const StockDeclarationsScreen(),
       ),
       // The needs-fix list (EPIC-06 #7, D-12 notify-and-fix): offline writes
       // the server permanently rejected, retained in the local dead-letter so

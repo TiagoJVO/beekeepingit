@@ -173,7 +173,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           return Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
+              constraints: const BoxConstraints(
+                maxWidth: BrandDimens.maxWidthContent,
+              ),
               child: SingleChildScrollView(
                 // The bottom gutter is the chrome band, not a gutter (#789):
                 // at the 200% text scale FR-AX-1 supports this form scrolls,

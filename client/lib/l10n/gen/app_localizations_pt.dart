@@ -1501,6 +1501,27 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get closeJourneyConfirmTitle => 'Fechar jornada?';
+
+  @override
+  String get closeJourneyConfirmMessage =>
+      'Deixa de aparecer por predefinição ao registar uma atividade. Pode reabri-la mais tarde.';
+
+  @override
+  String get closeJourneyCancelAction => 'Cancelar';
+
+  @override
+  String get reopenJourneyAction => 'Reabrir jornada';
+
+  @override
+  String get journeyReopenSuccess => 'Jornada reaberta';
+
+  @override
+  String journeyReopenError(String error) {
+    return 'Não foi possível reabrir a jornada: $error';
+  }
+
+  @override
   String get journeyStatusOpenLabel => 'Aberta';
 
   @override

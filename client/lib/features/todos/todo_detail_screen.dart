@@ -140,8 +140,9 @@ class _TodoDetailScreenState extends ConsumerState<TodoDetailScreen> {
 /// The cards scroll, the complete/reopen toggle and demoted Edit action stay
 /// pinned below them — the structure todo_form_screen.dart's own `build`
 /// adopted for #357, mirrored here verbatim rather than re-derived
-/// (`Center > ConstrainedBox(maxWidth: 480) > LayoutBuilder > Column`, an
-/// `Expanded` scroll view over a capped, internally-scrollable action bar).
+/// (`Center > ConstrainedBox(maxWidth: BrandDimens.maxWidthContent) >
+/// LayoutBuilder > Column`, an `Expanded` scroll view over a capped,
+/// internally-scrollable action bar).
 ///
 /// This is #633's actual fix. Before it, the toggle sat as the LAST child of
 /// the scroll view, under a floating "Edit" action, with
@@ -213,7 +214,9 @@ class _TodoDetailBody extends ConsumerWidget {
 
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
+        constraints: const BoxConstraints(
+          maxWidth: BrandDimens.maxWidthContent,
+        ),
         child: LayoutBuilder(
           builder: (context, constraints) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

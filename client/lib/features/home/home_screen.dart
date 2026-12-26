@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/calendar_days.dart';
 import '../../core/l10n/locale_formatting.dart';
 import '../../core/widgets/content_column.dart';
 import '../../core/widgets/field_action_button.dart';
@@ -250,22 +251,14 @@ class _TasksSection extends StatelessWidget {
     };
   }
 
-  /// Whole days between the todo's due date and [now], counted on UTC
-  /// midnights so a DST transition can't turn a 1-day slip into 0 (the same
-  /// subtraction apiary_visit_recency.dart documents).
+  /// Whole days between the todo's due date and [now].
   ///
   /// `dueDate!` is safe by construction: [todoDueBucket] returns null without
   /// a due date, so an [AttentionTodo] always has one — a null here would be
   /// a programming error, and `??` would silently render a wrong number
   /// instead of surfacing it (home_summary.dart's `_dueDate` says the same).
-  int _daysLate(Todo todo) {
-    final due = DateTime.parse(todo.dueDate!);
-    return DateTime.utc(
-      now.year,
-      now.month,
-      now.day,
-    ).difference(DateTime.utc(due.year, due.month, due.day)).inDays;
-  }
+  int _daysLate(Todo todo) =>
+      daysBetweenCalendarDays(DateTime.parse(todo.dueDate!), now);
 }
 
 /// D-35's "open journeys" section (FR-JO-1).

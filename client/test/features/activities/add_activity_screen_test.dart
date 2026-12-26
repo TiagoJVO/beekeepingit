@@ -3735,4 +3735,130 @@ void _pinnedActionTests() {
       },
     );
   });
+
+  group('a disease does not outlive the context that asked for it '
+      '(#780, FR-AC-1, D-19)', () {
+    void tallView(WidgetTester tester) {
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+    }
+
+    Future<void> pick(WidgetTester tester, String field, String option) async {
+      await tester.tap(find.byKey(Key(field)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(option).last);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pickContext(WidgetTester tester, String option) =>
+        pick(tester, 'activity-treatment-context-field', option);
+
+    Future<void> save(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('activity-save-button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    Future<void> openTreatmentWithDisease(
+      WidgetTester tester,
+      _FakeActivitiesRepository repo,
+    ) async {
+      tallView(tester);
+      await tester.pumpWidget(_buildApp(repo: repo));
+      await tester.pumpAndSettle();
+      final router = GoRouter.of(tester.element(find.byType(AppShell)));
+      router.go('/apiaries/a1/activities/new');
+      await tester.pumpAndSettle();
+      await pick(tester, 'activity-type-field', 'Treatment');
+      await pickContext(tester, 'Specific disease/condition');
+      await pick(tester, 'activity-disease-field', 'Varroosis');
+    }
+
+    void expectEmptyDiseaseField() {
+      expect(find.byKey(const Key('activity-disease-field')), findsOneWidget);
+      expect(find.text('Varroosis'), findsNothing);
+    }
+
+    testWidgets('switching to general saves no disease', (tester) async {
+      final repo = _FakeActivitiesRepository();
+      await openTreatmentWithDisease(tester, repo);
+
+      await pickContext(tester, 'General / preventive');
+      await pick(tester, 'activity-treatment-type-field', 'Thymol');
+      await save(tester);
+
+      expect(repo.created, hasLength(1));
+      expect(repo.created.single.attributes.containsKey('disease'), isFalse);
+    });
+
+    testWidgets('switching back asks for the disease again', (tester) async {
+      await openTreatmentWithDisease(tester, _FakeActivitiesRepository());
+
+      await pickContext(tester, 'General / preventive');
+      await pickContext(tester, 'Specific disease/condition');
+
+      expectEmptyDiseaseField();
+    });
+
+    testWidgets('the two disease contexts share the value', (tester) async {
+      await openTreatmentWithDisease(tester, _FakeActivitiesRepository());
+
+      await pickContext(tester, 'Detection only (no treatment yet)');
+
+      expect(find.text('Varroosis'), findsOneWidget);
+    });
+
+    testWidgets('a stored stale disease is dropped on load', (tester) async {
+      tallView(tester);
+      const stale = Activity(
+        id: 'act1',
+        apiaryId: 'a1',
+        type: 'treatment',
+        occurredAt: '2026-06-01',
+        attributes: {
+          'treatment_context': 'general_preventive',
+          'treatment_type': 'Timol',
+          'disease': 'Varroose',
+        },
+      );
+      await tester.pumpWidget(
+        _buildApp(repo: _FakeActivitiesRepository(existing: stale)),
+      );
+      await tester.pumpAndSettle();
+      GoRouter.of(tester.element(find.byType(AppShell)))
+          .go('/apiaries/a1/activities/act1/edit');
+      await tester.pumpAndSettle();
+
+      await pickContext(tester, 'Specific disease/condition');
+
+      expectEmptyDiseaseField();
+    });
+
+    testWidgets('a journey default without a disease context leaves no '
+        'hidden disease', (tester) async {
+      tallView(tester);
+      const journey = Journey(
+        id: 'jt1',
+        name: 'Spring Treatment',
+        mainActivityType: 'treatment',
+        status: journeyStatusOpen,
+        defaultAttributes: {
+          'treatment_context': 'general_preventive',
+          'disease': 'Varroose',
+        },
+      );
+      await _openAddActivityForm(
+        tester,
+        journeysRepo: _FakeJourneysRepository(matches: [journey]),
+      );
+      await pick(tester, 'activity-type-field', 'Treatment');
+
+      await pickContext(tester, 'Specific disease/condition');
+
+      expectEmptyDiseaseField();
+    });
+  });
 }

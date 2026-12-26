@@ -46,10 +46,7 @@ class _FakeOrganizationController extends OrganizationController {
   /// When true, [saveDetails] throws — the offline / 403 / 422 path.
   bool failSave = false;
 
-  /// When set, [saveDetails] parks on this before returning, so a test can
-  /// hold the screen in its `_busy` state and act on it MID-save. Without it
-  /// the save resolves within the same `pump`, and the in-flight window the
-  /// back control has to behave correctly in is unreachable from a test.
+  /// When set, [saveDetails] parks on this, so a test can act mid-save.
   Completer<void>? holdSave;
 
   @override
@@ -598,6 +595,40 @@ void main() {
     });
   });
 
+  testWidgets('an organization arriving mid-save does not overwrite the typed '
+      'text when the save then fails (#829)', (tester) async {
+    final hold = Completer<void>();
+    final controller = _FakeOrganizationController(name: 'Apiário Velho')
+      ..holdSave = hold
+      ..failSave = true;
+    await tester.pumpWidget(_buildScreen(controller));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(_nameField), 'Apiário Novo');
+    await tester.tap(find.byKey(_saveButton));
+    await tester.pump();
+
+    controller.emit(
+      Organization(
+        id: 'org-1',
+        name: 'Renomeado por outro',
+        address: '',
+        createdBy: 'user-1',
+        role: 'admin',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 2),
+      ),
+    );
+    await tester.pump();
+    hold.complete();
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<TextFormField>(find.byKey(_nameField)).controller!.text,
+      'Apiário Novo',
+    );
+  });
+
   // #601: with `If-Match` now on the save, the server can answer 409 for the
   // one race the body diff cannot close — two admins editing the SAME field.
   // "Could not save" would send the user to retry a save that is guaranteed to
@@ -821,57 +852,6 @@ void main() {
       expect(button.tooltip, isNotEmpty);
     });
 
-    // Unlike the other four out-of-shell screens #639 swept, this one is an
-    // EDIT FORM. A one-tap exit that silently drops typed edits would trade
-    // the dead end for data loss, which #345 (FR-UX-1) already ruled out for
-    // every other form in the app.
-    testWidgets('leaving with unsaved edits asks before discarding them', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _buildScreen(_FakeOrganizationController(name: 'Apiário Velho')),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.enterText(find.byKey(_nameField), 'Apiário Novo');
-      await tester.pump();
-
-      await tester.tap(
-        find.byKey(const Key('organization-details-back-button')),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const Key('discard-changes-dialog')), findsOneWidget);
-    });
-
-    testWidgets('keeping editing returns to the form with the edit intact', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _buildScreen(_FakeOrganizationController(name: 'Apiário Velho')),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.enterText(find.byKey(_nameField), 'Apiário Novo');
-      await tester.pump();
-      await tester.tap(
-        find.byKey(const Key('organization-details-back-button')),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const Key('discard-changes-cancel')));
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const Key('discard-changes-dialog')), findsNothing);
-      // Still on the form, and the typed value survived the round trip — a
-      // prompt that dropped the edit anyway would be worse than none.
-      expect(find.byKey(_nameField), findsOneWidget);
-      expect(
-        tester.widget<TextFormField>(find.byKey(_nameField)).controller?.text,
-        'Apiário Novo',
-      );
-    });
-
     // The converse — an UNTOUCHED form must leave without a prompt, or every
     // exit from a screen the user only read costs a pointless extra tap.
     // Asserting "no dialog" alone would pass just as happily if the button did
@@ -894,41 +874,6 @@ void main() {
 
       expect(find.byKey(const Key('discard-changes-dialog')), findsNothing);
       expect(find.text('account'), findsOneWidget);
-    });
-
-    // Tapping Save and then back before the PATCH returns. The edits are
-    // already on their way to the server, so "discard your changes?" would
-    // state the opposite of what happens — and disabling the control for the
-    // duration would be the dead end this issue is about, only briefer.
-    testWidgets('leaving mid-save neither prompts nor traps the user', (
-      tester,
-    ) async {
-      final hold = Completer<void>();
-      final controller = _FakeOrganizationController(name: 'Apiário Velho')
-        ..holdSave = hold;
-      await tester.pumpWidget(_buildRoutedScreen(controller));
-      await tester.pumpAndSettle();
-
-      await tester.enterText(find.byKey(_nameField), 'Apiário Novo');
-      await tester.pump();
-      await tester.tap(find.byKey(_saveButton));
-      // One frame only: the save is now parked on `hold`, so the screen is
-      // sitting in `_busy` — the window this test exists for.
-      await tester.pump();
-
-      await tester.tap(
-        find.byKey(const Key('organization-details-back-button')),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const Key('discard-changes-dialog')), findsNothing);
-      expect(find.text('account'), findsOneWidget);
-
-      // Let the save finish so the test does not end with a pending future,
-      // and confirm it went through rather than being cancelled by leaving.
-      hold.complete();
-      await tester.pumpAndSettle();
-      expect(controller.saved?.name, 'Apiário Novo');
     });
   });
 }

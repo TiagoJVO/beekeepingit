@@ -193,7 +193,9 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
           return Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
+              constraints: const BoxConstraints(
+                maxWidth: BrandDimens.maxWidthContent,
+              ),
               child: SingleChildScrollView(
                 // The bottom gutter is the chrome band, not a gutter (#789):
                 // ~2285px of stacked sections means this screen is always

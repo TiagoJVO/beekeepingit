@@ -27,7 +27,11 @@ import 'stock_declarations_repository.dart';
 /// belongs to the organization (and optionally to an apiary), and is edited on
 /// the organization-details screen and the apiary form respectively.
 class StockDeclarationsScreen extends ConsumerWidget {
-  const StockDeclarationsScreen({super.key});
+  const StockDeclarationsScreen({this.backLocation = '/account', super.key});
+
+  /// Where the app bar's Back goes: Account, which links here, unless the
+  /// route says the user came from the needs-fix list (#819).
+  final String backLocation;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -40,16 +44,12 @@ class StockDeclarationsScreen extends ConsumerWidget {
         // The route is declared outside the app shell, so there is no bottom
         // navigation to leave by and — with the manifest's `"display":
         // "standalone"` — no browser back button either. Without this the
-        // screen was a hard dead end (#639, FR-UX-2). Back to Account, the
-        // screen that links here. The needs-fix list's "Fix" action is the
-        // only other way in, and going back from here lands on Account rather
-        // than on that list — which is where the needs-fix screen's OWN back
-        // button goes too, so the two exits agree.
+        // screen was a hard dead end (#639, FR-UX-2).
         leading: IconButton(
           key: const Key('stock-declarations-back-button'),
           icon: const Icon(Icons.arrow_back),
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: () => context.go('/account'),
+          onPressed: () => context.go(backLocation),
         ),
         title: Text(l10n.stockDeclarationsTitle),
       ),

@@ -11,6 +11,7 @@ import '../../core/widgets/field_error.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../../theming/brand_dimens.dart';
 import '../../theming/brand_tokens.dart';
 import '../../theming/brand_widgets.dart';
 import '../organization/organization_repository.dart';
@@ -505,7 +506,9 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
           // render identically (FR-UX-1, #769).
           : Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
+                constraints: const BoxConstraints(
+                  maxWidth: BrandDimens.maxWidthContent,
+                ),
                 // The fields scroll, the actions stay pinned — the same
                 // structure journey_quick_create_sheet.dart already uses,
                 // and the fix for the #341 regression described in the
@@ -598,6 +601,7 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                       _syncErrorFocusNodes['place_label'],
                                   textInputAction: TextInputAction.next,
                                   maxLength: 200,
+                                  buildCounter: fieldCounter,
                                   decoration: InputDecoration(
                                     hintText: l10n.apiaryPlaceLabelHint,
                                   ),
@@ -738,6 +742,7 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                   minLines: 3,
                                   maxLines: 6,
                                   maxLength: 10000,
+                                  buildCounter: fieldCounter,
                                   textInputAction: TextInputAction.newline,
                                   // No alignLabelWithHint: that only ever
                                   // positioned the floating label this field
@@ -773,6 +778,7 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                       _syncErrorFocusNodes['registration_number'],
                                   textInputAction: TextInputAction.done,
                                   maxLength: 50,
+                                  buildCounter: fieldCounter,
                                   decoration: InputDecoration(
                                     hintText: l10n.apiaryRegistrationNumberHint,
                                   ),

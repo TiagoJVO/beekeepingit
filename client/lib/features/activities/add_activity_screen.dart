@@ -12,6 +12,7 @@ import '../../core/widgets/field_error.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
 import '../apiaries/apiaries_repository.dart';
 import '../journeys/journey_matching.dart';
@@ -303,9 +304,16 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
         _treatmentContext = attrs['treatment_context'] as String?;
         _treatmentType = attrs['treatment_type'] as String?;
         _disease = attrs['disease'] as String?;
+        _dropUnneededDisease();
         _hivesInvolvedController.text = _numText(attrs['hives_involved']);
     }
     _notesController.text = (attrs['notes'] as String?) ?? '';
+  }
+
+  /// Forgets a disease the current context has no field for, so it is not
+  /// saved and does not come back when a disease context is picked later.
+  void _dropUnneededDisease() {
+    if (!treatmentContextRequiresDisease(_treatmentContext)) _disease = null;
   }
 
   /// Prefills EMPTY attribute fields from [defaults] — a journey's own
@@ -332,6 +340,7 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
           _treatmentContext ??= defaults['treatment_context'] as String?;
           _treatmentType ??= defaults['treatment_type'] as String?;
           _disease ??= defaults['disease'] as String?;
+          _dropUnneededDisease();
         case activityTypeFeeding:
           _feedType ??= defaults['feed_type'] as String?;
         case activityTypeHarvest:
@@ -416,7 +425,8 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
         return {
           'treatment_context': ?_treatmentContext,
           'treatment_type': ?_treatmentType,
-          'disease': ?_disease,
+          if (treatmentContextRequiresDisease(_treatmentContext))
+            'disease': ?_disease,
           'hives_involved': ?hivesInvolved,
           if (notes.isNotEmpty) 'notes': notes,
         };
@@ -859,7 +869,9 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
           // render identically (FR-UX-1, #769).
           : Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
+                constraints: const BoxConstraints(
+                  maxWidth: BrandDimens.maxWidthContent,
+                ),
                 // The fields scroll, the actions stay pinned — the structure
                 // apiary_form_screen.dart adopted for #341 (#357). With the
                 // actions as the last children of the scroll view, a
@@ -1072,6 +1084,7 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
               key: const Key('activity-lot-batch-field'),
               controller: _lotBatchController,
               maxLength: 100,
+              buildCounter: fieldCounter,
               autovalidateMode: AutovalidateMode.onUserInteraction,
               // Announced, not just painted (#750, FR-AX-1, D-18) — and this
               // field's own `onUserInteraction` errors are exactly the ones
@@ -1119,9 +1132,9 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
           _notesField(l10n),
         ];
       case activityTypeTreatment:
-        final requiresDisease =
-            _treatmentContext == treatmentContextDiseaseSpecific ||
-            _treatmentContext == treatmentContextDetectionOnly;
+        final requiresDisease = treatmentContextRequiresDisease(
+          _treatmentContext,
+        );
         // #291 AC: a detection can be logged with no treatment applied yet
         // — treatment_type is optional exactly when the context is
         // detection-only (mirrors the requiredIf in activity_attributes.dart
@@ -1137,7 +1150,10 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
             options: treatmentContexts,
             attrKey: 'treatment_context',
             optionLabel: (v) => treatmentContextLabel(l10n, v) ?? v,
-            onChanged: (v) => setState(() => _treatmentContext = v),
+            onChanged: (v) => setState(() {
+              _treatmentContext = v;
+              _dropUnneededDisease();
+            }),
           ),
           // The revealed field sits directly under the dropdown that
           // reveals it — right after `treatment_context`, before
@@ -1215,6 +1231,7 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
       minLines: 3,
       maxLines: 6,
       maxLength: 10000,
+      buildCounter: fieldCounter,
       textInputAction: TextInputAction.newline,
       autovalidateMode: AutovalidateMode.onUserInteraction,
       // Announced, not just painted (#750, FR-AX-1, D-18).

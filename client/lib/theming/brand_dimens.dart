@@ -206,14 +206,10 @@ abstract final class BrandDimens {
 
   /// The narrow single-column content cap — 480px.
   ///
-  /// Names the convention ~18 call sites already hand-roll as a bare
-  /// `maxWidth: 480` (forms, auth screens, hero cards): the width at which a
-  /// single field/card column stays readable without turning into a
-  /// full-bleed desktop slab. Use this constant for new call sites instead of
-  /// repeating the literal; see `git grep -n "maxWidth: 480" -- client/lib`
-  /// for the existing ones (some, like `login_screen.dart`'s 360 and
-  /// `apiary_map_screen.dart`'s 124, are deliberately different concepts and
-  /// stay as their own literals).
+  /// For forms, auth screens and hero cards: the width at which a single
+  /// field/card column stays readable without turning into a full-bleed
+  /// desktop slab. `login_screen.dart`'s 360 and `apiary_map_screen.dart`'s 124
+  /// are deliberately different concepts and stay as their own literals.
   static const double maxWidthContent = 480;
 
   /// The list-screen content cap — 720px, deliberately *not* [maxWidthContent].
