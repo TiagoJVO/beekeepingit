@@ -303,9 +303,16 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
         _treatmentContext = attrs['treatment_context'] as String?;
         _treatmentType = attrs['treatment_type'] as String?;
         _disease = attrs['disease'] as String?;
+        _dropUnneededDisease();
         _hivesInvolvedController.text = _numText(attrs['hives_involved']);
     }
     _notesController.text = (attrs['notes'] as String?) ?? '';
+  }
+
+  /// Forgets a disease the current context has no field for, so it is not
+  /// saved and does not come back when a disease context is picked later.
+  void _dropUnneededDisease() {
+    if (!treatmentContextRequiresDisease(_treatmentContext)) _disease = null;
   }
 
   /// Prefills EMPTY attribute fields from [defaults] — a journey's own
@@ -332,6 +339,7 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
           _treatmentContext ??= defaults['treatment_context'] as String?;
           _treatmentType ??= defaults['treatment_type'] as String?;
           _disease ??= defaults['disease'] as String?;
+          _dropUnneededDisease();
         case activityTypeFeeding:
           _feedType ??= defaults['feed_type'] as String?;
         case activityTypeHarvest:
@@ -416,7 +424,8 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
         return {
           'treatment_context': ?_treatmentContext,
           'treatment_type': ?_treatmentType,
-          'disease': ?_disease,
+          if (treatmentContextRequiresDisease(_treatmentContext))
+            'disease': ?_disease,
           'hives_involved': ?hivesInvolved,
           if (notes.isNotEmpty) 'notes': notes,
         };
@@ -1119,9 +1128,9 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
           _notesField(l10n),
         ];
       case activityTypeTreatment:
-        final requiresDisease =
-            _treatmentContext == treatmentContextDiseaseSpecific ||
-            _treatmentContext == treatmentContextDetectionOnly;
+        final requiresDisease = treatmentContextRequiresDisease(
+          _treatmentContext,
+        );
         // #291 AC: a detection can be logged with no treatment applied yet
         // — treatment_type is optional exactly when the context is
         // detection-only (mirrors the requiredIf in activity_attributes.dart
@@ -1137,7 +1146,10 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
             options: treatmentContexts,
             attrKey: 'treatment_context',
             optionLabel: (v) => treatmentContextLabel(l10n, v) ?? v,
-            onChanged: (v) => setState(() => _treatmentContext = v),
+            onChanged: (v) => setState(() {
+              _treatmentContext = v;
+              _dropUnneededDisease();
+            }),
           ),
           // The revealed field sits directly under the dropdown that
           // reveals it — right after `treatment_context`, before

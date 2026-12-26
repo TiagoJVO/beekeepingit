@@ -88,6 +88,12 @@ const treatmentContexts = [
   treatmentContextDetectionOnly,
 ];
 
+/// Whether [context] names a disease. A stored disease means nothing under
+/// any other context, which hides the field.
+bool treatmentContextRequiresDisease(Object? context) =>
+    context == treatmentContextDiseaseSpecific ||
+    context == treatmentContextDetectionOnly;
+
 /// The localized display label for a treatment context, or null for an
 /// unknown value (same graceful-degradation convention as
 /// [activityTypeLabel]).

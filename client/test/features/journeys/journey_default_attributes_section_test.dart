@@ -217,4 +217,67 @@ void main() {
       });
     },
   );
+
+  group('a disease does not outlive the context that asked for it (#780)', () {
+    Future<void> pick(WidgetTester tester, String field, String option) async {
+      await tester.tap(find.byKey(Key(field)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(option).last);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pickContext(WidgetTester tester, String option) =>
+        pick(tester, 'journey-default-treatment-context-field', option);
+
+    Future<JourneyDefaultAttributesController> pumpTreatment(
+      WidgetTester tester, {
+      Map<String, dynamic> stored = const {},
+    }) async {
+      final controller = JourneyDefaultAttributesController()
+        ..populate(activityTypeTreatment, stored);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        host(
+          type: activityTypeTreatment,
+          controller: controller,
+          locale: const Locale('en'),
+        ),
+      );
+      return controller;
+    }
+
+    testWidgets('switching to general drops it, and switching back shows an '
+        'empty field', (tester) async {
+      final controller = await pumpTreatment(tester);
+      await pickContext(tester, 'Specific disease/condition');
+      await pick(tester, 'journey-default-disease-field', 'Varroosis');
+
+      await pickContext(tester, 'General / preventive');
+
+      expect(controller.build(activityTypeTreatment), {
+        'treatment_context': 'general_preventive',
+      });
+
+      await pickContext(tester, 'Specific disease/condition');
+
+      expect(controller.disease, isNull);
+      expect(find.text('Varroosis'), findsNothing);
+    });
+
+    testWidgets('a stored stale disease is dropped on load', (tester) async {
+      const stale = {
+        'treatment_context': 'general_preventive',
+        'disease': 'Varroose',
+      };
+      final controller = await pumpTreatment(tester, stored: stale);
+
+      expect(controller.build(activityTypeTreatment), {
+        'treatment_context': 'general_preventive',
+      });
+
+      await pickContext(tester, 'Specific disease/condition');
+
+      expect(find.text('Varroosis'), findsNothing);
+    });
+  });
 }
