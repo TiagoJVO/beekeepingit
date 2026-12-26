@@ -1,13 +1,21 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/auth/auth_controller.dart';
 import 'core/l10n/locale_provider.dart';
 import 'core/l10n/supported_locales.dart';
 import 'core/sync/local_data_purge.dart';
+import 'core/widgets/app_toast.dart';
 import 'features/notifications/notification_check_provider.dart';
+import 'features/notifications/notification_feed_provider.dart';
 import 'l10n/gen/app_localizations.dart';
 import 'routing/app_router.dart';
 import 'theming/app_theme.dart';
+
+/// The root messenger, held so that sign-out can take its toasts down.
+final _messengerKeyProvider = Provider(
+  (ref) => GlobalKey<ScaffoldMessengerState>(),
+);
 
 class BeekeepingitApp extends ConsumerWidget {
   const BeekeepingitApp({super.key});
@@ -15,6 +23,15 @@ class BeekeepingitApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
+    final messengerKey = ref.watch(_messengerKeyProvider);
+    // A notice names one user's records and must not reach the next one, so
+    // sign-out drops those still queued or owed (#821, NFR-SEC-1).
+    ref.listen(isAuthenticatedProvider, (_, signedIn) {
+      if (signedIn) return;
+      ref.read(notificationFeedProvider.notifier).drain();
+      final messenger = messengerKey.currentState;
+      if (messenger != null) discardAppToasts(messenger);
+    });
     // Starts the membership-loss local-data purge (#125) as soon as the app
     // boots — a `Provider<void>` whose only job is the `ref.listen` inside
     // it (local_data_purge.dart), independent of which screen is on top.
@@ -32,6 +49,7 @@ class BeekeepingitApp extends ConsumerWidget {
     final locale = ref.watch(localeProvider);
 
     return MaterialApp.router(
+      scaffoldMessengerKey: messengerKey,
       onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),

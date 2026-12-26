@@ -91,6 +91,11 @@ blocked. An error rendered **outside** a field's decoration (the apiary location
   `SafeArea` or a `MediaQuery.removePadding`: below one it correctly
   contributes `0`, above one the padding counts the home indicator twice.
 
+- **Floating buttons over a scroll view** (`#777`): pad _outside_ the scroll
+  view by `BrandDimens.fabBand` (88) and reduce the view's own bottom inset to
+  `scrollBottomInset - fabBand`. An inset alone only clears the button at the
+  end of the scroll; anywhere else, content sits under it.
+
 - **Toasts:** every confirmation goes through
   `showAppToast(messenger, message)` (`core/widgets/app_toast.dart`) — the one
   entry point, and the reason it exists is that
@@ -105,10 +110,21 @@ blocked. An error rendered **outside** a field's decoration (the apiary location
   current bar _promotes_ the next queued one. A toast raised just before a
   navigation still travels with it, which is required: the save-then-go-back
   flow confirms and then pops, and the destination is where the message is
-  read. The single deliberate exception is `shell/app_shell.dart`'s
-  engine-notification batch (`D-24`), which raises `appToast(...)` on the
-  messenger directly because a batch carries several distinct messages that
-  each have to be readable; `#821` tracks the rough edge that leaves.
+  read. The one kind of message that does queue is a **notice**:
+  `shell/app_shell.dart`'s engine-notification batch (`D-24`) uses
+  `showAppNotice(...)`, because a batch carries several distinct messages that
+  each have to be readable. A notice stays owed until it has been fully shown:
+  a confirmation or a sync conflict still appears at once, and the unseen
+  notices queue again behind it (`#821`). Sign-out discards them all
+  (`discardAppToasts`, `app.dart`), since a notice names one user's records.
+
+  On a **pushed screen** the shell gives up the toast's height at the bottom
+  while the toast is showing, so it does not cover pinned or floating buttons
+  (`#782`). A screen does nothing for this, and must not: the toast is drawn by
+  the shell's `Scaffold`, never by the screen's own. The app measures the bar
+  it draws (`appToastHeight`), takes at most half of a very short body, and
+  ignores taps while the content moves, so a second tap cannot land on a button
+  that has just slid under the finger. Tab roots do not move.
 
   Nothing positions a toast — the call site hands the bar to
   `ScaffoldMessenger` and the enclosing `Scaffold` places it, at the top of

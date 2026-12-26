@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -242,7 +244,9 @@ class AppShell extends ConsumerWidget {
       children: [
         const _OfflineBanner(),
         const _NeedsFixBanner(),
-        Expanded(child: navigationShell),
+        Expanded(
+          child: _ToastLift(active: canGoBack, child: navigationShell),
+        ),
       ],
     );
 
@@ -470,25 +474,21 @@ class AppShell extends ConsumerWidget {
     // has already mounted and registered this listener, for the same
     // reason `AppShell` itself only ever renders post-auth/onboarding.
     //
-    // The ONE place that deliberately keeps `ScaffoldMessenger`'s queue
-    // (`showSnackBar`, not `showAppToast`): a batch carries several distinct
-    // messages and each has to be readable, so replacing would show only the
-    // last and silently drop the rest — and D-24's "notifies once per
-    // condition change" means a dropped one never re-fires. Unlike a
-    // confirmation, these are not about the screen underneath them: the shell
-    // raises them and the shell is every tab, so a later one landing on
-    // another tab is not the cross-screen leak #640 is about. The remaining
-    // rough edge — any `showAppToast` clearing a batch still playing — is
-    // #821. That is not only a user action: the superseded-conflict listener
-    // a few lines above now clears too, so a conflict landing mid-batch
-    // discards the un-shown tail, and D-24's once-per-condition-change means
-    // it never re-fires.
+    // Notices, not confirmations (`showAppNotice`, not `showAppToast`): a
+    // batch carries several distinct messages and each has to be readable, so
+    // they queue, and a confirmation or a sync conflict raised meanwhile does
+    // not drop the ones not yet seen (#821). D-24's "notifies once per
+    // condition change" means a dropped one would never re-fire. They are not
+    // about the screen underneath them: the shell raises them and the shell is
+    // every tab, so a later one landing on another tab is not the cross-screen
+    // leak #640 is about.
     ref.listen(notificationFeedProvider, (previous, next) {
       if (next.isEmpty) return;
       final messenger = ScaffoldMessenger.of(context);
       for (final notification in next) {
-        messenger.showSnackBar(
-          appToast(_engineNotificationMessage(l10n, notification)),
+        showAppNotice(
+          messenger,
+          _engineNotificationMessage(l10n, notification),
         );
       }
       // Marks this batch delivered so it's never shown twice — see
@@ -558,6 +558,76 @@ class AppShell extends ConsumerWidget {
       'notFound' => l10n.notFoundTitle,
       _ => activeTab.label(l10n),
     };
+  }
+}
+
+/// Gives a pushed screen's bottom up to the toast while one is showing, so it
+/// does not cover pinned or floating buttons (#782, FR-UX-1). Done here, once:
+/// a `ScaffoldMessenger` draws the toast in the shell's `Scaffold`, never in
+/// the screen's own, so no screen can move its buttons out of the way itself.
+/// Tab roots keep their place ([active] false).
+///
+/// Never takes more than half of a very short body. Taps are ignored while the
+/// content moves, so that a second tap cannot land on whatever slid under the
+/// finger.
+class _ToastLift extends StatefulWidget {
+  const _ToastLift({required this.active, required this.child});
+
+  final bool active;
+  final Widget child;
+
+  @override
+  State<_ToastLift> createState() => _ToastLiftState();
+}
+
+class _ToastLiftState extends State<_ToastLift>
+    with SingleTickerProviderStateMixin {
+  late final _height = AnimationController.unbounded(vsync: this);
+
+  @override
+  void initState() {
+    super.initState();
+    appToastHeight.addListener(_follow);
+    _follow();
+  }
+
+  @override
+  void didUpdateWidget(_ToastLift oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) _follow();
+  }
+
+  @override
+  void dispose() {
+    appToastHeight.removeListener(_follow);
+    _height.dispose();
+    super.dispose();
+  }
+
+  void _follow() {
+    final target = widget.active ? appToastHeight.value : 0.0;
+    if (target == _height.value && !_height.isAnimating) return;
+    _height.animateTo(
+      target,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => AnimatedBuilder(
+        animation: _height,
+        child: widget.child,
+        builder: (context, child) => Padding(
+          padding: EdgeInsets.only(
+            bottom: math.min(_height.value, constraints.maxHeight / 2),
+          ),
+          child: AbsorbPointer(absorbing: _height.isAnimating, child: child),
+        ),
+      ),
+    );
   }
 }
 
