@@ -66,6 +66,10 @@ const _kIdToken = 'bk.id_token';
 /// applied to the other end of the session.
 const _kAuthNetworkTimeout = Duration(seconds: 5);
 
+/// How long after a refresh sent the token callers still join it rather than
+/// start their own (#889).
+const _kRefreshSharedFor = Duration(seconds: 30);
+
 /// Cached OIDC discovery: fetches the provider's `.well-known` document once
 /// (its endpoints — authorize, token, end-session, JWKS — are read from here,
 /// never hard-coded) and memoizes the resulting [Issuer] for the app's
@@ -204,6 +208,12 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   bool _signingOut = false;
   int _sessionEpoch = 0;
 
+  /// The refresh every caller currently shares, and how long ago it sent the
+  /// token to the provider (#889). Not running while discovery is pending: that
+  /// is one shared request anyway, so a second refresh would gain nothing.
+  Future<AuthSession?>? _refreshInFlight;
+  final Stopwatch _sinceTokenSent = Stopwatch();
+
   /// Test-only seam (defaults to [_kAuthNetworkTimeout]) so the boot
   /// discovery/refresh timeout path (#390) can be exercised with a short
   /// duration instead of the real 5s.
@@ -293,6 +303,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
           return await _refresh(
             platform,
             refresh,
+            idToken: _readLocalWithMigration(platform, _kIdToken) ?? '',
             timeout: _authNetworkTimeout,
           );
         } on Exception catch (e, st) {
@@ -772,7 +783,11 @@ class AuthController extends AsyncNotifier<AuthSession?> {
 
     final epoch = _sessionEpoch;
     try {
-      final refreshed = await _refresh(platform, session.refreshToken);
+      final refreshed = await _refresh(
+        platform,
+        session.refreshToken,
+        idToken: session.idToken,
+      );
       if (epoch != _sessionEpoch) return null;
       state = AsyncData(refreshed);
       return refreshed?.accessToken;
@@ -826,40 +841,86 @@ class AuthController extends AsyncNotifier<AuthSession?> {
 
     platform.removeSession(_kVerifier);
     platform.removeSession(_kState);
+    // Another tab may be signed in already. Its token is about to be
+    // overwritten, so revoke it rather than leave it live and forgotten (#889).
+    _revocations(platform).add([?platform.readLocal(_kRefresh)]);
+    unawaited(_flushRevocations(platform));
     return _persist(platform, token);
   }
 
-  /// [timeout], when given, bounds discovery + the token fetch together (only
-  /// passed by [build]'s boot-time restore path, #390 — see
-  /// `_kAuthNetworkTimeout`'s own doc comment). `accessToken()`'s lazy
-  /// mid-session refresh calls this unbounded, matching its pre-#390
-  /// behavior — a stale access token is already being handed back to the
-  /// caller in that path regardless of how long the retry takes.
+  /// Refreshes the session, joining a refresh that is already running (#889).
+  ///
+  /// [timeout], when given, bounds how long the caller waits for discovery + the
+  /// token fetch together (only passed by [build]'s boot-time restore path, #390
+  /// — see `_kAuthNetworkTimeout`'s own doc comment). `accessToken()` waits
+  /// unbounded, possibly for the refresh boot started.
   Future<AuthSession?> _refresh(
     AuthPlatform platform,
     String refreshToken, {
+    required String idToken,
     Duration? timeout,
   }) async {
+    // One refresh at a time (#889): the provider rotates the token on use, so a
+    // second request with the same one is rejected. A token request that seems
+    // hung is not shared for ever, or a dead link would block every later try.
+    final running = _refreshInFlight;
+    final Future<AuthSession?> refresh;
+    if (running != null && _sinceTokenSent.elapsed < _kRefreshSharedFor) {
+      refresh = running;
+    } else {
+      _sinceTokenSent
+        ..stop()
+        ..reset();
+      refresh = _refreshInFlight = _redeem(platform, refreshToken, idToken);
+      refresh.whenComplete(() {
+        if (identical(_refreshInFlight, refresh)) _refreshInFlight = null;
+      }).ignore();
+    }
+    // A timeout only stops the waiting. The request goes on, and a late answer
+    // is still stored, so the token it carries is not lost (#889).
+    return timeout == null ? refresh : refresh.timeout(timeout);
+  }
+
+  /// Redeems [refreshToken], or the newer one another tab has stored for the
+  /// same user, and stores the result.
+  Future<AuthSession?> _redeem(
+    AuthPlatform platform,
+    String refreshToken,
+    String idToken,
+  ) async {
     final epoch = _sessionEpoch;
     // Tabs share storage but not memory, so another tab's sign-out shows only
     // there: its token gone, or already awaiting revocation (#830).
     final revocations = _revocations(platform);
-    if (platform.readLocal(_kRefresh) == null ||
-        revocations.contains(refreshToken)) {
-      return null;
+    final current = platform.readLocal(_kRefresh);
+    if (current == null) return null;
+    if (current != refreshToken) {
+      // Another tab rotated it, or signed in anew. In the second case this
+      // tab's token is still live and nothing else remembers it, so revoke it;
+      // in the first it is already dead and revoking it changes nothing.
+      revocations.add([refreshToken]);
+      unawaited(_flushRevocations(platform));
+      if (!_isSameUser(idToken, platform.readLocal(_kIdToken))) return null;
+      refreshToken = current;
     }
+    if (revocations.contains(refreshToken)) return null;
     try {
-      Future<TokenResponse> fetchToken() async {
-        final issuer = await _issuer();
-        final idToken = _readLocalWithMigration(platform, _kIdToken);
-        final credential = _client(issuer)
-            .createCredential(refreshToken: refreshToken, idToken: idToken);
-        return credential.getTokenResponse(true);
+      final issuer = await _issuer();
+      // Discovery can be slow: check again that this is still the token to use.
+      if (epoch != _sessionEpoch) return null;
+      if (platform.readLocal(_kRefresh) != refreshToken) {
+        return await _redeem(platform, refreshToken, idToken);
       }
+      _sinceTokenSent
+        ..reset()
+        ..start();
+      final token = await _client(issuer)
+          .createCredential(
+            refreshToken: refreshToken,
+            idToken: platform.readLocal(_kIdToken),
+          )
+          .getTokenResponse(true);
 
-      final token = timeout == null
-          ? await fetchToken()
-          : await fetchToken().timeout(timeout);
       final stored = platform.readLocal(_kRefresh);
       if (epoch != _sessionEpoch || stored != refreshToken) {
         // Signed out while this was in flight, here or in another tab, or the
@@ -870,15 +931,14 @@ class AuthController extends AsyncNotifier<AuthSession?> {
         unawaited(_flushRevocations(platform));
         if (epoch != _sessionEpoch || stored == null) return null;
 
-        // Replaced by the SAME user: an overlapping refresh also succeeded.
-        // Nobody signed out, so carry on with the stored refresh token. A
-        // different user, or one that cannot be read, never gets this session.
+        // Replaced by the SAME user: another tab's overlapping refresh also
+        // succeeded. Nobody signed out, so carry on with the stored refresh
+        // token. A different user, or one that cannot be read, never gets this
+        // session.
         final storedIdToken = platform.readLocal(_kIdToken) ?? '';
-        final subject = oidcSubject(token['id_token'] as String?);
         final access = token.accessToken;
         if (access == null ||
-            subject == null ||
-            subject != oidcSubject(storedIdToken)) {
+            !_isSameUser(token['id_token'] as String?, storedIdToken)) {
           return null;
         }
         return AuthSession(
@@ -890,20 +950,32 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       }
       return _persist(platform, token);
     } on OpenIdException {
-      // A genuine rejection (invalid_grant/expired) from the provider — the
-      // refresh token itself is no longer good, so it's safe (and correct)
-      // to drop the persisted session and resolve to logged-out rather than
-      // looping.
-      platform.removeLocal(_kRefresh);
-      platform.removeLocal(_kIdToken);
-      return null;
+      // A genuine rejection (invalid_grant/expired) from the provider.
+      if (epoch != _sessionEpoch) return null;
+      final stored = platform.readLocal(_kRefresh);
+      if (stored == refreshToken) {
+        // The stored token itself is no longer good, so it's safe (and correct)
+        // to drop the persisted session and resolve to logged-out rather than
+        // looping.
+        platform.removeLocal(_kRefresh);
+        platform.removeLocal(_kIdToken);
+        return null;
+      }
+      // Another tab got there first and stored a newer one: that one was not
+      // rejected, so keep it (#889) and use it if it is this user's.
+      return _redeem(platform, refreshToken, idToken);
     }
-    // Any other failure (network/discovery timeout, DNS failure, a
-    // TimeoutException from [timeout] above, etc. while offline)
-    // intentionally propagates rather than being swallowed here: the refresh
-    // token was never actually rejected, so wiping it would strand an
+    // Any other failure (network/discovery timeout, DNS failure, etc. while
+    // offline) intentionally propagates rather than being swallowed here: the
+    // refresh token was never actually rejected, so wiping it would strand an
     // offline beekeeper — they'd have to log in again even once signal
     // returns. Callers (accessToken()/build()) decide how to degrade.
+  }
+
+  /// Whether both id tokens name the same user. False when either is unreadable.
+  static bool _isSameUser(String? a, String? b) {
+    final subject = oidcSubject(a);
+    return subject != null && subject == oidcSubject(b);
   }
 
   AuthSession? _persist(AuthPlatform platform, TokenResponse token) {

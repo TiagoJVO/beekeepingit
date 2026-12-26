@@ -43,6 +43,9 @@ Issuer _issuer() => Issuer(
 class _FakeProvider {
   final Set<String> redeemable = {};
   final List<http.Request> revocations = [];
+
+  /// The refresh tokens presented for redemption, in order.
+  final List<String?> redeemed = [];
   bool online = true;
   int revokeStatus = 200;
 
@@ -58,10 +61,14 @@ class _FakeProvider {
   /// When set, token responses wait for it (to hold a refresh in flight).
   Completer<void>? tokenGate;
 
+  /// When set, discovery waits for it.
+  Completer<void>? discoveryGate;
+
   late final http.Client client = MockClient(_handle);
 
   Future<Issuer> discover() async {
     if (!online) throw http.ClientException('offline');
+    await discoveryGate?.future;
     return _issuer();
   }
 
@@ -78,9 +85,13 @@ class _FakeProvider {
       return http.Response('{}', revokeStatus, request: request);
     }
     final fields = request.bodyFields;
+    if (fields['grant_type'] == 'refresh_token') {
+      redeemed.add(fields['refresh_token']);
+    }
     if (fields['grant_type'] == 'refresh_token' &&
         !redeemable.remove(fields['refresh_token']) &&
         !allowsDoubleRedemption) {
+      await tokenGate?.future;
       return http.Response(
         '{"error":"invalid_grant"}',
         400,
@@ -174,6 +185,168 @@ Future<ProviderContainer> _reload(
 }
 
 void main() {
+  group('overlapping refreshes never lose a live token (#889, NFR-SEC-1)', () {
+    test('concurrent callers share one refresh', () async {
+      final provider = _FakeProvider()..expiresIn = 1;
+      final (container, platform) = await _signedIn(provider);
+      final notifier = container.read(authControllerProvider.notifier);
+
+      final tokens = await Future.wait([
+        notifier.accessToken(),
+        notifier.accessToken(),
+      ]);
+
+      expect(tokens, ['access-2', 'access-2']);
+      expect(provider.redeemed, ['refresh-1']);
+      expect(provider.redeemable, {platform.readLocal('bk.refresh_token')});
+    });
+
+    test('a refresh that failed offline does not block the retry', () async {
+      final provider = _FakeProvider()..expiresIn = 1;
+      final (container, _) = await _signedIn(provider);
+      final notifier = container.read(authControllerProvider.notifier);
+
+      provider.online = false;
+      expect(await notifier.accessToken(), 'access-1', reason: 'stale token');
+      provider.online = true;
+
+      expect(await notifier.accessToken(), 'access-2');
+    });
+
+    test('a token another tab rotates during discovery is not redeemed '
+        'stale', () async {
+      final provider = _FakeProvider()
+        ..expiresIn = 1
+        ..subject = 'user-a';
+      final (tabA, platform) = await _signedIn(provider);
+      final notifier = tabA.read(authControllerProvider.notifier);
+      provider.discoveryGate = Completer<void>();
+      tabA.invalidate(oidcIssuerProvider);
+      final refreshing = notifier.accessToken();
+      await pumpEventQueue();
+
+      provider.redeemable
+        ..remove('refresh-1')
+        ..add('from-other-tab');
+      platform.writeLocal('bk.refresh_token', 'from-other-tab');
+      provider.discoveryGate!.complete();
+
+      expect(await refreshing, isNotNull);
+      expect(provider.redeemed, ['from-other-tab']);
+    });
+
+    test('a tab behind another one uses the newer stored token', () async {
+      final provider = _FakeProvider()
+        ..expiresIn = 1
+        ..subject = 'user-a';
+      final (tabA, platform) = await _signedIn(provider);
+      platform.currentUri = Uri.parse('https://app.example/home');
+      final tabB = _boot(provider, platform);
+      await tabB.read(authControllerProvider.future);
+
+      final token = await tabA
+          .read(authControllerProvider.notifier)
+          .accessToken();
+
+      expect(token, 'access-3');
+      expect(provider.redeemed, ['refresh-1', 'refresh-2']);
+      expect(platform.readLocal('bk.refresh_token'), 'refresh-3');
+    });
+
+    test('a rejection does not delete a token another tab stored meanwhile, '
+        'and the session carries on with it', () async {
+      final provider = _FakeProvider()
+        ..expiresIn = 1
+        ..subject = 'user-a';
+      final (container, platform) = await _signedIn(provider);
+
+      // Another tab redeems refresh-1 first and stores its successor while
+      // this tab's own request is on its way.
+      provider.redeemable
+        ..remove('refresh-1')
+        ..add('from-other-tab');
+      provider.tokenGate = Completer<void>();
+      final refreshing = container
+          .read(authControllerProvider.notifier)
+          .accessToken();
+      await pumpEventQueue();
+      platform.writeLocal('bk.refresh_token', 'from-other-tab');
+      provider.tokenGate!.complete();
+
+      expect(await refreshing, isNotNull);
+      expect(provider.redeemed, ['refresh-1', 'from-other-tab']);
+      expect(container.read(authControllerProvider).value, isNotNull);
+      expect(provider.redeemable, {platform.readLocal('bk.refresh_token')});
+    });
+
+    test('a stale tab never touches another user\'s stored session', () async {
+      final provider = _FakeProvider()
+        ..expiresIn = 1
+        ..subject = 'user-a';
+      final (container, platform) = await _signedIn(provider);
+      final claims = base64Url.encode(utf8.encode('{"sub":"user-b"}'));
+      platform.writeLocal('bk.refresh_token', 'token-b');
+      platform.writeLocal('bk.id_token', 'h.$claims.s');
+
+      final notifier = container.read(authControllerProvider.notifier);
+      expect(await notifier.accessToken(), isNull);
+
+      expect(provider.redeemed, isEmpty);
+      expect(platform.readLocal('bk.refresh_token'), 'token-b');
+      await pumpEventQueue();
+      expect(provider.redeemable, isEmpty, reason: 'its own token is revoked');
+    });
+
+    test('signing in again in a second tab revokes the token it replaces, and '
+        'the first tab carries on', () async {
+      final provider = _FakeProvider()
+        ..expiresIn = 1
+        ..subject = 'user-a';
+      final (tabA, platform) = await _signedIn(provider);
+
+      platform.currentUri = Uri.parse('https://app.example/?code=c&state=s');
+      platform.writeSession('bk.oauth_state', 's');
+      platform.writeSession('bk.pkce_verifier', 'v');
+      final tabB = _boot(provider, platform);
+      await tabB.read(authControllerProvider.future);
+      await pumpEventQueue();
+      expect(provider.redeemable, {'refresh-2'});
+
+      final notifier = tabA.read(authControllerProvider.notifier);
+      expect(await notifier.accessToken(), 'access-3');
+      await pumpEventQueue();
+      expect(provider.redeemable, {platform.readLocal('bk.refresh_token')});
+    });
+
+    test(
+      'a refresh that outlives the boot timeout is kept, not lost',
+      () async {
+        final provider = _FakeProvider()
+          ..subject = 'user-a'
+          ..redeemable.add('old')
+          ..tokenGate = Completer<void>();
+        final platform = FakeAuthPlatform();
+        platform.writeLocal('bk.refresh_token', 'old');
+        platform.writeLocal(
+          'bk.id_token',
+          'h.${base64Url.encode(utf8.encode('{"sub":"user-a"}'))}.s',
+        );
+        final container = _boot(provider, platform);
+        final session = await container.read(authControllerProvider.future);
+        expect(session?.accessToken, isEmpty, reason: 'boot gave up waiting');
+
+        final notifier = container.read(authControllerProvider.notifier);
+        final joined = notifier.accessToken();
+        await pumpEventQueue();
+        provider.tokenGate!.complete();
+
+        expect(await joined, 'access-1');
+        expect(provider.redeemed, ['old'], reason: 'joined the boot refresh');
+        expect(platform.readLocal('bk.refresh_token'), 'refresh-1');
+      },
+    );
+  });
+
   group('signing out revokes the refresh token (#830, NFR-SEC-1)', () {
     test('online: the token is dead at the provider, before the redirect, via '
         'a request a browser can actually deliver', () async {
@@ -293,29 +466,33 @@ void main() {
       });
     }
 
-    test('two overlapping refreshes that both succeed keep the user signed in, '
-        'with one live token', () async {
+    test('overlapping refreshes in two tabs that both succeed keep both signed '
+        'in, with one live token', () async {
       final provider = _FakeProvider()
         ..expiresIn = 1
         ..allowsDoubleRedemption = true
         ..subject = 'user-a';
-      final (container, platform) = await _signedIn(provider);
-      final notifier = container.read(authControllerProvider.notifier);
+      final (tabA, platform) = await _signedIn(provider);
+      platform.currentUri = Uri.parse('https://app.example/home');
+      final tabB = _boot(provider, platform);
+      await tabB.read(authControllerProvider.future);
+      await tabA.read(authControllerProvider.notifier).accessToken();
 
       provider.tokenGate = Completer<void>();
-      final refreshes = [notifier.accessToken(), notifier.accessToken()];
+      final refreshes = [
+        for (final tab in [tabA, tabB])
+          tab.read(authControllerProvider.notifier).accessToken(),
+      ];
       await pumpEventQueue();
-      expect(provider.redeemable, {'refresh-2', 'refresh-3'});
       provider.tokenGate!.complete();
 
       expect(await Future.wait(refreshes), everyElement(isNotNull));
       await pumpEventQueue();
       final stored = platform.readLocal('bk.refresh_token');
       expect(provider.redeemable, {stored});
-      expect(
-        container.read(authControllerProvider).value?.refreshToken,
-        stored,
-      );
+      for (final tab in [tabA, tabB]) {
+        expect(tab.read(authControllerProvider).value?.refreshToken, stored);
+      }
     });
 
     test('a refresh never adopts a session another user started in a '
