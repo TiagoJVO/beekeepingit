@@ -152,6 +152,10 @@ class TeardownGuard {
 /// `ref` to hang shared state off of.
 final _teardownGuard = TeardownGuard();
 
+/// Forgets teardowns a previous test left pending.
+@visibleForTesting
+void debugResetStoreTeardowns() => _teardownGuard._pending = null;
+
 /// #664/D-38's ownership check as [powerSyncProvider] actually performs it:
 /// run [ensureLocalStoreBelongsTo], and if it throws, make sure the database
 /// handle that was already opened still gets closed before the failure
@@ -218,41 +222,12 @@ Future<void> ensureStoreOwnershipOrTeardown({
   }
 }
 
-/// Opens the on-device PowerSync database (local SQLite over OPFS/IndexedDB on
-/// web) and connects it to the backend via [BeekeepingitConnector] — gated by
-/// [SyncGate] (FR-OF-3, sync.md §7.1): the first `connect()` call, and every
-/// reconnect after the link drops, waits for a passing connectivity-quality
-/// probe rather than firing on the mere presence of "online".
-///
-/// **Not necessarily built after login.** This doc used to say so, and that
-/// was wrong: `app.dart` watches `notificationCheckProvider` unconditionally
-/// on the first frame, which `ref.listen`s `todosStreamProvider`, which awaits
-/// `todosRepositoryProvider` — and that awaits *this* provider ahead of any
-/// auth or org gate. So this body runs on every cold start, racing
-/// `AuthController.build()`. Nothing downstream broke on that (the connector
-/// simply gets no credentials yet), but #664's ownership check does depend on
-/// knowing who is signing in, which is why it awaits [storeOwnerProvider]
-/// rather than sampling the auth state.
-///
-/// Exposes the live [BeekeepingitConnector] and [SyncGate] too (not just the
-/// db): #58's manual "sync now" needs to bypass the gate and
-/// disconnect()/connect() the *same* connector — re-creating one would drop
-/// its request-level state for no reason and diverge from how `connect()` is
-/// normally called once at startup.
-final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
-  // Serialize against the previous instance's teardown (see [TeardownGuard]'s
-  // doc) — without this, a rebuild soon after disposal (logout → fresh
-  // login, or the #125 membership-loss purge's `ref.invalidate`) could open a
-  // new [PowerSyncDatabase] against the same on-disk file while the old
-  // one's `db.close()` is still in flight.
-  await _teardownGuard.waitForPrior();
-
-  // WHO is opening this store — resolved BEFORE anything is opened (#664,
-  // D-38). [storeOwnerProvider] awaits the session rather than sampling it;
-  // see its doc for why that ordering is the fix and not a detail.
-  final owner = await ref.read(storeOwnerProvider.future);
-  final prefs = ref.read(localPrefsProvider);
-
+/// Opens the database and makes sure it is [owner]'s before anyone reads it.
+/// When the check fails it has already queued the close.
+Future<PowerSyncDatabase> _openOwnedDatabase(
+  StoreOwner owner,
+  LocalPrefs prefs,
+) async {
   final db = await _openDatabase();
 
   // The store just opened may belong to a PREVIOUS user of this shared device
@@ -286,6 +261,89 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
     guard: _teardownGuard,
     closeDb: db.close,
   );
+  return db;
+}
+
+/// The teardown of a session disposed before it was wired (#694): waits for the
+/// open and the ownership check, then closes once. Never fails, or every later
+/// [TeardownGuard.waitForPrior] would.
+Future<void> _closeOnceOpen(Future<PowerSyncDatabase> opening) async {
+  final PowerSyncDatabase db;
+  try {
+    db = await opening;
+  } on Object {
+    return; // Reported by the provider; the check closes its own handle.
+  }
+  try {
+    await db.close();
+  } on Object catch (e, st) {
+    appLog(
+      'closing an abandoned store failed',
+      name: 'sync',
+      level: LogLevel.error,
+      error: e,
+      stackTrace: st,
+    );
+  }
+}
+
+/// What a disposed, or signed-out, [powerSyncProvider] hands back: nothing.
+Future<PowerSyncSession> _abandoned() => Completer<PowerSyncSession>().future;
+
+/// Opens the on-device PowerSync database (local SQLite over OPFS/IndexedDB on
+/// web) and connects it to the backend via [BeekeepingitConnector] — gated by
+/// [SyncGate] (FR-OF-3, sync.md §7.1): the first `connect()` call, and every
+/// reconnect after the link drops, waits for a passing connectivity-quality
+/// probe rather than firing on the mere presence of "online".
+///
+/// **Not necessarily built after login.** This doc used to say so, and that
+/// was wrong: `app.dart` watches `notificationCheckProvider` unconditionally
+/// on the first frame, which `ref.listen`s `todosStreamProvider`, which awaits
+/// `todosRepositoryProvider` — and that awaits *this* provider ahead of any
+/// auth or org gate. So this body runs on every cold start, racing
+/// `AuthController.build()`. Nothing downstream broke on that (the connector
+/// simply gets no credentials yet), but #664's ownership check does depend on
+/// knowing who is signing in, which is why it awaits [storeOwnerProvider]
+/// rather than sampling the auth state.
+///
+/// Exposes the live [BeekeepingitConnector] and [SyncGate] too (not just the
+/// db): #58's manual "sync now" needs to bypass the gate and
+/// disconnect()/connect() the *same* connector — re-creating one would drop
+/// its request-level state for no reason and diverge from how `connect()` is
+/// normally called once at startup.
+final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
+  // Registered before anything is opened (#694): a disposal at any later await
+  // must still close what was, or is being, opened.
+  Future<PowerSyncDatabase>? opening;
+  void Function()? disposeSession;
+  ref.onDispose(() {
+    final wired = disposeSession;
+    final pending = opening;
+    if (wired != null) {
+      wired();
+    } else if (pending != null) {
+      _teardownGuard.registerTeardown(() => _closeOnceOpen(pending));
+    }
+  });
+
+  // Serialize against the previous instance's teardown (see [TeardownGuard]'s
+  // doc) — without this, a rebuild soon after disposal (logout → fresh
+  // login, or the #125 membership-loss purge's `ref.invalidate`) could open a
+  // new [PowerSyncDatabase] against the same on-disk file while the old
+  // one's `db.close()` is still in flight.
+  await _teardownGuard.waitForPrior();
+  if (!ref.mounted) return _abandoned();
+
+  // WHO is opening this store — resolved BEFORE anything is opened (#664,
+  // D-38). [storeOwnerProvider] awaits the session rather than sampling it;
+  // see its doc for why that ordering is the fix and not a detail.
+  final owner = await ref.read(storeOwnerProvider.future);
+  if (!ref.mounted) return _abandoned();
+  final prefs = ref.read(localPrefsProvider);
+
+  final pending = opening = _openOwnedDatabase(owner, prefs);
+  final db = await pending;
+  if (!ref.mounted) return _abandoned();
 
   // Read into a local rather than handing the connector a `ref` to re-read
   // (#622): [BeekeepingitConnector] outlives this provider — PowerSync can
@@ -424,7 +482,7 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
   // synchronously it stands on exactly the same footing as these two
   // listeners, and adding a second guard mechanism there would blur which one
   // is actually load-bearing.
-  final disposeSession = sessionTeardown(
+  final teardown = sessionTeardown(
     statusSub: statusSub,
     gate: gate,
     probe: probe,
@@ -433,11 +491,11 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
     disposeConnector: connector.dispose,
     guard: _teardownGuard,
   );
-  ref.onDispose(() {
+  disposeSession = () {
     autoSyncSub.close();
     membershipSub.close();
-    disposeSession();
-  });
+    teardown();
+  };
   return PowerSyncSession(db: db, connector: connector, gate: gate);
 });
 
@@ -662,9 +720,8 @@ StreamSubscription<bool> rearmGateOnDisconnect({
 /// The invariant is scoped deliberately. It covers what streams and listeners
 /// can reach; it does **not** cover the connector's `getAccessToken`, which the
 /// sync engine owns and can invoke after disposal — that one is handled by
-/// [sessionScopedAccessToken] instead. Nor does it cover a disposal that lands
-/// while [powerSyncProvider]'s body is still awaiting its database open, in
-/// which case this callback is never registered at all (see #694).
+/// [sessionScopedAccessToken] instead. A disposal before the body wires the
+/// session never gets here; the body closes what it opened itself (#694).
 ///
 /// Deliberately *not* fixed here (out of scope for #675): `await cancelled`
 /// preserves today's behaviour that the async remainder wedges if the cancel

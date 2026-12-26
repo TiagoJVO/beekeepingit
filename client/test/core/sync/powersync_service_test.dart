@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/storage/local_prefs.dart';
 import 'package:beekeepingit_client/core/sync/connectivity_probe.dart';
 import 'package:beekeepingit_client/core/sync/local_store_owner.dart';
+import 'package:beekeepingit_client/core/sync/powersync_schema.dart';
 import 'package:beekeepingit_client/core/sync/powersync_service.dart';
 import 'package:beekeepingit_client/core/sync/sync_gate.dart';
+import 'package:beekeepingit_client/features/organization/organization_repository.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -82,7 +85,188 @@ AuthSession _sessionWith(String idToken) => AuthSession(
   expiresAt: DateTime.now().add(const Duration(hours: 1)),
 );
 
+/// A signed-in [AuthController] whose session a test can change.
+class _SwitchableAuthController extends AuthController {
+  _SwitchableAuthController(this.initial);
+
+  final AuthSession? initial;
+
+  @override
+  Future<AuthSession?> build() async => initial;
+}
+
+/// The browser's `localStorage`, for the store-owner marker.
+class _Prefs implements LocalPrefs {
+  final values = <String, String>{};
+
+  @override
+  String? read(String key) => values[key];
+
+  @override
+  void write(String key, String value) => values[key] = value;
+
+  @override
+  void remove(String key) => values.remove(key);
+}
+
+/// Real databases over one file in a temp folder, opened through
+/// [debugOpenPowerSyncDatabase] as the app opens its one on-device store.
+class _Device {
+  _Device(this.dir);
+
+  final Directory dir;
+  final prefs = _Prefs();
+  final opened = <PowerSyncDatabase>[];
+  int opens = 0;
+
+  /// When set, an open waits for it.
+  Completer<void>? gate;
+
+  Future<PowerSyncDatabase> open() async {
+    opens++;
+    await gate?.future;
+    final db = PowerSyncDatabase(
+      schema: appSchema,
+      path: '${dir.path}${Platform.pathSeparator}store.db',
+    );
+    await db.initialize();
+    opened.add(db);
+    return db;
+  }
+
+  ProviderContainer container(AuthController Function() auth) {
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith(auth),
+        localPrefsProvider.overrideWithValue(prefs),
+        hasOrganizationProvider.overrideWithValue(false),
+      ],
+    );
+    addTearDown(container.dispose);
+    return container;
+  }
+}
+
+Future<void> _until(bool Function() done) async {
+  for (var i = 0; i < 500 && !done(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  expect(done(), isTrue, reason: 'timed out waiting');
+}
+
+/// Long enough for anything that was going to open to have asked to.
+Future<void> _quiet() =>
+    Future<void>.delayed(const Duration(milliseconds: 200));
+
+AuthSession _sessionOf(String subject) => _sessionWith(_idTokenFor(subject));
+
 void main() {
+  // The teardown guard is process-wide; a teardown waiting on an open that
+  // never completes would hold up every later test.
+  tearDown(debugResetStoreTeardowns);
+
+  group('the store follows the session (#694, #842, FR-OF-1, FR-TEN-1, '
+      'NFR-SEC-1, D-38)', () {
+    late _Device device;
+
+    setUp(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final dir = await Directory.systemTemp.createTemp('beekeepingit-store');
+      device = _Device(dir);
+      final previous = debugOpenPowerSyncDatabase;
+      debugOpenPowerSyncDatabase = device.open;
+      addTearDown(() async {
+        debugOpenPowerSyncDatabase = previous;
+        for (final db in device.opened) {
+          if (!db.closed) await db.close();
+        }
+        try {
+          dir.deleteSync(recursive: true);
+        } on FileSystemException {
+          // Windows can hold the file a moment longer.
+        }
+      });
+    });
+
+    test('disposed during the open: it is closed once open, and the next open '
+        'waits for that', () async {
+      device.gate = Completer<void>();
+      final first = device.container(
+        () => _SwitchableAuthController(_sessionOf('a')),
+      );
+      first.listen(powerSyncProvider, (_, _) {});
+      await _until(() => device.opens == 1);
+      first.dispose();
+
+      final second = device.container(
+        () => _SwitchableAuthController(_sessionOf('a')),
+      );
+      second.listen(powerSyncProvider, (_, _) {});
+      await _quiet();
+      expect(device.opens, 1);
+
+      device.gate!.complete();
+      await _until(() => device.opens == 2);
+      expect(device.opened.first.closed, isTrue);
+    });
+
+    test(
+      'disposed while waiting for the previous teardown: it opens nothing',
+      () async {
+        device.gate = Completer<void>();
+        final first = device.container(
+          () => _SwitchableAuthController(_sessionOf('a')),
+        );
+        first.listen(powerSyncProvider, (_, _) {});
+        await _until(() => device.opens == 1);
+        first.dispose();
+        final second = device.container(
+          () => _SwitchableAuthController(_sessionOf('a')),
+        );
+        second.listen(powerSyncProvider, (_, _) {});
+        await _quiet();
+        second.dispose();
+
+        device.gate!.complete();
+        await _until(
+          () => device.opened.length == 1 && device.opened[0].closed,
+        );
+        await _quiet();
+        expect(device.opens, 1);
+      },
+    );
+
+    test(
+      'disposed while the session is still resolving: it opens nothing',
+      () async {
+        final container = device.container(
+          () => _SlowAuthController(_sessionOf('a')),
+        );
+        container.listen(powerSyncProvider, (_, _) {});
+        container.dispose();
+        await _quiet();
+
+        expect(device.opens, 0);
+      },
+    );
+
+    test('disposed during the ownership check: the purge finishes, then it is '
+        'closed', () async {
+      device.gate = Completer<void>();
+      final container = device.container(
+        () => _SwitchableAuthController(_sessionOf('a')),
+      );
+      container.listen(powerSyncProvider, (_, _) {});
+      await _until(() => device.opens == 1);
+      device.gate!.complete();
+      await _until(() => device.opened.isNotEmpty);
+      container.dispose();
+
+      await _until(() => device.opened.single.closed);
+      expect(device.prefs.values[kLocalStoreSubjectKey], 'a');
+    });
+  });
+
   group(
     'debugOpenPowerSyncDatabase (#286 — "Multiple instances" test noise)',
     () {
@@ -111,9 +295,15 @@ void main() {
           return Completer<PowerSyncDatabase>().future;
         };
 
-        final container = ProviderContainer();
+        final container = ProviderContainer(
+          overrides: [
+            authControllerProvider.overrideWith(
+              () => _SwitchableAuthController(_sessionOf('a')),
+            ),
+          ],
+        );
         addTearDown(container.dispose);
-        container.read(powerSyncProvider);
+        container.listen(powerSyncProvider, (_, _) {});
         await pumpEventQueue();
 
         expect(opens, 1);
