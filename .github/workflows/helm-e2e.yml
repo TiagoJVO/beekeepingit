@@ -194,7 +194,9 @@ jobs:
             && dart run powersync:setup_web \
             && flutter build web --release --no-web-resources-cdn \
             && dart run tool/build_app_shell_cache.dart build/web )
-          docker build -t "ghcr.io/${owner}/beekeepingit/client:e2e-${GITHUB_SHA}" client
+          docker build \
+            --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 \
+            -t "ghcr.io/${owner}/beekeepingit/client:e2e-${GITHUB_SHA}" client
           # Parse client/nginx.conf in the real base image, in the real `http {}`
           # context, before anything is deployed (#688). Without this a plain
           # syntax error in that file surfaces tens of minutes later as a pod
@@ -229,7 +231,10 @@ jobs:
                VITE_API_BASE_URL="https://app.beekeepingit.local:8443" \
                VITE_ACCOUNT_URL="https://auth.beekeepingit.local:8443/if/user/#/settings" \
                npm run build )
-          docker build -t "ghcr.io/${owner}/beekeepingit/admin:e2e-${GITHUB_SHA}" admin
+          docker build \
+            --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 \
+            --build-arg CSP_API_ORIGIN=https://app.beekeepingit.local:8443 \
+            -t "ghcr.io/${owner}/beekeepingit/admin:e2e-${GITHUB_SHA}" admin
           # Parse admin/nginx.conf in the real base image, in the real `http {}`
           # context, before anything is deployed — the same one-second gate the
           # client image gets above (#688), and it earns its place here as of
@@ -241,6 +246,39 @@ jobs:
           # the server instead of validating.
           docker run --rm --entrypoint nginx \
             "ghcr.io/${owner}/beekeepingit/admin:e2e-${GITHUB_SHA}" -t
+
+      # Node itself already came from "Set up toolchains from mise.toml" above
+      # (mise.toml pins the node major, the same toolchain local dev uses) — no
+      # separate actions/setup-node needed.
+      - name: Install e2e dependencies
+        if: steps.changes.outputs.e2e == 'true'
+        working-directory: client/e2e
+        run: npm ci
+
+      # Chromium for both suites, Firefox for the CSP one (playwright.csp.config.ts).
+      - name: Install Playwright browsers
+        if: steps.changes.outputs.e2e == 'true'
+        working-directory: client/e2e
+        run: npm run install-browsers
+
+      # The enforcing CSP, proven in a real browser against the two images just built
+      # (#462, NFR-SEC-1), with a stub standing in for the IdP and the APIs. Runs
+      # before the cluster exists on purpose: a policy that breaks either app fails
+      # here in a minute, whatever state the cluster bring-up is in.
+      - name: Prove the enforcing CSP in a real browser (both web images)
+        if: steps.changes.outputs.e2e == 'true'
+        env:
+          PWA_IMAGE: ${{ steps.pwa_image.outputs.repository }}:${{ steps.pwa_image.outputs.tag }}
+          ADMIN_IMAGE: ${{ steps.admin_image.outputs.repository }}:${{ steps.admin_image.outputs.tag }}
+        run: |
+          set -euo pipefail
+          docker run -d --name csp-pwa -p 127.0.0.1:18080:80 "$PWA_IMAGE"
+          docker run -d --name csp-admin -p 127.0.0.1:18081:80 "$ADMIN_IMAGE"
+          trap 'docker rm -f csp-pwa csp-admin' EXIT
+          cd client/e2e
+          CSP_PWA_UPSTREAM=http://127.0.0.1:18080 \
+            CSP_ADMIN_UPSTREAM=http://127.0.0.1:18081 \
+            npm run test:csp
 
       # Build the Go SERVICE images from THIS checkout (#245) — the generalization
       # of the PWA step above to the domain services (identity, organizations,
@@ -626,20 +664,6 @@ jobs:
             -o jsonpath='{.items[0].metadata.name}')
           kubectl -n beekeepingit-dev exec -i "$SERVER" -- \
             python - < infra/ci/authentik-abuse-probe.py
-
-      # Node itself already came from "Set up toolchains from mise.toml" above
-      # (mise.toml pins the node major, the same toolchain local dev uses) — no
-      # separate actions/setup-node needed.
-      - name: Install e2e dependencies
-        if: steps.changes.outputs.e2e == 'true'
-        working-directory: client/e2e
-        run: npm ci
-
-      # Chromium only (playwright.config.ts's one project) + its OS deps.
-      - name: Install Playwright browsers
-        if: steps.changes.outputs.e2e == 'true'
-        working-directory: client/e2e
-        run: npm run install-browsers
 
       # Warm the gateway before the browser test. The domain-service readiness gate
       # above asserts the pods are Available, but Traefik's route to the PWA can still
