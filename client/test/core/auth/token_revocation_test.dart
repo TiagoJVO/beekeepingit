@@ -166,10 +166,15 @@ class _FullStoragePlatform extends FakeAuthPlatform {
   }
 }
 
+/// A real deadline is wall clock, which a busy machine can miss (#714). A test
+/// about one passing injects a short one and runs on fake time.
+const _noDeadline = Duration(hours: 1);
+
 ProviderContainer _boot(
   _FakeProvider provider,
   FakeAuthPlatform platform, {
   Stream<void>? connectivityRestored,
+  Duration authNetworkTimeout = _noDeadline,
 }) {
   final container = ProviderContainer(
     overrides: [
@@ -181,7 +186,7 @@ ProviderContainer _boot(
           clearLocalStore: () async => FakeLocalStoreEngine(),
           localPrefs: FakeLocalPrefs(),
           connectivityRestored: connectivityRestored,
-          authNetworkTimeout: const Duration(milliseconds: 200),
+          authNetworkTimeout: authNetworkTimeout,
         ),
       ),
     ],
@@ -351,33 +356,40 @@ void main() {
       expect(provider.redeemable, {platform.readLocal('bk.refresh_token')});
     });
 
-    test(
-      'a refresh that outlives the boot timeout is kept, not lost',
-      () async {
+    test('a refresh that outlives the boot timeout is kept, not lost', () {
+      fakeAsync((async) {
         final provider = _FakeProvider()
           ..subject = 'user-a'
           ..redeemable.add('old')
           ..tokenGate = Completer<void>();
         final platform = FakeAuthPlatform();
         platform.writeLocal('bk.refresh_token', 'old');
-        platform.writeLocal(
-          'bk.id_token',
-          'h.${base64Url.encode(utf8.encode('{"sub":"user-a"}'))}.s',
+        platform.writeLocal('bk.id_token', _idFor('user-a'));
+        final container = _boot(
+          provider,
+          platform,
+          authNetworkTimeout: const Duration(milliseconds: 200),
         );
-        final container = _boot(provider, platform);
-        final session = await container.read(authControllerProvider.future);
-        expect(session?.accessToken, isEmpty, reason: 'boot gave up waiting');
+        container.listen(authControllerProvider, (_, _) {});
+        async.elapse(const Duration(milliseconds: 200));
+        expect(
+          container.read(authControllerProvider).value?.accessToken,
+          isEmpty,
+          reason: 'boot gave up waiting',
+        );
 
+        String? joined;
         final notifier = container.read(authControllerProvider.notifier);
-        final joined = notifier.accessToken();
-        await pumpEventQueue();
+        unawaited(notifier.accessToken().then((t) => joined = t));
+        async.flushMicrotasks();
         provider.tokenGate!.complete();
+        async.elapse(Duration.zero);
 
-        expect(await joined, 'access-1');
+        expect(joined, 'access-1');
         expect(provider.redeemed, ['old'], reason: 'joined the boot refresh');
         expect(platform.readLocal('bk.refresh_token'), 'refresh-1');
-      },
-    );
+      });
+    });
   });
 
   group('signing out revokes the refresh token (#830, NFR-SEC-1)', () {
@@ -907,6 +919,7 @@ void main() {
           authControllerProvider.overrideWith(
             () => AuthController(
               platform: platform,
+              authNetworkTimeout: _noDeadline,
               httpClient: MockClient(
                 (request) async => http.Response(
                   jsonEncode({
@@ -997,6 +1010,7 @@ void main() {
           authControllerProvider.overrideWith(
             () => AuthController(
               platform: platform,
+              authNetworkTimeout: _noDeadline,
               httpClient: MockClient((request) async {
                 platform
                   ..removeLocal('bk.refresh_token')
@@ -1036,6 +1050,7 @@ void main() {
             () => AuthController(
               platform: platform,
               httpClient: provider.client,
+              authNetworkTimeout: _noDeadline,
               localPrefs: prefs,
               clearLocalStore: () async {
                 if (duringTheWipe) takeOver();
