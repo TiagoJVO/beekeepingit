@@ -2,7 +2,7 @@
 # email is sent and no cluster is touched, so a paused cluster does not matter. Sign-up shows no
 # error when the relay refuses the key, so this is how it is noticed. A failure opens an issue (#997),
 # written by a second job that has no login.
-# Until the variable AUTHENTIK_EMAIL_KEY_EXPIRES is set, the run only says the relay is not in use.
+# The variable AUTHENTIK_EMAIL_KEY_EXPIRES must be set: without it the check fails.
 name: Email check
 
 on:
@@ -12,6 +12,11 @@ on:
 
 permissions:
   contents: read
+
+# One at a time, so that two runs cannot open two issues.
+concurrency:
+  group: email-check
+  cancel-in-progress: false
 
 jobs:
   email-check:
@@ -29,8 +34,7 @@ jobs:
         env:
           SMTP_USERNAME: ${{ secrets.AUTHENTIK_EMAIL_USERNAME }}
           SMTP_PASSWORD: ${{ secrets.AUTHENTIK_EMAIL_PASSWORD }}
-          # The key's expiry date, YYYY-MM-DD: an environment variable, not a secret. The switch
-          # that turns this check on.
+          # The key's expiry date, YYYY-MM-DD: an environment variable, not a secret.
           KEY_EXPIRES: ${{ vars.AUTHENTIK_EMAIL_KEY_EXPIRES }}
         run: |
           set -euo pipefail

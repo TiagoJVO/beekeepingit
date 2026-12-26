@@ -17,12 +17,12 @@ on somebody remembering: it runs in GitHub and reaches the owner as an assigned 
 | Email bounces and reputation       | Scaleway                                                                   | Email from Scaleway       |
 
 **Issues.** For a task with a date, close the issue when the work is done: the next one is due one
-interval after that day. It gets one comment when it is 14 days late. A task with a fixed date comes
-back until the date in the table changes. The other issues close by themselves when the check is
-good again.
+interval after that day. A task with a fixed date comes back until the date in the table changes.
+The other issues close by themselves when the check is good again. Every issue gets one comment when
+it is still open 14 days after it was opened.
 
 **A paused cluster is not checked.** It is paused when its latest `cluster-ops` run is `scale-down`
-or `down` and succeeded. Prod is skipped until its first successful `up`. A cluster paused or
+or `down` and succeeded. Prod is skipped while its hosts in gitops end in `.example`. A cluster paused or
 started from a workstation is not seen.
 
 **Not watched yet** (known gaps):
