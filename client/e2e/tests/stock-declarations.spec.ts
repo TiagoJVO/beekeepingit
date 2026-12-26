@@ -114,7 +114,12 @@ const snackbar = (page: Page, text: string) =>
 // from `stockDeclarationSummary` ("{date} — {n} hives"), and the "Current hive
 // count: N" line in the same node has no dash. The date is deliberately not
 // pinned — it is locale-formatted (LocaleFormatting → intl).
-const declarationRow = (page: Page) => page.getByRole("group", { name: /— \d+ hives?/ });
+// Since #643 the row opens a detail, so it is a button of its own; "group" is
+// kept in case Flutter folds it back into the card.
+const declarationRow = (page: Page) =>
+  page
+    .getByRole("button", { name: /— \d+ hives?/ })
+    .or(page.getByRole("group", { name: /— \d+ hives?/ }));
 
 // The group heading shown when apiaries resolve to no registration number at
 // all. Asserted ABSENT throughout: this spec's own apiary carries no per-apiary

@@ -577,6 +577,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncNeedsFixCounterLabel => 'Hive count change';
 
   @override
+  String syncNeedsFixNamedCounterLabel(String type) {
+    return 'Count change: $type';
+  }
+
+  @override
   String get syncNeedsFixDeclarationLabel => 'Stock declaration change';
 
   @override
@@ -638,6 +643,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncNeedsFixRuleNonNegative => 'this must be 0 or more.';
+
+  @override
+  String get syncNeedsFixRuleCounterTooLarge => 'the highest value is 1000.';
 
   @override
   String get syncNeedsFixRuleLatitudeRange =>
@@ -1030,7 +1038,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stockDeclarationRecordDialogTitle => 'Record declaration';
 
   @override
+  String get stockDeclarationDetailTitle => 'Declaration';
+
+  @override
+  String get stockDeclarationNotFound =>
+      'This declaration is not on this device.';
+
+  @override
+  String get historyFieldBreakdown => 'Breakdown by apiary';
+
+  @override
   String get stockDeclarationDateLabel => 'Declaration date';
+
+  @override
+  String get stockDeclarationNoteTitle => 'Note';
 
   @override
   String get stockDeclarationNotesLabel => 'Note (optional)';
@@ -1744,7 +1765,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get journeyStatsDetailEmpty => 'No apiaries match the current filter.';
 
   @override
-  String get journeyStatsDetailHiveCountLabel => 'Hives';
+  String get journeyStatsDetailHiveCountLabel => 'Current hives';
 
   @override
   String get journeyStatsDetailHoneyKgLabel => 'Honey (kg)';

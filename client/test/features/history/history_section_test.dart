@@ -324,6 +324,38 @@ void main() {
     });
   });
 
+  testWidgets('a screen reader hears what changed and why it was superseded '
+      '(#643)', (tester) async {
+    final handle = tester.ensureSemantics();
+    await _openDetail(
+      tester,
+      history: [
+        _entry(
+          id: 'h1',
+          changedFields: const ['name'],
+          recordedAt: DateTime.utc(2026, 7, 19, 10),
+        ),
+        _entry(
+          id: 'h2',
+          kind: HistoryEventKind.superseded,
+          changedFields: const [],
+          recordedAt: DateTime.utc(2026, 7, 18, 10),
+        ),
+      ],
+    );
+    await _scrollToHistory(tester);
+
+    expect(
+      find.bySemanticsLabel(RegExp('^Updated by .+, Changed: Name')),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp('^Superseded by .+, .*newer')),
+      findsOneWidget,
+    );
+    handle.dispose();
+  });
+
   // #773 (FR-UX-2, FR-AX-1): the full history screen's list padded
   // `EdgeInsets.zero`, so a toast landed on its oldest entry. Unlike the three
   // screens #773 fixes alongside it, this one IS inside the shell — pushed, so

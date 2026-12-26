@@ -985,6 +985,12 @@ abstract class AppLocalizations {
   /// **'Hive count change'**
   String get syncNeedsFixCounterLabel;
 
+  /// Needs-fix row title naming the counter that was refused (#644)
+  ///
+  /// In en, this message translates to:
+  /// **'Count change: {type}'**
+  String syncNeedsFixNamedCounterLabel(String type);
+
   /// Needs-fix list row title for a rejected stock-declaration write (#298)
   ///
   /// In en, this message translates to:
@@ -1092,6 +1098,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'this must be 0 or more.'**
   String get syncNeedsFixRuleNonNegative;
+
+  /// Rule fragment for a counter above its limit of 1000 (#644, D-20)
+  ///
+  /// In en, this message translates to:
+  /// **'the highest value is 1000.'**
+  String get syncNeedsFixRuleCounterTooLarge;
 
   /// Needs-fix rule fragment for an out-of-range latitude (#443)
   ///
@@ -1723,11 +1735,35 @@ abstract class AppLocalizations {
   /// **'Record declaration'**
   String get stockDeclarationRecordDialogTitle;
 
+  /// Title of one stock declaration's detail screen (#643)
+  ///
+  /// In en, this message translates to:
+  /// **'Declaration'**
+  String get stockDeclarationDetailTitle;
+
+  /// Detail screen of a declaration id that does not exist (#643)
+  ///
+  /// In en, this message translates to:
+  /// **'This declaration is not on this device.'**
+  String get stockDeclarationNotFound;
+
+  /// Name of a declaration's per-apiary breakdown, on its detail and in its history (#643)
+  ///
+  /// In en, this message translates to:
+  /// **'Breakdown by apiary'**
+  String get historyFieldBreakdown;
+
   /// Label of the date field in the record-declaration dialog — the day the declaration was filed with the authority, which may be earlier than today (#298)
   ///
   /// In en, this message translates to:
   /// **'Declaration date'**
   String get stockDeclarationDateLabel;
+
+  /// Heading of a declaration's note on its read-only detail (#643)
+  ///
+  /// In en, this message translates to:
+  /// **'Note'**
+  String get stockDeclarationNoteTitle;
 
   /// Label of the optional free-text note field in the record-declaration dialog (#298)
   ///
@@ -2905,7 +2941,7 @@ abstract class AppLocalizations {
   /// The #391 breakdown screen's per-apiary card metric label for the apiary's current hive count
   ///
   /// In en, this message translates to:
-  /// **'Hives'**
+  /// **'Current hives'**
   String get journeyStatsDetailHiveCountLabel;
 
   /// The #391 breakdown screen's per-apiary card metric label for the apiary's Σ honey_kg (harvest journeys)
@@ -2938,7 +2974,7 @@ abstract class AppLocalizations {
   /// **'Feed amount'**
   String get journeyStatsDetailFeedAmountLabel;
 
-  /// The #391 breakdown screen's per-apiary card metric label for the apiary's Σ hives_involved across treatment activities (treatment journeys)
+  /// The #391 breakdown screen's per-apiary card metric label for the apiary's Σ hives_involved across its harvest or treatment activities
   ///
   /// In en, this message translates to:
   /// **'Hives involved'**

@@ -9,6 +9,7 @@ import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
 import '../activities/activity_types.dart';
+import '../apiaries/counter_types.dart';
 import 'sync_rejected_repository.dart';
 import 'sync_rejection_messages.dart';
 
@@ -23,8 +24,8 @@ import 'sync_rejection_messages.dart';
 ///
 /// Mirrors `apiaries_list_screen.dart`'s AsyncValue-driven list + empty state.
 ///
-/// **Fix routing (#379):** apiary/apiary_counter rejections deep-link to the
-/// apiary edit screen (unchanged); journey/todo rejections deep-link to their
+/// **Fix routing (#379):** apiary rejections deep-link to the apiary edit
+/// screen and apiary_counter ones to the apiary's detail (#644); journey/todo rejections deep-link to their
 /// OWN edit screen (`op.fixApiaryId` doubles as their own id for every
 /// non-counter entity type — see `RejectedOp.fixApiaryId`'s doc);
 /// journey_plan_item has no edit screen of its own, so it routes to the
@@ -141,7 +142,12 @@ class _RejectedTileState extends ConsumerState<_RejectedTile> {
               ? null
               : activityTypeLabel(l10n, op.activityType!))
         : op.displayName;
-    final title = recordName == null
+    final counterName = op.counterType == null
+        ? null
+        : counterTypeLabel(l10n, op.counterType!);
+    final title = counterName != null
+        ? l10n.syncNeedsFixNamedCounterLabel(counterName)
+        : recordName == null
         ? entityLabel
         : l10n.syncNeedsFixTitleWithName(entityLabel, recordName);
     // #426: never surface the server's raw validation text to the beekeeper.
@@ -304,9 +310,10 @@ void _navigateToFix(BuildContext context, RejectedOp op) {
       // the fix plan calls for). The Activities tab lets the user find and
       // fix the record themselves.
       context.go('/activities');
+    case apiaryCounterEntityType:
+      // Counters are edited on the apiary's detail, not on its form (#644).
+      context.goNamed('apiaryDetail', pathParameters: {'id': op.fixApiaryId});
     default:
-      // apiaryEntityType and apiaryCounterEntityType: unchanged behavior —
-      // fixApiaryId is the owning apiary's id for both.
       context.goNamed('apiaryEdit', pathParameters: {'id': op.fixApiaryId});
   }
 }

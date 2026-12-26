@@ -267,6 +267,19 @@ class ApiariesRepository {
     updatedAt: draftUpdatedAt(),
   );
 
+  /// The op [setCounter] would queue, for the save-time check (#644).
+  static SyncOpDraft draftForCounter({
+    required String apiaryId,
+    required String counterType,
+    required num value,
+  }) => SyncOpDraft(
+    op: 'put',
+    entityType: apiaryCounterEntityType,
+    id: draftPlaceholderId,
+    data: {'apiary_id': apiaryId, 'counter_type': counterType, 'value': value},
+    updatedAt: draftUpdatedAt(),
+  );
+
   /// Creates an apiary. [locationLon]/[locationLat] (#252) are both-or-
   /// neither — a location-less create passes both null (the pre-#252
   /// default), matching the server's REST/sync-apply "both valid or both

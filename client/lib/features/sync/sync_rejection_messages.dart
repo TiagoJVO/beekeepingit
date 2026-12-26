@@ -206,6 +206,13 @@ String? _ruleMessage(AppLocalizations l10n, String field, String code) {
       _ => null,
     };
   }
+  // The counter limit (#644): only counters have a ceiling.
+  if (code == 'too_large') {
+    return switch (field) {
+      'hive_count' || 'value' => l10n.syncNeedsFixRuleCounterTooLarge,
+      _ => null,
+    };
+  }
   if (code == 'out_of_range') {
     return switch (field) {
       'hive_count' ||

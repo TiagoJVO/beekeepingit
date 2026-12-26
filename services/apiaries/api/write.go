@@ -308,6 +308,9 @@ func validateCreate(body apiaryCreateRequest) (uuid.UUID, []problem.FieldError) 
 	if body.HiveCount != nil && *body.HiveCount < 0 {
 		errs = append(errs, problem.FieldError{Field: "hive_count", Code: "out_of_range", Message: "hive_count must be >= 0"})
 	}
+	if body.HiveCount != nil && *body.HiveCount > maxCounterValue {
+		errs = append(errs, problem.FieldError{Field: "hive_count", Code: "too_large", Message: "hive_count must be at most 1000"})
+	}
 	if body.Notes != nil && len(*body.Notes) > maxNotesLength {
 		errs = append(errs, problem.FieldError{Field: "notes", Code: "too_long", Message: "notes must be at most 10000 characters"})
 	}
@@ -489,6 +492,9 @@ func validateUpdate(fields map[string]json.RawMessage, body apiaryUpdateRequest,
 	}
 	if body.HiveCount != nil && *body.HiveCount < 0 {
 		errs = append(errs, problem.FieldError{Field: "hive_count", Code: "out_of_range", Message: "hive_count must be >= 0"})
+	}
+	if body.HiveCount != nil && *body.HiveCount > maxCounterValue {
+		errs = append(errs, problem.FieldError{Field: "hive_count", Code: "too_large", Message: "hive_count must be at most 1000"})
 	}
 	if body.Notes != nil && len(*body.Notes) > maxNotesLength {
 		errs = append(errs, problem.FieldError{Field: "notes", Code: "too_long", Message: "notes must be at most 10000 characters"})

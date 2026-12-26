@@ -781,8 +781,19 @@ func (t todoRowState) fields() map[string]any {
 // entry) from a genuine LWW loss.
 func (t todoRowState) sameAs(o todoRowState) bool {
 	return t.title == o.title && t.description == o.description && t.dueDate == o.dueDate &&
-		t.priority == o.priority && t.status == o.status && t.completedAt == o.completedAt &&
+		t.priority == o.priority && t.status == o.status && sameInstant(t.completedAt, o.completedAt) &&
 		t.assigneeID == o.assigneeID && t.apiaryID == o.apiaryID && t.deletedAt.Valid == o.deletedAt.Valid
+}
+
+// sameInstant compares two completed_at values as moments, to the database's
+// microsecond: the same moment can be written "…00.120Z" or "…00.12Z".
+func sameInstant(a, b string) bool {
+	at, errA := time.Parse(time.RFC3339Nano, a)
+	bt, errB := time.Parse(time.RFC3339Nano, b)
+	if errA != nil || errB != nil {
+		return a == b
+	}
+	return at.Truncate(time.Microsecond).Equal(bt.Truncate(time.Microsecond))
 }
 
 // writeTodoAuditLogTx appends one history.md §3 row for a REST

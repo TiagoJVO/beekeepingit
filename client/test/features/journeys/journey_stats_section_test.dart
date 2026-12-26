@@ -4,6 +4,7 @@ import 'package:beekeepingit_client/features/journeys/journey_stats.dart';
 import 'package:beekeepingit_client/features/journeys/journey_stats_section.dart';
 import 'package:beekeepingit_client/features/journeys/journeys_repository.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -101,6 +102,50 @@ JourneyStats _sampleStats({
 
 void main() {
   group('JourneyStatsSection (#49, FR-JO-1)', () {
+    testWidgets('a large total stays on one line at 200% text (#644)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+          child: _buildSection(
+            journeyId: 'j1',
+            stats: Stream.value(
+              _sampleStats(hivesWorked: 123456, hivesPlanned: 500000),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final value = find.descendant(
+        of: find.byKey(const Key('journey-stats-hives-worked')),
+        matching: find.textContaining('123'),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: value, matching: find.byType(RichText)),
+      );
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(
+          baseOffset: 0,
+          extentOffset: paragraph.text.toPlainText().length,
+        ),
+      );
+      expect(boxes.map((b) => b.top).toSet(), hasLength(1));
+      expect(
+        tester.getRect(value).right,
+        lessThanOrEqualTo(
+          tester
+              .getRect(find.byKey(const Key('journey-stats-hives-worked')))
+              .right,
+        ),
+      );
+    });
+
     testWidgets('renders every stat card with its computed value', (
       tester,
     ) async {

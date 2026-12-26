@@ -74,6 +74,12 @@ const syncValidationRulesJson = r'''
               "limit": 0,
               "code": "out_of_range",
               "message": "hive_count must be >= 0"
+            },
+            {
+              "kind": "max",
+              "limit": 1000,
+              "code": "too_large",
+              "message": "hive_count must be at most 1000"
             }
           ]
         },
@@ -211,6 +217,12 @@ const syncValidationRulesJson = r'''
               "limit": 0,
               "code": "out_of_range",
               "message": "value must be >= 0"
+            },
+            {
+              "kind": "max",
+              "limit": 1000,
+              "code": "too_large",
+              "message": "value must be at most 1000"
             }
           ]
         }

@@ -16,6 +16,10 @@ not a deployable service — it's a library other `services/*` modules import.
   `dbaccess/tenancy.go`'s `UnscopedTables` is the automated tenancy check (FR-TEN-2, #30): a
   service's own test suite calls it against its migrated schema to assert every owned table
   carries `organization_id`, so a future migration can't silently drop it.
+- **[`ownership`](ownership/)** — asks an owning service which ids belong to the caller's
+  organization: at most 8 calls at once, failing as a whole, under a 5 s limit per request (#318).
+- **[`synctime`](synctime/)** — caps a sync push's device date at server time plus 5 minutes
+  (#894, `docs/architecture/sync.md` §4.3).
 - **[`mail`](mail/)** — a standard-library-only SMTP sender (`FR-ONB-3`) behind a `Config`.
   Dev/CI point it at the in-cluster Mailpit sink (no real inbox ever reachable,
   [ADR-0019](../../docs/adr/0019-outbound-email-and-real-email-verified.md)); staging and prod
