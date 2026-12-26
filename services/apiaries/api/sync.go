@@ -381,6 +381,14 @@ func applyBatch(pool *pgxpool.Pool) http.HandlerFunc {
 		var results []OpResult
 		capped := 0
 		err := withTx(r.Context(), pool, func(q *sqlcgen.Queries) error {
+			// Again, with the rows locked: one may have been deleted since validate.
+			refused, err := refusedEdits(r.Context(), q, org, batch)
+			if err != nil {
+				return err
+			}
+			if len(refused) > 0 {
+				return errMissingRecord
+			}
 			results = make([]OpResult, 0, len(batch.Ops))
 			for _, op := range batch.Ops {
 				if capOp(&op, time.Now().UTC()) {

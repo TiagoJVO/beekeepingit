@@ -44,3 +44,14 @@ func TestRefused_NothingToLookUp(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRefusalDescribe(t *testing.T) {
+	code, message := syncrefs.Refusal{}.Describe("data.apiary_id", "an apiary")
+	if code != "not_found" || message != "apiary_id does not refer to an apiary in this organization" {
+		t.Fatalf("Describe = %q, %q", code, message)
+	}
+	code, message = syncrefs.Refusal{Deleted: true}.Describe("id", "a todo")
+	if code != "deleted" || message != "id refers to a todo that was deleted" {
+		t.Fatalf("Describe = %q, %q", code, message)
+	}
+}

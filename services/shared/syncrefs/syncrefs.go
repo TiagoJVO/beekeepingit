@@ -2,7 +2,13 @@
 // record the server does not have or has deleted (#990).
 package syncrefs
 
-import "github.com/google/uuid"
+import (
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+)
 
 // Ref is what one op of a batch says about a record. With neither flag set, the
 // op needs the record to be live.
@@ -64,4 +70,35 @@ func Refused(refs []Ref, existing func([]uuid.UUID) (map[uuid.UUID]bool, error))
 		}
 	}
 	return refused, nil
+}
+
+// Describe is the field error code and message of a refusal, the same in every
+// service. field names what refers to the record: "id", or "data.<parent>_id".
+func (r Refusal) Describe(field, noun string) (code, message string) {
+	name := strings.TrimPrefix(field, "data.")
+	if r.Deleted {
+		return "deleted", fmt.Sprintf("%s refers to %s that was deleted", name, noun)
+	}
+	return "not_found", fmt.Sprintf("%s does not refer to %s in this organization", name, noun)
+}
+
+// Lookup adapts a "which of these ids exist" query to Refused. read gives a
+// row's id and whether it is deleted.
+func Lookup[Row any](query func([]pgtype.UUID) ([]Row, error), read func(Row) (pgtype.UUID, bool)) func([]uuid.UUID) (map[uuid.UUID]bool, error) {
+	return func(ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+		params := make([]pgtype.UUID, len(ids))
+		for i, id := range ids {
+			params[i] = pgtype.UUID{Bytes: id, Valid: true}
+		}
+		rows, err := query(params)
+		if err != nil {
+			return nil, err
+		}
+		deleted := make(map[uuid.UUID]bool, len(rows))
+		for _, row := range rows {
+			id, gone := read(row)
+			deleted[id.Bytes] = gone
+		}
+		return deleted, nil
+	}
 }

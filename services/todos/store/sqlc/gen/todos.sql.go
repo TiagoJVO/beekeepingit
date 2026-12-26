@@ -316,6 +316,7 @@ func (q *Queries) ListAuditLog(ctx context.Context, arg ListAuditLogParams) ([]T
 
 const listExistingTodoIDs = `-- name: ListExistingTodoIDs :many
 SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM todos.todos WHERE organization_id = $1 AND id = ANY($2::uuid[])
+ORDER BY id FOR NO KEY UPDATE
 `
 
 type ListExistingTodoIDsParams struct {
@@ -329,6 +330,7 @@ type ListExistingTodoIDsRow struct {
 }
 
 // Which of these ids the organization has a row for, and which are deleted (#990).
+// Locked, so that inside an apply no delete lands before the write.
 func (q *Queries) ListExistingTodoIDs(ctx context.Context, arg ListExistingTodoIDsParams) ([]ListExistingTodoIDsRow, error) {
 	rows, err := q.db.Query(ctx, listExistingTodoIDs, arg.OrganizationID, arg.Ids)
 	if err != nil {

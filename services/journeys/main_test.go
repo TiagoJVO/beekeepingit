@@ -1375,15 +1375,15 @@ func TestJourneysSync_Validate_NonCanonicalCaseApiaryIdStillValidates(t *testing
 	}
 }
 
-func TestJourneysSync_Apply_CrossOrgApiaryIdIsNoOp(t *testing.T) {
+func TestJourneysSync_Apply_CrossOrgApiaryIdFails(t *testing.T) {
 	foreignApiaryID := uuid.NewString()
 	f := newJourneysFixture(t) // no known apiary ids
 	journeyID, planItemID := uuid.NewString(), uuid.NewString()
 	batch := map[string]any{"ops": []any{journeyPutOp(journeyID, "Journey", "harvest"), planItemPutOp(planItemID, journeyID, foreignApiaryID)}}
 
 	rec := f.do(t, http.MethodPost, "/internal/sync/apply", batch)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("apply status = %d, want 200 (unknown/foreign apiary_id is a no-op, not an error), body = %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("apply status = %d, want 500 (a foreign reference fails the apply), body = %s", rec.Code, rec.Body.String())
 	}
 
 	q := sqlcgen.New(f.pool)
@@ -1397,7 +1397,7 @@ func TestJourneysSync_Apply_CrossOrgApiaryIdIsNoOp(t *testing.T) {
 }
 
 // TestJourneysSync_Apply_CrossOrgJourneyIdIsRefused is the journey_id-side
-// counterpart of TestJourneysSync_Apply_CrossOrgApiaryIdIsNoOp, added per
+// counterpart of TestJourneysSync_Apply_CrossOrgApiaryIdFails, added per
 // security review (#45): this exact bug class — a cross-tenant IDOR on a
 // sync-apply write — is called out in this repo's own history as a
 // recurring CRITICAL-severity finding (e.g. the counter-sync incident), so

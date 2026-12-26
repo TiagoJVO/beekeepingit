@@ -119,4 +119,6 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, clock_timestamp());
 
 -- name: ListExistingTodoIDs :many
 -- Which of these ids the organization has a row for, and which are deleted (#990).
-SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM todos.todos WHERE organization_id = $1 AND id = ANY(sqlc.arg(ids)::uuid[]);
+-- Locked, so that inside an apply no delete lands before the write.
+SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM todos.todos WHERE organization_id = $1 AND id = ANY(sqlc.arg(ids)::uuid[])
+ORDER BY id FOR NO KEY UPDATE;

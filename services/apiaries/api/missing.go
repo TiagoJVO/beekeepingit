@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	sqlcgen "github.com/TiagoJVO/beekeepingit/services/apiaries/store/sqlc/gen"
@@ -15,9 +13,9 @@ import (
 	"github.com/TiagoJVO/beekeepingit/services/shared/syncrefs"
 )
 
-// errMissingRecord fails an apply that got past validate with an edit of a
-// record that has no row: never "applied", never an insert. The retry is then
-// refused by validate (#990).
+// errMissingRecord fails an apply that edits, or hangs from, a record that is
+// missing or deleted, or that lost a reference since validate: never "applied"
+// and never an insert. The retry is then refused by validate (#990).
 var errMissingRecord = errors.New("edit of a record the server does not have")
 
 // refusedEdits refuses the patches of a record, and the counters of an apiary, that the organization has no live row for. Another
@@ -39,13 +37,13 @@ func refusedEdits(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, batc
 		}
 	}
 
-	refusedApiaries, err := syncrefs.Refused(apiaries, lookup(func(ids []pgtype.UUID) ([]sqlcgen.ListExistingApiaryIDsRow, error) {
+	refusedApiaries, err := syncrefs.Refused(apiaries, syncrefs.Lookup(func(ids []pgtype.UUID) ([]sqlcgen.ListExistingApiaryIDsRow, error) {
 		return q.ListExistingApiaryIDs(ctx, sqlcgen.ListExistingApiaryIDsParams{OrganizationID: org, Ids: ids})
 	}, func(row sqlcgen.ListExistingApiaryIDsRow) (pgtype.UUID, bool) { return row.ID, row.Deleted }))
 	if err != nil {
 		return nil, err
 	}
-	refusedDeclarations, err := syncrefs.Refused(declarations, lookup(func(ids []pgtype.UUID) ([]sqlcgen.ListExistingStockDeclarationIDsRow, error) {
+	refusedDeclarations, err := syncrefs.Refused(declarations, syncrefs.Lookup(func(ids []pgtype.UUID) ([]sqlcgen.ListExistingStockDeclarationIDsRow, error) {
 		return q.ListExistingStockDeclarationIDs(ctx, sqlcgen.ListExistingStockDeclarationIDsParams{OrganizationID: org, Ids: ids})
 	}, func(row sqlcgen.ListExistingStockDeclarationIDsRow) (pgtype.UUID, bool) { return row.ID, row.Deleted }))
 	if err != nil {
@@ -66,33 +64,7 @@ func refusedEdits(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, batc
 	return errs, nil
 }
 
-// refusal is the field error of one refused op; field names what refers to the
-// record: "id", or "data.<parent>_id".
 func refusal(r syncrefs.Refusal, field, noun string) problem.FieldError {
-	name := strings.TrimPrefix(field, "data.")
-	code, message := "not_found", fmt.Sprintf("%s does not refer to %s in this organization", name, noun)
-	if r.Deleted {
-		code, message = "deleted", fmt.Sprintf("%s refers to %s that was deleted", name, noun)
-	}
+	code, message := r.Describe(field, noun)
 	return problem.FieldError{Field: fmt.Sprintf("ops[%d].%s", r.Op, field), Code: code, Message: message}
-}
-
-// lookup adapts a "which of these ids exist" query to syncrefs.
-func lookup[Row any](query func([]pgtype.UUID) ([]Row, error), read func(Row) (pgtype.UUID, bool)) func([]uuid.UUID) (map[uuid.UUID]bool, error) {
-	return func(ids []uuid.UUID) (map[uuid.UUID]bool, error) {
-		params := make([]pgtype.UUID, len(ids))
-		for i, id := range ids {
-			params[i] = pgtype.UUID{Bytes: id, Valid: true}
-		}
-		rows, err := query(params)
-		if err != nil {
-			return nil, err
-		}
-		deleted := make(map[uuid.UUID]bool, len(rows))
-		for _, row := range rows {
-			id, gone := read(row)
-			deleted[id.Bytes] = gone
-		}
-		return deleted, nil
-	}
 }

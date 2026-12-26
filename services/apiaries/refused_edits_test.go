@@ -69,6 +69,14 @@ func (f *apiariesFixture) assertRefusedDeleted(t *testing.T, field string, op ap
 	if foreign := f.validateAs(t, otherOrgCaller(), op).Body.String(); strings.Contains(foreign, `"deleted"`) || !strings.Contains(foreign, `"not_found"`) {
 		t.Fatalf("another organization = %s, want not_found", foreign)
 	}
+	// Deleted between validate and apply: apply fails rather than losing it.
+	before := f.rowCount(t)
+	if got := f.do(t, http.MethodPost, "/internal/sync/apply", api.Batch{Ops: []api.Op{op}}); got.Code != http.StatusInternalServerError {
+		t.Fatalf("apply = %d %s, want 500", got.Code, got.Body.String())
+	}
+	if after := f.rowCount(t); after != before {
+		t.Fatalf("rows = %d, want %d (nothing written)", after, before)
+	}
 }
 
 func (f *apiariesFixture) assertAccepted(t *testing.T, ops ...api.Op) {

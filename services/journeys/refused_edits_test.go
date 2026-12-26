@@ -64,6 +64,21 @@ func (f *journeysFixture) assertRefusedDeleted(t *testing.T, field string, op ma
 	if _, foreign := f.sync(t, otherOrgCaller(), "validate", op); strings.Contains(foreign, `"deleted"`) || !strings.Contains(foreign, `"not_found"`) {
 		t.Fatalf("another organization = %s, want not_found", foreign)
 	}
+	// Deleted between validate and apply: apply fails rather than losing it.
+	f.assertApplyFails(t, op)
+}
+
+// assertApplyFails checks that apply, reached without validate, fails and
+// writes nothing.
+func (f *journeysFixture) assertApplyFails(t *testing.T, op map[string]any) {
+	t.Helper()
+	before := f.refusedEditRows(t)
+	if code, body := f.sync(t, "", "apply", op); code != http.StatusInternalServerError {
+		t.Fatalf("apply = %d %s, want 500", code, body)
+	}
+	if after := f.refusedEditRows(t); after != before {
+		t.Fatalf("rows = %d, want %d (nothing written)", after, before)
+	}
 }
 
 func (f *journeysFixture) assertAccepted(t *testing.T, ops ...map[string]any) {
@@ -140,4 +155,12 @@ func TestJourneysSync_AcceptedEditsOfKnownRecords(t *testing.T) {
 	f.assertRefusedDeleted(t, "ops[0].id", patch)
 	// Org B does not own the apiary either, so only the journey's answer counts.
 	f.assertRefusedDeleted(t, "ops[0].data.journey_id", planItemPutOp(uuid.NewString(), id, apiaryID))
+}
+
+// A reference that goes away between validate and apply fails the apply.
+func TestJourneysSync_ApplyWithLostReferenceFails(t *testing.T) {
+	f := newJourneysFixture(t)
+	id := uuid.NewString()
+	f.assertAccepted(t, journeyPutOp(id, "Journey", "harvest"))
+	f.assertApplyFails(t, planItemPutOp(uuid.NewString(), id, uuid.NewString()))
 }

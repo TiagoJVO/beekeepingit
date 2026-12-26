@@ -65,6 +65,21 @@ func (f *todosFixture) assertRefusedDeleted(t *testing.T, field string, op map[s
 	if _, foreign := f.sync(t, otherOrgCaller(), "validate", op); strings.Contains(foreign, `"deleted"`) || !strings.Contains(foreign, `"not_found"`) {
 		t.Fatalf("another organization = %s, want not_found", foreign)
 	}
+	// Deleted between validate and apply: apply fails rather than losing it.
+	f.assertApplyFails(t, op)
+}
+
+// assertApplyFails checks that apply, reached without validate, fails and
+// writes nothing.
+func (f *todosFixture) assertApplyFails(t *testing.T, op map[string]any) {
+	t.Helper()
+	before := f.refusedEditRows(t)
+	if code, body := f.sync(t, "", "apply", op); code != http.StatusInternalServerError {
+		t.Fatalf("apply = %d %s, want 500", code, body)
+	}
+	if after := f.refusedEditRows(t); after != before {
+		t.Fatalf("rows = %d, want %d (nothing written)", after, before)
+	}
 }
 
 func (f *todosFixture) assertAccepted(t *testing.T, ops ...map[string]any) {
@@ -133,5 +148,15 @@ func TestTodosSync_PutKeepsCompletedAt(t *testing.T) {
 	}
 	if got != "2026-07-15 08:00" {
 		t.Fatalf("completed_at = %q, want the date sent", got)
+	}
+}
+
+// A reference that goes away between validate and apply fails the apply.
+func TestTodosSync_ApplyWithLostReferenceFails(t *testing.T) {
+	f := newTodosFixture(t, nil)
+	for _, field := range []string{"apiary_id", "assignee_id"} {
+		f.assertApplyFails(t, todoSyncOp("put", uuid.NewString(), "2026-07-16T10:00:00Z", map[string]any{
+			"title": "y", "priority": api.PriorityHigh, field: uuid.NewString(),
+		}))
 	}
 }

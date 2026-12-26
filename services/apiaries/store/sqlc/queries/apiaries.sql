@@ -318,4 +318,6 @@ ORDER BY timeline.recorded_at, timeline.id;
 
 -- name: ListExistingApiaryIDs :many
 -- Which of these ids the organization has a row for, and which are deleted (#990).
-SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM apiaries.apiaries WHERE organization_id = $1 AND id = ANY(sqlc.arg(ids)::uuid[]);
+-- Locked, so that inside an apply no delete lands before the write.
+SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM apiaries.apiaries WHERE organization_id = $1 AND id = ANY(sqlc.arg(ids)::uuid[])
+ORDER BY id FOR NO KEY UPDATE;

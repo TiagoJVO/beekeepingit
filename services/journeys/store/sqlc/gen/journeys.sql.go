@@ -397,6 +397,7 @@ func (q *Queries) ListEntityTimeline(ctx context.Context, arg ListEntityTimeline
 
 const listExistingJourneyIDs = `-- name: ListExistingJourneyIDs :many
 SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM journeys.journeys WHERE organization_id = $1 AND id = ANY($2::uuid[])
+ORDER BY id FOR NO KEY UPDATE
 `
 
 type ListExistingJourneyIDsParams struct {
@@ -410,6 +411,7 @@ type ListExistingJourneyIDsRow struct {
 }
 
 // Which of these ids the organization has a row for, and which are deleted (#990).
+// Locked, so that inside an apply no delete lands before the write.
 func (q *Queries) ListExistingJourneyIDs(ctx context.Context, arg ListExistingJourneyIDsParams) ([]ListExistingJourneyIDsRow, error) {
 	rows, err := q.db.Query(ctx, listExistingJourneyIDs, arg.OrganizationID, arg.Ids)
 	if err != nil {

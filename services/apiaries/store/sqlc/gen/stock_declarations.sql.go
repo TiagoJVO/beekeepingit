@@ -101,6 +101,7 @@ func (q *Queries) InsertStockDeclaration(ctx context.Context, arg InsertStockDec
 
 const listExistingStockDeclarationIDs = `-- name: ListExistingStockDeclarationIDs :many
 SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM apiaries.stock_declarations WHERE organization_id = $1 AND id = ANY($2::uuid[])
+ORDER BY id FOR NO KEY UPDATE
 `
 
 type ListExistingStockDeclarationIDsParams struct {
@@ -114,6 +115,7 @@ type ListExistingStockDeclarationIDsRow struct {
 }
 
 // Which of these ids the organization has a row for, and which are deleted (#990).
+// Locked, so that inside an apply no delete lands before the write.
 func (q *Queries) ListExistingStockDeclarationIDs(ctx context.Context, arg ListExistingStockDeclarationIDsParams) ([]ListExistingStockDeclarationIDsRow, error) {
 	rows, err := q.db.Query(ctx, listExistingStockDeclarationIDs, arg.OrganizationID, arg.Ids)
 	if err != nil {

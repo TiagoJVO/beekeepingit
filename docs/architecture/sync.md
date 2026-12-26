@@ -392,12 +392,12 @@ Each owning service exposes an **internal sync-apply endpoint** that accepts a b
 **Edits of a record the server does not have (#990).** A restore, or a delete elsewhere, can
 leave a device editing a record that is not there. `validate` refuses it with a `422`:
 
-| Op                                                        | Field                                 | Code        |
-| --------------------------------------------------------- | ------------------------------------- | ----------- |
-| `patch` of a record with no row in the organization       | `id`                                  | `not_found` |
-| `patch` of a deleted record                               | `id`                                  | `deleted`   |
-| counter or journey plan item `put`/`patch`, parent absent | `data.apiary_id` or `data.journey_id` | `not_found` |
-| the same, parent deleted                                  | the same                              | `deleted`   |
+| Op                                                      | Field                                 | Code        |
+| ------------------------------------------------------- | ------------------------------------- | ----------- |
+| `patch` of a record with no row in the organization     | `id`                                  | `not_found` |
+| `patch` of a deleted record                             | `id`                                  | `deleted`   |
+| counter `put`/`patch` or plan item `put`, parent absent | `data.apiary_id` or `data.journey_id` | `not_found` |
+| the same, parent deleted                                | the same                              | `deleted`   |
 
 - Another organization's row, deleted or not, answers exactly as an unknown id.
 - A `patch` after a `put` of the same record in the batch passes, as does one on a deleted record
