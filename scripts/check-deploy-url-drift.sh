@@ -119,8 +119,8 @@ check_csp_args() { # <job> <CSP_* name>...
     else
       err "$job: $count of $total image builds pass $name from steps.bundle.outputs.${output}"
     fi
-    job="$job" yq -r '.jobs[env(job)].steps[] | select(.id == "bundle") | .run' "$workflow" |
-      grep -qF "${output}=" || err "$job: its bundle step never outputs ${output}"
+    grep -qF "${output}=" < <(job="$job" yq -r '.jobs[env(job)].steps[] | select(.id == "bundle") | .run' "$workflow") ||
+      err "$job: its bundle step never outputs ${output}"
   done
 }
 check_csp_args publish-client CSP_OIDC_ORIGIN
