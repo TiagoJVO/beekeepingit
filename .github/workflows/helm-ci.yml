@@ -42,12 +42,24 @@ jobs:
               - 'infra/helm/**'
               - '.github/workflows/helm-ci.yml'
               - 'scripts/check-pod-token-mount.sh'
+              - 'mise.toml'
+
+      # The version local dev and helm-e2e.yml use, so the two cannot drift apart.
+      - name: Read the Helm version from mise.toml
+        id: helm_version
+        if: steps.changes.outputs.helm == 'true'
+        working-directory: .
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^helm = "\([0-9.]*\)".*/\1/p' mise.toml)"
+          : "${version:?no helm version found in mise.toml}"
+          echo "version=v$version" >> "$GITHUB_OUTPUT"
 
       - name: Set up Helm
         if: steps.changes.outputs.helm == 'true'
         uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
         with:
-          version: "v4.3.3" # keep equal to `helm` in mise.toml
+          version: ${{ steps.helm_version.outputs.version }}
 
       # Every subchart is a local file:// dependency (postgres/gateway are
       # hand-rolled; authentik/minio only hold supplementary Secrets/ConfigMaps
@@ -159,6 +171,13 @@ jobs:
           done
           helm template beekeepingit . -f environments/dev.yaml \
             --set postgres.migratorTransition.enabled=true | "$check"
+          # A pod behind a value that nothing above turns on would not be rendered.
+          missing="$(grep -rlE '^ *containers:' .. --include='*.yaml' |
+            xargs grep -L 'automountServiceAccountToken:' || true)"
+          if [ -n "$missing" ]; then
+            echo "::error::these templates have a pod without automountServiceAccountToken: $missing"
+            exit 1
+          fi
 
       # Unlike the umbrella above, this chart's four vendored dependencies are
       # remote (prometheus-community / grafana / open-telemetry chart repos), so
