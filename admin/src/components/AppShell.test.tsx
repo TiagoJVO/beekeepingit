@@ -63,7 +63,7 @@ describe("AppShell quotas/rate-limit seam", () => {
     renderShell(false);
     expect(screen.queryByText(/quotas & rate limits/i)).not.toBeInTheDocument();
     // #73's organization-settings screen still renders regardless of the deferred seam.
-    expect(screen.getByText(/loading your organization/i)).toBeInTheDocument();
+    expect(screen.getByText(/loading your organisation/i)).toBeInTheDocument();
   });
 
   it("renders a disabled, non-actionable entry only when the flag is on", () => {
@@ -72,7 +72,7 @@ describe("AppShell quotas/rate-limit seam", () => {
     expect(seam).toBeDisabled();
     expect(seam).toHaveAttribute("aria-disabled", "true");
     // Coexists with #73's organization-settings screen.
-    expect(screen.getByText(/loading your organization/i)).toBeInTheDocument();
+    expect(screen.getByText(/loading your organisation/i)).toBeInTheDocument();
   });
 });
 
@@ -116,7 +116,7 @@ describe("AppShell — operator mode (#469, D-32)", () => {
     const { getOrgById, getOrg } = renderShellWithOperatorMode(undefined);
 
     expect(screen.queryByText(/platform operator view/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /switch organization/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /switch organisation/i })).not.toBeInTheDocument();
     expect(getOrg).toHaveBeenCalled();
     expect(getOrgById).not.toHaveBeenCalled();
   });
@@ -127,7 +127,7 @@ describe("AppShell — operator mode (#469, D-32)", () => {
 
     // MemberManagement's own roster also carries a `role="status"` loading indicator, so target
     // the operator banner specifically via its "switch organization" control.
-    const switchButton = screen.getByRole("button", { name: /switch organization/i });
+    const switchButton = screen.getByRole("button", { name: /switch organisation/i });
     const banner = switchButton.closest('[role="status"]');
     expect(banner).not.toBeNull();
     expect(banner as HTMLElement).toHaveTextContent(/some other org/i);

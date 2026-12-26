@@ -60,7 +60,7 @@ const INK = { minAlpha: 8, maxChannel: 140 };
 const SILHOUETTE_MIN_ALPHA = 8;
 
 /** Brand amber — also the manifest's `theme_color`/`background_color`. */
-const BRAND_AMBER = "#F9A825";
+const BRAND_AMBER = "#F0A81F";
 
 /**
  * The shipped set. `fill` is the fraction of the canvas's shorter side the bee

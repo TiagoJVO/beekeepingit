@@ -98,7 +98,7 @@ void main() {
     ) async {
       await pumpForm(tester);
 
-      for (final label in const ['Organization name', 'Address (optional)']) {
+      for (final label in const ['Organisation name', 'Address (optional)']) {
         expect(
           find.descendant(
             of: find.byType(LabeledField),
@@ -112,14 +112,14 @@ void main() {
 
     testWidgets('the fields keep the accessible name their floating labels '
         'used to give them — the registration e2e types into this form via '
-        'getByLabel("Organization name", exact) (FR-AX-1)', (tester) async {
+        'getByLabel("Organisation name", exact) (FR-AX-1)', (tester) async {
       final handle = tester.ensureSemantics();
       await pumpForm(tester);
 
       expectFieldAccessibleName(
         tester,
         const Key('organization-name-field'),
-        'Organization name',
+        'Organisation name',
       );
       expectFieldAccessibleName(
         tester,
@@ -150,7 +150,7 @@ void main() {
     expect(find.byKey(const Key('organization-name-field')), findsOneWidget);
     expect(find.byKey(const Key('organization-address-field')), findsOneWidget);
     expect(
-      find.text('Create your organization to start managing apiaries.'),
+      find.text('Create your organisation to start managing apiaries.'),
       findsOneWidget,
     );
   });
@@ -164,7 +164,7 @@ void main() {
     await tester.tap(find.byKey(const Key('organization-save-button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Enter an organization name.'), findsOneWidget);
+    expect(find.text('Enter an organisation name.'), findsOneWidget);
   });
 
   testWidgets('submits a valid name and shows success', (tester) async {
@@ -178,7 +178,7 @@ void main() {
     await tester.tap(find.byKey(const Key('organization-save-button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Organization created.'), findsOneWidget);
+    expect(find.text('Organisation created.'), findsOneWidget);
     // The destination, not just the message: the harness routes for real
     // precisely so a `context.go('/home')` that threw could not hide behind a
     // stale bar again.
@@ -342,7 +342,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('organization-save-button')));
     await tester.pumpAndSettle();
-    expect(find.text('Enter an organization name.'), findsOneWidget);
+    expect(find.text('Enter an organisation name.'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const Key('organization-name-field')),
@@ -350,7 +350,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Enter an organization name.'), findsNothing);
+    expect(find.text('Enter an organisation name.'), findsNothing);
   });
 
   // #649's second criterion, within one field: a value that is still not
@@ -363,7 +363,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('organization-save-button')));
     await tester.pumpAndSettle();
-    expect(find.text('Enter an organization name.'), findsOneWidget);
+    expect(find.text('Enter an organisation name.'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const Key('organization-name-field')),
@@ -371,7 +371,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Enter an organization name.'), findsOneWidget);
+    expect(find.text('Enter an organisation name.'), findsOneWidget);
   });
 
   // #649's second criterion, across fields: fixing the name must not sweep
@@ -511,7 +511,7 @@ void main() {
   });
 
   // #789 (FR-UX-2, FR-AX-1): the onboarding org form padded a flat 24 at the
-  // bottom, so the "Organization created." toast it raises landed on the
+  // bottom, so the "Organisation created." toast it raises landed on the
   // "I'm waiting for an invitation" row underneath its create action — the
   // one escape hatch out of a screen the user is stuck on until they pick.
   // Outside the shell (no bottom navigation, no FAB), so the band is the
@@ -530,7 +530,7 @@ void main() {
 
           // `organizationSaveSuccess` — the copy this screen actually shows
           // once the organization is created (app_en.arb).
-          await showToast(tester, message: 'Organization created.');
+          await showToast(tester, message: 'Organisation created.');
 
           expectToastClearsLastRow(
             tester,

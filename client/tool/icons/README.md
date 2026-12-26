@@ -37,9 +37,21 @@ task web:icons-check   # verify
 | `web/icons/Icon-maskable-512.png` | 512² | 62%       | as above                                                          |
 | `web/favicon.png`                 | 32²  | 92%       | browser tab — tiny, so it needs every pixel it can get            |
 
-All five are a **white bee on the brand amber `#F9A825`**, which is also the manifest's
+All five are a **white bee on the brand amber `#F0A81F`**, which is also the manifest's
 `theme_color` and `background_color` — so the icon, the splash screen and the browser
 omnibox agree rather than the icon being the odd one out.
+
+That amber is `BrandTokens.honey` (`client/lib/theming/brand_tokens.dart`), the colour of every
+primary action in the app. The icons used a second, slightly different amber until the product
+owner chose one (2026-12-26, [#692](https://github.com/TiagoJVO/beekeepingit/issues/692)): honey
+won because it only meant regenerating this set, while changing honey meant re-checking the
+contrast pairs pinned against it. `client/test/brand_mark_asset_test.dart` fails if the manifest,
+`index.html` or this generator drifts from it.
+
+**One copy is made by hand elsewhere**, besides the in-app mark: the sign-in pages inline
+`infra/helm/beekeepingit/charts/authentik/files/beekeepingit-mark.png`, a copy of
+`web/icons/Icon-192.png` (a chart cannot read files outside itself). After regenerating, re-copy
+it; `task repo:authentik-brand-posture` fails if the two differ.
 
 ## The master
 
