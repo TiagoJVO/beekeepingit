@@ -208,6 +208,8 @@ test.describe("email verification at login (#361)", () => {
     // ── Login as the (now verified, from the test above) seed user ─────────
     await submitIdpCredentials(page, UNVERIFIED_USER, UNVERIFIED_PASS);
     await expectLoginCompleted(page, UNVERIFIED_USER);
+    // Read here, while the page is still on the app.
+    const subject = (await readIdTokenClaims(page)).sub;
 
     // ── Attempt an email change through the REAL user-settings flow ────────
     // Drive Authentik's own flow executor for default-user-settings-flow via
@@ -306,7 +308,6 @@ test.describe("email verification at login (#361)", () => {
     expect(await countMessagesTo(request, CHANGED_EMAIL)).toBe(0);
 
     // ── A fresh login is untouched: still verified, no re-verification ─────
-    const subject = (await readIdTokenClaims(page)).sub;
     const before = await countMessagesTo(request, UNVERIFIED_USER);
     const secondContext = await browser.newContext();
     const secondPage = await secondContext.newPage();
