@@ -11,7 +11,7 @@
 
 [tools]
 # --- Language toolchains (baseline for the first services/apps) ---
-go = "1.27.1"   # current stable. Carries the 1.26.6 stdlib CVE fixes (CVE-2026-56862/-56860/-56859 — crypto/tls, net/url, encoding/xml DoS) and the earlier GO-2026-5856 crypto/tls fix, so this is no longer a CVE pin holding us back but simply the version we track; 1.25+ needed since #85 (pgx v5/minio-go v7)
+go = "1.27.5"   # current stable. Carries the 1.27.2-1.27.5 stdlib CVE fixes govulncheck flags (net/http, crypto/tls, crypto/x509, html/template, mime/multipart, encoding/json) as well as the 1.26.6 stdlib CVE fixes (CVE-2026-56862/-56860/-56859 — crypto/tls, net/url, encoding/xml DoS) and the earlier GO-2026-5856 crypto/tls fix, so this is no longer a CVE pin holding us back but simply the version we track; 1.25+ needed since #85 (pgx v5/minio-go v7)
 node = "24"
 flutter = "3.47.2"   # client/ (#21) — stable channel; bundles a matching Dart SDK, no separate pin needed. Was 3.44.8, itself bumped from 3.35.5 for #23 (PowerSync's powersync_core needs a Dart with `Deprecated.subclass` (>=3.10), which 3.35.5's Dart 3.9.2 lacks — still satisfied here). Moving this pin is also the ONLY way `intl` in client/pubspec.yaml can move: flutter_localizations from this SDK depends on an exact intl version, so the two travel together (#680 broke main by bumping intl alone).
 
@@ -20,7 +20,7 @@ task = "3"          # go-task — the monorepo task runner (Taskfile.yml)
 lefthook = "2.1.12"      # fast, cross-platform git hooks (lefthook.yml)
 
 # --- Per-language linters/formatters ---
-golangci-lint = "2.13.2"   # Go meta-linter (see .golangci.yml). v2 (ADR-0008 follow-up, #85:
+golangci-lint = "2.16.0"   # Go meta-linter (see .golangci.yml). v2 (ADR-0008 follow-up, #85:
                             # v1's last release, 1.64.8, was built with go1.24.1 and can't lint
                             # go1.25+ modules — a hard blocker once real go.mod's landed).
 
@@ -31,7 +31,7 @@ sqlc = "1.31.1"                                          # typed SQL query codeg
 
 # --- Repo-hygiene linters/formatters (run today, no code packages needed) ---
 actionlint = "latest"        # GitHub Actions workflow linter
-shellcheck = "latest"        # shell script linter
+shellcheck = "0.11.0"        # shell script linter. Pinned: 0.12.0 adds SC2337, which existing workflow scripts still trip (#887)
 gitleaks = "latest"          # secret scanning
 yq = "4"                     # YAML query/extraction (scripts/check-deploy-url-drift.sh — #369)
 "npm:prettier" = "3"                 # Markdown / YAML / JSON formatter
