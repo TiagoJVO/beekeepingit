@@ -146,8 +146,10 @@ fi
 case "$*" in
   "create namespace "* | *" create secret generic "*) echo "kind: fake" ;;
   "apply -f -") cat >/dev/null; echo "fake configured" ;;
-  "apply -f "*) echo "kubectl apply gitops" >>"$FAKE/log" ;;
-  *" get secret beekeepingit-authentik-email-credentials -o jsonpath="*)
+  "apply -f "*)
+    echo "kubectl apply gitops" >>"$FAKE/log"
+    [ -z "${APPLY_FAILS:-}" ] || exit 1 ;;
+  *" get secret beekeepingit-authentik-email-credentials "*"-o jsonpath="*)
     [ ! -e "$FAKE/marker" ] || cat "$FAKE/marker" ;;
   *" annotate secret beekeepingit-authentik-email-credentials beekeepingit.io/rolled-out-")
     echo "kubectl unmark" >>"$FAKE/log"
@@ -685,6 +687,15 @@ case_48() {
   up fail AUTHENTIK_EMAIL_PASSWORD=another-k3y RESTART_FAILS=1
   up ok
   in_order "${reconcile}" deployment/authentik-server deployment/organizations "kubectl annotate"
+}
+
+case_49() {
+  scenario "a new login stored by a run that stops before the rollout leaves no old mark"
+  up ok
+  up fail AUTHENTIK_EMAIL_PASSWORD=another-k3y APPLY_FAILS=1
+  [ ! -e "${FAKE}/marker" ] || fail "the old login is still marked as rolled out"
+  up ok
+  in_order "${reconcile}" deployment/organizations "kubectl annotate"
 }
 
 # --- run --------------------------------------------------------------------

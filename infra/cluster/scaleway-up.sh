@@ -180,12 +180,17 @@ install_cluster_prereqs
 if [ -n "${AUTHENTIK_EMAIL_USERNAME:-}" ] && [ -n "${AUTHENTIK_EMAIL_PASSWORD:-}" ]; then
   echo "creating/updating the beekeepingit-authentik-email-credentials Secret in $namespace"
   kubectl create namespace "$namespace" --dry-run=client -o yaml | kubectl apply -f -
+  # What "rolled out" means for this login, compared in step 6. Another login's mark is removed
+  # before the new one is stored, so a run that stops in between cannot leave it behind.
+  email_login="$(printf '%s\0%s' "$AUTHENTIK_EMAIL_USERNAME" "$AUTHENTIK_EMAIL_PASSWORD" | sha256sum | cut -d' ' -f1)"
+  mark="$(kubectl -n "$namespace" get secret beekeepingit-authentik-email-credentials --ignore-not-found \
+    -o jsonpath='{.metadata.annotations.beekeepingit\.io/rolled-out}')"
+  [ -z "$mark" ] || [ "$mark" = "$email_login" ] ||
+    kubectl -n "$namespace" annotate secret beekeepingit-authentik-email-credentials beekeepingit.io/rolled-out-
   kubectl -n "$namespace" create secret generic beekeepingit-authentik-email-credentials \
     --from-file=username=<(printf %s "$AUTHENTIK_EMAIL_USERNAME") \
     --from-file=password=<(printf %s "$AUTHENTIK_EMAIL_PASSWORD") \
     --dry-run=client -o yaml | kubectl apply -f -
-  # What "rolled out" means for this login, compared in step 6.
-  email_login="$(printf '%s\0%s' "$AUTHENTIK_EMAIL_USERNAME" "$AUTHENTIK_EMAIL_PASSWORD" | sha256sum | cut -d' ' -f1)"
 else
   echo "AUTHENTIK_EMAIL_USERNAME/AUTHENTIK_EMAIL_PASSWORD not set — skipping the email-relay Secret (no authenticated outbound email until it exists)"
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
@@ -298,10 +303,6 @@ if [ -n "${email_login:-}" ]; then
       echo "the beekeepingit release is not there yet — it starts with this email login"
     else
       echo "rolling out the email login"
-      # The old marker must not outlive this: if the run fails half way and the previous login is
-      # put back, it would look rolled out while some pods hold the new one.
-      kubectl -n "$namespace" annotate secret beekeepingit-authentik-email-credentials \
-        beekeepingit.io/rolled-out-
       flux reconcile helmrelease beekeepingit -n flux-system --force
       for deployment in authentik-server authentik-worker organizations; do
         found="$(kubectl -n "$namespace" get deployment "$deployment" --ignore-not-found -o name)"
