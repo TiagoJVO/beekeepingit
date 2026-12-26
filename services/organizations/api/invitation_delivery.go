@@ -162,7 +162,7 @@ func (s invitationSender) enabled() bool {
 //
 // bearer is the caller's Authorization header, forwarded to identity for the
 // two composition lookups below (service-decomposition.md §4 rule 3).
-func (s invitationSender) deliver(ctx context.Context, bearer string, invitation sqlcgen.OrganizationsInvitation) (sqlcgen.OrganizationsInvitation, error) {
+func (s invitationSender) deliver(ctx context.Context, bearer string, invitation invitationRow) (invitationRow, error) {
 	log := logging.FromContext(ctx)
 
 	// Detach from the HTTP request's cancellation but keep its values (trace
@@ -199,7 +199,7 @@ func (s invitationSender) deliver(ctx context.Context, bearer string, invitation
 	if err != nil {
 		return invitation, fmt.Errorf("record invitation delivery: %w", err)
 	}
-	return updated, nil
+	return invitationRow(updated), nil
 }
 
 // claimDeliverySlot charges ONE attempt against invitationID and restarts its
@@ -214,14 +214,15 @@ func (s invitationSender) deliver(ctx context.Context, bearer string, invitation
 // Both callers additionally hold LockOrganizationForUpdate, so the budget
 // count next to this claim is stable too; the conditional UPDATE is what makes
 // the PER-INVITATION limits hold on its own, independently of that lock.
-func claimDeliverySlot(ctx context.Context, txq *sqlcgen.Queries, invitationID, orgID pgtype.UUID, now time.Time) (sqlcgen.OrganizationsInvitation, error) {
-	return txq.ClaimInvitationDeliverySlot(ctx, sqlcgen.ClaimInvitationDeliverySlotParams{
+func claimDeliverySlot(ctx context.Context, txq *sqlcgen.Queries, invitationID, orgID pgtype.UUID, now time.Time) (invitationRow, error) {
+	row, err := txq.ClaimInvitationDeliverySlot(ctx, sqlcgen.ClaimInvitationDeliverySlotParams{
 		ID:             invitationID,
 		OrganizationID: orgID,
 		AttemptedAt:    pgtype.Timestamptz{Time: now.UTC(), Valid: true},
 		MaxAttempts:    maxDeliveryAttempts,
 		CooldownCutoff: pgtype.Timestamptz{Time: now.Add(-resendCooldown).UTC(), Valid: true},
 	})
+	return invitationRow(row), err
 }
 
 // checkDeliveryBudget returns errInvitationBudget when this organization has
@@ -263,7 +264,7 @@ func budgetRetryAfter(oldest pgtype.Timestamptz, now time.Time) time.Duration {
 
 // attempt renders and sends, returning (delivery_status, delivery_error code).
 // Split out from deliver so the "what happened" logic has no database in it.
-func (s invitationSender) attempt(ctx context.Context, bearer string, invitation sqlcgen.OrganizationsInvitation) (status, reason string) {
+func (s invitationSender) attempt(ctx context.Context, bearer string, invitation invitationRow) (status, reason string) {
 	if !s.enabled() {
 		return deliveryFailed, failureNotConfigured
 	}

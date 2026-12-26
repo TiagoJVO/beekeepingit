@@ -16,17 +16,31 @@ UPDATE organizations.invitations
 SET status = 'accepted', updated_at = now()
 WHERE id = $1 AND status = 'pending'
 RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
-          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
-       delivery_attempt_times
+          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
 `
+
+type AcceptInvitationRow struct {
+	ID               pgtype.UUID        `json:"id"`
+	OrganizationID   pgtype.UUID        `json:"organization_id"`
+	Email            string             `json:"email"`
+	Role             string             `json:"role"`
+	Status           string             `json:"status"`
+	DeliveryStatus   string             `json:"delivery_status"`
+	DeliveryError    string             `json:"delivery_error"`
+	DeliveryAttempts int32              `json:"delivery_attempts"`
+	LastDeliveryAt   pgtype.Timestamptz `json:"last_delivery_at"`
+	InvitedBy        pgtype.UUID        `json:"invited_by"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
 
 // Marks the invitation accepted. Called in the same transaction as the
 // membership insert (api/invitations.go acceptPendingInvitation) so an
 // invitation is never left pending after its membership exists, or vice
 // versa (mirrors CreateOrganization+CreateMembership's D-3 atomicity).
-func (q *Queries) AcceptInvitation(ctx context.Context, id pgtype.UUID) (OrganizationsInvitation, error) {
+func (q *Queries) AcceptInvitation(ctx context.Context, id pgtype.UUID) (AcceptInvitationRow, error) {
 	row := q.db.QueryRow(ctx, acceptInvitation, id)
-	var i OrganizationsInvitation
+	var i AcceptInvitationRow
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
@@ -40,7 +54,6 @@ func (q *Queries) AcceptInvitation(ctx context.Context, id pgtype.UUID) (Organiz
 		&i.InvitedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.DeliveryAttemptTimes,
 	)
 	return i, err
 }
@@ -58,8 +71,7 @@ WHERE id = $1
   AND delivery_attempts < $4
   AND (last_delivery_at IS NULL OR last_delivery_at <= $5)
 RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
-          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
-       delivery_attempt_times
+          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
 `
 
 type ClaimInvitationDeliverySlotParams struct {
@@ -68,6 +80,21 @@ type ClaimInvitationDeliverySlotParams struct {
 	AttemptedAt    pgtype.Timestamptz `json:"attempted_at"`
 	MaxAttempts    int32              `json:"max_attempts"`
 	CooldownCutoff pgtype.Timestamptz `json:"cooldown_cutoff"`
+}
+
+type ClaimInvitationDeliverySlotRow struct {
+	ID               pgtype.UUID        `json:"id"`
+	OrganizationID   pgtype.UUID        `json:"organization_id"`
+	Email            string             `json:"email"`
+	Role             string             `json:"role"`
+	Status           string             `json:"status"`
+	DeliveryStatus   string             `json:"delivery_status"`
+	DeliveryError    string             `json:"delivery_error"`
+	DeliveryAttempts int32              `json:"delivery_attempts"`
+	LastDeliveryAt   pgtype.Timestamptz `json:"last_delivery_at"`
+	InvitedBy        pgtype.UUID        `json:"invited_by"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 }
 
 // Claims ONE outbound-email attempt for an invitation, atomically (#854,
@@ -98,7 +125,7 @@ type ClaimInvitationDeliverySlotParams struct {
 //
 // Scoped by (id, organization_id) like every other write in this file
 // (ADR-0002).
-func (q *Queries) ClaimInvitationDeliverySlot(ctx context.Context, arg ClaimInvitationDeliverySlotParams) (OrganizationsInvitation, error) {
+func (q *Queries) ClaimInvitationDeliverySlot(ctx context.Context, arg ClaimInvitationDeliverySlotParams) (ClaimInvitationDeliverySlotRow, error) {
 	row := q.db.QueryRow(ctx, claimInvitationDeliverySlot,
 		arg.ID,
 		arg.OrganizationID,
@@ -106,7 +133,7 @@ func (q *Queries) ClaimInvitationDeliverySlot(ctx context.Context, arg ClaimInvi
 		arg.MaxAttempts,
 		arg.CooldownCutoff,
 	)
-	var i OrganizationsInvitation
+	var i ClaimInvitationDeliverySlotRow
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
@@ -120,7 +147,6 @@ func (q *Queries) ClaimInvitationDeliverySlot(ctx context.Context, arg ClaimInvi
 		&i.InvitedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.DeliveryAttemptTimes,
 	)
 	return i, err
 }
@@ -162,11 +188,10 @@ func (q *Queries) CountInvitationDeliveryBudgetSince(ctx context.Context, arg Co
 }
 
 const createInvitation = `-- name: CreateInvitation :one
-INSERT INTO organizations.invitations (id, organization_id, email, role, invited_by)
-VALUES ($1, $2, lower($5), $3, $4)
+INSERT INTO organizations.invitations (id, organization_id, email, role, invited_by, created_at, updated_at)
+VALUES ($1, $2, lower($5), $3, $4, clock_timestamp(), clock_timestamp())
 RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
-          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
-       delivery_attempt_times
+          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
 `
 
 type CreateInvitationParams struct {
@@ -175,6 +200,21 @@ type CreateInvitationParams struct {
 	Role           string      `json:"role"`
 	InvitedBy      pgtype.UUID `json:"invited_by"`
 	Email          string      `json:"email"`
+}
+
+type CreateInvitationRow struct {
+	ID               pgtype.UUID        `json:"id"`
+	OrganizationID   pgtype.UUID        `json:"organization_id"`
+	Email            string             `json:"email"`
+	Role             string             `json:"role"`
+	Status           string             `json:"status"`
+	DeliveryStatus   string             `json:"delivery_status"`
+	DeliveryError    string             `json:"delivery_error"`
+	DeliveryAttempts int32              `json:"delivery_attempts"`
+	LastDeliveryAt   pgtype.Timestamptz `json:"last_delivery_at"`
+	InvitedBy        pgtype.UUID        `json:"invited_by"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 }
 
 // Invites an email address to join organization_id (admin-only, FR-ONB-3).
@@ -188,7 +228,15 @@ type CreateInvitationParams struct {
 // claims the attempt with ClaimInvitationDeliverySlot in this same transaction
 // (#854 -- the attempt is charged before the mail leaves, never after) and
 // follows up with RecordInvitationDeliveryOutcome once the send has finished.
-func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationParams) (OrganizationsInvitation, error) {
+//
+// created_at is clock_timestamp(), not the default now(): now() is when the
+// transaction began, so an invitation that waited for the organization lock
+// behind a removal would be dated before it and never work (#459).
+//
+// No query here names delivery_attempt_times in its column list: new pods take
+// traffic before migration 00009 has run (ADR-0023), so only the send path,
+// which writes and counts the column, may depend on it.
+func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationParams) (CreateInvitationRow, error) {
 	row := q.db.QueryRow(ctx, createInvitation,
 		arg.ID,
 		arg.OrganizationID,
@@ -196,7 +244,7 @@ func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationPara
 		arg.InvitedBy,
 		arg.Email,
 	)
-	var i OrganizationsInvitation
+	var i CreateInvitationRow
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
@@ -210,7 +258,6 @@ func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationPara
 		&i.InvitedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.DeliveryAttemptTimes,
 	)
 	return i, err
 }
@@ -230,8 +277,7 @@ func (q *Queries) DatabaseNow(ctx context.Context) (pgtype.Timestamptz, error) {
 
 const getInvitation = `-- name: GetInvitation :one
 SELECT id, organization_id, email, role, status, delivery_status, delivery_error,
-       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
-       delivery_attempt_times
+       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
 FROM organizations.invitations
 WHERE id = $1 AND organization_id = $2
 `
@@ -241,9 +287,24 @@ type GetInvitationParams struct {
 	OrganizationID pgtype.UUID `json:"organization_id"`
 }
 
-func (q *Queries) GetInvitation(ctx context.Context, arg GetInvitationParams) (OrganizationsInvitation, error) {
+type GetInvitationRow struct {
+	ID               pgtype.UUID        `json:"id"`
+	OrganizationID   pgtype.UUID        `json:"organization_id"`
+	Email            string             `json:"email"`
+	Role             string             `json:"role"`
+	Status           string             `json:"status"`
+	DeliveryStatus   string             `json:"delivery_status"`
+	DeliveryError    string             `json:"delivery_error"`
+	DeliveryAttempts int32              `json:"delivery_attempts"`
+	LastDeliveryAt   pgtype.Timestamptz `json:"last_delivery_at"`
+	InvitedBy        pgtype.UUID        `json:"invited_by"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) GetInvitation(ctx context.Context, arg GetInvitationParams) (GetInvitationRow, error) {
 	row := q.db.QueryRow(ctx, getInvitation, arg.ID, arg.OrganizationID)
-	var i OrganizationsInvitation
+	var i GetInvitationRow
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
@@ -257,15 +318,13 @@ func (q *Queries) GetInvitation(ctx context.Context, arg GetInvitationParams) (O
 		&i.InvitedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.DeliveryAttemptTimes,
 	)
 	return i, err
 }
 
 const getPendingInvitationByEmail = `-- name: GetPendingInvitationByEmail :one
 SELECT id, organization_id, email, role, status, delivery_status, delivery_error,
-       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
-       delivery_attempt_times
+       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
 FROM organizations.invitations
 WHERE lower(email) = lower($1) AND status = 'pending'
   AND NOT EXISTS (
@@ -285,6 +344,21 @@ type GetPendingInvitationByEmailParams struct {
 	UserID pgtype.UUID `json:"user_id"`
 }
 
+type GetPendingInvitationByEmailRow struct {
+	ID               pgtype.UUID        `json:"id"`
+	OrganizationID   pgtype.UUID        `json:"organization_id"`
+	Email            string             `json:"email"`
+	Role             string             `json:"role"`
+	Status           string             `json:"status"`
+	DeliveryStatus   string             `json:"delivery_status"`
+	DeliveryError    string             `json:"delivery_error"`
+	DeliveryAttempts int32              `json:"delivery_attempts"`
+	LastDeliveryAt   pgtype.Timestamptz `json:"last_delivery_at"`
+	InvitedBy        pgtype.UUID        `json:"invited_by"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
 // The accept-on-login lookup (FR-ONB-3 AC 2): does this verified profile
 // email have a pending invitation anywhere? v1 is single-org-per-user (C-1),
 // so the first (oldest) pending invite wins if more than one org somehow
@@ -300,9 +374,9 @@ type GetPendingInvitationByEmailParams struct {
 // matches (#459): it must not bring them back. The test belongs here, not only
 // in the accept transaction: the oldest invitation wins, so a stale one would
 // otherwise hide a valid one from another organization.
-func (q *Queries) GetPendingInvitationByEmail(ctx context.Context, arg GetPendingInvitationByEmailParams) (OrganizationsInvitation, error) {
+func (q *Queries) GetPendingInvitationByEmail(ctx context.Context, arg GetPendingInvitationByEmailParams) (GetPendingInvitationByEmailRow, error) {
 	row := q.db.QueryRow(ctx, getPendingInvitationByEmail, arg.Email, arg.UserID)
-	var i OrganizationsInvitation
+	var i GetPendingInvitationByEmailRow
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
@@ -316,15 +390,13 @@ func (q *Queries) GetPendingInvitationByEmail(ctx context.Context, arg GetPendin
 		&i.InvitedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.DeliveryAttemptTimes,
 	)
 	return i, err
 }
 
 const listInvitations = `-- name: ListInvitations :many
 SELECT id, organization_id, email, role, status, delivery_status, delivery_error,
-       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
-       delivery_attempt_times
+       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
 FROM organizations.invitations
 WHERE organization_id = $1
   AND ($3::uuid IS NULL OR id < $3::uuid)
@@ -338,18 +410,33 @@ type ListInvitationsParams struct {
 	Cursor         pgtype.UUID `json:"cursor"`
 }
 
+type ListInvitationsRow struct {
+	ID               pgtype.UUID        `json:"id"`
+	OrganizationID   pgtype.UUID        `json:"organization_id"`
+	Email            string             `json:"email"`
+	Role             string             `json:"role"`
+	Status           string             `json:"status"`
+	DeliveryStatus   string             `json:"delivery_status"`
+	DeliveryError    string             `json:"delivery_error"`
+	DeliveryAttempts int32              `json:"delivery_attempts"`
+	LastDeliveryAt   pgtype.Timestamptz `json:"last_delivery_at"`
+	InvitedBy        pgtype.UUID        `json:"invited_by"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
 // Keyset-paginated by id, newest first (most-actionable invites surface
 // first for the admin) — same sqlc.narg nullable-cursor idiom as apiaries'
 // ListApiaries, just descending instead of ascending.
-func (q *Queries) ListInvitations(ctx context.Context, arg ListInvitationsParams) ([]OrganizationsInvitation, error) {
+func (q *Queries) ListInvitations(ctx context.Context, arg ListInvitationsParams) ([]ListInvitationsRow, error) {
 	rows, err := q.db.Query(ctx, listInvitations, arg.OrganizationID, arg.Limit, arg.Cursor)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []OrganizationsInvitation
+	var items []ListInvitationsRow
 	for rows.Next() {
-		var i OrganizationsInvitation
+		var i ListInvitationsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.OrganizationID,
@@ -363,7 +450,6 @@ func (q *Queries) ListInvitations(ctx context.Context, arg ListInvitationsParams
 			&i.InvitedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.DeliveryAttemptTimes,
 		); err != nil {
 			return nil, err
 		}
@@ -381,8 +467,7 @@ SET delivery_status   = $3,
     delivery_error    = $4
 WHERE id = $1 AND organization_id = $2
 RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
-          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
-       delivery_attempt_times
+          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
 `
 
 type RecordInvitationDeliveryOutcomeParams struct {
@@ -390,6 +475,21 @@ type RecordInvitationDeliveryOutcomeParams struct {
 	OrganizationID pgtype.UUID `json:"organization_id"`
 	DeliveryStatus string      `json:"delivery_status"`
 	DeliveryError  string      `json:"delivery_error"`
+}
+
+type RecordInvitationDeliveryOutcomeRow struct {
+	ID               pgtype.UUID        `json:"id"`
+	OrganizationID   pgtype.UUID        `json:"organization_id"`
+	Email            string             `json:"email"`
+	Role             string             `json:"role"`
+	Status           string             `json:"status"`
+	DeliveryStatus   string             `json:"delivery_status"`
+	DeliveryError    string             `json:"delivery_error"`
+	DeliveryAttempts int32              `json:"delivery_attempts"`
+	LastDeliveryAt   pgtype.Timestamptz `json:"last_delivery_at"`
+	InvitedBy        pgtype.UUID        `json:"invited_by"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 }
 
 // Records what ONE outbound-email attempt DID (#641, FR-ONB-3), after
@@ -407,14 +507,14 @@ type RecordInvitationDeliveryOutcomeParams struct {
 // (ADR-0002) — the handler has already asserted the caller is an admin of
 // exactly this org, and the scope here makes that structural rather than
 // merely conventional.
-func (q *Queries) RecordInvitationDeliveryOutcome(ctx context.Context, arg RecordInvitationDeliveryOutcomeParams) (OrganizationsInvitation, error) {
+func (q *Queries) RecordInvitationDeliveryOutcome(ctx context.Context, arg RecordInvitationDeliveryOutcomeParams) (RecordInvitationDeliveryOutcomeRow, error) {
 	row := q.db.QueryRow(ctx, recordInvitationDeliveryOutcome,
 		arg.ID,
 		arg.OrganizationID,
 		arg.DeliveryStatus,
 		arg.DeliveryError,
 	)
-	var i OrganizationsInvitation
+	var i RecordInvitationDeliveryOutcomeRow
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
@@ -428,7 +528,6 @@ func (q *Queries) RecordInvitationDeliveryOutcome(ctx context.Context, arg Recor
 		&i.InvitedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.DeliveryAttemptTimes,
 	)
 	return i, err
 }
@@ -438,8 +537,7 @@ UPDATE organizations.invitations
 SET status = 'revoked', updated_at = now()
 WHERE id = $1 AND organization_id = $2 AND status = 'pending'
 RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
-          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
-       delivery_attempt_times
+          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
 `
 
 type RevokeInvitationParams struct {
@@ -447,12 +545,27 @@ type RevokeInvitationParams struct {
 	OrganizationID pgtype.UUID `json:"organization_id"`
 }
 
+type RevokeInvitationRow struct {
+	ID               pgtype.UUID        `json:"id"`
+	OrganizationID   pgtype.UUID        `json:"organization_id"`
+	Email            string             `json:"email"`
+	Role             string             `json:"role"`
+	Status           string             `json:"status"`
+	DeliveryStatus   string             `json:"delivery_status"`
+	DeliveryError    string             `json:"delivery_error"`
+	DeliveryAttempts int32              `json:"delivery_attempts"`
+	LastDeliveryAt   pgtype.Timestamptz `json:"last_delivery_at"`
+	InvitedBy        pgtype.UUID        `json:"invited_by"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
 // Only a still-pending invitation can be revoked (admin-only). Returns the
 // updated row so the handler can distinguish "already resolved" (0 rows,
 // because the WHERE status='pending' guard excluded it) from "not found".
-func (q *Queries) RevokeInvitation(ctx context.Context, arg RevokeInvitationParams) (OrganizationsInvitation, error) {
+func (q *Queries) RevokeInvitation(ctx context.Context, arg RevokeInvitationParams) (RevokeInvitationRow, error) {
 	row := q.db.QueryRow(ctx, revokeInvitation, arg.ID, arg.OrganizationID)
-	var i OrganizationsInvitation
+	var i RevokeInvitationRow
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
@@ -466,7 +579,6 @@ func (q *Queries) RevokeInvitation(ctx context.Context, arg RevokeInvitationPara
 		&i.InvitedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.DeliveryAttemptTimes,
 	)
 	return i, err
 }

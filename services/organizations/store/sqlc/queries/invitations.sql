@@ -10,19 +10,25 @@
 -- claims the attempt with ClaimInvitationDeliverySlot in this same transaction
 -- (#854 -- the attempt is charged before the mail leaves, never after) and
 -- follows up with RecordInvitationDeliveryOutcome once the send has finished.
-INSERT INTO organizations.invitations (id, organization_id, email, role, invited_by)
-VALUES ($1, $2, lower(sqlc.arg(email)), $3, $4)
+--
+-- created_at is clock_timestamp(), not the default now(): now() is when the
+-- transaction began, so an invitation that waited for the organization lock
+-- behind a removal would be dated before it and never work (#459).
+--
+-- No query here names delivery_attempt_times in its column list: new pods take
+-- traffic before migration 00009 has run (ADR-0023), so only the send path,
+-- which writes and counts the column, may depend on it.
+INSERT INTO organizations.invitations (id, organization_id, email, role, invited_by, created_at, updated_at)
+VALUES ($1, $2, lower(sqlc.arg(email)), $3, $4, clock_timestamp(), clock_timestamp())
 RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
-          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
-       delivery_attempt_times;
+          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at;
 
 -- name: ListInvitations :many
 -- Keyset-paginated by id, newest first (most-actionable invites surface
 -- first for the admin) — same sqlc.narg nullable-cursor idiom as apiaries'
 -- ListApiaries, just descending instead of ascending.
 SELECT id, organization_id, email, role, status, delivery_status, delivery_error,
-       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
-       delivery_attempt_times
+       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
 FROM organizations.invitations
 WHERE organization_id = $1
   AND (sqlc.narg('cursor')::uuid IS NULL OR id < sqlc.narg('cursor')::uuid)
@@ -31,8 +37,7 @@ LIMIT $2;
 
 -- name: GetInvitation :one
 SELECT id, organization_id, email, role, status, delivery_status, delivery_error,
-       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
-       delivery_attempt_times
+       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
 FROM organizations.invitations
 WHERE id = $1 AND organization_id = $2;
 
@@ -44,8 +49,7 @@ UPDATE organizations.invitations
 SET status = 'revoked', updated_at = now()
 WHERE id = $1 AND organization_id = $2 AND status = 'pending'
 RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
-          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
-       delivery_attempt_times;
+          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at;
 
 -- name: GetPendingInvitationByEmail :one
 -- The accept-on-login lookup (FR-ONB-3 AC 2): does this verified profile
@@ -64,8 +68,7 @@ RETURNING id, organization_id, email, role, status, delivery_status, delivery_er
 -- in the accept transaction: the oldest invitation wins, so a stale one would
 -- otherwise hide a valid one from another organization.
 SELECT id, organization_id, email, role, status, delivery_status, delivery_error,
-       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
-       delivery_attempt_times
+       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
 FROM organizations.invitations
 WHERE lower(email) = lower(sqlc.arg(email)) AND status = 'pending'
   AND NOT EXISTS (
@@ -88,8 +91,7 @@ UPDATE organizations.invitations
 SET status = 'accepted', updated_at = now()
 WHERE id = $1 AND status = 'pending'
 RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
-          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
-       delivery_attempt_times;
+          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at;
 
 -- name: ClaimInvitationDeliverySlot :one
 -- Claims ONE outbound-email attempt for an invitation, atomically (#854,
@@ -132,8 +134,7 @@ WHERE id = $1
   AND delivery_attempts < sqlc.arg(max_attempts)
   AND (last_delivery_at IS NULL OR last_delivery_at <= sqlc.arg(cooldown_cutoff))
 RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
-          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
-       delivery_attempt_times;
+          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at;
 
 -- name: RecordInvitationDeliveryOutcome :one
 -- Records what ONE outbound-email attempt DID (#641, FR-ONB-3), after
@@ -156,8 +157,7 @@ SET delivery_status   = sqlc.arg(delivery_status),
     delivery_error    = sqlc.arg(delivery_error)
 WHERE id = $1 AND organization_id = $2
 RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
-          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
-       delivery_attempt_times;
+          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at;
 
 -- name: CountInvitationDeliveryBudgetSince :one
 -- The organization's outbound-mail budget for one rolling window (#641

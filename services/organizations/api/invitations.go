@@ -131,6 +131,12 @@ type invitationCreateRequest struct {
 	Role  string `json:"role"`
 }
 
+// invitationRow is an invitation as every query returns it. It is not the
+// sqlc model, which also has delivery_attempt_times: no query names that column
+// in its column list (queries/invitations.sql, CreateInvitation). The queries'
+// row types are identical to each other, so each converts to this one.
+type invitationRow = sqlcgen.GetInvitationRow
+
 // registerMemberAndInvitationRoutes mounts the admin-only member/invitation
 // sub-resources under the same /v1 router organizations.go's PublicRouter
 // returns -- kept in this file rather than duplicating PublicRouter, since
@@ -333,7 +339,7 @@ func listInvitationsHandler(q *sqlcgen.Queries, resolver UserResolver) http.Hand
 		}
 		data := make([]InvitationResponse, 0, len(rows))
 		for _, row := range rows {
-			data = append(data, toInvitationResponse(row))
+			data = append(data, toInvitationResponse(invitationRow(row)))
 		}
 		writeJSON(w, r, http.StatusOK, invitationListResponse{Data: data, Page: page})
 	}
@@ -375,7 +381,7 @@ func createInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 
 		// History (FR-HIS-1, #165): the invitation's create row commits in
 		// the same local transaction as the domain insert (history.md section 4).
-		var invitation sqlcgen.OrganizationsInvitation
+		var invitation invitationRow
 		now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 		// wait is the budget 429's Retry-After.
 		var wait time.Duration
@@ -403,6 +409,9 @@ func createInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 			// count is stable until this transaction commits.
 			if _, err := txq.LockOrganizationForUpdate(r.Context(), member.OrgID); err != nil {
 				return fmt.Errorf("lock organization for invitation budget: %w", err)
+			}
+			if err := recheckAdmin(r.Context(), txq, member); err != nil {
+				return err
 			}
 			sendAt, err := sender.txNow(r.Context(), txq)
 			if err != nil {
@@ -446,6 +455,9 @@ func createInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 			return nil
 		})
 		if txErr != nil {
+			if writeCallerError(w, r, txErr) {
+				return
+			}
 			if errors.Is(txErr, errInvitationBudget) {
 				writeInvitationBudgetExceeded(w, r, wait)
 				return
@@ -501,11 +513,9 @@ var (
 	// errInvitationCooling -- still inside its per-invitation cooldown.
 	errInvitationCooling = errors.New("invitation is still within its resend cooldown")
 	// errInvitationSlotRefused -- the atomic claim matched zero rows although
-	// the checks above had passed. REACHABLE, and the proof that the claim
-	// (not those checks) is what authorizes a send: revokeInvitationHandler
-	// deliberately takes no per-org lock, so a revoke committing between this
-	// transaction's read and its claim leaves the claim matching nothing --
-	// and no mail goes out, which is exactly right.
+	// the checks above had passed. Every writer takes the organization lock, so
+	// this is not expected; the claim, not those checks, is what authorizes a
+	// send, and a claim that matches nothing sends no mail.
 	errInvitationSlotRefused = errors.New("invitation delivery slot refused")
 )
 
@@ -570,7 +580,7 @@ func resendInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 		}
 
 		var (
-			claimed sqlcgen.OrganizationsInvitation
+			claimed invitationRow
 			// wait is how long the caller must still hold off, captured for
 			// the 429's Retry-After while the reason is still known.
 			wait time.Duration
@@ -579,6 +589,9 @@ func resendInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 			txq := q.WithTx(tx)
 			if _, err := txq.LockOrganizationForUpdate(r.Context(), member.OrgID); err != nil {
 				return fmt.Errorf("lock organization for invitation resend: %w", err)
+			}
+			if err := recheckAdmin(r.Context(), txq, member); err != nil {
+				return err
 			}
 
 			// Read under the lock, so what is read is what is acted on.
@@ -624,6 +637,9 @@ func resendInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 			return nil
 		})
 		if txErr != nil {
+			if writeCallerError(w, r, txErr) {
+				return
+			}
 			switch {
 			case errors.Is(txErr, errInvitationGone):
 				problem.Write(w, r, problem.NotFound("invitation not found"))
@@ -705,12 +721,17 @@ func revokeInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 
 		// History (FR-HIS-1, #165): the revoke's update row commits in the
 		// same local transaction as the domain update (history.md section 4).
-		var revoked sqlcgen.OrganizationsInvitation
+		var revoked invitationRow
 		now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 		txErr := withTx(r.Context(), pool, func(tx pgx.Tx) error {
 			txq := q.WithTx(tx)
-			var err error
-			revoked, err = txq.RevokeInvitation(r.Context(), sqlcgen.RevokeInvitationParams{
+			if _, err := txq.LockOrganizationForUpdate(r.Context(), member.OrgID); err != nil {
+				return fmt.Errorf("lock organization for invitation revoke: %w", err)
+			}
+			if err := recheckAdmin(r.Context(), txq, member); err != nil {
+				return err
+			}
+			row, err := txq.RevokeInvitation(r.Context(), sqlcgen.RevokeInvitationParams{
 				ID:             pgtype.UUID{Bytes: invitationID, Valid: true},
 				OrganizationID: member.OrgID,
 			})
@@ -720,6 +741,7 @@ func revokeInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 				// still matches.
 				return err
 			}
+			revoked = invitationRow(row)
 
 			// actor_scope (#470): revokeInvitationHandler is also gated by
 			// plain requireOrgAdmin (never the platform path) -- same
@@ -730,6 +752,9 @@ func revokeInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 			}
 			return nil
 		})
+		if writeCallerError(w, r, txErr) {
+			return
+		}
 		if errors.Is(txErr, pgx.ErrNoRows) {
 			problem.Write(w, r, problem.NotFound("invitation is no longer pending"))
 			return
@@ -829,7 +854,7 @@ func acceptPendingInvitationByEmail(ctx context.Context, pool *pgxpool.Pool, q *
 		// the platform-operator carve-out (there is no callerMembership with
 		// an AuthorizedVia to derive from at this call site).
 		if err := writeAuditLog(ctx, txq, accepted.OrganizationID, entityTypeInvitation, accepted.ID, userID, actorScopeMember, now,
-			history.ChangeUpdate, invitationFields(invitation), invitationFields(accepted)); err != nil {
+			history.ChangeUpdate, invitationFields(invitationRow(invitation)), invitationFields(invitationRow(accepted))); err != nil {
 			return fmt.Errorf("write invitation audit log: %w", err)
 		}
 
@@ -881,7 +906,7 @@ func acceptPendingInvitationByEmail(ctx context.Context, pool *pgxpool.Pool, q *
 	return callerMembership{OrgID: membership.OrganizationID, UserID: userID, Role: membership.Role}, nil
 }
 
-func toInvitationResponse(inv sqlcgen.OrganizationsInvitation) InvitationResponse {
+func toInvitationResponse(inv invitationRow) InvitationResponse {
 	out := InvitationResponse{
 		ID:             uuidString(inv.ID),
 		Email:          inv.Email,

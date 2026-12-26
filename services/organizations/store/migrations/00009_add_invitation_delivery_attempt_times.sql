@@ -5,6 +5,12 @@
 --
 -- invitations is already in the PowerSync publication, so the column enters it
 -- too, but no sync rule selects the table and it reaches no device.
+--
+-- Rollout (ADR-0023): new pods take traffic before this has run, and until it
+-- has, creating and resending an invitation fail (sign-in, list and revoke do
+-- not name the column). Pods still running the old code after it has run record
+-- no times, so their sends are not counted, for at most an hour; the
+-- per-invitation attempt cap and cooldown still hold.
 ALTER TABLE organizations.invitations
     ADD COLUMN delivery_attempt_times TIMESTAMPTZ[] NOT NULL DEFAULT '{}';
 

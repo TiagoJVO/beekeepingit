@@ -1,10 +1,15 @@
 package api
 
 import (
+	"context"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+
+	sqlcgen "github.com/TiagoJVO/beekeepingit/services/organizations/store/sqlc/gen"
 )
 
 func TestBudgetRetryAfter(t *testing.T) {
@@ -26,5 +31,35 @@ func TestBudgetRetryAfter(t *testing.T) {
 		if got := budgetRetryAfter(tc.oldest, now); got != tc.want {
 			t.Errorf("%s: budgetRetryAfter = %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+// fixedClockDB answers DatabaseNow with a time no process clock would give.
+type fixedClockDB struct{ now time.Time }
+
+func (fixedClockDB) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
+	return pgconn.CommandTag{}, nil
+}
+
+func (fixedClockDB) Query(context.Context, string, ...any) (pgx.Rows, error) { return nil, nil }
+
+func (d fixedClockDB) QueryRow(context.Context, string, ...any) pgx.Row { return d }
+
+func (d fixedClockDB) Scan(dest ...any) error {
+	*dest[0].(*pgtype.Timestamptz) = pgtype.Timestamptz{Time: d.now, Valid: true}
+	return nil
+}
+
+func TestTxNow_IsTheDatabaseClockUnlessOneIsInjected(t *testing.T) {
+	db := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
+	q := sqlcgen.New(fixedClockDB{now: db})
+
+	if got, err := (invitationSender{}).txNow(context.Background(), q); err != nil || !got.Equal(db) {
+		t.Errorf("txNow = %v, %v; want the database time %v", got, err, db)
+	}
+	injected := db.Add(time.Hour)
+	sender := invitationSender{now: func() time.Time { return injected }}
+	if got, err := sender.txNow(context.Background(), q); err != nil || !got.Equal(injected) {
+		t.Errorf("txNow = %v, %v; want the injected time %v", got, err, injected)
 	}
 }

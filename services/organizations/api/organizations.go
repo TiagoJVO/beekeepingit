@@ -1072,6 +1072,10 @@ func updateOrganization(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRes
 			if err != nil {
 				return fmt.Errorf("get organization for update: %w", err)
 			}
+			// That read locked the organization row.
+			if err := recheckAdmin(r.Context(), txq, member); err != nil {
+				return err
+			}
 
 			if !ifMatchOK(r, etagFor(current.UpdatedAt)) {
 				return errStaleIfMatch
@@ -1129,6 +1133,9 @@ func updateOrganization(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRes
 			}
 			return nil
 		})
+		if writeCallerError(w, r, txErr) {
+			return
+		}
 		if errors.Is(txErr, errStaleIfMatch) {
 			problem.Write(w, r, problem.Conflict("If-Match does not match the current version"))
 			return

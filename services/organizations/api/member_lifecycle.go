@@ -90,6 +90,9 @@ func removeMemberHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRe
 			if _, err := txq.LockOrganizationForUpdate(r.Context(), actor.OrgID); err != nil {
 				return fmt.Errorf("lock organization: %w", err)
 			}
+			if err := recheckAdmin(r.Context(), txq, actor); err != nil {
+				return err
+			}
 			before, err := txq.GetActiveMembership(r.Context(), sqlcgen.GetActiveMembershipParams{
 				OrganizationID: actor.OrgID,
 				UserID:         pgtype.UUID{Bytes: targetUserID, Valid: true},
@@ -166,6 +169,9 @@ func changeMemberRoleHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 			if _, err := txq.LockOrganizationForUpdate(r.Context(), actor.OrgID); err != nil {
 				return fmt.Errorf("lock organization: %w", err)
 			}
+			if err := recheckAdmin(r.Context(), txq, actor); err != nil {
+				return err
+			}
 			before, err := txq.GetActiveMembership(r.Context(), sqlcgen.GetActiveMembershipParams{
 				OrganizationID: actor.OrgID,
 				UserID:         pgtype.UUID{Bytes: targetUserID, Valid: true},
@@ -239,6 +245,9 @@ func guardLastAdmin(ctx context.Context, txq *sqlcgen.Queries, orgID pgtype.UUID
 // response and reports whether it wrote one. Shared by both handlers so the
 // last-admin (409) / not-found (404) / internal (500) mapping stays identical.
 func writeLifecycleError(w http.ResponseWriter, r *http.Request, err error, op string) bool {
+	if writeCallerError(w, r, err) {
+		return true
+	}
 	switch {
 	case err == nil:
 		return false

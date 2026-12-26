@@ -145,7 +145,7 @@ func membershipFields(m sqlcgen.OrganizationsMembership) map[string]any {
 // there is no soft ID to reference it by instead. The actor is still only
 // ever actor_user_id (invited_by here) — never a name/email — so the
 // pseudonymity contract on ACTOR identity is unaffected.
-func invitationFields(inv sqlcgen.OrganizationsInvitation) map[string]any {
+func invitationFields(inv invitationRow) map[string]any {
 	return map[string]any{
 		"email":      inv.Email,
 		"role":       inv.Role,
