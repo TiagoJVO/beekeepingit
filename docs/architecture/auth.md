@@ -1886,13 +1886,19 @@ and its two guards changed — no Go service, no client, no token, no requiremen
 - **The first-run deadlock (#956).** Authentik's first-run file (`flow-oobe.yaml`) takes the login
   stage and then the password-change write stage. Its login and brand files take them the other way
   round, and so does ours when it applies those files. PostgreSQL then cancels one of the two
-  (`deadlock detected`). The order test forces it, against ours and against the brand file, and it was
-  also seen with a real worker on an empty database. No order in our file can avoid it, because
-  authentik's own files disagree. `scaleway-up.sh` ends by applying our file once more if a deadlock
-  stopped it ([`scw-blueprint-retry.sh`](../../infra/cluster/scw-blueprint-retry.sh)).
+  (`deadlock detected`). With a real worker on an empty database it happened in 3 of 24 first starts.
+  No order in our file can avoid it, because authentik's own files disagree.
+- **Our file against itself.** A first start can queue our file twice, and the worker has two threads,
+  so the two runs can deadlock with each other (1 of the same 24 starts).
 - **Cache rows.** Authentik keeps its cache in PostgreSQL, so saving a flow, group or policy binding
-  also deletes cached flow plans and cached application lists inside the same transaction. An upgrade
-  that applies authentik's files together with ours could collide on those rows. Not reproduced.
+  also deletes cached flow plans and cached application lists inside the same transaction. With warm
+  caches, as on a running cluster that is upgraded, ours and authentik's login or brand file can
+  deadlock on those rows. With empty caches the same overlap does not.
+
+  The order test forces the first and the third. `scaleway-up.sh` ends by applying our file once more
+  if a deadlock stopped it
+  ([`scw-blueprint-retry.sh`](../../infra/cluster/scw-blueprint-retry.sh)). That step runs only on a
+  bring-up, not on an upgrade that Flux applies.
 
 - **A second-order benefit, now structural.** Both providers reference **one** pin entry for the
   signing key. [oidc-integration.md §8](oidc-integration.md) records that the shared key is
