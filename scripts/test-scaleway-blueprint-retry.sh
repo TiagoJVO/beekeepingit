@@ -28,7 +28,14 @@ case "$*" in
   *) echo "unexpected: kubectl $*" >&2; exit 1 ;;
 esac
 STUB
-chmod +x "${tmp}/bin/kubectl"
+# `kubectl exec` has no time limit of its own.
+cat >"${tmp}/bin/timeout" <<'STUB'
+#!/usr/bin/env bash
+echo "$1 $2" >>"$FAKE/timed"
+shift
+exec "$@"
+STUB
+chmod +x "${tmp}/bin/kubectl" "${tmp}/bin/timeout"
 
 failures=0
 cases=0
@@ -64,6 +71,11 @@ run another-error 0 yes error
 run waits-for-the-other-apply 1 no busy 'error deadlock' unknown successful
 WAIT=2 run not-up-yet 0 yes down
 run comes-up-later 0 no down missing unknown successful
+
+if [ "$(sort -u "${tmp}/deadlock-then-healed/timed" 2>/dev/null)" != '120 kubectl' ]; then
+  printf '✗ [scaleway-blueprint-retry-test] kubectl is not limited to 120 seconds\n' >&2
+  failures=$((failures + 1))
+fi
 
 # The command in the warning must be something `ak shell -c` can run.
 command="$(sed -n "s/^::warning::.*ak shell -c '\(.*\)'$/\1/p" "${tmp}/another-error/out")"

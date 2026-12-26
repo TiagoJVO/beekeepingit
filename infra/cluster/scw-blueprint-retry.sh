@@ -32,7 +32,7 @@ print("BKI_BLUEPRINT=" + status)
 apply_code='from authentik.blueprints.models import BlueprintInstance as B; from authentik.blueprints.v1.tasks import apply_blueprint as a; i = B.objects.get(path__endswith="/beekeepingit.yaml"); B.objects.filter(pk=i.pk).update(status="unknown"); a.send_with_options(args=(i.pk,), rel_obj=i)'
 
 worker() {
-  kubectl -n "$namespace" exec deploy/authentik-worker -- ak shell -c "$1" 2>/dev/null
+  timeout 120 kubectl -n "$namespace" exec deploy/authentik-worker -- ak shell -c "$1" 2>/dev/null
 }
 
 warn() {
