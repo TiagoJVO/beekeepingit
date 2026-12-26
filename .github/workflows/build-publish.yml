@@ -63,6 +63,15 @@ jobs:
           changed="$(git diff --name-only "$base" "$HEAD_SHA")"
           echo "Changed files:"; echo "$changed"
 
+          # The client is built and tested with the Flutter SDK pinned in the
+          # repo-root mise.toml, so moving that pin changes the client without
+          # touching client/ (#909). Without this, a PR that only moves the pin
+          # skips the client build and goes green unverified.
+          if git diff "$base" "$HEAD_SHA" -- mise.toml | grep -E '^[+-]flutter = ' >/dev/null; then
+            echo "Flutter pin changed: building client."
+            changed="${changed}"$'\n'"client/ (flutter pin)"
+          fi
+
           # Every directory holding a Dockerfile is a buildable component.
           components="$(find . -type f -name Dockerfile \
             -not -path './.git/*' -not -path '*/.claude/*' -not -path '*/node_modules/*' \
