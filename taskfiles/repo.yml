@@ -6,7 +6,7 @@ silent: true
 
 tasks:
   lint:
-    desc: "Repo hygiene: format + Markdown + Actions + shell + secrets + deploy URLs + scope mappings + redirect URIs + logout invalidation + authentik branding + app-shell precache + service-worker routes + web image hardening + repo map"
+    desc: "Repo hygiene: format + Markdown + Actions + shell + secrets + deploy URLs + scope mappings + redirect URIs + logout invalidation + authentik branding + app-shell precache + service-worker routes + web image hardening + Scaleway DNS teardown + repo map"
     cmds:
       - task: format-check
       - task: markdown
@@ -23,6 +23,7 @@ tasks:
       - task: app-shell-precache
       - task: service-worker-routes
       - task: web-image-hardening
+      - task: scaleway-dns-teardown
       - task: repo-map
 
   format:
@@ -131,6 +132,11 @@ tasks:
     desc: "Verify client/ and admin/ share one nginx base and keep the unused module tree (and its libuuid CVEs) out (#716, NFR-SEC-1)"
     cmds:
       - ./scripts/check-web-image-hardening.sh
+
+  scaleway-dns-teardown:
+    desc: "Verify pausing/destroying the Scaleway cluster removes its Cloudflare A records before releasing the IP (#614, NFR-SEC-1)"
+    cmds:
+      - ./scripts/test-scaleway-dns-teardown.sh
 
   repo-map:
     desc: "Verify every top-level directory has its CLAUDE.md map row + README.md tree line (definition-of-done)"
