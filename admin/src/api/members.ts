@@ -12,8 +12,8 @@ export type MemberStatus = "active" | "invited" | "removed";
 
 /**
  * A single organization member (`Member` schema). The contract exposes only the id, role and
- * status here — display names live behind the separate least-privilege `.../members/names`
- * roster (auth.md §5.3), which this admin screen does not consume.
+ * status here — display names come from the separate least-privilege `.../members/names`
+ * roster (auth.md §5.3), see `listMemberNames`.
  */
 export interface Member {
   readonly user_id: string;
@@ -31,6 +31,18 @@ export interface Page {
 /** A page of members (`MemberList` schema). */
 export interface MemberList {
   readonly data: readonly Member[];
+  readonly page: Page;
+}
+
+/** A member's display name (`MemberName` schema); empty when the member has none yet. */
+export interface MemberName {
+  readonly user_id: string;
+  readonly name: string;
+}
+
+/** A page of member display names (`MemberNameList` schema). */
+export interface MemberNameList {
+  readonly data: readonly MemberName[];
   readonly page: Page;
 }
 
@@ -54,12 +66,12 @@ export interface Invitation {
 /** Mirrors the server default page size (`LimitParam.default`); a page holds up to this many. */
 export const MEMBERS_PAGE_LIMIT = 50;
 
-function membersPath(orgId: string, cursor?: string | null): string {
+function membersPath(orgId: string, cursor?: string | null, suffix = ""): string {
   const params = new URLSearchParams({ limit: String(MEMBERS_PAGE_LIMIT) });
   if (cursor) params.set("cursor", cursor);
   // Encode the id path segment (defense-in-depth — ids are server-sourced today, but never
   // interpolate an untrusted value into a URL path raw); query params go via URLSearchParams.
-  return `/organizations/${encodeURIComponent(orgId)}/members?${params.toString()}`;
+  return `/organizations/${encodeURIComponent(orgId)}/members${suffix}?${params.toString()}`;
 }
 
 /**
@@ -75,6 +87,19 @@ export function listMembers(
   cursor?: string | null,
 ): Promise<MemberList> {
   return client.get<MemberList>(membersPath(orgId, cursor));
+}
+
+/**
+ * Fetch one page of the members' display names (`GET .../members/names`, FR-TEN-2). It pages
+ * through the same members in the same order as `listMembers`, so the same cursor returns the
+ * names of the same rows.
+ */
+export function listMemberNames(
+  client: ApiClient,
+  orgId: string,
+  cursor?: string | null,
+): Promise<MemberNameList> {
+  return client.get<MemberNameList>(membersPath(orgId, cursor, "/names"));
 }
 
 /**

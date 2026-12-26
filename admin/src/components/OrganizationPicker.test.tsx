@@ -12,6 +12,7 @@ import type { AppConfig } from "../config/env";
 import * as organizations from "../api/organizations";
 import type { OrganizationSummary } from "../api/organizations";
 import * as profile from "../api/profile";
+import { settleQueries } from "../test/settleQueries";
 
 // Mock the OIDC auth context, same convention as the other component tests in this app.
 const useAuthMock = vi.fn<() => Partial<AuthContextProps>>();
@@ -61,15 +62,21 @@ function Harness({
   );
 }
 
-function renderPicker(onSelect = vi.fn(), onSignOut = vi.fn()) {
+let queryClient: QueryClient;
+/** Wait for the requests an action started, as the render helper does for the first ones. */
+const settle = () => settleQueries(queryClient);
+
+async function renderPicker(onSelect = vi.fn(), onSignOut = vi.fn()) {
   vi.spyOn(profile, "ensureProfile").mockResolvedValue(undefined);
   useAuthMock.mockReturnValue(authenticated());
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <Harness onSelect={onSelect} onSignOut={onSignOut} />
     </QueryClientProvider>,
   );
+  await settleQueries(queryClient);
+  return view;
 }
 
 afterEach(() => {
@@ -87,7 +94,7 @@ describe("OrganizationPicker", () => {
     });
     const onSelect = vi.fn();
 
-    renderPicker(onSelect);
+    await renderPicker(onSelect);
 
     const row = await screen.findByRole("button", { name: /apiário alfa/i });
     await userEvent.click(row);
@@ -103,11 +110,12 @@ describe("OrganizationPicker", () => {
       page: { next_cursor: null, limit: 50 },
     });
 
-    renderPicker();
+    await renderPicker();
 
     await screen.findByRole("button", { name: /apiário alfa/i });
     await userEvent.type(screen.getByLabelText(/search organizations/i), "Alfa");
     await userEvent.click(screen.getByRole("button", { name: /^search$/i }));
+    await settle();
 
     await waitFor(() =>
       expect(list).toHaveBeenLastCalledWith(expect.anything(), { cursor: null, q: "Alfa" }),
@@ -129,10 +137,11 @@ describe("OrganizationPicker", () => {
         page: { next_cursor: null, limit: 50 },
       });
 
-    renderPicker();
+    await renderPicker();
 
     await screen.findByRole("button", { name: /apiário alfa/i });
     await userEvent.click(screen.getByRole("button", { name: /load more organizations/i }));
+    await settle();
 
     await screen.findByRole("button", { name: /apiário beta/i });
     expect(list).toHaveBeenCalledTimes(2);
@@ -143,7 +152,7 @@ describe("OrganizationPicker", () => {
       new ApiError("network", 0, "offline"),
     );
 
-    renderPicker();
+    await renderPicker();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/could not reach the server/i);
     expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument();
@@ -155,7 +164,7 @@ describe("OrganizationPicker", () => {
       page: { next_cursor: null, limit: 50 },
     });
 
-    renderPicker();
+    await renderPicker();
 
     expect(await screen.findByText(/no organizations match/i)).toBeInTheDocument();
   });
@@ -166,11 +175,9 @@ describe("OrganizationPicker", () => {
       page: { next_cursor: null, limit: 50 },
     });
 
-    const { container } = renderPicker();
+    const { container } = await renderPicker();
     await screen.findByRole("button", { name: /apiário alfa/i });
 
-    await waitFor(async () => {
-      expect(await axe(container)).toHaveNoViolations();
-    });
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

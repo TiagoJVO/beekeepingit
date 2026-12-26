@@ -2057,11 +2057,11 @@ run when the browser reaches end-session, so it does nothing for the offline cas
 sign-out also leaves the provider's SSO cookie in place, because the end-session redirect cannot
 run ([#856](https://github.com/TiagoJVO/beekeepingit/issues/856) tracks one consequence). The **admin app** needs none of this: it does not request
 `offline_access`, so it is never issued a refresh token. A second consequence of the strict
-validation this section introduces: a **second admin tab** signing out after the first sends
-`post_logout_redirect_uri` with no `id_token_hint` (oidc-client-ts sends the former
-unconditionally and the latter only when the shared `localStorage` user store still holds a user,
-which the first tab cleared), so it 400s instead of returning to `/login` — fail-closed, but
-user-visible: [#831](https://github.com/TiagoJVO/beekeepingit/issues/831).
+validation this section introduces: a **second admin tab** signing out after the first has no
+`id_token` left to send (the first tab cleared the shared `localStorage` user store), and a
+`post_logout_redirect_uri` without a hint is a 400. The admin app therefore skips the provider in
+that case and only clears its own state
+([#831](https://github.com/TiagoJVO/beekeepingit/issues/831), `admin/src/auth/signOut.ts`).
 
 **Verified by.** [`scripts/check-logout-invalidation-posture.sh`](../../scripts/check-logout-invalidation-posture.sh)
 (offline, `task repo:lint` → `task ci`) asserts the stage, its `!KeyOf` binding onto the pinned

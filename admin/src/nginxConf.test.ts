@@ -97,7 +97,7 @@ describe("the admin bundle's cache policy (#677)", () => {
       httpLevel,
       "the $cache_control map must sit at http level (outside `server {}`) — nginx rejects " +
         "`map` inside a server block",
-    ).toContain("map $uri $cache_control {");
+    ).toContain('map "$status $uri" $cache_control {');
   });
 
   it("revalidates everything by default", () => {
@@ -113,7 +113,14 @@ describe("the admin bundle's cache policy (#677)", () => {
     // build is a new URL, so the bytes behind one of these names can never
     // change and `immutable` has a genuinely safe target here (unlike the
     // Flutter client, whose bundle has NO hashed names at all — #621).
-    expect(httpLevel).toMatch(/"~\^\/assets\/"\s+"max-age=31536000, immutable";/);
+    // Only when the file was served: during a release an old pod can answer 404
+    // for a new chunk, and `immutable` would pin that 404 for a year (#710).
+    expect(httpLevel).toMatch(/"~\^\(200\|206\|304\) \/assets\/"\s+"max-age=31536000, immutable";/);
+  });
+
+  it("answers 404 for a missing asset instead of the SPA's index.html (#710)", () => {
+    // index.html in place of a script dies in the browser as a parse error.
+    expect(locationBlocks).toMatch(/location \^~ \/assets\/ \{\s*try_files \$uri =404;\s*\}/);
   });
 
   it("keeps the premise of `immutable` true: Vite's default hashed output", () => {
