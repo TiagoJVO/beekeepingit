@@ -184,6 +184,6 @@ read (`scripts/check-production-open.sh`, #992). Nothing is published or promote
 are not affected.
 
 **The limit.** A release runs the workflow of the tagged commit, so a production tag on a commit
-older than this check has no guard. The remedy, not switched on yet (the product owner decides), is
+older than this check has no guard. The remedy, switched on by the product owner on 2026-12-26, is
 a tag ruleset (_Settings → Rules → Rulesets_) that restricts creating `v*` tags other than `*-rc*`.
 It is removed when #993 closes.

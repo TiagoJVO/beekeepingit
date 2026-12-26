@@ -38,7 +38,7 @@ confirm (`kubectl get`, `kubectl rollout status`, `flux get`, and a read-only
   being planned (D-27). D-26 also keeps prod closed until `Q-DR` and #90, and
   `release-deploy.yml` fails such a release unless #993 is closed as completed (#992). A tag on a
   commit older than that check has no guard; a tag ruleset (_Settings → Rules → Rulesets_) blocking
-  new non-`-rc` `v*` tags would cover it, removed when #993 closes. It is not switched on yet.
+  new non-`-rc` `v*` tags covers it since 2026-12-26, and is removed when #993 closes.
 
 **Staging** releases need no question: cut the `-rc` tag and merge its promotion PR (D-27).
 
