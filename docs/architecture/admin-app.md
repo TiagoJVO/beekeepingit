@@ -60,11 +60,15 @@ Login is **Authorization Code + PKCE** against the platform OIDC provider, drive
 - **Session** — 8 hours from sign-in ([#891](https://github.com/TiagoJVO/beekeepingit/issues/891),
   auth.md §7). The app asks for `offline_access` and renews the 15-minute access token with the
   refresh token, which is not rotated, so renewing does not extend it. It never renews in an iframe
-  (`src/auth/adminUserManager.ts`): without a refresh token, or once the provider answers
-  `invalid_grant`, the login screen shows. A return after the access token expired renews before the
-  guard decides. A failed renewal is retried twice, 5 s apart.
-- **Sign-out** — the refresh token is revoked first, best effort and for at most 5 s, then an
-  RP-initiated logout at the provider, but only while the shared store still
+  (`src/auth/adminUserManager.ts`): without a refresh token, or once the provider refuses it (such
+  as `invalid_grant`), the login screen shows. A return after the access token expired renews before
+  the guard decides. A renewal that fails for any other reason is retried every 5 s while the access
+  token lasts, and at least twice. After that the error screen's Retry signs in again, and reloading
+  the page renews; at startup the login screen shows instead. Timeouts alone never reach the error
+  screen: the library keeps retrying them. Signing in over an earlier session revokes its refresh
+  token.
+- **Sign-out** — the browser forgets the user, then revokes the refresh token, best effort and for
+  at most 5 s, then an RP-initiated logout at the provider, but only while the shared store still
   holds an `id_token` (`src/auth/signOut.ts`). A second tab signing out after the first has none
   to send, and the provider answers that with a `400` (auth.md §8.18), so that tab clears its own
   copy and shows the login screen ([#831](https://github.com/TiagoJVO/beekeepingit/issues/831)).

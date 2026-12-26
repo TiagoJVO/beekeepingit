@@ -95,8 +95,11 @@ const renewed: Answer = () =>
   Promise.resolve(
     Response.json({ access_token: "access-2", token_type: "Bearer", expires_in: 900 }),
   );
-const invalidGrant: Answer = () =>
-  Promise.resolve(Response.json({ error: "invalid_grant" }, { status: 400 }));
+const refused =
+  (error: string, status = 400): Answer =>
+  () =>
+    Promise.resolve(Response.json({ error }, { status }));
+const invalidGrant = refused("invalid_grant");
 const networkFailure: Answer = () => Promise.reject(new TypeError("Failed to fetch"));
 const revoked: Answer = () => Promise.resolve(new Response(null, { status: 200 }));
 
@@ -112,6 +115,8 @@ function provider(token: Answer[] = [renewed], revocation: Answer = revoked) {
       if (init?.method !== "POST") {
         return Promise.resolve(
           Response.json({
+            issuer: config.oidcIssuer,
+            authorization_endpoint: "https://auth.example/application/o/authorize/",
             end_session_endpoint: endSession,
             token_endpoint: tokenEndpoint,
             revocation_endpoint: revocationEndpoint,
@@ -125,9 +130,11 @@ function provider(token: Answer[] = [renewed], revocation: Answer = revoked) {
   );
 }
 
-function session(overrides: { refreshToken?: string; expiresIn?: number } = {}): User {
+function session(
+  overrides: { accessToken?: string; refreshToken?: string; expiresIn?: number } = {},
+): User {
   return new User({
-    access_token: "access",
+    access_token: overrides.accessToken ?? "access",
     id_token: "id-token",
     refresh_token: "refreshToken" in overrides ? overrides.refreshToken : "refresh-1",
     token_type: "Bearer",
@@ -216,15 +223,72 @@ describe("AdminUserManager renewal (#891, NFR-SEC-1)", () => {
     expect(posted).toHaveLength(2);
   });
 
-  it("gives up after two retries and keeps the session", async () => {
+  it("keeps retrying while the access token lasts, and only then gives up", async () => {
     provider([networkFailure]);
     const users = manager();
-    await users.storeUser(session());
+    await users.storeUser(session({ expiresIn: 60 }));
+    let failed: unknown;
+
+    users.signinSilent().catch((error: unknown) => (failed = error));
+    await vi.advanceTimersByTimeAsync(55_000);
+    expect(failed).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(10_000);
+    const attempts = posted.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(failed).toEqual(new TypeError("Failed to fetch"));
+    expect(attempts).toBeGreaterThan(10);
+    expect(posted).toHaveLength(attempts);
+    expect(storedUser()).toContain("refresh-1");
+  });
+
+  it("still makes two retries when the access token has already expired", async () => {
+    provider([networkFailure]);
+    const users = manager();
+    await users.storeUser(session({ expiresIn: -60 }));
 
     await expect(renew(users)).rejects.toThrow("Failed to fetch");
 
     expect(posted).toHaveLength(3);
-    expect(storedUser()).toContain("refresh-1");
+  });
+
+  it("retries when the provider says the fault is its own", async () => {
+    provider([refused("temporarily_unavailable", 503), renewed]);
+    const users = manager();
+    await users.storeUser(session());
+
+    await expect(renew(users)).resolves.toMatchObject({ access_token: "access-2" });
+  });
+
+  it("ends at once on any other refusal", async () => {
+    provider([refused("invalid_client", 401)]);
+    const users = manager();
+    await users.storeUser(session());
+
+    await expect(renew(users)).resolves.toBeNull();
+
+    expect(posted).toHaveLength(1);
+    expect(storedUser()).toBeNull();
+  });
+
+  it.each([
+    ["while the request was out", renewed],
+    ["between retries", networkFailure],
+  ])("adopts what another tab renewed %s", async (_when, answer) => {
+    provider([
+      () => {
+        // Not rotated, so only the access token shows that the other tab got there first.
+        otherTabStores(session({ accessToken: "access-3" }));
+        return answer();
+      },
+    ]);
+    const users = manager();
+    await users.storeUser(session());
+
+    await expect(renew(users)).resolves.toMatchObject({ access_token: "access-3" });
+
+    expect(posted).toHaveLength(1);
+    expect(storedUser()).toContain("access-3");
   });
 
   it("does not bring back a session another tab ended while the request was out", async () => {
@@ -355,6 +419,22 @@ describe("AdminUserManager revokes the refresh token at sign-out (#891, NFR-SEC-
     expect(storedUser()).toBeNull();
   });
 
+  // A tab closed in the meantime must leave nothing for the next person at this browser.
+  it("having already forgotten the user, not after the answer", async () => {
+    provider([renewed], () => new Promise<Response>(() => {}));
+    const users = manager();
+    await users.storeUser(session());
+
+    const done = users.signoutRedirect();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(posted).toHaveLength(1);
+    expect(storedUser()).toBeNull();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await done;
+    expectEndSessionRequest(new URL(navigate.mock.calls[0]![0].url));
+  });
+
   it("without writing the user back when the answer arrives late", async () => {
     provider(
       [renewed],
@@ -377,5 +457,58 @@ describe("AdminUserManager revokes the refresh token at sign-out (#891, NFR-SEC-
 
     expect(posted).toHaveLength(0);
     expect(navigate).toHaveBeenCalledOnce();
+  });
+});
+
+describe("AdminUserManager sign-in over an earlier session (#891, NFR-SEC-1)", () => {
+  beforeEach(() => {
+    posted = [];
+    window.sessionStorage.clear();
+  });
+
+  // Only its payload is read: the library checks no signature on the code flow.
+  const part = (value: object) => btoa(JSON.stringify(value)).replace(/=+$/, "");
+  const idToken = `${part({ alg: "RS256" })}.${part({ sub: "u1" })}.signature`;
+  const signedIn: Answer = () =>
+    Promise.resolve(
+      Response.json({
+        access_token: "access-new",
+        refresh_token: "refresh-new",
+        id_token: idToken,
+        token_type: "Bearer",
+        scope: "openid profile email offline_access",
+        expires_in: 900,
+      }),
+    );
+
+  async function signIn(users: AdminUserManager) {
+    await users.signinRedirect();
+    const state = new URL(navigate.mock.calls.at(-1)![0].url).searchParams.get("state")!;
+    return users.signinRedirectCallback(`${config.oidcRedirectUri}/?code=c&state=${state}`);
+  }
+  const revocations = () => posted.filter((request) => request.url === revocationEndpoint);
+
+  it.each([
+    ["answers", revoked],
+    ["rejects", networkFailure],
+    ["never answers", () => new Promise<Response>(() => {})],
+  ])("revokes the token it replaces, and signs in when that %s", async (_case, revocation) => {
+    provider([signedIn], revocation);
+    const users = manager();
+    await users.storeUser(session({ expiresIn: -60 }));
+
+    await expect(signIn(users)).resolves.toMatchObject({ refresh_token: "refresh-new" });
+
+    await vi.waitFor(() => expect(revocations()).toHaveLength(1));
+    expect(revocations()[0]!.form.get("token")).toBe("refresh-1");
+    expect(storedUser()).toContain("refresh-new");
+  });
+
+  it("revokes nothing when there was no session", async () => {
+    provider([signedIn]);
+
+    await signIn(manager());
+
+    expect(revocations()).toHaveLength(0);
   });
 });
