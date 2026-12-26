@@ -260,6 +260,15 @@ grep -qE '^[[:space:]]*templateDir:[[:space:]]*/templates[[:space:]]*$' "${chart
   "server and worker (#858). Changing it here without the paired change there silently" \
   "un-brands the mail — Django falls back to Authentik's own template and still sends."
 
+# Django reads a tag on ONE line only. A `{#` that closes further down is no comment: its text
+# goes out in the mail and any tag inside it runs, which stopped every sign-up (#973).
+for template in "${chart}"/files/email/*.html; do
+  open_tag="$(sed -E 's/\{(#[^}]*#|%[^}]*%|\{[^}]*\})\}//g' "${template}" | grep -nE '\{[#%{]' | head -1 || true)"
+  [ -z "${open_tag}" ] || fail \
+    "$(basename "${template}") opens a template tag that does not close on the same line: ${open_tag}" \
+    "Use {% comment %} … {% endcomment %} for a comment of several lines."
+done
+
 # Byte-for-byte against the msgids in authentik's own template, which is what keeps the
 # pt_PT catalogue matching. Any rewording here ships untranslated English to a pt-PT user.
 while IFS= read -r msgid; do
