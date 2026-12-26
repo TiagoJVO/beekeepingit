@@ -1863,10 +1863,10 @@ and its two guards changed — no Go service, no client, no token, no requiremen
 - **What "retried" costs, and why it is not a new bring-up risk.** `blueprints_discovery` is
   scheduled hourly (`ScheduleSpec(crontab=f"{fqdn_rand('blueprints_v1_discover')} * * * *")`) with
   `send_on_startup=True`, and a watchdog `Observer` watches the blueprint directory. Discovery applies
-  a file again only when its hash differs from `last_applied_hash`, so a file that **never** succeeded
-  is re-applied on the next hour or worker start, while one that succeeded once and failed later stays
-  in `error` until its content changes (or it is applied by hand). It does mean a file that references a not-yet-created object does not apply at all until
-  it exists. That is **not** new: both flows were already `required=True`, so a lost race against
+  a file again only when its hash differs from `last_applied_hash`, which is written only on success.
+  So new content that fails is tried again within the hour, and a file stays in `error` only when the
+  same content succeeded before (until the content changes or it is applied by hand). It does mean a
+  file that references a not-yet-created object does not apply at all until it exists. That is **not** new: both flows were already `required=True`, so a lost race against
   authentik's bundled blueprints already failed the whole file (verified below, on the pre-fix
   spelling). The only behaviour this change alters is the certificate's — from "apply, silently
   broken, forever" to "fail, retry, correct". And the certificate is the least racy of the three: it
@@ -2327,7 +2327,8 @@ web interface ships `pt-BR` but no `pt-PT`. Re-check on a version bump.
 
 **The sign-in title stays ours (#955).** Authentik's login file writes "Welcome to authentik!" each
 time it is applied. The `beekeepingit-login-title` policy, on the sign-in flow next to the
-`beekeepingit_idp` redirect, sets "Sign in" back on every sign-in page. Only the first view after an
+`beekeepingit_idp` redirect, sets "Sign in" back on every sign-in page. When it has to do so while
+an apply holds that flow's row, the page waits for the apply to finish, which we accept. Only the first view after an
 overwrite shows the other title.
 
 **The sender.** `authentik.email.from` became `fromName` + `fromAddress`, rendered as

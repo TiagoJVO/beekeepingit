@@ -237,8 +237,8 @@ kubectl -n beekeepingit-staging exec deploy/authentik-worker -- ak shell -c \
 ```
 
 Authentik's own discovery applies a file again only when its hash differs from the last one that
-succeeded: a file that succeeded once and then failed stays in `error` until its content changes. To
-apply it again by hand, use the command in
+succeeded. New content that fails is tried again within the hour; a file stays in `error` only when
+the same content succeeded before. To apply it again by hand, use the command in
 [`infra/cluster/scw-blueprint-retry.sh`](../../../infra/cluster/scw-blueprint-retry.sh)
 (`apply_code`).
 
