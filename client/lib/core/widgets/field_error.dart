@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Renders a form field's inline validation error as a screen-reader LIVE
 /// REGION, so the message is SPOKEN when it appears instead of only being

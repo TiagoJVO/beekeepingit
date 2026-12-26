@@ -120,6 +120,9 @@ jobs:
               - 'infra/cluster/**'
               - '.github/workflows/helm-e2e.yml'
               - 'client/**'
+              # The Flutter that builds the PWA under test, and the helm, kubectl
+              # and k3d that deploy it, are pinned here (#909).
+              - 'mise.toml'
               - 'services/**'
               # The admin image is built in-job from this checkout below (#449),
               # exactly like the PWA/services — so an admin-only change is visible

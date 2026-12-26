@@ -29,10 +29,10 @@
 
 import 'package:beekeepingit_client/core/widgets/field_error.dart';
 import 'package:beekeepingit_client/theming/brand_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../support/a11y_matchers.dart';
 

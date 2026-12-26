@@ -6,10 +6,9 @@ import 'package:beekeepingit_client/features/stock_declarations/stock_declaratio
 import 'package:beekeepingit_client/features/stock_declarations/stock_declarations_screen.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:beekeepingit_client/theming/brand_widgets.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../support/a11y_matchers.dart';
 import '../../support/bottom_chrome.dart';
@@ -64,9 +63,7 @@ Widget _buildScreen({
     child: const MaterialApp(
       localizationsDelegates: [
         AppLocalizations.delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ],
       supportedLocales: kSupportedLocales,
       home: StockDeclarationsScreen(),

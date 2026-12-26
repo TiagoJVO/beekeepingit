@@ -18,7 +18,9 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <!-- No `viewport-fit=cover`: Flutter 3.50 honours it and draws under the notch and
+       the home indicator, and the screens are not laid out for that (#909). -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="BeekeepingIT — offline-first field app for beekeepers.">
 
   <!-- Matches manifest.json's theme_color — themes the browser address bar/omnibox

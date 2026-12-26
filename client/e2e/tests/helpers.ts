@@ -59,6 +59,13 @@ export async function enableSemantics(page: Page) {
 }
 
 /**
+ * The shell's Apiaries destination. `material_ui` exposes the destinations of
+ * both the NavigationBar and the NavigationRail as role="tab", with the label
+ * as the accessible name (#909).
+ */
+export const apiariesTab = (page: Page) => page.getByRole("tab", { name: "Apiaries", exact: true });
+
+/**
  * Brings a control inside a Flutter scroll view into the viewport, by driving
  * the scrollable with the **wheel** the way a user does.
  *

@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart' as ll;
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/geo/device_location.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -173,6 +173,8 @@ class _ApiaryLocationPickerScreenState
               key: const Key('apiary-fullscreen-picker-map'),
               mapController: _mapController,
               options: MapOptions(
+                interactionOptions: mapInteractionOptions,
+                backgroundGridOptions: mapBackgroundGridOptions,
                 initialCenter: location ?? _fullScreenFallbackCenter,
                 initialZoom: location != null
                     ? _fullScreenFocusedZoom

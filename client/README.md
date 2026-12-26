@@ -237,6 +237,10 @@ and restoring it in an `addTearDown`.
   straightforward provider overrides in widget tests (see `test/widget_test.dart`).
 - **Routing: [go_router](https://pub.dev/packages/go_router)**, the Flutter-team-maintained
   router — declarative routes, deep-linkable on web, named navigation.
+- **Widgets: [material_ui](https://pub.dev/packages/material_ui)**, not
+  `package:flutter/material.dart`, which Flutter deprecated. The two define separate classes,
+  so mixing them fails quietly: go_router stops finding the app's `MaterialApp` and drops
+  every page transition (`#909`).
 - **Theming:** Material 3, light + dark, **hand-built from the Melargil brand tokens** — the
   depth EPIC-11 (`#243`, `FR-UX-1`/`FR-AX-1`/`D-18`) adds on top of `#21`'s original single-seed
   approach. `lib/theming/brand_tokens.dart` names the prototype palette

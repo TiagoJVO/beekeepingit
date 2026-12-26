@@ -2,8 +2,8 @@ import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations_en.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations_pt.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// i18n framework coverage (NFR-I18N-1, #77 AC):
 ///  - both EN and PT load and render a representative sample of keys,

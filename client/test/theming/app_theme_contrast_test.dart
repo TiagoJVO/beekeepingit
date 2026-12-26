@@ -2,8 +2,8 @@ import 'dart:math' as math;
 
 import 'package:beekeepingit_client/theming/app_theme.dart';
 import 'package:beekeepingit_client/theming/brand_theme.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// WCAG 2.2 AA contrast checks for `AppTheme` (#79, D-18, #243).
 /// The color scheme is now hand-built from the Melargil brand tokens
