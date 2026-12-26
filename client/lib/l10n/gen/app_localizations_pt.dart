@@ -1058,6 +1058,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get stockDeclarationDateLabel => 'Data da declaração';
 
   @override
+  String get stockDeclarationNoteTitle => 'Nota';
+
+  @override
   String get stockDeclarationNotesLabel => 'Nota (opcional)';
 
   @override

@@ -1297,6 +1297,10 @@
   "@stockDeclarationDateLabel": {
     "description": "Label of the date field in the record-declaration dialog — the day the declaration was filed with the authority, which may be earlier than today (#298)"
   },
+  "stockDeclarationNoteTitle": "Note",
+  "@stockDeclarationNoteTitle": {
+    "description": "Heading of a declaration's note on its read-only detail (#643)"
+  },
   "stockDeclarationNotesLabel": "Note (optional)",
   "@stockDeclarationNotesLabel": {
     "description": "Label of the optional free-text note field in the record-declaration dialog (#298)"

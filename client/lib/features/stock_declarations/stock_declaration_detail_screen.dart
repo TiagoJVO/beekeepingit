@@ -98,7 +98,7 @@ class StockDeclarationDetailScreen extends ConsumerWidget {
         l10n.stockDeclarationHiveTotal(declaration.totalHiveCount),
       ),
       if (declaration.notes case final notes?)
-        field(l10n.stockDeclarationNotesLabel, notes),
+        field(l10n.stockDeclarationNoteTitle, notes),
       if (declaration.breakdown.isNotEmpty) ...[
         Text(l10n.historyFieldBreakdown, style: theme.textTheme.titleSmall),
         for (final entry in declaration.breakdown)

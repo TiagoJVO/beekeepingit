@@ -1051,6 +1051,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stockDeclarationDateLabel => 'Declaration date';
 
   @override
+  String get stockDeclarationNoteTitle => 'Note';
+
+  @override
   String get stockDeclarationNotesLabel => 'Note (optional)';
 
   @override

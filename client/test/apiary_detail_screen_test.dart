@@ -523,6 +523,27 @@ void main() {
       expect(repo.counterWrites.single.value, 1000);
     });
 
+    testWidgets('a stored value above 1000 can be opened and lowered', (
+      tester,
+    ) async {
+      final repo = await openEditor(tester, 5000);
+
+      expect(find.text(tooHigh), findsOneWidget);
+      await tester.tap(find.byKey(const Key('apiary-counter-decrement')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller!.text, '4999');
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(repo.counterWrites, isEmpty);
+
+      await tester.enterText(field, '900');
+      await tester.pumpAndSettle();
+      expect(find.text(tooHigh), findsNothing);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(repo.counterWrites.single.value, 900);
+    });
+
     for (final typed in ['1001', '99999999999999999999']) {
       testWidgets('typing $typed shows why and cannot be saved', (
         tester,

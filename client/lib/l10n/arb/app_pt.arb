@@ -284,6 +284,7 @@
   "stockDeclarationNotFound": "Esta declaração não está neste dispositivo.",
   "historyFieldBreakdown": "Detalhe por apiário",
   "stockDeclarationDateLabel": "Data da declaração",
+  "stockDeclarationNoteTitle": "Nota",
   "stockDeclarationNotesLabel": "Nota (opcional)",
   "stockDeclarationNotesHint": "ex.: submetida no portal da autoridade",
   "stockDeclarationRecordDialogCancelAction": "Cancelar",

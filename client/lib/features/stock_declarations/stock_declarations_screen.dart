@@ -275,33 +275,38 @@ class _DeclarationRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    return ListTile(
-      key: Key('stock-declaration-${declaration.id}'),
-      contentPadding: EdgeInsets.zero,
-      onTap: () => context.go('/stock-declarations/${declaration.id}$query'),
-      title: Text(
-        l10n.stockDeclarationSummary(
-          // Localized (LocaleFormatting → intl DateFormat.yMMMd), matching every
-          // other date in the app. The raw YYYY-MM-DD form is the STORAGE
-          // shape — right for the column and the wire, wrong to show a
-          // beekeeper, and inconsistent with the activity/todo screens.
-          LocaleFormatting.of(context).date(declaration.declaredOn),
-          declaration.totalHiveCount,
+    // A node of its own: with a single row the card would otherwise merge into
+    // one button for screen readers (#643).
+    return Semantics(
+      container: true,
+      child: ListTile(
+        key: Key('stock-declaration-${declaration.id}'),
+        contentPadding: EdgeInsets.zero,
+        onTap: () => context.go('/stock-declarations/${declaration.id}$query'),
+        title: Text(
+          l10n.stockDeclarationSummary(
+            // Localized (LocaleFormatting → intl DateFormat.yMMMd), matching every
+            // other date in the app. The raw YYYY-MM-DD form is the STORAGE
+            // shape — right for the column and the wire, wrong to show a
+            // beekeeper, and inconsistent with the activity/todo screens.
+            LocaleFormatting.of(context).date(declaration.declaredOn),
+            declaration.totalHiveCount,
+          ),
         ),
-      ),
-      subtitle: Text(
-        l10n.stockDeclarationApiaryCount(declaration.breakdown.length),
-      ),
-      trailing: IconButton(
-        key: Key('stock-declaration-delete-${declaration.id}'),
-        tooltip: l10n.stockDeclarationDeleteAction,
-        icon: const Icon(Icons.delete_outline),
-        onPressed: () async {
-          final repo = await ref.read(
-            stockDeclarationsRepositoryProvider.future,
-          );
-          await repo.delete(declaration.id);
-        },
+        subtitle: Text(
+          l10n.stockDeclarationApiaryCount(declaration.breakdown.length),
+        ),
+        trailing: IconButton(
+          key: Key('stock-declaration-delete-${declaration.id}'),
+          tooltip: l10n.stockDeclarationDeleteAction,
+          icon: const Icon(Icons.delete_outline),
+          onPressed: () async {
+            final repo = await ref.read(
+              stockDeclarationsRepositoryProvider.future,
+            );
+            await repo.delete(declaration.id);
+          },
+        ),
       ),
     );
   }

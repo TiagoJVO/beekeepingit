@@ -34,19 +34,24 @@ class _HistoryStore implements LocalStoreEngine {
   Stream<List<Map<String, Object?>>> watch(
     String sql, [
     List<Object?> args = const [],
-  ]) => Stream.value([
-    for (var i = 0; i < 7; i++)
-      {
-        'id': 'h$i',
-        'entity_type': stockDeclarationEntityType,
-        'entity_id': 'd1',
-        'event_kind': 'update',
-        'actor_user_id': 'u1',
-        'recorded_at': '2026-09-1${i}T10:00:00Z',
-        'changed_fields': '["declared_on","total_hive_count","breakdown"]',
-        'change': '{}',
-      },
-  ]);
+  ]) {
+    const leg = [stockDeclarationEntityType, 'd1'];
+    expect(args, [...leg, ...leg]);
+    return Stream.value([
+      for (var i = 0; i < 7; i++)
+        {
+          'id': 'h$i',
+          'entity_type': stockDeclarationEntityType,
+          'entity_id': 'd1',
+          'event_kind': 'update',
+          'actor_user_id': 'u1',
+          'recorded_at': '2026-09-1${i}T10:00:00Z',
+          'changed_fields': '["declared_on","total_hive_count","breakdown"]',
+          'change': '{}',
+        },
+    ]);
+  }
+
   @override
   Future<Map<String, Object?>?> getOptional(
     String sql, [
@@ -119,6 +124,7 @@ void main() {
     for (final text in [
       '12 Sept 2026',
       'PT-111',
+      'Note',
       'Filed on the portal',
       'Old name',
     ]) {

@@ -1759,6 +1759,12 @@ abstract class AppLocalizations {
   /// **'Declaration date'**
   String get stockDeclarationDateLabel;
 
+  /// Heading of a declaration's note on its read-only detail (#643)
+  ///
+  /// In en, this message translates to:
+  /// **'Note'**
+  String get stockDeclarationNoteTitle;
+
   /// Label of the optional free-text note field in the record-declaration dialog (#298)
   ///
   /// In en, this message translates to:

@@ -251,11 +251,12 @@ class _HistoryEntryTile extends StatelessWidget {
     final detail = historyDetailText(l10n, entry);
 
     return Semantics(
-      label: l10n.historyEntrySemanticLabel(
-        event,
-        isolatedName(actor),
-        timestamp,
-      ),
+      // What changed is part of the sentence, or a screen reader never hears it.
+      label: [
+        l10n.historyEntrySemanticLabel(event, isolatedName(actor), timestamp),
+        ?changed,
+        ?detail,
+      ].join(', '),
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
