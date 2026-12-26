@@ -3,12 +3,14 @@
 # first-run file takes two rows in the other order from its login and brand files, so on a new
 # cluster one of them can be chosen as the deadlock victim.
 #
-# Usage: scw-blueprint-retry.sh <namespace>. Run at the end of scaleway-up.sh. It never fails:
-# if the file is not applied within the limit it prints a warning with the command to run.
+# Usage: scw-blueprint-retry.sh <namespace> [--apply]. Run at the end of scaleway-up.sh. It never
+# fails: if the file is not applied within the limit it prints a warning with the command to run.
+# With --apply (new Google credentials, #983) it applies the file first and exits 1 instead.
 # Tested by scripts/test-scaleway-blueprint-retry.sh.
 set -uo pipefail
 
-namespace="${1:?usage: scw-blueprint-retry.sh <namespace>}"
+namespace="${1:?usage: scw-blueprint-retry.sh <namespace> [--apply]}"
+strict="${2:-}"
 limit="${BK_BLUEPRINT_WAIT_SECONDS:-900}"
 poll="${BK_BLUEPRINT_POLL_SECONDS:-15}"
 
@@ -36,9 +38,16 @@ worker() {
 }
 
 warn() {
-  echo "::warning::$1 Apply it again with: kubectl -n $namespace exec deploy/authentik-worker -- ak shell -c '$apply_code'"
-  exit 0
+  local level=warning code=0
+  if [ "$strict" = --apply ]; then level=error code=1; fi
+  echo "::$level::$1 Apply it again with: kubectl -n $namespace exec deploy/authentik-worker -- ak shell -c '$apply_code'"
+  exit "$code"
 }
+
+if [ "$strict" = --apply ]; then
+  echo "applying our blueprint"
+  worker "$apply_code" >/dev/null || warn "The apply of our Authentik blueprint did not start."
+fi
 
 echo "checking that Authentik applied our blueprint (up to ${limit}s)"
 retried=0

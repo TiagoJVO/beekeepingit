@@ -40,8 +40,8 @@
 # updates the out-of-band `beekeepingit-authentik-email-credentials` Secret the
 # authentik subchart merges into its config at render time (see that chart's
 # config-secret.yaml — the cluster-state-not-git idiom; every other in-cluster
-# secret is chart-generated and needs nothing from here). A new or changed login is
-# rolled out at the end (#417).
+# secret is chart-generated and needs nothing from here). A new or changed login, like new
+# Google sign-in credentials (step 4b), is rolled out at the end (#417, #983).
 #
 # GitOps bootstrap: applies the beekeepingit-gitops repo's clusters/<env>/
 # (Flux GitRepository/Kustomizations + the cert-manager ClusterIssuer), so
@@ -168,6 +168,26 @@ kubectl cluster-info
 # scaleway-scale-up.sh (#539) — see scw-cluster-prereqs.sh.
 install_cluster_prereqs
 
+# The "rolled-out" mark on a credentials Secret says which value Authentik runs with (step 6).
+email_secret=beekeepingit-authentik-email-credentials
+google_secret=beekeepingit-authentik-google-credentials
+login_hash() { printf '%s\0%s' "$1" "$2" | sha256sum | cut -d' ' -f1; }
+rolled_out() {
+  kubectl -n "$namespace" get secret "$1" --ignore-not-found \
+    -o jsonpath='{.metadata.annotations.beekeepingit\.io/rolled-out}'
+}
+# Another value's mark is removed before the new one is stored, so a run that stops in between
+# cannot leave it behind.
+drop_old_mark() {
+  local mark
+  mark="$(rolled_out "$1")"
+  [ -z "$mark" ] || [ "$mark" = "$2" ] ||
+    kubectl -n "$namespace" annotate secret "$1" beekeepingit.io/rolled-out-
+}
+mark_rolled_out() {
+  kubectl -n "$namespace" annotate secret "$1" "beekeepingit.io/rolled-out=$2" --overwrite
+}
+
 # 4. Out-of-band Authentik email-relay credentials (#361, NFR-SEC-1) — the ONE
 # in-cluster secret the chart can't generate (it's an external relay's
 # credentials; everything else is lookup+randAlphaNum-generated in-cluster, see
@@ -180,13 +200,8 @@ install_cluster_prereqs
 if [ -n "${AUTHENTIK_EMAIL_USERNAME:-}" ] && [ -n "${AUTHENTIK_EMAIL_PASSWORD:-}" ]; then
   echo "creating/updating the beekeepingit-authentik-email-credentials Secret in $namespace"
   kubectl create namespace "$namespace" --dry-run=client -o yaml | kubectl apply -f -
-  # What "rolled out" means for this login, compared in step 6. Another login's mark is removed
-  # before the new one is stored, so a run that stops in between cannot leave it behind.
-  email_login="$(printf '%s\0%s' "$AUTHENTIK_EMAIL_USERNAME" "$AUTHENTIK_EMAIL_PASSWORD" | sha256sum | cut -d' ' -f1)"
-  mark="$(kubectl -n "$namespace" get secret beekeepingit-authentik-email-credentials --ignore-not-found \
-    -o jsonpath='{.metadata.annotations.beekeepingit\.io/rolled-out}')"
-  [ -z "$mark" ] || [ "$mark" = "$email_login" ] ||
-    kubectl -n "$namespace" annotate secret beekeepingit-authentik-email-credentials beekeepingit.io/rolled-out-
+  email_login="$(login_hash "$AUTHENTIK_EMAIL_USERNAME" "$AUTHENTIK_EMAIL_PASSWORD")"
+  drop_old_mark "$email_secret" "$email_login"
   kubectl -n "$namespace" create secret generic beekeepingit-authentik-email-credentials \
     --from-file=username=<(printf %s "$AUTHENTIK_EMAIL_USERNAME") \
     --from-file=password=<(printf %s "$AUTHENTIK_EMAIL_PASSWORD") \
@@ -220,13 +235,12 @@ fi
 if [ -n "${AUTHENTIK_GOOGLE_CLIENT_ID:-}" ] && [ -n "${AUTHENTIK_GOOGLE_CLIENT_SECRET:-}" ]; then
   echo "creating/updating the beekeepingit-authentik-google-credentials Secret in $namespace"
   kubectl create namespace "$namespace" --dry-run=client -o yaml | kubectl apply -f -
-  applied="$(kubectl -n "$namespace" create secret generic beekeepingit-authentik-google-credentials \
+  google_login="$(login_hash "$AUTHENTIK_GOOGLE_CLIENT_ID" "$AUTHENTIK_GOOGLE_CLIENT_SECRET")"
+  drop_old_mark "$google_secret" "$google_login"
+  kubectl -n "$namespace" create secret generic beekeepingit-authentik-google-credentials \
     --from-file=client-id=<(printf %s "$AUTHENTIK_GOOGLE_CLIENT_ID") \
     --from-file=client-secret=<(printf %s "$AUTHENTIK_GOOGLE_CLIENT_SECRET") \
-    --dry-run=client -o yaml | kubectl apply -f -)"
-  if grep -qv "unchanged$" <<<"$applied"; then
-    authentik_secret_changed=1
-  fi
+    --dry-run=client -o yaml | kubectl apply -f -
 else
   echo "AUTHENTIK_GOOGLE_CLIENT_ID/AUTHENTIK_GOOGLE_CLIENT_SECRET not set — skipping the Google federation Secret (no Continue-with-Google button until it exists, by design)"
 fi
@@ -255,28 +269,6 @@ else
   echo "PLATFORM_OPERATOR_EMAIL/PLATFORM_OPERATOR_PASSWORD not set — the chart generates the platform operator's password (infra/README.md)"
 fi
 
-# 4c. Roll Authentik if the Google Secret above changed (the email login: step 6). Kubernetes does
-# NOT restart pods when a Secret they env-mount changes, so without this the
-# server/worker keep serving with the OLD credentials indefinitely — and because
-# the blueprint entries that consume them are `conditions:`-gated, nothing fails:
-# the deployment stays green and the feature just never appears. Found the hard
-# way on staging, where the Secret, the merged config and a full cluster restart
-# were all in place and "Continue with Google" still did not exist.
-#
-# Restart only on an ACTUAL change: `kubectl apply` reports "configured" when it
-# changed something and "unchanged" when it did not, so a re-run with identical
-# credentials is a no-op rather than a gratuitous auth outage. Deployments may not
-# exist yet on a first bring-up (Flux installs Authentik later) — that is not an
-# error, so this is best-effort.
-if [ "${authentik_secret_changed:-0}" = "1" ]; then
-  if kubectl -n "$namespace" get deployment authentik-server >/dev/null 2>&1; then
-    echo "credentials changed — restarting Authentik so it picks up the new env"
-    kubectl -n "$namespace" rollout restart deployment/authentik-server deployment/authentik-worker || true
-  else
-    echo "credentials changed, but Authentik is not deployed yet — Flux will start it with the new env"
-  fi
-fi
-
 # 5. GitOps bootstrap — apply the gitops repo's clusters/<env>/ (Flux
 # GitRepository/Kustomizations + the cert-manager ClusterIssuer). Idempotent;
 # from here Flux reconciles the umbrella release + Authentik/MinIO on its own,
@@ -290,29 +282,41 @@ else
   echo "SKIP_GITOPS_BOOTSTRAP=1 — skipping the GitOps bootstrap (apply clusters/$env_name/ yourself when ready)"
 fi
 
-# 6. Roll out a new email login (#417). The chart copies it into Authentik's config when it
-# renders, so the release is reconciled BEFORE the pods restart; organizations reads the Secret
-# itself. The marker on the Secret is written only when all of that worked, so a run that failed
-# is finished by the next one.
-if [ -n "${email_login:-}" ]; then
-  rolled_out="$(kubectl -n "$namespace" get secret beekeepingit-authentik-email-credentials \
-    -o jsonpath='{.metadata.annotations.beekeepingit\.io/rolled-out}')"
-  if [ "$rolled_out" != "$email_login" ]; then
-    release="$(kubectl -n flux-system get helmrelease beekeepingit --ignore-not-found -o name)"
-    if [ -z "$release" ]; then
-      echo "the beekeepingit release is not there yet — it starts with this email login"
-    else
-      echo "rolling out the email login"
-      flux reconcile helmrelease beekeepingit -n flux-system --force
-      for deployment in authentik-server authentik-worker organizations; do
-        found="$(kubectl -n "$namespace" get deployment "$deployment" --ignore-not-found -o name)"
-        if [ -n "$found" ]; then
-          kubectl -n "$namespace" rollout restart "deployment/$deployment"
-        fi
-      done
-      kubectl -n "$namespace" annotate secret beekeepingit-authentik-email-credentials \
-        "beekeepingit.io/rolled-out=$email_login" --overwrite
+# 6. Roll out a new email login (#417) or new Google credentials (#983). The chart copies both
+# into Authentik's config when it renders, so the release is reconciled BEFORE the pods restart;
+# organizations reads the email Secret itself. Kubernetes does not restart pods when a Secret
+# changes. Each Secret's marker is written only when all of this worked, so a run that failed is
+# finished by the next one.
+new_email=""
+new_google=""
+if [ -n "${email_login:-}" ] && [ "$(rolled_out "$email_secret")" != "$email_login" ]; then
+  new_email=1
+fi
+if [ -n "${google_login:-}" ] && [ "$(rolled_out "$google_secret")" != "$google_login" ]; then
+  new_google=1
+fi
+if [ -n "$new_email$new_google" ]; then
+  release="$(kubectl -n flux-system get helmrelease beekeepingit --ignore-not-found -o name)"
+  if [ -z "$release" ]; then
+    echo "the beekeepingit release is not there yet — it starts with these credentials"
+  else
+    echo "rolling out the new credentials"
+    flux reconcile helmrelease beekeepingit -n flux-system --force
+    for deployment in authentik-server authentik-worker ${new_email:+organizations}; do
+      found="$(kubectl -n "$namespace" get deployment "$deployment" --ignore-not-found -o name)"
+      if [ -n "$found" ]; then
+        kubectl -n "$namespace" rollout restart "deployment/$deployment"
+      fi
+    done
+    # The old worker may have applied the new blueprint file with the old values before it
+    # stopped, and Authentik then skips that file. So it is applied again by the new worker.
+    if [ -n "$new_google" ] &&
+      [ -n "$(kubectl -n "$namespace" get deployment authentik-worker --ignore-not-found -o name)" ]; then
+      kubectl -n "$namespace" rollout status deployment/authentik-worker --timeout=10m
+      "$script_dir/scw-blueprint-retry.sh" "$namespace" --apply
     fi
+    if [ -n "$new_email" ]; then mark_rolled_out "$email_secret" "$email_login"; fi
+    if [ -n "$new_google" ]; then mark_rolled_out "$google_secret" "$google_login"; fi
   fi
 fi
 
