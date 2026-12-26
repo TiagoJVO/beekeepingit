@@ -381,8 +381,10 @@ Core technology decisions (2026-06-27). Detail and rationale in
   resolves — `Q-MAP`/`Q-DIST`/`Q-SEARCH` → M2 (`Q-DIST`/`Q-SEARCH` resolved, `Q-MAP` narrowed-open).
   `Q-JOUR` → M4, `Q-TODO` → M5, `Q-IMP` → M12, `Q-AICLOUD` → M8, `Q-NOTIF` → M9 are now all
   **resolved** — see D-21 (Q-JOUR), D-23 (Q-TODO), D-25 (Q-IMP), D-22 (Q-AICLOUD), D-24 (Q-NOTIF).
-- **Keeps:** the **D-10** rollout order (PWA → Android → iOS) and **D-4** deferrals (billing/quotas
-  EPIC-90/91 stay milestone-less) unchanged — this only re-slices _how_ the work is bucketed.
+- **Keeps:** the **D-10** rollout order (PWA → Android → iOS) and **D-4** deferrals (billing/quotas)
+  unchanged — this only re-slices _how_ the work is bucketed.
+- **Revised 2026-12-26: billing has a milestone.** Billing work (EPIC-90) sits in **Billing and
+  Subscription**, outside the M and H numbering. D-4 still defers it out of v1.
 - **Refines:** the flat-milestone framing and the `backlog-management` skill (streams are now a
   first-class kind). Touches D-4, D-10, EPIC-06/07/11/14/15. Applied to GitHub Issues 2026-07-11.
 
