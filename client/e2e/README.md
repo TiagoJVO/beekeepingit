@@ -54,6 +54,38 @@ stack** plus `E2E_MAILPIT_URL` (helm-e2e.yml port-forwards the sink and sets
 it) and self-skips when the env is absent; its tests are order-dependent
 within the file.
 
+## Content-Security-Policy
+
+**Every spec fails if either app violates its own CSP** (#462, NFR-SEC-1).
+`tests/fixtures.ts` collects violations from every page and dedicated worker the
+test opens, so import `test` and `expect` from there, not from
+`@playwright/test`. A test that provokes a violation on purpose clears it with
+the `csp` fixture's `take()`. Shared and service workers are not observed:
+Playwright has no hook into them.
+
+**`csp/`** is a second, cluster-free suite (`npm run test:csp`). It puts the two
+real web images behind `csp/stub-gateway.ts`, which fakes the identity provider
+and the APIs, and drives sign-in, the local database, the sync connection, a map
+and an offline boot, then tries an inline script, a foreign script, `eval`, a
+foreign connection and a blob worker, all of which must be blocked. The sign-in
+flows also run in Firefox, because Flutter decodes images differently outside
+Chromium (through `blob:` URLs) and a policy can blank the map there alone. To run it
+locally, build both bundles with their dev URLs, then:
+
+```bash
+docker build --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 -t csp-pwa client
+docker build --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 \
+  --build-arg CSP_API_ORIGIN=https://app.beekeepingit.local:8443 -t csp-admin admin
+docker run -d -p 127.0.0.1:18080:80 csp-pwa
+docker run -d -p 127.0.0.1:18081:80 csp-admin
+cd client/e2e && CSP_PWA_UPSTREAM=http://127.0.0.1:18080 CSP_ADMIN_UPSTREAM=http://127.0.0.1:18081 \
+  npm run test:csp
+```
+
+It needs port 8443 free (no local cluster running) and `openssl` on the `PATH`.
+
+## The other specs
+
 **`tests/cache-headers.spec.ts`** (#621, FR-PL-1) is the cheap one — no login,
 and it deliberately does **not** wait for the Flutter app to boot (it only needs
 a same-origin document to fetch from, so it retries `/` just while a cold gateway
@@ -138,16 +170,12 @@ manifest and the bundled Roboto were both actually fetched — so a boot that di
 before loading fonts fails loudly instead of passing with an empty list.
 
 **`tests/map-tiles-csp.spec.ts`** (#671, NFR-SEC-1/FR-AP-3/D-16) logs nobody in
-either, and it is the only spec that makes the CSP **enforcing**. `flutter_map`
+either. `flutter_map`
 fetches tiles through `package:http` — an `XMLHttpRequest` on web — so a tile is
 governed by `connect-src`, not `img-src`, and `connect-src` named neither tile
-host until #671. Report-Only hid that completely: nothing blocks, so the map
-kept working and would have gone blank in three screens at once the day #462
-flips the header name. So this spec reads the policy the PWA container
-**actually ships**, re-serves a document from the app's own origin carrying that
-exact string under the enforcing header name, and makes the browser decide —
-the deployed policy, enforced, against the image built from the commit under
-test.
+host until #671. The spec takes the enforcing policy the PWA container
+**actually ships**, serves a bare document from the app's own origin carrying
+that exact string, and makes the browser decide, with no app code involved.
 
 It deliberately does not drive the Flutter map: every map view is behind an OIDC
 login, six widget tests already cover the rendering, and the property in
@@ -157,7 +185,7 @@ nothing reaches Esri or the OSM Foundation from a runner — and that intercepti
 is also the mechanism, because a CSP-blocked request never reaches the network
 layer at all. Two guards keep it from passing vacuously: it first proves the
 deployed `main.dart.js` really references both tile origins, and it ends on a
-negative control (`fonts.gstatic.com` must be refused with a `connect-src`
+negative control (a reserved `.invalid` host must be refused with a `connect-src`
 violation), without which a policy that failed to apply would satisfy every
 other assertion. `client/test/map_tile_csp_test.dart` is the seconds-long half —
 it holds `connect-src` against the constants the three map screens pass to
@@ -188,10 +216,13 @@ the decoys are what turn the eviction half into an observation), that cache hold
 PowerSync's worker) plus the CanvasKit variant this browser actually booted —
 that one is stored lazily, because the build ships six mutually exclusive
 variants and only the browser knows which it wants, and it is **polled** rather
-than read once because `sw_register.js` warms it asynchronously. Then **two
+than read once because `sw_register.js` warms it asynchronously. The poll waits
+for **every** lazily cached file the page loaded, so the worker has finished
+writing before the network is cut (#945). Then **two
 negative controls**: a same-origin path the worker never handles must answer 200
-online and **reject** offline (the page's own network is really off), and a path
-the worker _does_ handle but has not cached must reject too (the **worker's own**
+online and **reject** offline (the page's own network is really off), and an
+engine variant this browser never loaded, which the worker _does_ handle but has
+not cached, must reject too (the **worker's own**
 `fetch` is really off — otherwise a cache miss could be quietly served from the
 network and the offline half would prove much less than it claims). The offline
 reload goes to a **deep link**, since offline only the worker's navigation branch
@@ -275,7 +306,7 @@ within a run (both in-test attempts failed); a plain re-run was green on an
 equivalent image.
 
 **Already eliminated** — each checked at the time, do not re-spend a run on
-them: the SyncGate/probe; the enforced CSP (Report-Only); COEP on the worker
+them: the SyncGate/probe; the CSP (Report-Only at the time; enforcing since #462); COEP on the worker
 scripts; the self-signed cert inside the SharedWorker; JWKS staleness in its
 simple form (powersync-service refreshes on an unknown `kid`); worker-asset and
 SDK version drift (both version-pinned by `pubspec.lock` + `setup_web`); and the

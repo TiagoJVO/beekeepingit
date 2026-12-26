@@ -340,8 +340,15 @@ public-client + PKCE design means there is no client secret to hold.
 ## 8. Build & CI
 
 `npm run build` (`tsc` typecheck + Vite) emits a static `dist/` bundle, served by nginx via
-`admin/Dockerfile` with security headers (`admin/nginx.conf`; CSP shipped Report-Only for the
-first release, same rollout as the client — #89).
+`admin/Dockerfile` with security headers (`admin/nginx.conf`).
+
+**Content-Security-Policy (#462, NFR-SEC-1).** Enforcing, and built per environment: its
+`connect-src` names the auth host and the app host, which `admin/render-csp.sh` fills in while the
+image is built. The [web images' CSP](platform.md#web-images-content-security-policy) section covers
+how, for this app and the PWA together. One consequence is specific to this app: with no `frame-src`,
+an iframe to the auth host is refused, so `oidc-client-ts` cannot renew a session through a hidden
+iframe. That never worked here anyway, because `X-Frame-Options: DENY` blocks the callback page in
+the same frame ([#891](https://github.com/TiagoJVO/beekeepingit/issues/891)).
 
 **Cache policy (#677, NFR-PER-1).** Vite emits **content-hashed** asset filenames
 (`dist/assets/index-<hash>.js`, `…-<hash>.css`; `vite.config.ts` overrides none of Vite's output

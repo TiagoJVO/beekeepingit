@@ -170,6 +170,9 @@ plus the database owner. Credentials are generated in-cluster
 | `<schema>_svc`      | nothing                         | that service's running pods | `USAGE` on its own schema; DML on domain tables; `INSERT`/`SELECT` on history |
 | `beekeepingit`      | the databases and all 7 schemas | `schema-grants`, adopt Job  | `GRANT ... ON SCHEMA`; **no** access to tables it does not own                |
 
+Each of these roles, and `powersync`, also holds its own `CONNECT` on the database: operators from
+CloudNativePG 1.31 on do not give it to every role on a new database (`#890`).
+
 Neither per-schema role is a member of anything, in either direction — that is the isolation, and
 `services/shared/dbaccess/migrator_isolation_test.go` fails if a membership reappears.
 
@@ -403,7 +406,9 @@ a running pod.
 `environment` (staging/prod) and `action` (up/down/scale-down/scale-up) in the Actions tab. Staging
 runs immediately; prod waits for `production-gate`'s required reviewer on **every** action; `down`
 additionally requires typing the exact cluster name into the `confirm` input, since it permanently
-deletes a real, billed cluster. Note the D-26 scope guard: bringing up the prod _cluster_ is fine
+deletes a real, billed cluster. Workflow runs for the same environment do not overlap (#903): a second
+one waits, a third replaces the one waiting (even if it then fails validation), and a prod run
+awaiting approval holds the slot. Scripts run locally are not covered. Note the D-26 scope guard: bringing up the prod _cluster_ is fine
 (it holds no user data), but deployments stay staging-grade until DR (`Q-DR`) and GDPR
 export/erasure (#90) land.
 
@@ -543,7 +548,8 @@ Load Balancer. No static IP is reserved (cost), so pausing or destroying the env
 that IP to Scaleway's shared pool; a record left behind would let its next holder serve on our
 names and obtain certificates for them. `scaleway-scale-down.sh` and `scaleway-down.sh` therefore
 delete those records **first**, while the IP is still ours, and the next `up`/`scale-up` creates
-them again. They are deleted rather than switched to `proxied: true` because a proxied record breaks
+them again (always DNS-only and exactly one per name: a record changed by hand is put back, and extra A records
+of these hosts are deleted, #709). They are deleted rather than switched to `proxied: true` because a proxied record breaks
 cert-manager's HTTP-01 self-check. The code is
 [`scw-cloudflare-dns.sh`](cluster/scw-cloudflare-dns.sh); its behaviour is pinned, with a stubbed
 Cloudflare/Scaleway/Kubernetes, by `scripts/test-scaleway-dns-teardown.sh` (part of `task lint`).
@@ -698,7 +704,7 @@ bootstrap so the local checkout (not `main`) is what gets deployed.
 | [`helm/beekeepingit/`](helm/beekeepingit/)                   | The Helm **umbrella chart** — see its own [README](helm/beekeepingit/README.md) for the subchart/values conventions                                                                                                                                                                                                                                                                                                                                                                   |
 | [`helm/observability/`](helm/observability/)                 | The **observability stack** chart (#87) — its own Flux `HelmRelease`, deployed after MinIO; see its [README](helm/observability/README.md)                                                                                                                                                                                                                                                                                                                                            |
 | [`gitops/`](gitops/)                                         | **Flux** GitOps wiring that reconciles the charts onto the cluster from this repo — see its own [README](gitops/README.md)                                                                                                                                                                                                                                                                                                                                                            |
-| [`ci/`](ci/)                                                 | Probes CI execs **inside** cluster pods, where the assertion can't be made from outside — today `authentik-federation-probe.py` (#363), run through `ak shell` in the Authentik worker by `helm-e2e.yml`                                                                                                                                                                                                                                                                              |
+| [`ci/`](ci/)                                                 | Probes CI execs **inside** cluster pods, where the assertion can't be made from outside — today `authentik-federation-probe.py` (#363), run through `ak shell` in the Authentik worker by `helm-e2e.yml`; and `cnpg-connect-probe.sh` (#890), run by `cnpg-operator.yml`                                                                                                                                                                                                              |
 | [`observability-smoke-test.sh`](observability-smoke-test.sh) | Fires a correlated trace+log+metric through the OTel Collector — a verification aid until `#23`'s services emit real telemetry                                                                                                                                                                                                                                                                                                                                                        |
 | [`grafana-open.sh`](grafana-open.sh)                         | Dev convenience: fetches Grafana's admin password, port-forwards it, and opens the browser                                                                                                                                                                                                                                                                                                                                                                                            |
 
