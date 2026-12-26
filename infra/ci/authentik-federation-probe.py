@@ -929,6 +929,11 @@ def _run():
         )
         persist_user.refresh_from_db()
         check(
+            "a COMPLETED federated login really signs the user in",
+            persist_user.last_login is not None,
+            "last_login is empty",
+        )
+        check(
             "#895 a returning federated user can open the account page (type internal)",
             persist_user.type == UserTypes.INTERNAL,
             "got {!r}".format(persist_user.type),
