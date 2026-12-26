@@ -65,10 +65,16 @@ insert_after_first() {
     "${blueprint}" >"${tmp}/$1.yaml"
 }
 
+# The same, after the first dev-only gate: a real origin is not allowed inside it.
+insert_after_gate() {
+  BK_A='        # {{- end }}' BK_R="$2" awk '{ print } $0 == ENVIRON["BK_A"] && !done { print ENVIRON["BK_R"]; done = 1 }' \
+    "${blueprint}" >"${tmp}/$1.yaml"
+}
+
 # --- the file as committed, and the shape #823 adds on top of it -------------
 cp "${blueprint}" "${tmp}/clean.yaml"
 expect 0 clean
-insert_after_first logout-entries-compose '        - matching_mode: strict
+insert_after_gate logout-entries-compose '        - matching_mode: strict
           url: "{{ .Values.global.appOrigin }}"
           redirect_uri_type: logout
         - matching_mode: strict
@@ -207,6 +213,26 @@ changed() {
     failures=$((failures + 1))
   fi
 }
+# --- the dev-only gate around the localhost entries (#835) --------------------
+# Edits the first gate: <from> is its opening or closing line, <to> what replaces it.
+gate='        # {{- if eq .Values.global.environment "dev" }}'
+end='        # {{- end }}'
+sub_gate() {
+  BK_A="$2" BK_R="$3" awk '$0 == ENVIRON["BK_A"] && !done { done = 1; if (ENVIRON["BK_R"] != "") print ENVIRON["BK_R"]; next } { print }' \
+    "${blueprint}" >"${tmp}/$1.yaml"
+  changed "$1"
+}
+sub_gate gate-around-a-real-origin "${gate}" "${gate}
+        - { matching_mode: strict, url: \"{{ .Values.global.appOrigin }}\" }"
+expect 1 gate-around-a-real-origin
+sub_gate gate-other-condition "${gate}" '        # {{- if ne .Values.global.environment "prod" }}'
+expect 1 gate-other-condition
+sub_gate gate-never-closed "${end}" ''
+expect 1 gate-never-closed
+sub_gate gate-with-else "${end}" "        # {{- else }}
+${end}"
+expect 1 gate-with-else
+
 duration='      session_duration: hours=8'
 for stage in default-authentication-login beekeepingit-source-authentication-login; do
   sub_stage "${stage}-no-duration" "${stage}" "${duration}" ''

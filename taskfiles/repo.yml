@@ -6,7 +6,7 @@ silent: true
 
 tasks:
   lint:
-    desc: "Repo hygiene: format + Markdown + Actions + shell + secrets + deploy URLs + scope mappings + redirect URIs + logout invalidation + authentik branding + app-shell precache + service-worker routes + web image hardening + Scaleway DNS teardown + local kube context + repo map"
+    desc: "Repo hygiene: format + Markdown + Actions + shell + secrets + deploy URLs + scope mappings + redirect URIs + logout invalidation + authentik branding + app-shell precache + service-worker routes + web image hardening + image rescan report + Scaleway DNS teardown + local kube context + repo map"
     cmds:
       - task: format-check
       - task: markdown
@@ -25,7 +25,9 @@ tasks:
       - task: app-shell-precache
       - task: service-worker-routes
       - task: web-image-hardening
+      - task: image-rescan
       - task: scaleway-dns-teardown
+      - task: scaleway-blueprint-retry
       - task: local-kube-context
       - task: repo-map
 
@@ -146,10 +148,20 @@ tasks:
     cmds:
       - ./scripts/check-web-image-hardening.sh
 
+  image-rescan:
+    desc: "Test the weekly image scan's report: one issue, deadlines, a broken scan is never clean (#540, NFR-SEC-1)"
+    cmds:
+      - python3 scripts/test-image-rescan.py
+
   scaleway-dns-teardown:
     desc: "Verify pausing/destroying the Scaleway cluster removes its Cloudflare A records before releasing the IP (#614, NFR-SEC-1)"
     cmds:
       - ./scripts/test-scaleway-dns-teardown.sh
+
+  scaleway-blueprint-retry:
+    desc: "Verify bring-up re-applies our Authentik blueprint once after a deadlock, and never fails (#956, NFR-SEC-1)"
+    cmds:
+      - ./scripts/test-scaleway-blueprint-retry.sh
 
   local-kube-context:
     desc: "Verify the local dev scripts only ever reach the local k3d cluster, whatever kube context is active (#914, NFR-SEC-1)"

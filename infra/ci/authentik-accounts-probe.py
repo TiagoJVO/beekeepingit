@@ -28,6 +28,7 @@ def _run():
     from authentik.policies.expression.models import ExpressionPolicy
     from authentik.policies.types import PolicyRequest
     from authentik.providers.oauth2.models import AccessToken, RefreshToken
+    from rest_framework.test import APIClient
 
     seeds = [
         "test.beekeeper@beekeepingit.local",
@@ -55,6 +56,16 @@ def _run():
         if len(pks) != len(seeds) or not sessions or not tokens(pks):
             print("FAIL: expected every seed user, with at least one session and token")
             return 1
+        # The admin app is in nobody's list of applications (#940).
+        client = APIClient()
+        client.force_authenticate(User.objects.get(username=seeds[0]))
+        listed = client.get("/api/v3/core/applications/?page_size=100").json()
+        slugs = sorted(app["slug"] for app in listed["results"])
+        if "beekeepingit" not in slugs or "beekeepingit-admin" in slugs:
+            print("FAIL: a normal user's applications are {}".format(slugs))
+            return 1
+        print("ok   the admin app is not in a normal user's applications")
+
         user = operator.get()
         user.set_password(changed)
         user.save()
