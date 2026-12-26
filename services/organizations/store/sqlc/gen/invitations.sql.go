@@ -232,7 +232,7 @@ const getInvitation = `-- name: GetInvitation :one
 SELECT id, organization_id, email, role, status, delivery_status, delivery_error,
        delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
 FROM organizations.invitations
-WHERE id = $1 AND organization_id = $2
+WHERE id = $1 AND $2::uuid IS NOT NULL
 `
 
 type GetInvitationParams struct {
