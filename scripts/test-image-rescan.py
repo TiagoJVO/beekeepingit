@@ -241,6 +241,46 @@ class Report(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.run_report({"client": []})
 
+    def test_a_failed_comment_is_tried_again_by_the_next_scan(self):
+        self.run_report({"client": [vuln()]})
+        found, github = {"client": [vuln(), vuln("CVE-2026-2")]}, self.github
+
+        def no_comments(method, path, payload=None):
+            if path.endswith("/comments"):
+                raise RuntimeError("gh failed")
+            return github(method, path, payload)
+        self.github = no_comments
+        with self.assertRaises(RuntimeError):
+            self.run_report(found)
+        self.github = github
+        self.run_report(found)
+        self.assertIn("1 new", github.comments[-1])
+
+    def test_an_image_on_an_end_of_life_system_is_not_clean(self):
+        old = json.dumps({"ArtifactName": REF.format("client"), "Results": [{"Class": "os-pkgs"}],
+                          "Metadata": {"OS": {"Family": "alpine", "Name": "3.1", "EOSL": True}}})
+        self.run_report({"client": [vuln()]})
+        self.assertEqual(self.run_report({"client": old, "admin": []}), 1)
+        [issue] = self.github.open
+        self.assertRegex(visible(issue["body"]), r"(?i)end-of-life.*staging/client")
+        self.assertNotIn("Not scanned", issue["body"])
+        self.assertRegex(self.github.comments[-1], "(?i)end-of-life")
+
+    def test_unscanned_issue_closed_by_hand_is_reopened(self):
+        self.run_report({"client": None})
+        self.github.issues[1]["state"] = "closed"
+        self.run_report({"client": None})
+        self.assertEqual([(i["number"], i["state"]) for i in self.github.issues.values()],
+                         [(1, "open")])
+
+    def test_a_clean_issue_reopened_by_hand_is_used_without_a_warning(self):
+        self.run_report({"client": [vuln()]})
+        self.run_report({"client": []})
+        self.github.issues[1]["state"] = "open"
+        self.run_report({"client": [vuln()]})
+        [issue] = self.github.issues.values()
+        self.assertNotIn("could not be read", issue["body"])
+
     # --- hostile text ---
 
     def test_markdown_and_mentions_are_inert(self):
@@ -269,6 +309,15 @@ class Report(unittest.TestCase):
         self.assertIn("CVE-2026-99999", visible(body))  # the worst come first
         self.assertRegex(visible(body), r"\d+ more")
         self.assertIn("CVE-2026-00699", body)  # every date is kept
+
+    def test_dates_that_do_not_fit_are_left_out_and_it_says_so(self):
+        many = {"client": [vuln(f"CVE-2026-{n:05}", pkg="long-name" * 5) for n in range(1500)]}
+        for _ in range(2):  # the next scan must cope with an issue without dates
+            self.assertEqual(self.run_report(many), 1)
+            [issue] = self.github.issues.values()
+            self.assertLess(len(issue["body"]), 65536)
+            self.assertIn("CVE-2026-00000", visible(issue["body"]))
+            self.assertIn("do not fit", visible(issue["body"]))
 
 
 class Images(unittest.TestCase):

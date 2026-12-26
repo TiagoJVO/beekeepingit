@@ -25,6 +25,10 @@ DEADLINE_DAYS = {"CRITICAL": 7, "HIGH": 30}
 NEVER_RELEASED = "v0.0.0"  # the gitops repo's tag for an environment before its first release
 # GitHub refuses a body over 65536 characters; the closing lines need the rest.
 MAX_BODY = 64000
+MIN_TABLES = 10000  # kept free for the findings when the hidden dates are long
+# The hidden comment in an issue that a clean scan closed, and in one without room for its dates.
+CLEAN = "<!-- image-rescan clean -->"
+NO_DATES = "<!-- image-rescan none -->"
 HEADER = ("| Vulnerability | Severity | Package | Installed | Fixed in | Deadline |\n"
           "| --- | --- | --- | --- | --- | --- |\n")
 
@@ -50,7 +54,8 @@ def images(env, values, registry):
 
 
 def read_report(path, ref):
-    """The vulnerabilities and secrets in a report; None if it does not prove `ref` was scanned."""
+    """(vulnerabilities and secrets, is its system end-of-life), or None if the report does not
+    prove that `ref` was scanned."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         if data["ArtifactName"] != ref or not data["Results"]:
@@ -71,7 +76,8 @@ def read_report(path, ref):
                        "pkg": "secret in the image", "installed": "",
                        "fixed": "remove and replace it", "fixable": True}
                 found[key(row)] = row
-        return list(found.values())
+        end_of_life = bool(((data.get("Metadata") or {}).get("OS") or {}).get("EOSL"))
+        return list(found.values()), end_of_life
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
@@ -149,22 +155,27 @@ def report(folder, env, today, gh):
     ours = gh("GET", f"{issues}?state=all&creator=github-actions%5Bbot%5D&per_page=100")
     issue = next((i for i in ours if "pull_request" not in i and (
         i["title"] == TITLE or "<!-- image-rescan " in (i["body"] or ""))), None)
-    before = load_dates(issue["body"]) if issue else {}
-    if issue and issue["state"] == "closed" and not before:
-        issue, before = None, {}  # closed by a clean scan
+    was_clean = bool(issue) and CLEAN in (issue["body"] or "")
+    before = {} if not issue or was_clean else load_dates(issue["body"])
+    if was_clean and issue["state"] == "closed":
+        issue = None  # done with: anything found now gets a new issue
     unreadable, before = before is None, before or {}
     reopened = "Reopened: it is not clean yet. " if issue and issue["state"] == "closed" else ""
 
     # An image that was not scanned keeps the dates it had; without a list, they all do.
-    dates, missing, fixable, unfixed, new = {} if listed else dict(before), [], [], [], 0
+    dates, new = {} if listed else dict(before), 0
+    missing, old_systems, fixable, unfixed = [], [], [], []
     for image in listed:
         name = f"{image['env']}/{image['component']}"
-        rows = read_report(folder / f"{image['env']}-{image['component']}.json", image["ref"])
-        if rows is None:
+        read = read_report(folder / f"{image['env']}-{image['component']}.json", image["ref"])
+        if read is None:
             missing.append(name)
             if name in before:
                 dates[name] = before[name]
             continue
+        rows, end_of_life = read
+        if end_of_life:
+            old_systems.append(name)
         for row in rows:
             row["image"] = name
             if not row["fixable"]:
@@ -188,6 +199,9 @@ def report(folder, env, today, gh):
     if broken:
         notes += (f"\n**Not scanned: {', '.join(missing) or 'every image'}.** Nothing is known about "
                   "them this week; the run says why. Dates found earlier are kept.\n")
+    if old_systems:
+        notes += (f"\n**End-of-life system: {', '.join(old_systems)}.** It gets no more fixes, so the "
+                  "scan can miss vulnerabilities. Move the base image to a supported version.\n")
     if unreadable:
         notes += "\nThe dates in this issue could not be read, so the deadlines start again today.\n"
 
@@ -195,10 +209,10 @@ def report(folder, env, today, gh):
         summary.write(f"{counts}\n{notes}{tables(fixable + unfixed, 900_000)}")
     print(counts, notes)
 
-    if not fixable and not broken:
+    if not fixable and not broken and not old_systems:
         if issue:
             gh("PATCH", f"{issues}/{issue['number']}", {
-                "state": "closed", "body": f"The last scan was clean. {counts}\n\n{dump_dates({})}\n"})
+                "state": "closed", "body": f"The last scan was clean. {counts}\n\n{CLEAN}\n"})
             gh("POST", f"{issues}/{issue['number']}/comments",
                {"body": f"Closed: the scan is clean. {counts}"})
         return 0
@@ -217,15 +231,19 @@ cache: move the base image. To accept a risk, add it to `.trivyignore` with the 
 The next scan rewrites this text and closes the issue when it is clean.
 """
     state = dump_dates(dates)
+    if len(head) + len(state) + MIN_TABLES > MAX_BODY:
+        state = NO_DATES
+        head += "\n**The dates do not fit in this issue**, so the deadlines start again every scan.\n"
     body = head + tables(fixable, MAX_BODY - len(head) - len(state)) + f"\n{state}\n"
     if not issue:
         gh("POST", issues, {"title": TITLE, "body": body, "labels": LABELS,
                             "assignees": [env["GITHUB_REPOSITORY_OWNER"]]})
         return 1
-    gh("PATCH", f"{issues}/{issue['number']}", {"state": "open", "body": body})
-    # An edited body notifies nobody; a comment does. Silent when nothing changed.
-    if reopened or new or late or broken:
+    # An edited body notifies nobody; a comment does. Silent when nothing changed. It goes before the
+    # dates are saved: if it fails, the next scan still sees the findings as new.
+    if reopened or new or late or broken or old_systems:
         gh("POST", f"{issues}/{issue['number']}/comments", {"body": f"{reopened}{counts}\n{notes}"})
+    gh("PATCH", f"{issues}/{issue['number']}", {"state": "open", "body": body})
     return 1
 
 

@@ -8,18 +8,21 @@
 # Which images: the tags in the gitops repo (`apps/<env>/beekeepingit-helmrelease.yaml`), which is
 # what Flux deploys. Not `latest`: only local dev clusters use it. An environment that never had a
 # release (tag v0.0.0, prod today) is skipped, and is covered from its first one. The third-party
-# images (Postgres, PowerSync, Authentik, MinIO, Traefik) are NOT scanned here.
+# images (Postgres, PowerSync, Authentik, MinIO, Traefik) are NOT scanned here: #994.
 #
 # What happens with the result (scripts/image-rescan.py):
 #   * HIGH/CRITICAL with a fix, or a secret in an image: opens the issue, assigned to the repository
 #     owner, or updates it, with a deadline per finding (critical 7 days, high 30, from
 #     the first scan that saw a fix). New or late findings also add a comment, because an edited
 #     issue notifies nobody.
-#   * An image that could not be scanned: the same. Not scanned is never clean.
+#   * An image that could not be scanned, or on an end-of-life system: the same. Never clean.
 #   * No fix published yet: run summary only. There is nothing to act on.
 #   * All clean: closes the issue.
 # The run is also red whenever there is something to do. Red alone was not enough: this scan failed
 # every week from 2026-10-05 to 2026-12-21 and nobody acted on it.
+#
+# GitHub switches this schedule off after 60 days without repository activity (public repos). To
+# switch it on again: Actions > image-rescan > Enable workflow, or `gh workflow enable image-rescan`.
 #
 # It never rebuilds or publishes: what is deployed changes by a release (D-27, ADR-0018).
 name: image-rescan
