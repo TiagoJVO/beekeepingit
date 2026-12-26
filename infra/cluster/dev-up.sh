@@ -25,6 +25,9 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../.." && pwd)"
 chart_dir="$repo_root/infra/helm/beekeepingit"
 namespace="beekeepingit-dev"
+# Named on every call that reaches a cluster, so none of them lands on whatever
+# other context is active (#914).
+kube_context="k3d-beekeeping"
 
 for bin in k3d kubectl helm flux flock git; do
   if ! command -v "$bin" >/dev/null 2>&1; then
@@ -43,7 +46,7 @@ done
 # instead of hanging forever.
 wait_for_pod() {
   local selector="$1" timeout="$2" elapsed=0 timeout_s="${2%s}"
-  until kubectl -n "$namespace" get pod -l "$selector" --no-headers 2>/dev/null | grep -q .; do
+  until kubectl --context "$kube_context" -n "$namespace" get pod -l "$selector" --no-headers 2>/dev/null | grep -q .; do
     elapsed=$((elapsed + 2))
     if [ "$elapsed" -ge "$timeout_s" ]; then
       echo "error: no pod matching '$selector' appeared within ${timeout}" >&2
@@ -51,7 +54,7 @@ wait_for_pod() {
     fi
     sleep 2
   done
-  kubectl -n "$namespace" wait --for=condition=ready pod -l "$selector" --timeout="$timeout"
+  kubectl --context "$kube_context" -n "$namespace" wait --for=condition=ready pod -l "$selector" --timeout="$timeout"
 }
 
 "$script_dir/up.sh"
@@ -59,8 +62,8 @@ wait_for_pod() {
 echo
 echo "installing/upgrading the Flux controllers (idempotent)"
 # Base controllers only — Flux is read-only (D-27/ADR-0018 dropped image-automation).
-flux install
-flux check
+flux --context "$kube_context" install
+flux --context "$kube_context" check
 
 echo
 echo "fetching umbrella chart dependencies"
@@ -76,7 +79,7 @@ echo "installing/upgrading the beekeepingit umbrella release"
 # release resources, so waiting here would deadlock: PowerSync waiting on a
 # hook that waits on PowerSync. Readiness is instead waited on explicitly below,
 # per component, after the hook has had a chance to run.
-"$script_dir/with-lock.sh" helm upgrade --install beekeepingit "$chart_dir" \
+"$script_dir/with-lock.sh" helm --kube-context "$kube_context" upgrade --install beekeepingit "$chart_dir" \
   -f "$chart_dir/environments/dev.yaml" \
   --namespace "$namespace" --create-namespace
 
@@ -102,12 +105,12 @@ gitops_dir="$("$script_dir/gitops-dir.sh")"
 # concatenating them loses the document boundary between the two.
 for f in authentik-helmrelease.yaml minio-helmrelease.yaml; do
   sed '/^  dependsOn:$/,+1d' "$gitops_dir/apps/dev/$f" \
-    | "$script_dir/with-lock.sh" kubectl apply -f -
+    | "$script_dir/with-lock.sh" kubectl --context "$kube_context" apply -f -
 done
 
 echo
 echo "waiting for the PowerSync rollout"
-kubectl -n "$namespace" rollout status deployment/beekeepingit-powersync --timeout=180s
+kubectl --context "$kube_context" -n "$namespace" rollout status deployment/beekeepingit-powersync --timeout=180s
 
 echo
 echo "waiting for Authentik (bundled-Postgres init + DB migrations + blueprint apply"
@@ -119,12 +122,12 @@ echo "can take a few minutes on a cold pull) and MinIO"
 # boot (ADR-0016). MinIO's vendored chart predates the app.kubernetes.io/* label
 # convention — it only sets the legacy app=minio,release=<release-name> labels.
 wait_for_pod app.kubernetes.io/instance=authentik 420s
-kubectl -n "$namespace" rollout status deployment/authentik-server --timeout=420s
+kubectl --context "$kube_context" -n "$namespace" rollout status deployment/authentik-server --timeout=420s
 wait_for_pod app=minio,release=minio 180s
 
 echo
 echo "running helm test (PostGIS smoke query)"
-helm test beekeepingit --namespace "$namespace"
+helm --kube-context "$kube_context" test beekeepingit --namespace "$namespace"
 
 cat <<EOF
 

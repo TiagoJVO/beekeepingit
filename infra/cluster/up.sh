@@ -11,6 +11,8 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091 # resolved at runtime next to this script
 . "$script_dir/env.sh"
 cluster_name="beekeeping"
+# Named on every call below: the active context can change while this runs (#914).
+kube_context="k3d-$cluster_name"
 
 for bin in k3d kubectl helm flock; do
   if ! command -v "$bin" >/dev/null 2>&1; then
@@ -39,7 +41,7 @@ else
   k3d cluster create --config "$script_dir/k3d-config.yaml"
 fi
 
-kubectl config use-context "k3d-$cluster_name"
+kubectl config use-context "$kube_context"
 
 # k3d prints "Cluster created successfully" once the container is up, but k3s's
 # API server can still be initializing behind it — and the next kubectl call is
@@ -52,7 +54,7 @@ kubectl config use-context "k3d-$cluster_name"
 # fixed guess — it reports ready only once the server can actually serve.
 echo "waiting for the API server to become ready"
 api_deadline=$((SECONDS + 180))
-until [ "$(kubectl get --raw='/readyz' 2>/dev/null || true)" = "ok" ]; do
+until [ "$(kubectl --context "$kube_context" get --raw='/readyz' 2>/dev/null || true)" = "ok" ]; do
   if [ "$SECONDS" -ge "$api_deadline" ]; then
     echo "error: the API server did not become ready within 180s" >&2
     exit 1
@@ -60,7 +62,7 @@ until [ "$(kubectl get --raw='/readyz' 2>/dev/null || true)" = "ok" ]; do
   sleep 2
 done
 
-kubectl cluster-info
+kubectl --context "$kube_context" cluster-info
 
 # The CNPG operator is cluster-scoped (its CRDs/controller aren't per-release),
 # so — like k3d's bundled Traefik — it's a cluster prerequisite installed here
@@ -79,7 +81,7 @@ kubectl cluster-info
 echo "installing/upgrading the CloudNativePG operator"
 # Pinned below 0.30 (operator 1.31), which revokes CONNECT from PUBLIC on new databases and
 # so breaks every service here until the postgres chart grants it (#890).
-helm upgrade --install cnpg-operator oci://ghcr.io/cloudnative-pg/charts/cloudnative-pg \
+helm --kube-context "$kube_context" upgrade --install cnpg-operator oci://ghcr.io/cloudnative-pg/charts/cloudnative-pg \
   --version 0.29.2 \
   --namespace cnpg-system --create-namespace --wait
 
@@ -87,7 +89,7 @@ cat <<'EOF'
 
 Cluster ready. Next: install the platform umbrella chart, e.g.
 
-  helm install beekeepingit infra/helm/beekeepingit \
+  helm --kube-context k3d-beekeeping install beekeepingit infra/helm/beekeepingit \
     -f infra/helm/beekeepingit/environments/dev.yaml \
     --namespace beekeepingit-dev --create-namespace
 
