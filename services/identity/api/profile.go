@@ -190,6 +190,16 @@ func writeProfileAuditLog(ctx context.Context, q *sqlcgen.Queries, entityID pgty
 // only ever surfaces a generic 500 to the client, so this is the one place
 // the real cause is recorded (auth-adjacent service: failures must never be
 // invisible).
+// seedName cleans the provider's name and cuts it to the profile's bound. A
+// seed is never refused: there is no one to tell.
+func seedName(raw string) string {
+	name := sanitizeDisplayName(raw)
+	if runes := []rune(name); len(runes) > maxNameLength {
+		name = strings.TrimRight(string(runes[:maxNameLength]), " ")
+	}
+	return name
+}
+
 // seedParamsFromClaims maps a verified token onto the first-seen INSERT.
 // Pure, so the seeding rules are unit-testable without a database.
 //
@@ -202,7 +212,7 @@ func seedParamsFromClaims(id pgtype.UUID, claims authn.Claims) sqlcgen.UpsertUse
 	params := sqlcgen.UpsertUserOnFirstSeenParams{
 		ID:      id,
 		OidcSub: claims.Sub,
-		Name:    strings.TrimSpace(claims.Name),
+		Name:    seedName(claims.Name),
 	}
 	if claims.EmailVerified {
 		params.Email = strings.TrimSpace(claims.Email)
@@ -305,7 +315,7 @@ func parseProfileUpdateRequest(body profileUpdateRequest) (sqlcgen.UpdateUserPro
 	var params sqlcgen.UpdateUserProfileParams
 
 	if body.Name != nil {
-		name := strings.TrimSpace(*body.Name)
+		name := sanitizeDisplayName(*body.Name)
 		switch {
 		case name == "":
 			fieldErrs = append(fieldErrs, problem.FieldError{Field: "name", Code: "required", Message: "name must not be empty"})
@@ -437,17 +447,21 @@ func updateProfile(pool *pgxpool.Pool, q *sqlcgen.Queries) http.HandlerFunc {
 // them (D-7) and u.Email is only the cache seeded at first sight, which a
 // later change at the provider leaves stale.
 //
+// The name is cleaned here too, for rows stored before writes were (#824): one
+// with nothing readable left counts as missing, so its owner is asked for one.
+//
 // ProfileComplete is the NAME ALONE (#365 follow-up). It used to require an
 // email too, which is no longer something onboarding can complete — the
 // address arrives with the token or not at all.
 func toProfileResponse(u sqlcgen.IdentityUser, claims authn.Claims) ProfileResponse {
+	name := sanitizeDisplayName(u.Name)
 	return ProfileResponse{
 		ID:              uuid.UUID(u.ID.Bytes).String(),
-		Name:            u.Name,
+		Name:            name,
 		Email:           claims.Email,
 		EmailVerified:   claims.EmailVerified,
 		Locale:          u.Locale,
-		ProfileComplete: u.Name != "",
+		ProfileComplete: name != "",
 		CreatedAt:       u.CreatedAt.Time,
 		UpdatedAt:       u.UpdatedAt.Time,
 	}

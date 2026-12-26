@@ -16,6 +16,7 @@ import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_tokens.dart';
 import '../../theming/brand_widgets.dart';
+import '../members/member_display.dart';
 import '../organization/organization_repository.dart';
 import '../profile/profile_repository.dart';
 import '../settings/notification_event_toggles_list.dart';
@@ -247,7 +248,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                               // releases it (see field_error.dart).
                               forceErrorText: _fieldErrors['name'],
                               errorBuilder: announcedFieldError,
-                              validator: (v) => (v == null || v.trim().isEmpty)
+                              validator: (v) => sanitizedMemberName(v) == null
                                   ? l10n.profileNameRequired
                                   : null,
                             ),

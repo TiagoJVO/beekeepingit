@@ -1485,7 +1485,7 @@ entries:
         # — so a Google profile name cannot render as somebody else's in any
         # member list. Cosmetic-impersonation defense in depth; it grants no
         # authority either way (roles are app-side, NFR-ROL-1).
-        MAX_NAME_LENGTH = 128
+        MAX_NAME_LENGTH = 200
 
         try:
             payload = info if isinstance(info, dict) else {}

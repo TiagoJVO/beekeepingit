@@ -112,7 +112,7 @@ _Last updated: 2026-08-31._
   additionally **warns** that creating an organization blocks a later invitation until #506 lands,
   so the one-way choice is made knowingly. Net effect: the dead end stays a dead end and stays
   recorded — it is simply no longer the default destination. _(FR-ONB-2 amended to match.)_
-- **Still open:** invitation expiry, re-invite (minor — for planning detail).
+- **Still open:** invitation expiry (minor — for planning detail).
 
 ## D-4 — v1 scope deferrals
 
@@ -880,8 +880,10 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   so the carve-out must be **narrow, per-endpoint and test-proven** (a non-operator still gets
   `404`). Designed and recorded in its own ADR under EPIC-18 (#466) — not decided here. **Built:**
   [ADR-0021](../docs/adr/0021-platform-operator-tenancy-carve-out.md) (per-endpoint
-  `requirePlatformOperatorOrOrgAdmin`/`...OrgMember`, wired into the five existing organization-
-  scoped routes; `groups` never authorizes; non-operators unaffected, test-proven).
+  `requirePlatformOperatorOrOrgAdmin`/`...OrgMember`, wired into six existing organization-
+  scoped routes; `groups` never authorizes; non-operators unaffected, test-proven). The sixth,
+  the member-name roster (`GET .../members/names`), was added by the user's decision of
+  2026-12-26 (#922).
 - **Touches:** NFR-ROL-1, NFR-ROL-2, NFR-SEC-1, FR-TEN-2, FR-HIS-1, D-3, D-7, ADR-0002, ADR-0004,
   `docs/architecture/auth.md` §3.3/§5.3, EPIC-10 (#11), EPIC-18 (#463), #464.
 

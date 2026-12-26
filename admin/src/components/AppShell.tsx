@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { AppConfig } from "../config/env";
 import { MemberManagement } from "./MemberManagement";
+import { isolated } from "./memberIdentity";
 import { OperatorContextBanner } from "./OperatorContextBanner";
 import { OrganizationSettings } from "./OrganizationSettings";
 import { QuotasSeam } from "./QuotasSeam";
@@ -79,7 +80,9 @@ export function AppShell({
             <p>
               <span className="badge">{t("shell.roleBadge")}</span>
             </p>
-            <p className="muted">{t("shell.signedInAs", { name: userName, org: orgName })}</p>
+            <p className="muted">
+              {t("shell.signedInAs", { name: isolated(userName), org: orgName })}
+            </p>
             <OrganizationSettings config={config} orgId={operatorMode ? orgId : undefined} />
           </div>
           <div className="card stack">

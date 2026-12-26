@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:beekeepingit_client/features/members/member_display.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations_en.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations_pt.dart';
@@ -40,6 +43,22 @@ void main() {
   // `PATCH /v1/profile`, which today trims whitespace and bounds the length
   // and nothing else. The app renders it as a person's identity, so it is
   // filtered at the point of display (security-review HIGH on #582).
+  // The same cases run against the identity service and the admin app (#824).
+  test('sanitizedMemberName agrees with the shared corpus', () {
+    final cases = jsonDecode(
+      File('../contracts/validation/display-name.corpus.json')
+          .readAsStringSync(),
+    ) as List<dynamic>;
+    expect(cases, isNotEmpty);
+    for (final c in cases.cast<Map<String, dynamic>>()) {
+      expect(
+        sanitizedMemberName(c['input'] as String),
+        c['output'],
+        reason: jsonEncode(c['input']),
+      );
+    }
+  });
+
   group('sanitizedMemberName (#582, NFR-SEC-1)', () {
     test('an ordinary name is returned untouched', () {
       expect(sanitizedMemberName('Ana Silva'), 'Ana Silva');

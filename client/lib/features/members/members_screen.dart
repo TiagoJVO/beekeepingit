@@ -456,6 +456,12 @@ class _MemberTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    // Clipped (#844, NFR-SEC-1): the four stacked marks a name may keep per
+    // letter still reach past the row at 200% text scale, onto its neighbours.
+    return ClipRect(child: _tile(l10n));
+  }
+
+  Widget _tile(AppLocalizations l10n) {
     return ListTile(
       // Keyed by the id, titled by the NAME (#582, FR-TEN-2): a widget key
       // is never read aloud or painted, so it stays the stable, unique id

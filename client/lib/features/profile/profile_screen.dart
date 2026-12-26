@@ -12,6 +12,7 @@ import '../../core/widgets/field_error.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
+import '../members/member_display.dart';
 import '../organization/organization_repository.dart';
 import 'profile_repository.dart';
 
@@ -293,7 +294,7 @@ class _ProfileFormFields extends StatelessWidget {
             // `onChanged` above, which is what releases it.
             forceErrorText: fieldErrors['name'],
             errorBuilder: announcedFieldError,
-            validator: (v) => (v == null || v.trim().isEmpty)
+            validator: (v) => sanitizedMemberName(v) == null
                 ? l10n.profileNameRequired
                 : null,
           ),

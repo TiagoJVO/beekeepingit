@@ -85,6 +85,18 @@ afterEach(() => {
 });
 
 describe("OrganizationPicker", () => {
+  // A right-to-left name would otherwise reorder the sentence after it (#845).
+  it("isolates the operator's name in the intro", async () => {
+    vi.spyOn(organizations, "listOrganizations").mockResolvedValue({
+      data: [],
+      page: { next_cursor: null, limit: 50 },
+    });
+
+    await renderPicker();
+
+    expect(screen.getByText(/signed in as \u2068Opal Operator\u2069\./i)).toBeInTheDocument();
+  });
+
   it("lists organizations and lets the operator select one (#469)", async () => {
     vi.spyOn(organizations, "listOrganizations").mockResolvedValue({
       data: [

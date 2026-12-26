@@ -41,8 +41,9 @@ Member removal and role changes are built ([#290](https://github.com/TiagoJVO/be
 both are admin-only, org-scoped, and refuse to remove or demote the org's **last
 admin** (D-3's last-admin guard), made race-safe by row-locking the organization
 (`SELECT … FOR UPDATE`) as a single per-org serialization point. Admin transfer is
-promote-then-demote (no distinct operation). Invitation expiry/re-invite remain
-still-open detail (D-3, FR-ONB-3).
+promote-then-demote (no distinct operation). A removed member who is invited
+again gets their old membership back (#459). Invitation expiry remains still-open
+detail (D-3, FR-ONB-3).
 
 History recording (FR-HIS-1, [#165](https://github.com/TiagoJVO/beekeepingit/issues/165)):
 organization creation, organization update (PATCH, #289), membership creation

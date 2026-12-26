@@ -165,8 +165,36 @@ void main() {
 
       // The signed-in user reads as "You"; a roster hit reads as the real
       // name (#44's resolution, reused here).
-      expect(find.textContaining('You ·'), findsOneWidget);
-      expect(find.textContaining('Ana Silva ·'), findsOneWidget);
+      expect(find.textContaining('\u2068You\u2069 ·'), findsOneWidget);
+      expect(find.textContaining('\u2068Ana Silva\u2069 ·'), findsOneWidget);
+    });
+
+    // #845: a right-to-left name reorders the punctuation and digits after it
+    // unless it is isolated from the sentence it sits in.
+    testWidgets('isolates a right-to-left name from the rest of the line', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      const name = '\u05D3\u05E0\u05D4';
+      await _openDetail(
+        tester,
+        history: [
+          _entry(
+            id: 'h1',
+            actor: 'other',
+            recordedAt: DateTime.utc(2026, 7, 19, 10),
+          ),
+        ],
+        memberNames: const {'other': name},
+      );
+      await _scrollToHistory(tester);
+
+      expect(find.textContaining('\u2068$name\u2069 · '), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('\u2068$name\u2069, ')),
+        findsOneWidget,
+      );
+      handle.dispose();
     });
 
     testWidgets('shows a superseded LWW loss rather than hiding it', (
@@ -289,7 +317,7 @@ void main() {
       // WCAG 2.2 AA: the visually-separate event/actor/time lines collapse
       // into a single announcement instead of three orphaned fragments.
       expect(
-        find.bySemanticsLabel(RegExp(r'^Created by You, .+')),
+        find.bySemanticsLabel(RegExp('^Created by \u2068You\u2069, .+')),
         findsOneWidget,
       );
       handle.dispose();

@@ -144,7 +144,13 @@ class MembersRepository {
     return _page(json, Invitation.fromJson);
   }
 
-  /// Fetches the org's full member-name roster (all pages) as a
+  /// Bounds on the roster read: the server's largest page, and enough pages for
+  /// 2,000 names, far past one beekeeping business. A member past that shows as
+  /// a short id, as offline.
+  static const _namesPageSize = 200;
+  static const _maxNamesPages = 10;
+
+  /// Fetches the org's member-name roster as a
   /// `user_id -> display name` map, for resolving per-user attribution (#44,
   /// FR-TEN-2). Unlike [listMembers] (admin-only server-side), the
   /// `/members/names` endpoint is readable by ANY active member, so this
@@ -153,12 +159,23 @@ class MembersRepository {
   /// an empty name, a whitespace-only one, or one that was nothing but
   /// invisible codepoints — is omitted, so the caller falls back to a short
   /// id fragment rather than showing a blank (or a forged) attribution.
+  ///
+  /// This is the one read that follows cursors on its own, so it stops at a
+  /// cursor it has already used and at [_maxNamesPages] (#825).
+  /// [listMembers] and [listInvitations] read one page per call from the
+  /// caller and need no bound.
   Future<Map<String, String>> listMemberNames(String orgId) async {
     final names = <String, String>{};
+    final seenCursors = <String>{};
     String? cursor;
+    var pages = 0;
     do {
       final json = await _api.getJson(
-        _pagedPath('/organizations/$orgId/members/names', cursor: cursor),
+        _pagedPath(
+          '/organizations/$orgId/members/names',
+          cursor: cursor,
+          limit: _namesPageSize,
+        ),
       );
       final page = _page(json, MemberName.fromJson);
       for (final m in page.items) {
@@ -182,7 +199,10 @@ class MembersRepository {
         if (name != null) names[m.userId] = name;
       }
       cursor = page.nextCursor;
-    } while (cursor != null);
+      pages++;
+    } while (cursor != null &&
+        pages < _maxNamesPages &&
+        seenCursors.add(cursor));
     return names;
   }
 

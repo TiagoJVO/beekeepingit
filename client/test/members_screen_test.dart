@@ -1,12 +1,16 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:beekeepingit_client/core/api/api_client.dart';
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/features/members/members_repository.dart';
 import 'package:beekeepingit_client/features/members/members_screen.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
+import 'package:beekeepingit_client/theming/app_theme.dart';
 import 'package:beekeepingit_client/theming/brand_widgets.dart';
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -159,6 +163,7 @@ Widget _buildScreen(
   MembersController controller, {
   Map<String, String> memberNames = const {},
   Locale? locale,
+  ThemeData? theme,
 }) {
   return ProviderScope(
     overrides: [
@@ -173,9 +178,24 @@ Widget _buildScreen(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: kSupportedLocales,
       locale: locale,
+      theme: theme,
       home: const MembersScreen(),
     ),
   );
+}
+
+/// The app's body font and the Roboto it falls back to, from disk: the default
+/// test font draws no combining marks.
+Future<void> _loadBodyFonts() async {
+  for (final (family, path) in [
+    (AppTheme.bodyFontFamily, 'fonts/Archivo/Archivo-Regular.ttf'),
+    ('Roboto', 'fonts/Roboto/Roboto-Regular.ttf'),
+  ]) {
+    final bytes = await File(path).readAsBytes();
+    await (FontLoader(
+      family,
+    )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+  }
 }
 
 void main() {
@@ -404,6 +424,78 @@ void main() {
       }
     });
   });
+
+  // #844 (NFR-SEC-1): stacked combining marks must not paint over the rows
+  // around a member. Proven on pixels, with the app's own fonts so the marks
+  // really stack: everything outside the row must look the same as with a plain
+  // name. Latin marks above and below only; other scripts have no bundled font.
+  for (final scale in [1.0, 2.0]) {
+    testWidgets(
+      'a name stacked with marks paints only inside its row, at ${scale}x text',
+      (tester) async {
+        await tester.runAsync(_loadBodyFonts);
+        const userId = 'u-marks';
+        final boundary = GlobalKey();
+
+        Future<(Rect, int, Uint8List)> render(String name) async {
+          await tester.pumpWidget(
+            RepaintBoundary(
+              key: boundary,
+              child: MediaQuery(
+                data: MediaQueryData.fromView(tester.view)
+                    .copyWith(textScaler: TextScaler.linear(scale)),
+                child: _buildScreen(
+                  _FakeMembersController(
+                    MembersState(
+                      members: [_member(userId: userId, role: 'admin')],
+                      invitations: const [],
+                    ),
+                  ),
+                  memberNames: {userId: name},
+                  theme: AppTheme.light(),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final row = find.byKey(const Key('member-$userId'));
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          final (width, bytes) = (await tester.runAsync(() async {
+            final image =
+                await (boundary.currentContext!.findRenderObject()!
+                        as RenderRepaintBoundary)
+                    .toImage();
+            final data = await image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            );
+            return (image.width, data!.buffer.asUint8List());
+          }))!;
+          final rect = tester.getRect(row);
+          await tester.pumpWidget(const SizedBox());
+          return (rect, width, bytes);
+        }
+
+        final (plainRect, width, plain) = await render('Ana');
+        final above = '\u0301' * 60;
+        final below = '\u0323' * 60;
+        final (rect, _, stacked) = await render('A$above$below n$above$below');
+
+        expect(rect, plainRect, reason: 'the marks changed the row itself');
+        final outside = <int>{};
+        for (var i = 0; i < plain.length; i += 4) {
+          final y = (i ~/ 4) ~/ width;
+          if (y >= rect.top.floor() && y < rect.bottom.ceil()) continue;
+          if (plain[i] != stacked[i] ||
+              plain[i + 1] != stacked[i + 1] ||
+              plain[i + 2] != stacked[i + 2]) {
+            outside.add(y);
+          }
+        }
+        expect(outside, isEmpty, reason: 'painted outside the row $rect');
+      },
+    );
+  }
 
   testWidgets('shows empty states when there are no members/invitations', (
     tester,
