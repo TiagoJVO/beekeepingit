@@ -21,6 +21,7 @@ tasks:
       - task: logout-invalidation-posture
       - task: authentik-brand-posture
       - task: auth-abuse-posture
+      - task: email-login-check
       - task: app-shell-precache
       - task: service-worker-routes
       - task: web-image-hardening
@@ -122,6 +123,11 @@ tasks:
     desc: "Verify the login lockout + verification-mail throttle stay wired, and test their thresholds (#416, NFR-SEC-1)"
     cmds:
       - python3 scripts/test-auth-abuse-posture.py
+
+  email-login-check:
+    desc: "Test the daily staging email login check (#417, NFR-SEC-1)"
+    cmds:
+      - python3 scripts/test-check-email-login.py
 
   app-shell-precache:
     # The description deliberately avoids naming the build command verbatim:

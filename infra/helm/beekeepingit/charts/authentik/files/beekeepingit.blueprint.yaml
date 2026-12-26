@@ -2373,7 +2373,9 @@ entries:
   # Counts mail per MAILBOX (case-insensitive, `+tag` ignored) across all accounts and flows:
   #   * live one-time links, written synchronously with each send and kept 31 minutes, stop
   #     bursts, including flows opened in advance and submitted together;
-  #   * the event log caps the day.
+  #   * the event log caps the day;
+  #   * the same log caps the day of the whole environment, where `email.dailyCeiling` is set
+  #     (#417): the per-mailbox limits do not stop someone who makes up addresses.
   # Waiting on the "email sent" page and opening the link send nothing and are never blocked;
   # the resend button (a POST) counts.
   - model: authentik_policies_expression.expressionpolicy
@@ -2393,6 +2395,8 @@ entries:
 
         MAX_LIVE_LINKS = 5
         MAX_PER_DAY = 10
+        # All mailboxes together, per day. 0 is off.
+        MAX_ALL_PER_DAY = {{ .Values.email.dailyCeiling | int }}
 
         flow_plan = request.context.get("flow_plan")
         if not flow_plan or not flow_plan.bindings:
@@ -2431,13 +2435,26 @@ entries:
                 ).count()
                 >= MAX_PER_DAY
             )
-        if not throttled:
+        full = False
+        if not throttled and MAX_ALL_PER_DAY:
+            sent_today = Event.objects.filter(
+                action="email_sent", created__gte=now() - timedelta(hours=24)
+            )
+            full = sent_today.count() >= MAX_ALL_PER_DAY
+        if not throttled and not full:
             return False
 
-        ak_logger.warning("verification email throttled", client_ip=str(ak_client_ip))
+        ak_logger.warning(
+            "verification email throttled", environment_ceiling=full, client_ip=str(ak_client_ip)
+        )
+        portuguese = (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt")
         message = "Too many verification emails were requested for this address. Please try again later."
-        if (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt"):
+        if portuguese:
             message = "Foram pedidos demasiados emails de verificação para este endereço. Tente novamente mais tarde."
+        if full:
+            message = "Too many verification emails were requested today. Please try again tomorrow."
+            if portuguese:
+                message = "Foram pedidos demasiados emails de verificação hoje. Tente novamente amanhã."
         flow_plan.bindings[0].stage = DenyStage(
             name="beekeepingit-email-send-throttle", deny_message=message
         )

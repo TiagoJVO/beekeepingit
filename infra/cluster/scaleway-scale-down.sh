@@ -71,6 +71,7 @@ if [ -z "$pool_ids" ]; then
   echo "warning: Load Balancers can't be checked at 0 pools. If the pool was removed by hand rather than by this script, look for a still-billed one with 'scw lb lb list zone=all'" >&2
   remove_dns_records ""
   echo "DNS: $dns_summary"
+  echo "Email: the relay stays on, and the login Secret is kept"
   exit 0
 fi
 
@@ -180,6 +181,7 @@ but its API endpoint stops resolving until a pool exists again (status: pool_req
 - PersistentVolumeClaims still Bound in the cluster: $pvc_count (none were touched)
 - Load Balancers: deleted (recreated automatically on scaleway-scale-up.sh)
 - DNS: $dns_summary
+- Email: the relay stays on, and the login Secret is kept
 - Resume with: BK_CLUSTER_ENV=$env_name infra/cluster/scaleway-scale-up.sh
 
 EOF

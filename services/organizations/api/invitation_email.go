@@ -227,7 +227,8 @@ type invitationText struct {
 //
 // Deliberate content choices, both of them #641 acceptance criteria:
 //   - the message names the ORGANIZATION and the INVITER (AC 2), and points at
-//     the sign-up flow;
+//     the sign-up flow. The subject names no person: the relay keeps subjects
+//     (#417, NFR-CMP-1);
 //   - it says "sign in or create an account" and never anything conditional on
 //     whether the address already has one. The wording is byte-identical for a
 //     known and an unknown address, so the mail cannot be used to probe whether
@@ -235,7 +236,7 @@ type invitationText struct {
 //     review).
 var invitationTexts = map[string]invitationText{
 	localeEN: {
-		subject: `{{if .HasInviter}}{{.InviterName}} invited you to join {{.OrganizationName}} on BeekeepingIT{{else}}You have been invited to join {{.OrganizationName}} on BeekeepingIT{{end}}`,
+		subject: `You have been invited to join {{.OrganizationName}} on BeekeepingIT`,
 		text: `{{if .HasInviter}}{{.InviterName}} has invited you{{else}}You have been invited{{end}}` +
 			` to join the organization "{{.OrganizationName}}" on BeekeepingIT.
 
@@ -264,7 +265,7 @@ You will join &quot;{{.OrganizationName}}&quot; automatically the first time you
 `,
 	},
 	localePT: {
-		subject: `{{if .HasInviter}}{{.InviterName}} convidou-o para a organização {{.OrganizationName}} no BeekeepingIT{{else}}Foi convidado para a organização {{.OrganizationName}} no BeekeepingIT{{end}}`,
+		subject: `Foi convidado para a organização {{.OrganizationName}} no BeekeepingIT`,
 		text: `{{if .HasInviter}}{{.InviterName}} convidou-o{{else}}Foi convidado{{end}}` +
 			` para se juntar à organização "{{.OrganizationName}}" no BeekeepingIT.
 
