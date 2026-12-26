@@ -721,7 +721,8 @@ in place.
 ### Set up an environment
 
 Staging and prod **never share** a Scaleway Project: the username is the Project ID and the plan is
-per Project.
+per Project. (A Project per environment is proposed by the #417 plan; the owner has not confirmed it,
+D-26.)
 
 1. In the environment's own Project, activate Transactional Email (**Essential** plan) and accept
    the terms and the DPA.

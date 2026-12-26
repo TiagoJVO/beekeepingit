@@ -724,7 +724,8 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   later prod, send through **Scaleway Transactional Email** (#417). Running our own mail server
   means maintaining IP reputation, which is not worth it at this size. It stays portable: we use
   plain SMTP only, so changing provider means new values, a new key and new DNS records. Each
-  environment has its own Project, sending domain and send-only key. GDPR (`NFR-CMP-1`): processed
+  environment has its own sending domain and send-only key. A separate Scaleway Project per
+  environment is **proposed by the plan and not yet confirmed by the owner**. GDPR (`NFR-CMP-1`): processed
   and stored in France (`fr-par`), under Scaleway's DPA. Scaleway keeps recipient, subject, sending
   IP, delivery status, times and server answers while the sending domain is active; erasing them
   needs a support ticket (#90). Invited people are not users yet. Scaleway must be named as a

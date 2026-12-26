@@ -2411,12 +2411,13 @@ deferred by D-4.
 **The controls.** The first two live in the blueprint and never limit by IP address alone, so an
 unknown client address cannot lock everybody out. The third needs real addresses.
 
-| Control         | Limit                                                                                                                                                      | Effect when hit                                                        |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Sign-in lockout | 10 failures for one account from one address in 15 minutes                                                                                                 | That account is refused from that address, correct password included   |
-|                 | 30 failures for one account from all addresses in 15 minutes                                                                                               | Refused from every address the owner has **not** signed in from before |
-| Mail throttle   | 5 unexpired one-time links (about 31 minutes), and 10 mails in 24 hours, per **mailbox** (case and `+tag` ignored), across all accounts, flows and resends | No mail is sent and, at registration, no account is created            |
-| Gateway, per IP | Flow API: bursts of 100 requests, at most about 195 a minute. Registration flow, own bucket: bursts of 50, at most about 50 a minute                       | `429` from Traefik; the rest of the auth host is unaffected            |
+| Control         | Limit                                                                                                                                                                             | Effect when hit                                                            |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Sign-in lockout | 10 failures for one account from one address in 15 minutes                                                                                                                        | That account is refused from that address, correct password included       |
+|                 | 30 failures for one account from all addresses in 15 minutes                                                                                                                      | Refused from every address the owner has **not** signed in from before     |
+| Mail throttle   | 5 unexpired one-time links (about 31 minutes), and 10 mails in 24 hours, per **mailbox** (case and `+tag` ignored), across all accounts, flows and resends                        | No mail is sent and, at registration, no account is created                |
+| Daily ceiling   | Where set (staging: 100 each), per 24 hours over the **whole environment**: verification mail (`authentik.email.dailyCeiling`) and invitation mail (`services.smtp.dailyCeiling`) | Sign-up is refused; an invitation answers `429` with a fixed `Retry-After` |
+| Gateway, per IP | Flow API: bursts of 100 requests, at most about 195 a minute. Registration flow, own bucket: bursts of 50, at most about 50 a minute                                              | `429` from Traefik; the rest of the auth host is unaffected                |
 
 - **Every lock ends by itself.** Counts are sliding windows over Authentik's event log and flow
   tokens. Refused attempts are not counted, so a lock does not extend itself. The lockout also covers
