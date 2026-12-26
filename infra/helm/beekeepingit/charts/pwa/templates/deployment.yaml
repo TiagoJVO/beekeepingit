@@ -23,6 +23,7 @@ spec:
         {{- include "beekeepingit.labels" . | nindent 8 }}
         app.kubernetes.io/name: pwa
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: pwa
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
