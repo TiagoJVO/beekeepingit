@@ -209,7 +209,7 @@ void main() {
           isNot(contains('add_header')),
           reason:
               'nginx.conf carries six server-level headers (COOP, COEP, '
-              'nosniff, Referrer-Policy, the report-only CSP and '
+              'nosniff, Referrer-Policy, the CSP and '
               'Cache-Control). A single add_header in a location cancels '
               'inheritance of ALL of them for that URI (#89), and this one '
               'serves a font to a cross-origin-isolated page.',

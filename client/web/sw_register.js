@@ -2,10 +2,9 @@
  * Registers the app-shell service worker (#619, FR-OF-1, FR-PL-1, D-10).
  *
  * A separate FILE rather than an inline <script> in index.html: `nginx.conf`
- * ships `script-src 'self' 'wasm-unsafe-eval'` with no `'unsafe-inline'`
- * (Report-Only until #89 enforces it), so an inline registration snippet would
- * be blocked the moment that policy starts enforcing — silently taking the
- * offline shell with it.
+ * enforces `script-src 'self' 'wasm-unsafe-eval'` with no `'unsafe-inline'`
+ * (#462), so an inline registration snippet would be blocked — silently taking
+ * the offline shell with it.
  *
  * Separate from `flutter_bootstrap.js` too: that file is deliberately kept to
  * what Flutter generates plus one `config` addition (#620), and
