@@ -70,7 +70,7 @@ install_cluster_prereqs() {
     cf_upsert_a() {
       local fqdn="$1" ip="$2" rec_id
       rec_id="$(cf_curl "$cf_api/zones/$CF_ZONE_ID/dns_records?type=A&name=$fqdn" |
-        jq -r '.result[0].id // empty')"
+        jq -r '.result[0].id // empty' | tr -d '\r')"
       if [ -n "$rec_id" ]; then
         cf_curl -X PATCH -H "Content-Type: application/json" \
           "$cf_api/zones/$CF_ZONE_ID/dns_records/$rec_id" \

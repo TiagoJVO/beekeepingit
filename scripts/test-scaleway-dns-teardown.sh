@@ -50,7 +50,9 @@ done
 while [ $# -gt 0 ]; do
   case "$1" in
     -X) method="$2"; shift ;;
-    -H) case "$2" in @*) auth="$(cat "${2#@}")" ;; esac; shift ;;
+    # Only `@-`: Git Bash's curl is a native Windows binary that cannot open a
+    # process-substitution path, so `@<(...)` fails there on every call.
+    -H) case "$2" in @-) auth="$(cat)" ;; @*) echo "curl: (26) Failed to open $2" >&2; exit 26 ;; esac; shift ;;
     --data) data="$2"; shift ;;
     https://*) url="$1" ;;
   esac
@@ -70,16 +72,18 @@ case "$method" in
     if [ -n "${CF_UNSUCCESSFUL:-}" ]; then echo '{"success":false,"result":null}'; exit 0; fi
     # CF_IGNORE_FILTER: answer with the whole zone, as an API that stopped
     # honouring ?name= would — the caller must not trust the filter blindly.
-    want="${url##*name=}" out=""
+    want="${url##*name=}" ip="" out=""
+    case "$url" in *content=*) want="" ip="${url##*content=}" ;; esac
     while IFS='|' read -r id type name content; do
       [ -n "$id" ] || continue
-      if [ -z "${CF_IGNORE_FILTER:-}" ] && { [ "$name" != "$want" ] || [ "$type" != A ]; }; then continue; fi
+      if [ -z "${CF_IGNORE_FILTER:-}" ] && { [ "$type" != A ] || [ "$name" != "${want:-$name}" ] || [ "$content" != "${ip:-$content}" ]; }; then continue; fi
       out="$out${out:+,}{\"id\":\"$id\",\"type\":\"$type\",\"name\":\"$name\",\"content\":\"$content\"}"
     done <"$FAKE/records"
-    echo "{\"success\":true,\"result\":[$out]}"
+    echo "{\"success\":true,\"result\":[$out],\"result_info\":{\"total_pages\":${CF_PAGES:-1}}}"
     ;;
   DELETE)
     id="${url##*/}"
+    if [ -n "${CF_DELETE_REFUSED:-}" ]; then echo '{"success":false}'; exit 0; fi
     if [ "$id" = "${CF_FAIL_DELETE:-}" ]; then echo "curl: (22) error: 500" >&2; exit 22; fi
     grep -v "^$id|" "$FAKE/records" >"$FAKE/records.new" || true
     mv "$FAKE/records.new" "$FAKE/records"
@@ -110,7 +114,7 @@ case "$*" in
   "k8s pool update "*) ;;
   "k8s pool create "*) echo "scw pool create" >>"$FAKE/log"; : >"$FAKE/pool" ;;
   "k8s cluster delete "*) echo "scw cluster delete" >>"$FAKE/log"; rm -f "$FAKE/cluster" "$FAKE/pool" "$FAKE/lb_ip" ;;
-  "lb ip list "*)
+  "lb ip list zone=all -o template={{ .IPAddress }}")
     [ -z "${SCW_LB_DOWN:-}" ] || { echo "scw: denied" >&2; exit 1; }
     cat "$FAKE/held" ;;
   *) echo "unexpected: scw $*" >&2; exit 1 ;;
@@ -127,7 +131,7 @@ if [ ! -e "$FAKE/pool" ] || [ -n "${KUBE_DOWN:-}" ]; then
   exit 1
 fi
 case "$*" in
-  "get svc -A "*loadBalancer.ingress*) if [ -e "$FAKE/lb_ip" ]; then cat "$FAKE/lb_ip"; fi ;;
+  'get svc -A -o jsonpath={range .items[?(@.spec.type=="LoadBalancer")]}{range .status.loadBalancer.ingress[*]}{.ip}{"\n"}{end}{end}') if [ -e "$FAKE/lb_ip" ]; then cat "$FAKE/lb_ip"; fi ;;
   "get svc -A "*) [ ! -e "$FAKE/lb_ip" ] || echo traefik/traefik ;;
   "-n traefik get svc traefik "*) cat "$FAKE/lb_ip" ;;
   "-n traefik delete svc traefik "*) echo "kubectl delete svc" >>"$FAKE/log"; rm -f "$FAKE/lb_ip" ;;
@@ -144,11 +148,19 @@ cat >"${tmp}/bin/helm" <<'STUB'
 case "$*" in "upgrade --install traefik "*) echo 198.51.100.99 >"$FAKE/lb_ip" ;; esac
 STUB
 printf '#!/usr/bin/env bash\n' >"${tmp}/bin/flux"
+# The cases share a cluster name; the real lock would run them one by one.
+printf '#!/usr/bin/env bash\n' >"${tmp}/bin/flock"
+# jq on Windows ends its lines in CRLF; JQ_CRLF reproduces that anywhere.
+cat >"${tmp}/bin/jq" <<STUB
+#!/usr/bin/env bash
+set -o pipefail
+if [ -n "\${JQ_CRLF:-}" ]; then "$(command -v jq)" "\$@" | sed 's/\$/\r/'; else exec "$(command -v jq)" "\$@"; fi
+STUB
 chmod +x "${tmp}"/bin/*
 
 # --- harness ----------------------------------------------------------------
+# shellcheck disable=SC2329 # the case_* functions are run by name at the end
 failures=0
-cases=0
 name=""
 lb=203.0.113.10
 app=app.example.test
@@ -157,16 +169,13 @@ admin=admin.app.example.test
 
 fail() {
   printf '✗ [scaleway-dns-teardown-test] %s: %s\n' "${name}" "$1" >&2
-  failures=$((failures + 1))
 }
 
 # scenario <name> — a running environment: cluster, pool, LoadBalancer, its
 # three A records, and neighbours in the same zone that must survive anything.
 scenario() {
   name="$1"
-  cases=$((cases + 1))
-  export FAKE="${tmp}/fake-${cases}"
-  mkdir -p "${FAKE}"
+  FAKE="$(mktemp -d "${tmp}/fake.XXXXXX")"
   : >"${FAKE}/cluster"
   : >"${FAKE}/pool"
   : >"${FAKE}/log"
@@ -176,7 +185,7 @@ scenario() {
 r-app|A|${app}|${lb}
 r-auth|A|${auth}|${lb}
 r-admin|A|${admin}|${lb}
-n-apex|A|example.test|${lb}
+n-apex|A|example.test|192.0.2.81
 n-mx|MX|${app}|mail.example.test
 n-www|A|www.example.test|192.0.2.80
 REC
@@ -233,149 +242,288 @@ dns_before() {
 }
 
 # --- pause ------------------------------------------------------------------
-scenario "pause removes the three records before releasing the IP"
-run ok scaleway-scale-down.sh
-gone r-app r-auth r-admin
-dns_before "kubectl delete svc"
-called "scw pool delete"
+case_01() {
+  scenario "pause removes the three records before releasing the IP"
+  run ok scaleway-scale-down.sh
+  gone r-app r-auth r-admin
+  dns_before "kubectl delete svc"
+  called "scw pool delete"
+}
 
-scenario "pause without ADMIN_HOST leaves the admin record and says so"
-run ok scaleway-scale-down.sh ADMIN_HOST=
-gone r-app r-auth
-kept r-admin
-says "ADMIN_HOST not set"
+case_02() {
+  scenario "pause without ADMIN_HOST works when there is no admin record"
+  sed -i '/^r-admin/d' "${FAKE}/records"
+  run ok scaleway-scale-down.sh ADMIN_HOST=
+  gone r-app r-auth
+  says "ADMIN_HOST not set"
+}
 
-scenario "pause without a token skips DNS, says so, and still pauses"
-run ok scaleway-scale-down.sh CF_API_TOKEN=
-kept r-app r-auth r-admin
-says "CF_API_TOKEN not set"
-called "scw pool delete"
+case_03() {
+  scenario "a record on this IP under an unconfigured name blocks the release"
+  run fail scaleway-scale-down.sh ADMIN_HOST=
+  kept r-admin
+  says "${admin}"
+  not_called "kubectl delete svc"
+  not_called "scw pool delete"
+}
 
-scenario "pause aborts before releasing anything when Cloudflare is down"
-run fail scaleway-scale-down.sh CF_DOWN=1
-kept r-app r-auth r-admin
-not_called "kubectl delete svc"
-not_called "scw pool delete"
+case_04() {
+  scenario "pause without a token skips DNS, says so, and still pauses"
+  run ok scaleway-scale-down.sh CF_API_TOKEN=
+  kept r-app r-auth r-admin
+  says "CF_API_TOKEN not set"
+  called "scw pool delete"
+}
 
-scenario "pause aborts when one deletion fails, after trying the others"
-run fail scaleway-scale-down.sh CF_FAIL_DELETE=r-app
-kept r-app
-gone r-auth r-admin
-not_called "kubectl delete svc"
+case_05() {
+  scenario "pause aborts before releasing anything when Cloudflare is down"
+  run fail scaleway-scale-down.sh CF_DOWN=1
+  kept r-app r-auth r-admin
+  not_called "kubectl delete svc"
+  not_called "scw pool delete"
+}
 
-scenario "an unsuccessful Cloudflare answer is not read as 'no such record'"
-run fail scaleway-scale-down.sh CF_UNSUCCESSFUL=1
-not_called "kubectl delete svc"
+case_06() {
+  scenario "pause aborts when one deletion fails, after trying the others"
+  run fail scaleway-scale-down.sh CF_FAIL_DELETE=r-app
+  kept r-app
+  gone r-auth r-admin
+  not_called "kubectl delete svc"
+}
 
-scenario "a token without hosts is a configuration error, not a skip"
-run fail scaleway-scale-down.sh AUTH_HOST=
-not_called "kubectl delete svc"
+case_07() {
+  scenario "an unsuccessful Cloudflare answer is not read as 'no such record'"
+  run fail scaleway-scale-down.sh CF_UNSUCCESSFUL=1
+  not_called "kubectl delete svc"
+}
 
-scenario "a malformed host is rejected rather than reported absent"
-run fail scaleway-scale-down.sh APP_HOST="https://${app}"
-not_called "kubectl delete svc"
+case_08() {
+  scenario "a deletion Cloudflare answers but refuses is not a success"
+  run fail scaleway-scale-down.sh CF_DELETE_REFUSED=1
+  not_called "kubectl delete svc"
+}
 
-scenario "records of other names survive an API that ignores the name filter"
-run ok scaleway-scale-down.sh CF_IGNORE_FILTER=1
-gone r-app r-auth r-admin
+case_09() {
+  scenario "a truncated record list is not trusted"
+  run fail scaleway-scale-down.sh CF_PAGES=2
+  not_called "kubectl delete svc"
+}
 
-scenario "a record pointing elsewhere is kept, the pause completes, the run fails"
-sed -i "s/^r-app|.*/r-app|A|${app}|192.0.2.55/" "${FAKE}/records"
-run fail scaleway-scale-down.sh
-kept r-app
-gone r-auth r-admin
-says "192.0.2.55"
-called "scw pool delete"
+case_10() {
+  scenario "every record of a name is removed, also with CRLF output from jq"
+  echo "r-app2|A|${app}|${lb}" >>"${FAKE}/records"
+  run ok scaleway-scale-down.sh JQ_CRLF=1
+  gone r-app r-app2 r-auth r-admin
+}
+
+case_11() {
+  scenario "pause with nodes but no LoadBalancer left (interrupted earlier) finishes"
+  rm -f "${FAKE}/lb_ip"
+  : >"${FAKE}/held"
+  run ok scaleway-scale-down.sh
+  gone r-app r-auth r-admin
+  called "scw pool delete"
+}
+
+case_12() {
+  scenario "pause aborts when the Kubernetes API of a running cluster fails"
+  run fail scaleway-scale-down.sh KUBE_DOWN=1
+  kept r-app r-auth r-admin
+}
+
+case_13() {
+  scenario "a token without hosts is a configuration error, not a skip"
+  run fail scaleway-scale-down.sh AUTH_HOST=
+  not_called "kubectl delete svc"
+}
+
+case_14() {
+  scenario "a malformed host is rejected rather than reported absent"
+  run fail scaleway-scale-down.sh APP_HOST="https://${app}"
+  not_called "kubectl delete svc"
+}
+
+case_15() {
+  scenario "records of other names survive an API that ignores the name filter"
+  run ok scaleway-scale-down.sh CF_IGNORE_FILTER=1
+  gone r-app r-auth r-admin
+}
+
+case_16() {
+  scenario "a record pointing elsewhere is kept, the pause completes, the run fails"
+  sed -i "s/^r-app|.*/r-app|A|${app}|192.0.2.55/" "${FAKE}/records"
+  run fail scaleway-scale-down.sh
+  kept r-app
+  gone r-auth r-admin
+  says "192.0.2.55"
+  says "re-running deletes"
+  called "scw pool delete"
+  # ...because there is no IP left to compare with: documented, so pinned.
+  run ok scaleway-scale-down.sh
+  gone r-app
+}
 
 # --- pausing again ----------------------------------------------------------
-scenario "re-pausing a paused cluster cleans up leftover records"
-paused
-run ok scaleway-scale-down.sh
-gone r-app r-auth r-admin
+case_17() {
+  scenario "re-pausing a paused cluster cleans up leftover records"
+  paused
+  run ok scaleway-scale-down.sh
+  gone r-app r-auth r-admin
+}
 
-scenario "re-pausing with nothing left over is a clean no-op"
-paused
-sed -i '/^r-/d' "${FAKE}/records"
-run ok scaleway-scale-down.sh
-not_called "curl DELETE"
+case_18() {
+  scenario "re-pausing with nothing left over is a clean no-op"
+  paused
+  sed -i '/^r-/d' "${FAKE}/records"
+  run ok scaleway-scale-down.sh
+  not_called "curl DELETE"
+}
 
-scenario "re-pausing reports a Cloudflare failure"
-paused
-run fail scaleway-scale-down.sh CF_DOWN=1
+case_19() {
+  scenario "re-pausing reports a Cloudflare failure"
+  paused
+  run fail scaleway-scale-down.sh CF_DOWN=1
+}
 
-scenario "with no known IP, a record on a live LoadBalancer is not deleted"
-paused
-echo "${lb}" >"${FAKE}/held"
-run fail scaleway-scale-down.sh
-kept r-app r-auth r-admin
+case_20() {
+  scenario "with no known IP, a record on a live LoadBalancer is not deleted"
+  paused
+  echo "${lb}" >"${FAKE}/held"
+  run fail scaleway-scale-down.sh
+  kept r-app r-auth r-admin
+}
 
-scenario "with no known IP, failing to list live IPs deletes nothing"
-paused
-run fail scaleway-scale-down.sh SCW_LB_DOWN=1
-kept r-app r-auth r-admin
+case_21() {
+  scenario "with no known IP, failing to list live IPs deletes nothing"
+  paused
+  run fail scaleway-scale-down.sh SCW_LB_DOWN=1
+  kept r-app r-auth r-admin
+}
 
-scenario "a failed cluster lookup is not read as 'no such cluster'"
-run fail scaleway-scale-down.sh SCW_DOWN=1
-kept r-app r-auth r-admin
+case_22() {
+  scenario "a failed cluster lookup is not read as 'no such cluster'"
+  run fail scaleway-scale-down.sh SCW_DOWN=1
+  kept r-app r-auth r-admin
+}
 
 # --- destroy ----------------------------------------------------------------
-scenario "destroy removes the records before deleting the cluster"
-run ok scaleway-down.sh
-gone r-app r-auth r-admin
-dns_before "scw cluster delete"
+case_23() {
+  scenario "destroy removes the records before deleting the cluster"
+  run ok scaleway-down.sh
+  gone r-app r-auth r-admin
+  dns_before "scw cluster delete"
+}
 
-scenario "destroying a paused cluster removes leftover records"
-paused
-run ok scaleway-down.sh
-gone r-app r-auth r-admin
-dns_before "scw cluster delete"
+case_24() {
+  scenario "destroying a paused cluster removes leftover records"
+  paused
+  run ok scaleway-down.sh
+  gone r-app r-auth r-admin
+  dns_before "scw cluster delete"
+}
 
-scenario "re-running destroy after the cluster is gone cleans up leftovers"
-paused
-rm -f "${FAKE}/cluster"
-run ok scaleway-down.sh
-gone r-app r-auth r-admin
+case_25() {
+  scenario "re-running destroy after the cluster is gone cleans up leftovers"
+  paused
+  rm -f "${FAKE}/cluster"
+  run ok scaleway-down.sh
+  gone r-app r-auth r-admin
+}
 
-scenario "destroy without a token skips DNS and still destroys"
-run ok scaleway-down.sh CF_API_TOKEN=
-kept r-app r-auth r-admin
-says "CF_API_TOKEN not set"
-called "scw cluster delete"
+case_26() {
+  scenario "destroy without a token skips DNS and still destroys"
+  run ok scaleway-down.sh CF_API_TOKEN=
+  kept r-app r-auth r-admin
+  says "CF_API_TOKEN not set"
+  called "scw cluster delete"
+}
 
-scenario "destroy aborts when Cloudflare is down"
-run fail scaleway-down.sh CF_DOWN=1
-not_called "scw cluster delete"
+case_27() {
+  scenario "destroy keeps a record pointing elsewhere and ends red"
+  sed -i "s/^r-app|.*/r-app|A|${app}|192.0.2.55/" "${FAKE}/records"
+  run fail scaleway-down.sh
+  kept r-app
+  called "scw cluster delete"
+}
 
-scenario "destroy aborts when the LoadBalancer IP cannot be read"
-run fail scaleway-down.sh KUBE_DOWN=1
-kept r-app r-auth r-admin
-not_called "scw cluster delete"
+case_28() {
+  scenario "prod never falls back to the legacy STAGING_* hosts"
+  run fail scaleway-down.sh BK_CLUSTER_ENV=prod APP_HOST= AUTH_HOST= \
+    STAGING_APP_HOST="${app}" STAGING_AUTH_HOST="${auth}"
+  kept r-app r-auth
+}
 
-scenario "destroy reports a failed cluster lookup instead of 'nothing to do'"
-run fail scaleway-down.sh SCW_DOWN=1
-kept r-app r-auth r-admin
+case_29() {
+  scenario "destroy aborts when Cloudflare is down"
+  run fail scaleway-down.sh CF_DOWN=1
+  not_called "scw cluster delete"
+}
+
+case_30() {
+  scenario "destroy aborts when the LoadBalancer IP cannot be read"
+  run fail scaleway-down.sh KUBE_DOWN=1
+  kept r-app r-auth r-admin
+  not_called "scw cluster delete"
+}
+
+case_31() {
+  scenario "destroy reports a failed cluster lookup instead of 'nothing to do'"
+  run fail scaleway-down.sh SCW_DOWN=1
+  kept r-app r-auth r-admin
+}
 
 # --- and back up ------------------------------------------------------------
-scenario "pause then resume ends with every record on the new IP"
-run ok scaleway-scale-down.sh
-run ok scaleway-scale-up.sh
-for host in "${app}" "${auth}" "${admin}"; do
-  if [ "$(grep -c "|A|${host}|198.51.100.99$" "${FAKE}/records")" != 1 ]; then
-    fail "${host} does not have exactly one record on the new IP"
-  fi
-done
+case_32() {
+  scenario "pause then resume ends with every record on the new IP"
+  run ok scaleway-scale-down.sh
+  run ok scaleway-scale-up.sh
+  for host in "${app}" "${auth}" "${admin}"; do
+    if [ "$(grep -c "|A|${host}|198.51.100.99$" "${FAKE}/records")" != 1 ]; then
+      fail "${host} does not have exactly one record on the new IP"
+    fi
+  done
+}
 
-scenario "resume after a half-finished DNS cleanup still ends correct"
-run fail scaleway-scale-down.sh CF_FAIL_DELETE=r-app
-run ok scaleway-scale-up.sh
-for host in "${app}" "${auth}" "${admin}"; do
-  if [ "$(grep -c "|A|${host}|198.51.100.99$" "${FAKE}/records")" != 1 ]; then
-    fail "${host} does not have exactly one record on the new IP"
+case_33() {
+  scenario "resume re-points existing records with CRLF output from jq"
+  run ok scaleway-scale-up.sh JQ_CRLF=1
+  for id in r-app r-auth r-admin; do
+    grep -q "^${id}|.*|198.51.100.99$" "${FAKE}/records" || fail "${id} was not re-pointed"
+  done
+}
+
+case_34() {
+  scenario "resume after a half-finished DNS cleanup still ends correct"
+  run fail scaleway-scale-down.sh CF_FAIL_DELETE=r-app
+  run ok scaleway-scale-up.sh
+  for host in "${app}" "${auth}" "${admin}"; do
+    if [ "$(grep -c "|A|${host}|198.51.100.99$" "${FAKE}/records")" != 1 ]; then
+      fail "${host} does not have exactly one record on the new IP"
+    fi
+  done
+}
+
+# --- run --------------------------------------------------------------------
+# Each case is a function working on its own fake cloud, so they run side by
+# side, a few at a time; output is replayed in order. A case that dies before
+# its end (no `done` marker) is a failure, never a skip.
+mapfile -t all < <(compgen -A function case_)
+[ "$#" -eq 0 ] || all=("$@") # e.g. `test-scaleway-dns-teardown.sh case_01`
+for c in "${all[@]}"; do
+  while [ "$(jobs -rp | wc -l)" -ge 6 ]; do wait -n || true; done
+  { "${c}" && : >"${tmp}/${c}.done"; } >"${tmp}/${c}.log" 2>&1 &
+done
+wait
+for c in "${all[@]}"; do
+  cat "${tmp}/${c}.log" >&2
+  if [ -s "${tmp}/${c}.log" ] || [ ! -e "${tmp}/${c}.done" ]; then
+    failures=$((failures + 1))
+    [ -e "${tmp}/${c}.done" ] || printf '✗ [scaleway-dns-teardown-test] %s did not finish\n' "${c}" >&2
   fi
 done
 
 if [ "${failures}" -gt 0 ]; then
-  printf '✗ [scaleway-dns-teardown-test] %s failure(s) across %s cases\n' "${failures}" "${cases}" >&2
+  printf '✗ [scaleway-dns-teardown-test] %s of %s cases failed\n' "${failures}" "${#all[@]}" >&2
   exit 1
 fi
-printf '✓ [scaleway-dns-teardown-test] %s cases behave\n' "${cases}"
+printf '✓ [scaleway-dns-teardown-test] %s cases behave\n' "${#all[@]}"

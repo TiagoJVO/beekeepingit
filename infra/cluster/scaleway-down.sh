@@ -42,6 +42,10 @@ lb_ips=""
 if [ -n "$cluster_id" ] && [ -n "${CF_API_TOKEN:-}" ]; then
   pool_ids="$(scw k8s pool list cluster-id="$cluster_id" region="$region" -o template='{{ .ID }}')"
   if [ -n "$pool_ids" ]; then
+    command -v kubectl >/dev/null 2>&1 || {
+      echo "error: 'kubectl' not found on PATH (needed to read the LoadBalancer IP)" >&2
+      exit 1
+    }
     scw k8s kubeconfig install "$cluster_id" region="$region"
     if ! lb_ips="$(cluster_lb_ips)"; then
       echo "error: could not read the LoadBalancer IP from '$cluster_name' — nothing was destroyed. See infra/README.md to destroy without the DNS cleanup" >&2
@@ -50,7 +54,7 @@ if [ -n "$cluster_id" ] && [ -n "${CF_API_TOKEN:-}" ]; then
   fi
 fi
 if ! remove_dns_records "$lb_ips"; then
-  echo "error: DNS cleanup failed — nothing was destroyed. Re-run this script; see infra/README.md to destroy without it" >&2
+  echo "error: DNS cleanup failed — nothing was destroyed, but some DNS records may already be gone. Re-run this script, or scaleway-up.sh to restore them; see infra/README.md to destroy without it" >&2
   exit 1
 fi
 

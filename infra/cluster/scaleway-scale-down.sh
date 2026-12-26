@@ -68,6 +68,7 @@ fi
 pool_ids="$(scw k8s pool list cluster-id="$cluster_id" region="$region" -o template='{{ .ID }}')"
 if [ -z "$pool_ids" ]; then
   echo "cluster '$cluster_name' has no node pools — already scaled down, only checking DNS"
+  echo "warning: Load Balancers can't be checked at 0 pools. If the pool was removed by hand rather than by this script, look for a still-billed one with 'scw lb lb list zone=all'" >&2
   remove_dns_records ""
   echo "DNS: $dns_summary"
   exit 0
@@ -79,7 +80,7 @@ echo "active kubectl context: $(kubectl config current-context)"
 # 0. DNS first, while the LoadBalancer IP is still ours (see the header).
 lb_ips="$(cluster_lb_ips)"
 if ! remove_dns_records "$lb_ips"; then
-  echo "error: DNS cleanup failed — nothing was paused, '$cluster_name' is still running (and billed). Re-run this script; see infra/README.md to pause without it" >&2
+  echo "error: DNS cleanup failed — nothing was paused, '$cluster_name' is still running (and billed), but some of its DNS records may already be gone. Re-run this script, or scaleway-scale-up.sh to restore them; see infra/README.md to pause without it" >&2
   exit 1
 fi
 
