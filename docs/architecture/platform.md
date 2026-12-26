@@ -300,8 +300,9 @@ chart and the images need not change in the same instant: a new pod that cannot 
 image in the hardened pod, or the hardened image in an older pod on a kubelet that keeps low ports
 privileged) never becomes ready, and the rolling update leaves the old one serving.
 
-`helm-e2e.yml` runs `nginx -t` and the CSP suite on both built images with the same restrictions,
-and `helm-ci.yml` requires them in every rendered environment.
+Every image build checks its config with `nginx -t`, `helm-e2e.yml` runs that again and the CSP
+suite on both built images with the same restrictions, and `helm-ci.yml` requires those in every
+rendered environment.
 
 ## GitOps (Flux)
 

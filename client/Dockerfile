@@ -69,8 +69,11 @@ RUN --mount=type=bind,source=render-csp.sh,target=/tmp/render-csp.sh \
 # pid file moves to /tmp (nginx.conf moves the temp directories). The grep fails
 # the build if a new base image words the line differently.
 RUN sed -i -e '/^user /d' -e 's|^pid .*|pid /tmp/nginx.pid;|' /etc/nginx/nginx.conf \
- && grep -qx 'pid /tmp/nginx.pid;' /etc/nginx/nginx.conf
-# No `nginx -t` in this build: as non-root it would have to bind :80, which the pod
-# allows with a sysctl. helm-e2e.yml runs it restricted the way the pod is.
+ && grep -qx 'pid /tmp/nginx.pid;' /etc/nginx/nginx.conf \
+ && nginx -t \
+ && rm -rf /tmp/nginx.pid /tmp/*_temp
+# The `nginx -t` above runs as root, since as non-root it would have to bind :80, which
+# the pod allows with a sysctl, and what it creates is removed: the runtime user could
+# not write to it. helm-e2e.yml runs it again, restricted the way the pod is.
 USER 101:101
 EXPOSE 80
