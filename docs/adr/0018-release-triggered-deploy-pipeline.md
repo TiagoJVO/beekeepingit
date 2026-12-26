@@ -175,3 +175,9 @@ release path is not planned (#580). One release tags every image, and its promot
 together, so every component needs a `tag:` line in each environment's HelmRelease: the `sed` only
 rewrites lines that exist. The gitops repo's `chart-pin` job fails a staging or prod release file
 that misses one (`scripts/check-image-tags.sh`). Prod holds `v0.0.0` until its first release.
+
+## Addendum (2026-12-26): no production release before production is open
+
+A release to production fails in its first job while issue #993, which lists what must be done
+before production has real users, is open or cannot be read (`scripts/check-production-open.sh`,
+#992). Nothing is published or promoted. Staging releases are not affected.
