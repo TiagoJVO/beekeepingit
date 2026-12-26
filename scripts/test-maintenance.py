@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""Behaviour test for maintenance.py (#997, #540). Offline and stdlib-only: `gh`, the sites and
+the token call are faked, so nothing on GitHub or in a cluster is touched.
+
+Run by `task repo:maintenance` -> `task repo:lint`.
+"""
+
+import contextlib
+import importlib.util
+import io
+import json
+import socket
+import ssl
+import unittest
+import urllib.error
+from datetime import date, timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location("maintenance", ROOT / "scripts" / "maintenance.py")
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+
+ENV = {"GITHUB_REPOSITORY": "owner/repo", "GITHUB_REPOSITORY_OWNER": "Owner",
+       "RUN_URL": "https://github.test/run/1", "TOKEN_STATE": "none", "KEEPALIVE": "success"}
+TODAY = date(2026, 12, 1)
+INTERVAL = {"id": "k8s", "title": "Update Kubernetes", "every_months": 3, "first": "2027-03-01",
+            "runbook": "docs/x.md"}
+FIXED = {"id": "domain", "title": "Renew the domain", "date": "2027-09-29", "remind_days": 30,
+         "runbook": "docs/x.md"}
+BOT = {"login": "github-actions[bot]"}
+
+
+class GitHub:
+    """Issues, comments and cluster-ops runs, as the REST API gives them."""
+
+    def __init__(self):
+        self.issues, self.comments, self.runs, self.broken = {}, {}, [], ""
+        self.today = TODAY
+
+    def __call__(self, method, path, payload=None):
+        if self.broken and self.broken in path:
+            raise OSError("GitHub unreachable")
+        if "/workflows/cluster-ops.yml/runs" in path:
+            return {"workflow_runs": [{"id": i} for i in range(len(self.runs))]}
+        if path.endswith("/jobs"):
+            name, conclusion = self.runs[int(path.split("/")[-2])]
+            return {"jobs": [{"name": "validate & route", "conclusion": "success"},
+                             {"name": name, "conclusion": conclusion}]}
+        if "/comments" in path:
+            number = int(path.split("/")[-2])
+            if method == "POST":
+                self.comments.setdefault(number, []).append({"user": BOT, **payload})
+            return self.comments.get(number, [])
+        if method == "GET":
+            assert "state=all" in path and "creator=github-actions" in path, path
+            page = int(path.rsplit("page=", 1)[1])
+            return list(self.issues.values())[(page - 1) * 100:page * 100]
+        if method == "POST":
+            return self.add(**payload)
+        number = int(path.rsplit("/", 1)[1])
+        issue = self.issues[number]
+        if payload.get("state") == "closed":
+            issue["closed_at"] = f"{self.today}T10:00:00Z"
+        issue.update(payload)
+        return issue
+
+    def add(self, **issue):
+        number = len(self.issues) + 1
+        self.issues[number] = {"number": number, "state": "open", "closed_at": None, **issue}
+        return self.issues[number]
+
+    def close(self, day):
+        for issue in self.open:
+            issue.update(state="closed", closed_at=f"{day}T10:00:00Z")
+
+    @property
+    def open(self):
+        return [i for i in self.issues.values() if i["state"] == "open"]
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.github = GitHub()
+        self.sites = {}
+
+    def run_maintenance(self, tasks=(), today=TODAY, hosts=None, **env):
+        self.github.today = today
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = m.run(list(tasks), hosts or {}, {**ENV, **env}, today, self.github,
+                         lambda host, _: self.sites.get(host))
+        self.out = out.getvalue()
+        return code
+
+
+class Due(Base):
+    def test_not_due_opens_nothing(self):
+        self.assertEqual(self.run_maintenance([INTERVAL, FIXED]), 0)
+        self.assertEqual(self.github.issues, {})
+
+    def test_due_opens_one_assigned_issue(self):
+        self.assertEqual(self.run_maintenance([INTERVAL], date(2027, 3, 1)), 0)
+        self.run_maintenance([INTERVAL], date(2027, 3, 2))
+        [issue] = self.github.open
+        self.assertEqual(issue["title"], "Maintenance due: Update Kubernetes")
+        self.assertEqual(issue["assignees"], ["Owner"])
+        self.assertIn("2027-03-01", issue["body"])
+        self.assertIn("https://github.com/owner/repo/blob/main/docs/x.md", issue["body"])
+        self.assertEqual(self.github.comments, {})
+
+    def test_one_comment_when_14_days_late(self):
+        self.run_maintenance([INTERVAL], date(2027, 3, 1))
+        self.run_maintenance([INTERVAL], date(2027, 3, 14))
+        self.assertEqual(self.github.comments, {})
+        self.run_maintenance([INTERVAL], date(2027, 3, 15))
+        self.run_maintenance([INTERVAL], date(2027, 3, 16))
+        self.assertEqual(len(self.github.comments[1]), 1)
+
+    def test_an_outsiders_comment_does_not_silence_the_late_one(self):
+        self.run_maintenance([INTERVAL], date(2027, 3, 1))
+        self.github.comments[1] = [{"user": {"login": "someone"}, "body": m.LATE}]
+        self.run_maintenance([INTERVAL], date(2027, 3, 15))
+        self.assertEqual(len(self.github.comments[1]), 2)
+
+    def test_closed_means_done_and_due_again_after_the_interval(self):
+        self.run_maintenance([INTERVAL], date(2027, 3, 1))
+        self.github.close(date(2027, 4, 30))
+        self.run_maintenance([INTERVAL], date(2027, 7, 29))
+        self.assertEqual(self.github.open, [])
+        self.run_maintenance([INTERVAL], date(2027, 7, 30))
+        self.assertIn("2027-07-30", self.github.open[0]["body"])
+
+    def test_fixed_date_reminds_ahead_and_reopens_until_the_date_changes(self):
+        self.run_maintenance([FIXED], date(2027, 8, 29))
+        self.assertEqual(self.github.open, [])
+        self.run_maintenance([FIXED], date(2027, 8, 30))
+        self.github.close(date(2027, 9, 1))
+        self.run_maintenance([FIXED], date(2027, 9, 2))
+        self.assertEqual(len(self.github.open), 1)
+        self.github.close(date(2027, 9, 2))
+        self.run_maintenance([{**FIXED, "date": "2028-09-29"}], date(2027, 9, 3))
+        self.assertEqual(self.github.open, [])
+
+    def test_more_than_a_page_of_issues(self):
+        self.run_maintenance([INTERVAL], date(2027, 3, 1))
+        self.github.close(date(2027, 3, 1))
+        done = self.github.issues.pop(1)
+        for _ in range(100):
+            self.github.add(title="other", body="")
+        self.github.issues[1000] = done
+        before = len(self.github.issues)
+        self.run_maintenance([INTERVAL], date(2027, 3, 2))
+        self.assertEqual(len(self.github.issues), before)
+
+    def test_github_unreachable_is_an_error(self):
+        self.github.broken = "issues?"
+        self.assertRaises(OSError, self.run_maintenance, [INTERVAL])
+
+    def test_a_bad_row_is_reported_and_the_others_still_run(self):
+        bad = {"id": "bad", "title": "Bad", "runbook": "docs/x.md"}
+        self.assertEqual(self.run_maintenance([bad, INTERVAL], date(2027, 3, 1)), 1)
+        self.assertEqual(sorted(i["title"] for i in self.github.open),
+                         ["Maintenance due: Update Kubernetes", "The maintenance check is broken"])
+
+    def test_the_table_in_the_repository(self):
+        tasks = json.loads((ROOT / ".github" / "maintenance.json").read_text(encoding="utf-8"))
+        self.assertEqual(len({t["id"] for t in tasks}), len(tasks))
+        for task in tasks:
+            date.fromisoformat(task.get("date") or task["first"])
+            path, _, anchor = task["runbook"].partition("#")
+            text = (ROOT / path).read_text(encoding="utf-8").lower()
+            headings = [line.lstrip("# ").replace(" ", "-") for line in text.splitlines()
+                        if line.startswith("#")]
+            self.assertTrue(not anchor or anchor in headings, task["runbook"])
+
+
+class Sites(Base):
+    HOSTS = {"staging": {"appHost": "app.test", "authHost": "auth.test"}}
+
+    def check(self):
+        return self.run_maintenance(hosts=self.HOSTS)
+
+    def test_a_problem_opens_updates_and_closes_one_issue(self):
+        self.sites = {"app.test": "no DNS record"}
+        self.assertEqual(self.check(), 1)
+        self.check()
+        [issue] = self.github.open
+        self.assertIn("app.test", issue["body"])
+        self.assertNotIn("auth.test", issue["body"])
+        self.assertEqual(self.github.comments, {})
+        self.sites["auth.test"] = "no answer"
+        self.check()
+        self.assertEqual(len(self.github.comments[1]), 1)
+        self.sites = {}
+        self.assertEqual(self.check(), 0)
+        self.assertEqual(self.github.open, [])
+
+    def test_an_outsiders_issue_is_not_ours(self):
+        # The API filter by creator leaves it out; a bot issue without our marker is not ours.
+        self.github.add(title="The staging site or its certificate needs attention", body="x")
+        self.sites = {"app.test": "no answer"}
+        self.check()
+        self.assertEqual(self.github.issues[1]["body"], "x")
+        self.assertEqual(len(self.github.issues), 2)
+
+    def test_paused_is_not_checked_and_not_a_fault(self):
+        self.sites = {"app.test": "no DNS record"}
+        for action in ("scale-down", "down"):
+            self.github.runs = [(f"{action} staging cluster", "success")]
+            self.assertEqual(self.check(), 0, action)
+            self.assertIn("paused", self.out)
+        self.assertEqual(self.github.issues, {})
+
+    def test_anything_else_is_checked(self):
+        self.sites = {"app.test": "no DNS record"}
+        for runs in ([], [("scale-up staging cluster", "failure")],
+                     [("up staging cluster", "success")],
+                     [("scale-down staging cluster", "failure")],
+                     [("scale-up staging cluster", "failure"),
+                      ("scale-down staging cluster", "success")],
+                     [("down prod cluster", "success")],
+                     [("run", "skipped"), ("up staging cluster", "success")]):
+            self.github.runs = runs
+            self.assertEqual(self.check(), 1, runs)
+
+    def test_prod_is_skipped_until_its_first_up(self):
+        hosts = {"prod": {"appHost": "prod.test"}}
+        self.sites = {"prod.test": "no answer"}
+        for runs, code in (([], 0), ([("up prod cluster", "failure")], 0),
+                           ([("up prod cluster", "success")], 1),
+                           ([("scale-up prod cluster", "failure"),
+                             ("up prod cluster", "success")], 1)):
+            self.github.runs = runs
+            self.assertEqual(self.run_maintenance(hosts=hosts), code, runs)
+
+    def test_unknown_cluster_state_is_a_broken_check(self):
+        self.github.broken = "cluster-ops.yml"
+        self.assertEqual(self.check(), 1)
+        [issue] = self.github.open
+        self.assertEqual(issue["title"], "The maintenance check is broken")
+
+
+class Probe(unittest.TestCase):
+    def probe(self, days=90, status=200, error=None):
+        def fetch(host):
+            if error:
+                raise error
+            end = TODAY + timedelta(days)
+            return end.strftime("%b %d 12:00:00 %Y GMT"), status
+
+        return m.probe("app.test", TODAY, fetch)
+
+    def test_days_left(self):
+        self.assertIsNone(self.probe(22))
+        self.assertIn("2026-12-22", self.probe(21))
+        self.assertIn("2026-12-21", self.probe(20))
+
+    def test_failures(self):
+        self.assertIn("DNS", self.probe(error=socket.gaierror()))
+        self.assertIn("certificate", self.probe(error=ssl.SSLCertVerificationError()))
+        self.assertIn("no answer", self.probe(error=TimeoutError()))
+        self.assertIn("503", self.probe(status=503))
+        self.assertIsNone(self.probe(status=302))
+
+
+class Token(unittest.TestCase):
+    def state(self, headers=None, error=None, token="t0ken"):
+        def fetch(value):
+            if error:
+                raise error
+            return headers or {}
+
+        return m.token_state(token, fetch)
+
+    def test_states(self):
+        header = {"github-authentication-token-expiration": "2027-07-20 23:28:41 UTC"}
+        self.assertEqual(self.state(header), "2027-07-20")
+        self.assertEqual(self.state(), "none")
+        self.assertEqual(self.state(token=""), "missing")
+        refused = urllib.error.HTTPError("u", 401, "no", {}, None)
+        self.assertEqual(self.state(error=refused), "rejected")
+        self.assertEqual(self.state(error=OSError("t0ken")), "unknown")
+
+
+class Conditions(Base):
+    def test_token(self):
+        for state, problem in (("none", False), ("2027-01-01", False), ("2026-12-31", True),
+                               ("missing", True), ("rejected", True), ("unknown", True), ("", True)):
+            self.github = GitHub()
+            self.assertEqual(self.run_maintenance(TOKEN_STATE=state), int(problem), state)
+            self.assertEqual(len(self.github.open), int(problem), state)
+            for issue in self.github.open:
+                self.assertNotIn("GITOPS", issue["body"] + issue["title"])
+
+    def test_failed_keep_alive(self):
+        self.assertEqual(self.run_maintenance(KEEPALIVE="failure"), 1)
+        self.assertEqual(self.run_maintenance(), 0)
+        self.assertEqual(self.github.open, [])
+
+    def test_email_key(self):
+        def report(result):
+            with contextlib.redirect_stdout(io.StringIO()):
+                return m.email(result, ENV, self.github)
+
+        self.assertEqual(report("success"), 0)
+        self.assertEqual(self.github.issues, {})
+        for result in ("failure", "cancelled", "skipped"):
+            self.assertEqual(report(result), 1)
+        self.assertEqual(len(self.github.open), 1)
+        report("success")
+        self.assertEqual(self.github.open, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

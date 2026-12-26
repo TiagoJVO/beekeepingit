@@ -802,7 +802,8 @@ that is not verified, and note what the relay answers.
 
 Sign-up shows no error: the person waits at the email step. The daily **Email check** workflow
 logs in from GitHub without sending. Once `AUTHENTIK_EMAIL_KEY_EXPIRES` is set, it fails on a
-missing secret, a refused login or sender, or fewer than 30 days left on the key. An invitation shows "Not sent"; the organizations log has `smtp send refused` with the
+missing secret, a refused login or sender, or fewer than 30 days left on the key, and opens an issue
+([maintenance](../docs/operations/maintenance.md)). An invitation shows "Not sent"; the organizations log has `smtp send refused` with the
 step and the SMTP code. A relay that cannot be reached gives no code: the line is then
 `smtp send failed`, with a `kind` (`dns`, `timeout`, `tls`, `connect` or `other`).
 

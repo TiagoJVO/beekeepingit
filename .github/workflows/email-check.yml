@@ -1,6 +1,7 @@
 # Daily: can the staging email key still log in to the relay and send as our sender (#417)? No
 # email is sent and no cluster is touched, so a paused cluster does not matter. Sign-up shows no
-# error when the relay refuses the key, so this is how it is noticed. A failure is a red run.
+# error when the relay refuses the key, so this is how it is noticed. A failure opens an issue (#997),
+# written by a second job that has no login.
 # Until the variable AUTHENTIK_EMAIL_KEY_EXPIRES is set, the run only says the relay is not in use.
 name: Email check
 
@@ -39,3 +40,24 @@ jobs:
           SMTP_FROM="$(yq '.services.smtp.from' "$values")"
           export SMTP_HOST SMTP_PORT SMTP_FROM
           python3 scripts/check-email-login.py
+
+  report:
+    name: update the issue
+    needs: email-check
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT: ${{ needs.email-check.result }}
+        run: python3 scripts/maintenance.py email "$RESULT"

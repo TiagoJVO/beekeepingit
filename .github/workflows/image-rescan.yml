@@ -21,8 +21,8 @@
 # The run is also red whenever there is something to do. Red alone was not enough: this scan failed
 # every week from 2026-10-05 to 2026-12-21 and nobody acted on it.
 #
-# GitHub switches this schedule off after 60 days without repository activity (public repos). To
-# switch it on again: Actions > image-rescan > Enable workflow, or `gh workflow enable image-rescan`.
+# GitHub switches this schedule off after 60 days without repository activity (public repos);
+# maintenance.yml switches it on again.
 #
 # It never rebuilds or publishes: what is deployed changes by a release (D-27, ADR-0018).
 name: image-rescan

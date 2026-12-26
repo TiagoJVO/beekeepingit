@@ -1,0 +1,102 @@
+# Daily: open a GitHub issue for what is due, late or broken, and close it when it is good again
+# (#997, #540, D-39). See docs/operations/maintenance.md.
+#
+#   * .github/maintenance.json: one row per task with a date. Closing its issue means done.
+#   * The staging and prod sites answer, with a certificate that lasts more than 21 days. A cluster
+#     whose latest `cluster-ops` run is `scale-down` or `down` is paused, not broken.
+#   * The token that opens the release pull request does not end within 30 days.
+#
+# It also re-enables the workflows, so that GitHub does not switch the schedules off after 60 days
+# without activity. Nothing inside GitHub can report that this run itself stopped (#993).
+name: maintenance
+
+on:
+  schedule:
+    - cron: "47 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: maintenance
+  cancel-in-progress: false
+
+jobs:
+  keep-alive:
+    name: keep the schedules on
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      # A workflow that a person switched off (`disabled_manually`) stays off.
+      - name: Enable every workflow again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows" --jq '.workflows[]
+            | select(.state == "active" or .state == "disabled_inactivity")
+            | select(.path | startswith(".github/")) | .id' |
+            while read -r id; do
+              gh api --method PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/${id}/enable"
+            done
+
+  # On its own, so that the token is in no job that can write.
+  token:
+    name: release token expiry
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      state: ${{ steps.token.outputs.state }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: token
+        env:
+          TOKEN: ${{ secrets.GITOPS_PR_TOKEN }}
+        run: python3 scripts/maintenance.py token
+
+  report:
+    name: open and close the issues
+    needs: [keep-alive, token]
+    # Also when one of them broke: that must reach someone too.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read # the cluster-ops runs say whether a cluster is paused
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Without it the sites are reported as not checked.
+      - name: Check out what each environment runs
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: TiagoJVO/beekeepingit-gitops
+          path: gitops
+          persist-credentials: false
+
+      - name: Open and close the issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TOKEN_STATE: ${{ needs.token.outputs.state }}
+          KEEPALIVE: ${{ needs.keep-alive.result }}
+        run: |
+          set -euo pipefail
+          mkdir "${RUNNER_TEMP}/hosts"
+          for env in staging prod; do
+            yq -o=json '.spec.values.gateway' "gitops/apps/${env}/beekeepingit-helmrelease.yaml" \
+              > "${RUNNER_TEMP}/hosts/${env}.json" || rm -f "${RUNNER_TEMP}/hosts/${env}.json"
+          done
+          python3 scripts/maintenance.py run "${RUNNER_TEMP}/hosts"
