@@ -66,4 +66,5 @@ else
   echo "cluster '$cluster_name' does not exist in $region — nothing to do"
 fi
 echo "DNS: $dns_summary"
+echo "Email: the Scaleway sending domain, its API key and its DNS records stay (infra/README.md)"
 fail_if_dns_kept

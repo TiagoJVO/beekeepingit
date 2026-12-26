@@ -720,6 +720,17 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   DR and GDPR export/erasure land. Also not yet covered: production-grade TLS (currently
   self-signed, dev/CI-grade — see `docs/architecture/platform.md`'s "Not yet covered here") and
   Authentik/RBAC hardening, both still open under EPIC-14 (#15).
+- **Amendment (user, 2026-12-26): one managed service is allowed, outbound email.** Staging, and
+  later prod, send through **Scaleway Transactional Email** (#417). Running our own mail server
+  means maintaining IP reputation, which is not worth it at this size. It stays portable: we use
+  plain SMTP only, so changing provider means new values, a new key and new DNS records. Each
+  environment has its own sending domain and send-only key. Each environment also has its own
+  Scaleway Project (user, 2026-12-26): staging stays in the current Project, and prod gets its own
+  when it is set up. GDPR (`NFR-CMP-1`): processed
+  and stored in France (`fr-par`), under Scaleway's DPA. Scaleway keeps recipient, subject, sending
+  IP, delivery status, times and server answers while the sending domain is active; erasing them
+  needs a support ticket (#90). Invited people are not users yet. Scaleway must be named as a
+  processor in the privacy policy (#487). D-22's consent covers AI only, not this.
 - **Supersedes:** none — no `Q-*` previously tracked cloud-hosting choice; this is a new decision.
 - **Touches:** `NFR-ARC-2`, `NFR-ARC-3`, `NFR-CMP-1`, D-13 (GitOps extends to a new
   `clusters/`/`apps/` env), D-22 (analogous DPA/EU-region bar), `infra/`,

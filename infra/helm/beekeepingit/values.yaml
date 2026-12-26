@@ -92,10 +92,8 @@ authentik:
 
 # Dev/CI SMTP sink capturing Authentik's outbound email (#361, ADR-0019) — the
 # verification flow is exercisable end-to-end with zero risk of dev/CI mail
-# reaching real inboxes. Staging keeps it (no real relay/domain mailbox exists
-# yet — melargil.pt testers read verification mail via
-# `kubectl port-forward svc/mailpit 8025`); prod disables it and must configure
-# a real relay (environments/prod.yaml).
+# reaching real inboxes. Staging and prod disable it and use a real relay
+# (environments/*.yaml, #417).
 mailpit:
   enabled: true
 
@@ -164,4 +162,6 @@ admin:
 
 # Default-deny + explicit-allow NetworkPolicies (EPIC-14 #89, NFR-SEC-1).
 networkpolicy:
+  # Keep on while `services.smtp.tls` is not `none`: the relay's egress rule would then be the only
+  # policy on organizations, and block its database and DNS traffic.
   enabled: true

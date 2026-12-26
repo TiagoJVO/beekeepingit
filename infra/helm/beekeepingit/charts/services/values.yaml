@@ -170,12 +170,10 @@ services:
 # above declares `mail: true`.
 #
 # The defaults point at the in-cluster Mailpit sink (charts/mailpit, ADR-0019
-# §4), which is what dev, CI and staging use: the whole send path is exercisable
-# end to end and no dev/CI mail can ever reach a real inbox. Production needs a
-# real relay and a sending domain — that is issue #417, and it is deploy-time
-# configuration, not a code change: until it lands, an environment pointed at a
-# sink that is not there records an honest per-invitation
-# `delivery_status: failed / not_configured` that the admin can see and retry.
+# §4), which is what dev and CI use: no dev/CI mail can ever reach a real inbox.
+# Staging overrides them with a real relay (#417). With `tls` other than `none`,
+# templates/smtp-egress.yaml also lets the sending pods reach `port` outside the
+# cluster.
 #
 # `existingSecret` (optional) is the ONLY way credentials are supplied: create
 # the Secret out of band with `username`/`password` keys, exactly like
@@ -191,6 +189,8 @@ smtp:
   # none | starttls | tls — `none` matches the plaintext in-cluster sink.
   tls: none
   existingSecret: ""
+  # Invitation emails of all organizations together per 24 hours (#417). 0 is off.
+  dailyCeiling: 0
 
 # Placeholder for standalone rendering only — the umbrella injects real global.*.
 global:

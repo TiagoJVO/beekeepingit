@@ -142,8 +142,12 @@ codebase throughout.
 - **Cloud hosting: Scaleway Kapsule** (`D-26`) — managed Kubernetes control plane, EU region,
   chosen over Hetzner/OVHcloud/DigitalOcean/IBM Cloud/hyperscalers on cost + low ops burden (the
   `NFR-CMP-1` EU-region + DPA bar is satisfied by several candidates, per the `D-22` precedent — it
-  wasn't the deciding factor). No Scaleway-specific managed services are adopted; the self-hosted
-  stack (Postgres/Authentik/PowerSync/MinIO) deploys unchanged, keeping `NFR-ARC-2` portability.
+  wasn't the deciding factor). The self-hosted stack (Postgres/Authentik/PowerSync/MinIO) deploys
+  unchanged, keeping `NFR-ARC-2` portability. The one Scaleway managed service is outbound email
+  (**Transactional Email**, D-26 amendment, #417): each environment has its own sending domain and
+  send-only key, and its own Scaleway Project (user, 2026-12-26: staging stays in the current one,
+  prod gets its own when it is set up), data stays in France (`fr-par`) under Scaleway's DPA, and we use plain
+  SMTP only, so the provider can be changed.
 - **Gateway/ingress:** **Traefik** (settled by `#84`/[ADR-0010](../docs/adr/0010-platform-backing-services-provisioning.md)
   — k3d already bundles it as the cluster's ingress controller, so it's reused rather than
   installing NGINX as a second one) (+ a thin BFF if needed).

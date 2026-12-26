@@ -360,7 +360,8 @@ paths:
         `delivery_status` says whether the email actually went out. A `failed` delivery
         is retryable via `POST .../invitations/{invitationId}/resend`. Rate limited per
         organization -- this endpoint causes mail to be sent to a caller-chosen address --
-        by an hourly budget shared with the resend endpoint (#854).
+        by an hourly budget shared with the resend endpoint (#854). An environment may also
+        cap the emails of all organizations together per day (#417); that answers `429` too.
       tags: [Invitations]
       requestBody:
         required: true
@@ -437,7 +438,8 @@ paths:
         exhausted its attempts, is a `409`; the cooldown and the hourly budget are both
         `429` with `Retry-After`. For the budget, on both endpoints, that is the time until
         the oldest email counted in the last hour drops out of it, rounded up to five
-        minutes (#864).
+        minutes (#864). The environment's daily ceiling (#417) is a `429` as well, on both
+        endpoints, over the last 24 hours, with a fixed `Retry-After` of one hour.
       tags: [Invitations]
       responses:
         '200':
@@ -733,7 +735,8 @@ components:
                 Short, stable, machine-readable reason for a `failed` delivery --
                 `not_configured` (no relay is provisioned in this environment yet, #417),
                 `rejected` (the relay refused the address or the message),
-                `relay_unavailable` (the relay could not be reached), `render_failed`,
+                `relay_unavailable` (the relay could not be reached, or did not accept the
+                login or the sender), `render_failed`,
                 or `never_sent` (created before this feature existed). Clients localize
                 it (EN/PT); it never carries relay, credential or recipient detail.
                 Absent when delivery did not fail.

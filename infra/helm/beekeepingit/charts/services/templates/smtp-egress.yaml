@@ -1,0 +1,38 @@
+{{- /*
+The way out to an external SMTP relay (#417, NFR-SEC-1), for the services that send email.
+Rendered only with TLS on: the in-cluster Mailpit sink is plaintext and has its own edge in
+charts/networkpolicy. One port, public addresses only.
+*/}}
+{{- if and .Values.enabled (ne .Values.smtp.tls "none") }}
+{{- $root := . }}
+{{- range $name, $svc := .Values.services }}
+{{- if $svc.mail }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-{{ $name }}-to-smtp-relay
+  namespace: {{ $root.Values.global.namespace }}
+  labels:
+    {{- include "beekeepingit.labels" $root | nindent 4 }}
+    app.kubernetes.io/name: networkpolicy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+      ports:
+        - { protocol: TCP, port: {{ $root.Values.smtp.port }} }
+{{- end }}
+{{- end }}
+{{- end }}

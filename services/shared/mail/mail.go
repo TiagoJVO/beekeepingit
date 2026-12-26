@@ -4,12 +4,10 @@
 // net/smtp directly and never has to special-case "no relay configured yet"
 // as a startup failure.
 //
-// Dev/CI/staging point Config at the in-cluster Mailpit sink — no dev/CI/
-// staging mail can ever reach a real inbox (ADR-0019 §4). A real
-// staging/prod relay, with real credentials, is issue #417's deploy-time
-// job; this package only needs a Config to talk to whichever endpoint that
-// issue provisions, per ../README.md's "seam: switching endpoints is a
-// config change, not a code change".
+// Dev/CI point Config at the in-cluster Mailpit sink — no dev or CI mail can
+// ever reach a real inbox (ADR-0019 §4). Staging and prod use a real relay
+// (#417); this package only needs a Config to talk to it, per ../README.md's
+// "seam: switching endpoints is a config change, not a code change".
 //
 // Security note (the point of this package): the recipient address, the
 // display names and the subject all originate from user-supplied data (an
