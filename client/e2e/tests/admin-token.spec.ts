@@ -108,6 +108,10 @@ test.describe("platform-operator claim (#465)", () => {
     const claims = await readAdminAccessTokenClaims(page);
 
     expect(claims.platform_operator).toBe(true);
+
+    // It belongs to no organization and never opened the field app, and still administers one.
+    await page.locator(".org-list-item").first().click();
+    await expect(page.locator("#org-name")).not.toHaveValue("", { timeout: 30_000 });
   });
 
   test("a non-operator's admin token carries platform_operator: false", async ({ page }) => {

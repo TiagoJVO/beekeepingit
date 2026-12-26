@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import type { RenderResult } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -10,6 +10,7 @@ import { ApiError } from "../api/client";
 import type { AppConfig } from "../config/env";
 import * as organizations from "../api/organizations";
 import * as members from "../api/members";
+import * as profile from "../api/profile";
 
 // --- Mock the OIDC auth context. Each test sets the return value of useAuth. ---
 const useAuthMock = vi.fn<() => Partial<AuthContextProps>>();
@@ -49,6 +50,11 @@ function renderGuard(): RenderResult {
     </QueryClientProvider>,
   );
 }
+
+const ensureProfile = vi.spyOn(profile, "ensureProfile");
+beforeEach(() => {
+  ensureProfile.mockResolvedValue(undefined);
+});
 
 afterEach(() => {
   vi.clearAllMocks();
@@ -124,6 +130,7 @@ describe("AdminGuard", () => {
     renderGuard();
 
     expect(await screen.findByText(/not a member of any organization/i)).toBeInTheDocument();
+    expect(ensureProfile).not.toHaveBeenCalled();
   });
 
   describe("platform operator (#469, D-32)", () => {
@@ -185,6 +192,25 @@ describe("AdminGuard", () => {
       // "my organization" — proving the selected org drives the detail screens, not "my org".
       await waitFor(() => expect(getOrgById).toHaveBeenCalledWith(expect.anything(), "org-b"));
       expect(await screen.findByDisplayValue("Apiário Beta")).toBeInTheDocument();
+    });
+
+    // The services refuse an operator they have no user record for, and only GET /profile creates
+    // one (#899). A brand-new operator must get it before opening an organization.
+    it("creates the operator's own user record before showing the picker", async () => {
+      useAuthMock.mockReturnValue(authenticatedAs("Opal Operator"));
+      vi.spyOn(organizations, "getMyOrganization").mockRejectedValue(
+        new ApiError("not-found", 404, "no membership"),
+      );
+      vi.spyOn(organizations, "listOrganizations").mockResolvedValue(operatorOrgs());
+      let finish = (): void => undefined;
+      ensureProfile.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+
+      renderGuard();
+
+      await waitFor(() => expect(ensureProfile).toHaveBeenCalledOnce());
+      expect(screen.queryByRole("button", { name: /apiário alfa/i })).not.toBeInTheDocument();
+      finish();
+      expect(await screen.findByRole("button", { name: /apiário alfa/i })).toBeInTheDocument();
     });
 
     it("switching organizations returns the operator to the picker", async () => {

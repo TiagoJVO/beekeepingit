@@ -720,6 +720,7 @@ jobs:
           # assumed, alongside the other two above.
           E2E_AUTH_ORIGIN: https://auth.beekeepingit.local:8443
         run: |
+          set -euo pipefail
           # The operator signs in with its generated password (#899), read here as its owner would.
           E2E_OPERATOR_PASS=$(kubectl -n beekeepingit-dev get secret \
             beekeepingit-platform-operator -o jsonpath='{.data.password}' | base64 -d)

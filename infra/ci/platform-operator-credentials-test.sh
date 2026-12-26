@@ -9,9 +9,10 @@ chart="$(cd "$(dirname "${BASH_SOURCE[0]}")/../helm/beekeepingit" && pwd)"
 scratch="operator-credentials-test"
 input="beekeepingit-authentik-operator-credentials"
 
-# render <namespace>: the operator Secret as an upgrade would apply it there.
+# render <namespace>: the operator Secret as an upgrade would apply it there. --namespace is the
+# release's own: a server-side render refuses objects that belong to a release in another one.
 render() {
-  helm template beekeepingit "$chart" -f "$chart/environments/dev.yaml" --dry-run=server \
+  helm template beekeepingit "$chart" --namespace "$namespace" -f "$chart/environments/dev.yaml" --dry-run=server \
     --set "global.namespace=$1" --show-only charts/authentik/templates/platform-operator-secret.yaml
 }
 value() { sed -n "s/^  $1: \"\\(.*\\)\"\$/\\1/p" <<<"$2"; }
@@ -20,11 +21,13 @@ fail() {
   exit 1
 }
 
-installed="$(kubectl -n "$namespace" get secret beekeepingit-platform-operator \
-  -o jsonpath='{.data.password}' | base64 -d)"
 out="$(render "$namespace")"
-[ -n "$installed" ] || fail "the release created no operator password"
-[ "$(value password "$out")" = "$installed" ] || fail "an upgrade would replace the stored password"
+for key in email password password-hash subject; do
+  installed="$(kubectl -n "$namespace" get secret beekeepingit-platform-operator \
+    -o "jsonpath={.data.$key}" | base64 -d)"
+  [ -n "$installed" ] || fail "the release created no operator $key"
+  [ "$(value "$key" "$out")" = "$installed" ] || fail "an upgrade would replace the stored $key"
+done
 
 kubectl create namespace "$scratch" >/dev/null
 trap 'kubectl delete namespace "$scratch" --wait=false >/dev/null' EXIT
@@ -48,5 +51,14 @@ generated="$(value password "$out")"
 owner_sets "" too-short
 if err="$(render "$scratch" 2>&1 >/dev/null)"; then fail "a short password was accepted"; fi
 grep -q "at least 16 characters" <<<"$err" || fail "the short password failed for another reason"
+
+# Once stored, later input changes nothing.
+owner_sets owner@example.test "$chosen"
+stored="$(render "$scratch")"
+kubectl apply -f - <<<"$stored" >/dev/null
+kubectl -n "$scratch" annotate secret beekeepingit-platform-operator \
+  meta.helm.sh/release-name=beekeepingit "meta.helm.sh/release-namespace=$namespace" >/dev/null
+owner_sets other@example.test "another-$chosen"
+[ "$(render "$scratch")" = "$stored" ] || fail "the owner's input replaced stored credentials"
 
 echo "› [platform-operator] stored, chosen, generated and refused credentials all behave"

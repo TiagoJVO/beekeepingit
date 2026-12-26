@@ -257,6 +257,11 @@ GET /v1/organizations (#467) ──▶ ?
         └─ 200 ▶ verified platform operator ─▶ organization picker (below)
 ```
 
+- **The operator's own user record** (#899) — the services refuse an operator who has no
+  `identity.users` row, and only `GET /v1/profile` creates one. An operator who never used the
+  field app has none, so `useOrganizations` calls it (`src/api/profile.ts`) after the first page of
+  the list succeeds and before the picker shows. A non-operator gets the `403` first and creates
+  nothing.
 - **Where this is decided** — `src/auth/operatorAccess.ts`'s `decideOperatorGate`, a pure
   function mirroring `src/auth/access.ts`'s `decideAccess` (exhaustively unit-tested). `AdminGuard`
   consults it from **exactly one** place: the pre-existing `decideAccess` outcome

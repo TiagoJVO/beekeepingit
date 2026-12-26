@@ -229,6 +229,12 @@ if [ -n "${PLATFORM_OPERATOR_EMAIL:-}" ] || [ -n "${PLATFORM_OPERATOR_PASSWORD:-
     echo "error: PLATFORM_OPERATOR_PASSWORD must have at least 16 characters" >&2
     exit 1
   fi
+  # Same rule as the chart, which would otherwise refuse to render and block the whole release.
+  if [ -n "${PLATFORM_OPERATOR_EMAIL:-}" ] &&
+    ! [[ "$PLATFORM_OPERATOR_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]]; then
+    echo "error: PLATFORM_OPERATOR_EMAIL must be a plain email address" >&2
+    exit 1
+  fi
   echo "creating/updating the beekeepingit-authentik-operator-credentials Secret in $namespace"
   kubectl create namespace "$namespace" --dry-run=client -o yaml | kubectl apply -f -
   kubectl -n "$namespace" create secret generic beekeepingit-authentik-operator-credentials \

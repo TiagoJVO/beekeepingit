@@ -25,6 +25,8 @@ def _run():
     from authentik.blueprints.models import BlueprintInstance, BlueprintInstanceStatus
     from authentik.blueprints.v1.importer import Importer
     from authentik.core.models import AuthenticatedSession, Group, Session, User
+    from authentik.policies.expression.models import ExpressionPolicy
+    from authentik.policies.types import PolicyRequest
     from authentik.providers.oauth2.models import AccessToken, RefreshToken
 
     seeds = [
@@ -103,6 +105,17 @@ def _run():
     user = operator.get()
     check("the operator's changed password is kept", user.check_password(changed))
     check("the operator's subject is kept", user.attributes["upn"] == before["upn"])
+
+    reserved = ExpressionPolicy.objects.get(name="beekeepingit-enrollment-reserved-username")
+
+    def may_register(username):
+        request = PolicyRequest(user)
+        request.context["prompt_data"] = {"username": username}
+        return reserved.passes(request).passing
+
+    check("nobody can register as Platform-Operator", not may_register("Platform-Operator"))
+    check("other usernames can register", may_register("some.beekeeper"))
+    check("registration runs that check", reserved.promptstage_set.filter(name="beekeepingit-enrollment-prompt").exists())
 
     user.delete()
     check("it applies without an operator", Importer.from_string(content).apply())

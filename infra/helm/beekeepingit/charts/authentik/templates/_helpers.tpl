@@ -59,7 +59,7 @@ Secret and the blueprint's hash of it must agree. In order of precedence:
   2. the owner's `beekeepingit-authentik-operator-credentials` (keys email, password), created by
      infra/cluster/scaleway-up.sh, either key optional;
   3. a random password and an address in the reserved `.invalid` domain, which nobody can own.
-A password that is too short stops the render: never an empty or weak operator password.
+A password that is too short stops the render.
 */}}
 {{- define "authentik.operator" -}}
 {{- if not (hasKey .Values "__authentikOperator") -}}

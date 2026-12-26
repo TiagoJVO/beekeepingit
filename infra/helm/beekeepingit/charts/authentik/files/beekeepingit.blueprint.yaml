@@ -1153,6 +1153,18 @@ entries:
       check_static_rules: true
       length_min: 12
       error_message: Password must be at least 12 characters long.
+  # Sign-in matches usernames ignoring case, so somebody registered as
+  # `Platform-Operator` could shadow the real one and lock it out (#899).
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-enrollment-reserved-username
+    identifiers: { name: beekeepingit-enrollment-reserved-username }
+    attrs:
+      expression: |
+        username = str(request.context.get("prompt_data", {}).get("username", ""))
+        if username.strip().lower() == "platform-operator":
+            ak_message("This username is reserved.")
+            return False
+        return True
   - model: authentik_stages_prompt.promptstage
     id: stage-enrollment-prompt
     identifiers: { name: beekeepingit-enrollment-prompt }
@@ -1165,6 +1177,7 @@ entries:
         - !KeyOf prompt-enrollment-password-repeat
       validation_policies:
         - !KeyOf policy-enrollment-password
+        - !KeyOf policy-enrollment-reserved-username
   - model: authentik_stages_user_write.userwritestage
     id: stage-enrollment-user-write
     identifiers: { name: beekeepingit-enrollment-user-write }
@@ -1532,6 +1545,10 @@ entries:
             # already denies, where excluding them up front would have quietly
             # linked the other account.
             if matched.is_superuser:
+                return {"username": None}
+            # The platform operator signs in with its password only: nobody
+            # proved control of the address it was given (#899).
+            if matched.username == "platform-operator":
                 return {"username": None}
 
             # The account must itself have proven inbox control (#361).

@@ -464,7 +464,7 @@ Every environment starts with one account that can administer the whole platform
 already running, with nothing to configure and no step in Authentik.
 
 **Get in.** Read the generated password, then sign in to the admin app with username
-`platform-operator` and change the password:
+`platform-operator` and change the password (_Rotate_ below):
 
 ```sh
 kubectl -n <namespace> get secret beekeepingit-platform-operator \
@@ -472,25 +472,34 @@ kubectl -n <namespace> get secret beekeepingit-platform-operator \
 ```
 
 **Choose the credentials instead (optional).** Before the first deploy that creates the account,
-set `PLATFORM_OPERATOR_EMAIL` and/or `PLATFORM_OPERATOR_PASSWORD` (at least 16 characters) as
-secrets of the gate environment and run `cluster-ops` `up`. They are read once: after the account
-exists they change nothing. Use an address that no other account in the environment has, or
-signing in by email or with Google becomes ambiguous.
+set `PLATFORM_OPERATOR_EMAIL` and/or `PLATFORM_OPERATOR_PASSWORD` (random, at least 16
+characters) as secrets of the gate environment and run `cluster-ops` `up`. They are read once: after
+the `beekeepingit-platform-operator` Secret exists they change nothing. Use an address that no other
+account in the environment has, or signing in by email becomes ambiguous. This account cannot sign
+in with Google.
 
 **Rotate.** Change the password in Authentik: sign in at `https://<AUTH_HOST>/if/user/`, then
 _Settings → Change password_. Later deploys keep it, and the Secret above goes stale.
 
 **Lost password.** Sign in at `https://<AUTH_HOST>/if/admin/` as `akadmin` (password in the
 `beekeepingit-authentik-config` Secret, key `AUTHENTIK_BOOTSTRAP_PASSWORD`) and reset it under
-_Directory → Users_.
+_Directory → Users_. The Secret above holds only the first password: if it was changed since, or if
+the Secret was deleted and a deploy made a new one, it does not open the account.
 
 **Stop using it.** To work under a personal account, add that account to the `platform-operator`
-group in Authentik, then **deactivate** `platform-operator`. Do not delete it: a later deploy would
-create it again with its first password.
+group in Authentik, then **deactivate** `platform-operator`. Do not delete or
+rename it: a later deploy would create it again with its first password.
 
 If somebody had already registered the username `platform-operator`, the deploy leaves that account
 as it is and it is **not** an operator. Rename it in Authentik; the next release that changes
 the blueprint then creates the operator.
+
+**Check it.** This prints `True True` when the account is active and an operator:
+
+```sh
+kubectl -n <namespace> exec deploy/authentik-worker -- ak shell -c \
+  "from authentik.core.models import User; u = User.objects.get(username='platform-operator'); print(u.is_active, u.groups.filter(name='platform-operator').exists())"
+```
 
 ### Turning seed accounts off on an existing environment (#899)
 
