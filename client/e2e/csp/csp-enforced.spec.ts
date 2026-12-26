@@ -240,6 +240,26 @@ test.describe("field app", () => {
       await page.evaluate(() => navigator.serviceWorker.ready);
       await page.reload();
       await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+      // The engine is cached on first use, after the page already has its worker.
+      // Going offline before that leaves nothing to paint with.
+      await expect
+        .poll(
+          () =>
+            page.evaluate(async () => {
+              for (const name of await caches.keys()) {
+                const keys = await (await caches.open(name)).keys();
+                const stored = keys.map((request) => new URL(request.url).pathname);
+                if (
+                  stored.some((path) => /^\/canvaskit\/.*\.js$/.test(path)) &&
+                  stored.some((path) => /^\/canvaskit\/.*\.wasm$/.test(path))
+                )
+                  return true;
+              }
+              return false;
+            }),
+          { timeout: 60_000, message: "the CanvasKit engine was never cached" },
+        )
+        .toBe(true);
 
       await context.setOffline(true);
       const response = await page.reload();
