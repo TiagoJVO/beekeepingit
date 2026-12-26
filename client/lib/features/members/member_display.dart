@@ -148,11 +148,8 @@ bool _isInvisible(int rune) =>
 /// * **Implicit bidi.** Dropping the explicit controls does not stop
 ///   reordering: strongly-RTL letters — a genuine Arabic or Hebrew name, the
 ///   input this app must render — reorder the NEUTRAL characters that follow
-///   them, with no control codepoint involved. No filter can fix that, and it
-///   only bites where a name is interpolated into a larger string instead of
-///   being its own `Text` (the members list, the activity list and the todo
-///   picker are all the latter). The fix is FSI/PDI isolation at those
-///   composition sites, tracked in #845.
+///   them, with no control codepoint involved. No filter can fix that; where a
+///   name is put inside a larger string, wrap it in [isolatedName].
 ///
 /// Returns `null` for a null input, for a blank one, and for a name that was
 /// nothing but invisible codepoints — so every caller's existing "no name
@@ -174,6 +171,16 @@ String? sanitizedMemberName(String? raw) {
       .join(' ');
   return collapsed.isEmpty ? null : collapsed;
 }
+
+/// Wraps [name] in first-strong-isolate marks, for a name composed into a
+/// longer string: a right-to-left name then cannot reorder what follows it
+/// (#845). [sanitizedMemberName] drops these characters from input; this adds
+/// them to the app's own string afterwards.
+///
+/// Needed only where something follows the name. Rows that end with it
+/// (the activity list's "performed by" label, the detail screens'
+/// `label: value` rows) and a name in its own `Text` have nothing to reorder.
+String isolatedName(String name) => '\u2068$name\u2069';
 
 /// The display text for one member in the ORG ROSTER sense — the members
 /// list's own row title (#582, FR-TEN-2, FR-ONB-1), resolved with the same

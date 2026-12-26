@@ -11,7 +11,7 @@ import {
   isInvitableRole,
   validateInviteForm,
 } from "./inviteForm";
-import { displayName, shortMemberId } from "./memberIdentity";
+import { displayName, isolated, shortMemberId } from "./memberIdentity";
 import { RoleCapabilities } from "./RoleCapabilities";
 
 /** A pending, not-yet-confirmed role change: which member, and the role the admin picked for them. */
@@ -277,7 +277,7 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
       // change and drop the dialog (the effect restores focus to the row control).
       setRoleChangeSuccess(
         t("members.changeRole.success", {
-          member: memberLabel(member),
+          member: isolated(memberLabel(member)),
           role: roleLabel(targetRole),
         }),
       );
@@ -545,7 +545,9 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
           >
             <h2 id="remove-dialog-title">{t("members.remove.confirm.title")}</h2>
             <p id="remove-dialog-body">
-              {t("members.remove.confirm.body", { member: memberLabel(pendingRemoval) })}{" "}
+              {t("members.remove.confirm.body", {
+                member: isolated(memberLabel(pendingRemoval)),
+              })}{" "}
               {memberIdNote(pendingRemoval)}
             </p>
 
@@ -595,7 +597,7 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
             <h2 id="role-dialog-title">{t("members.changeRole.confirm.title")}</h2>
             <p id="role-dialog-body">
               {t("members.changeRole.confirm.body", {
-                member: memberLabel(pendingRoleChange.member),
+                member: isolated(memberLabel(pendingRoleChange.member)),
                 // Re-derive the "from" role from the live roster so a concurrent refetch can't leave
                 // the confirmation showing a stale baseline; fall back to the snapshot if the member
                 // has since dropped out of the loaded pages.

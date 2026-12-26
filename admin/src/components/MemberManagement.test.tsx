@@ -131,12 +131,12 @@ describe("MemberManagement — member names (#815, FR-TEN-2)", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Remove Bruno Costa" }));
     const removal = screen.getByRole("alertdialog");
-    expect(removal).toHaveTextContent(/^.*Bruno Costa will lose access/);
+    expect(removal).toHaveTextContent(/\u2068Bruno Costa\u2069 will lose access/);
     await userEvent.click(within(removal).getByRole("button", { name: /cancel/i }));
 
     await userEvent.selectOptions(screen.getByLabelText("Change role for Bruno Costa"), "admin");
     expect(screen.getByRole("alertdialog")).toHaveTextContent(
-      /Bruno Costa will change from Member to Admin/,
+      /\u2068Bruno Costa\u2069 will change from Member to Admin/,
     );
   });
 
@@ -388,7 +388,9 @@ describe("MemberManagement — change role (NFR-ROL-1, D-3)", () => {
     );
     // Dialog closes, success is announced, and the roster reflects the new role after refetch.
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    expect(await screen.findByText(/user-bob is now admin/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/\u2068Member user-bob\u2069 is now admin/i),
+    ).toBeInTheDocument();
     const table = screen.getByRole("table", { name: /current members/i });
     await waitFor(() =>
       expect(

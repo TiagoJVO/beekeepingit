@@ -20,3 +20,12 @@ export function displayName(raw: string | undefined): string | undefined {
   const name = raw?.replace(BLANK, " ").replace(INVISIBLE, "").replace(/ +/g, " ").trim();
   return name || undefined;
 }
+
+/**
+ * Wrap a name in first-strong-isolate marks before putting it inside a sentence, so a
+ * right-to-left name cannot reorder the text after it (#845). A name alone in its own element
+ * needs `<bdi>` or nothing.
+ */
+export function isolated(name: string): string {
+  return `\u2068${name}\u2069`;
+}
