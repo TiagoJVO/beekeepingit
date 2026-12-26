@@ -28,15 +28,27 @@ docker run -d --name "$name-db" --network "$name" \
   -e POSTGRES_USER=authentik -e POSTGRES_PASSWORD=throwaway -e POSTGRES_DB=authentik \
   postgres:16-alpine >/dev/null
 
-docker run --rm -i --name "$name" --network "$name" \
-  -v "$work:/blueprints/mounted/ours:ro" \
-  -e AUTHENTIK_POSTGRESQL__HOST="$name-db" -e AUTHENTIK_POSTGRESQL__PASSWORD=throwaway \
-  -e AUTHENTIK_SECRET_KEY=throwaway -e AUTHENTIK_LOG_LEVEL=warning \
-  -e AUTHENTIK_DISABLE_UPDATE_CHECK=true -e AUTHENTIK_ERROR_REPORTING__ENABLED=false \
-  -e BEEKEEPINGIT_FEDERATION_STUB_ENABLED=true \
-  --entrypoint bash "ghcr.io/goauthentik/server:$version" -c '
-    set -e
-    python -m lifecycle.wait_for_db >/dev/null
-    python -m lifecycle.migrate >/tmp/migrate.log 2>&1 || { tail -50 /tmp/migrate.log; exit 1; }
-    ak shell -c "$(cat)"
-  ' <"$here/authentik-blueprint-order-test.py"
+# ak <database> <scenario> <bash script>
+ak() {
+  docker run --rm -i --name "$name" --network "$name" \
+    -v "$work:/blueprints/mounted/ours:ro" \
+    -e AUTHENTIK_POSTGRESQL__HOST="$name-db" -e AUTHENTIK_POSTGRESQL__PASSWORD=throwaway \
+    -e AUTHENTIK_POSTGRESQL__NAME="$1" -e SCENARIO="$2" \
+    -e AUTHENTIK_SECRET_KEY=throwaway -e AUTHENTIK_LOG_LEVEL=warning \
+    -e AUTHENTIK_DISABLE_UPDATE_CHECK=true -e AUTHENTIK_ERROR_REPORTING__ENABLED=false \
+    -e BEEKEEPINGIT_FEDERATION_STUB_ENABLED=true \
+    --entrypoint bash "ghcr.io/goauthentik/server:$version" -c "set -e
+python -m lifecycle.wait_for_db >/dev/null
+$3"
+}
+
+ak authentik main 'python -m lifecycle.migrate >/tmp/migrate.log 2>&1 || { tail -50 /tmp/migrate.log; exit 1; }'
+
+# The empty, migrated database, once per scenario.
+failed=0
+for scenario in brand-first oobe-ours oobe-brand main; do
+  db="${scenario//-/_}"
+  docker exec "$name-db" createdb -U authentik -T authentik "$db"
+  ak "$db" "$scenario" 'ak shell -c "$(cat)"' <"$here/authentik-blueprint-order-test.py" || failed=1
+done
+exit "$failed"
