@@ -97,6 +97,10 @@ const (
 	// retryAfterStep is the granularity of the budget 429's Retry-After.
 	retryAfterStep = 5 * time.Minute
 
+	// dailyCeilingWindow is the rolling window of the whole environment's
+	// ceiling (#417), see WithDailyCeiling.
+	dailyCeilingWindow = 24 * time.Hour
+
 	// resendCooldown is the minimum gap between two send attempts for ONE
 	// invitation. It stops a resend button (or a script driving the endpoint)
 	// from mailbombing a single address, which is the abuse shape the
@@ -139,6 +143,8 @@ type invitationSender struct {
 	// now is the clock, injectable so tests do not have to sleep. Nil in
 	// production, which reads the database's clock.
 	now func() time.Time
+	// dailyCeiling caps invitation emails over all organizations in a day. 0 is off.
+	dailyCeiling int
 }
 
 // enabled reports whether this service was wired with a usable mail
@@ -234,9 +240,12 @@ func claimDeliverySlot(ctx context.Context, txq *sqlcgen.Queries, invitationID, 
 // The allowance is counted in MESSAGES sent in the window (#864), see
 // CountInvitationDeliveryBudgetSince.
 //
+// Then, where dailyCeiling is set, the same count over ALL organizations for a
+// day (#417): errInvitationDailyCeiling.
+//
 // Fails CLOSED by construction: a count that cannot be read returns an error
 // and aborts the transaction rather than letting the send through.
-func checkDeliveryBudget(ctx context.Context, txq *sqlcgen.Queries, orgID pgtype.UUID, now time.Time) (time.Duration, error) {
+func checkDeliveryBudget(ctx context.Context, txq *sqlcgen.Queries, orgID pgtype.UUID, now time.Time, dailyCeiling int) (time.Duration, error) {
 	spent, err := txq.CountInvitationDeliveryBudgetSince(ctx, sqlcgen.CountInvitationDeliveryBudgetSinceParams{
 		OrganizationID: orgID,
 		Since:          pgtype.Timestamptz{Time: now.Add(-invitationRateWindow).UTC(), Valid: true},
@@ -245,7 +254,23 @@ func checkDeliveryBudget(ctx context.Context, txq *sqlcgen.Queries, orgID pgtype
 		return 0, fmt.Errorf("count recent invitation sends: %w", err)
 	}
 	if spent.Used >= maxInvitationsPerWindow {
-		return budgetRetryAfter(spent.Oldest, now), errInvitationBudget
+		return budgetRetryAfter(spent.Oldest, invitationRateWindow, now), errInvitationBudget
+	}
+	if dailyCeiling <= 0 {
+		return 0, nil
+	}
+	// The organization lock does not stop two organizations from both taking
+	// the last slot.
+	if err := txq.LockInvitationDailyCeiling(ctx); err != nil {
+		return 0, fmt.Errorf("lock the daily invitation ceiling: %w", err)
+	}
+	all, err := txq.CountAllInvitationDeliveriesSince(ctx,
+		pgtype.Timestamptz{Time: now.Add(-dailyCeilingWindow).UTC(), Valid: true})
+	if err != nil {
+		return 0, fmt.Errorf("count the day's invitation sends: %w", err)
+	}
+	if all.Used >= int64(dailyCeiling) {
+		return budgetRetryAfter(all.Oldest, dailyCeilingWindow, now), errInvitationDailyCeiling
 	}
 	return 0, nil
 }
@@ -253,13 +278,13 @@ func checkDeliveryBudget(ctx context.Context, txq *sqlcgen.Queries, orgID pgtype
 // budgetRetryAfter is how long until the oldest message leaves the window,
 // rounded up to retryAfterStep so the header does not give away exact send
 // times, and kept between one step and the whole window.
-func budgetRetryAfter(oldest pgtype.Timestamptz, now time.Time) time.Duration {
+func budgetRetryAfter(oldest pgtype.Timestamptz, window time.Duration, now time.Time) time.Duration {
 	if !oldest.Valid {
-		return invitationRateWindow
+		return window
 	}
-	wait := oldest.Time.Add(invitationRateWindow).Sub(now)
+	wait := oldest.Time.Add(window).Sub(now)
 	wait = (wait + retryAfterStep - 1).Truncate(retryAfterStep)
-	return min(max(wait, retryAfterStep), invitationRateWindow)
+	return min(max(wait, retryAfterStep), window)
 }
 
 // attempt renders and sends, returning (delivery_status, delivery_error code).
@@ -293,6 +318,12 @@ func (s invitationSender) attempt(ctx context.Context, bearer string, invitation
 	}
 
 	if err := s.mailer.Send(ctx, msg); err != nil {
+		// Step and code only, never the relay's own text.
+		var stepErr *mail.StepError
+		if errors.As(err, &stepErr) {
+			log.WarnContext(ctx, "smtp send refused",
+				slog.String("step", stepErr.Step), slog.Int("code", stepErr.Code))
+		}
 		return deliveryFailed, classifySendError(err)
 	}
 	return deliverySent, ""
@@ -377,13 +408,13 @@ func classifySendError(err error) string {
 	if errors.Is(err, mail.ErrInvalidHeader) {
 		return failureRejected
 	}
-	// A 5xx from the relay is PERMANENT for this message (bad address, refused
-	// content, blocked sender): retrying it unchanged will fail identically, so
-	// the admin is told the address/message was rejected rather than sent
-	// looking for a broken mail server. Everything else -- 4xx, a dial failure,
-	// a timeout -- is transient, and a retry is the right advice.
+	// A 5xx on the recipient or the message is PERMANENT for this email: retrying
+	// it unchanged will fail identically. Everything else -- a refused login or
+	// sender, 4xx, a dial failure, a timeout -- is a fault of the relay or its
+	// setup, not of the address.
 	var stepErr *mail.StepError
-	if errors.As(err, &stepErr) && stepErr.Code >= 500 && stepErr.Code < 600 {
+	if errors.As(err, &stepErr) && stepErr.Code >= 500 && stepErr.Code < 600 &&
+		(stepErr.Step == "RCPT TO" || stepErr.Step == "DATA") {
 		return failureRejected
 	}
 	return failureUnavailable

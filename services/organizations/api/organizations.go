@@ -432,6 +432,12 @@ func WithClock(now func() time.Time) RouterOption {
 	return func(s *invitationSender) { s.now = now }
 }
 
+// WithDailyCeiling caps the invitation emails all organizations together may
+// cause in a day (#417, NFR-SEC-1). 0, the default, is off.
+func WithDailyCeiling(n int) RouterOption {
+	return func(s *invitationSender) { s.dailyCeiling = n }
+}
+
 // OrganizationSummaryResponse is the platform-operator-only cross-org list
 // shape (GET /organizations, #467, D-32, contracts/openapi/organizations.
 // openapi.yaml's OrganizationSummary schema) -- deliberately NOT the full

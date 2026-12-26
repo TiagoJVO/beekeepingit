@@ -1,7 +1,11 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	sqlcgen "github.com/TiagoJVO/beekeepingit/services/organizations/store/sqlc/gen"
+	"github.com/TiagoJVO/beekeepingit/services/shared/mail"
 )
 
 func TestBudgetRetryAfter(t *testing.T) {
@@ -28,7 +33,7 @@ func TestBudgetRetryAfter(t *testing.T) {
 		"leaving now":              {ago(time.Hour), 5 * time.Minute},
 		"stamped ahead of the now": {ago(-time.Minute), time.Hour},
 	} {
-		if got := budgetRetryAfter(tc.oldest, now); got != tc.want {
+		if got := budgetRetryAfter(tc.oldest, time.Hour, now); got != tc.want {
 			t.Errorf("%s: budgetRetryAfter = %v, want %v", name, got, tc.want)
 		}
 	}
@@ -61,5 +66,64 @@ func TestTxNow_IsTheDatabaseClockUnlessOneIsInjected(t *testing.T) {
 	sender := invitationSender{now: func() time.Time { return injected }}
 	if got, err := sender.txNow(context.Background(), q); err != nil || !got.Equal(injected) {
 		t.Errorf("txNow = %v, %v; want the injected time %v", got, err, injected)
+	}
+}
+
+// Only a refusal of the recipient or of the message is the admin's to fix (#417). A refused
+// login or sender is a fault of the relay setup.
+func TestClassifySendError(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"login refused":       {&mail.StepError{Step: "AUTH", Code: 535}, failureUnavailable},
+		"sender refused":      {&mail.StepError{Step: "MAIL FROM", Code: 550}, failureUnavailable},
+		"TLS refused":         {&mail.StepError{Step: "STARTTLS", Code: 554}, failureUnavailable},
+		"address refused":     {&mail.StepError{Step: "RCPT TO", Code: 550}, failureRejected},
+		"message refused":     {&mail.StepError{Step: "DATA", Code: 554}, failureRejected},
+		"temporary refusal":   {&mail.StepError{Step: "RCPT TO", Code: 451}, failureUnavailable},
+		"no connection":       {errors.New("dial tcp: refused"), failureUnavailable},
+		"no relay":            {mail.ErrNotConfigured, failureNotConfigured},
+		"injected line break": {mail.ErrInvalidHeader, failureRejected},
+	} {
+		if got := classifySendError(tc.err); got != tc.want {
+			t.Errorf("%s: classifySendError = %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// emptyRowDB answers every query with a row of zero values.
+type emptyRowDB struct{ fixedClockDB }
+
+func (d emptyRowDB) QueryRow(context.Context, string, ...any) pgx.Row { return d }
+func (emptyRowDB) Scan(...any) error                                  { return nil }
+
+type failingMailer struct{ err error }
+
+func (f failingMailer) Send(context.Context, mail.Message) error { return f.err }
+
+// The admin's code is coarse on purpose; the log says which step the relay refused.
+func TestAttempt_LogsTheFailedStepAndCode(t *testing.T) {
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	sender := invitationSender{
+		mailer:     failingMailer{&mail.StepError{Step: "AUTH", Code: 535}},
+		appBaseURL: "https://app.test",
+		q:          sqlcgen.New(emptyRowDB{}),
+	}
+	_, reason := sender.attempt(context.Background(), "", invitationRow{Email: "invitee@example.com"})
+	if reason != failureUnavailable {
+		t.Errorf("reason = %q, want %q", reason, failureUnavailable)
+	}
+	for _, want := range []string{"step=AUTH", "code=535"} {
+		if !strings.Contains(logged.String(), want) {
+			t.Errorf("log %q does not contain %q", logged.String(), want)
+		}
+	}
+	if strings.Contains(logged.String(), "invitee@example.com") {
+		t.Errorf("log %q names the recipient", logged.String())
 	}
 }

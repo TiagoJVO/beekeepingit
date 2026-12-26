@@ -181,3 +181,16 @@ WHERE i.organization_id = $1 AND a.at >= sqlc.arg(since)::timestamptz;
 -- The send path's clock: one source across replicas, read after the
 -- organization lock so it is never older than a stamp already committed.
 SELECT clock_timestamp()::timestamptz;
+
+-- name: LockInvitationDailyCeiling :exec
+-- Serializes every organization's sends while the environment ceiling is checked
+-- and spent (#417). Released at the end of the transaction.
+SELECT pg_advisory_xact_lock(hashtext('organizations.invitation_daily_ceiling'));
+
+-- name: CountAllInvitationDeliveriesSince :one
+-- The whole environment's outbound mail (#417, NFR-SEC-1). Counts across
+-- organizations on purpose and returns a number only, no organization's data.
+SELECT count(*) AS used, min(a.at)::timestamptz AS oldest
+FROM organizations.invitations i
+CROSS JOIN LATERAL unnest(i.delivery_attempt_times) AS a(at)
+WHERE a.at >= sqlc.arg(since)::timestamptz;

@@ -151,6 +151,27 @@ func (q *Queries) ClaimInvitationDeliverySlot(ctx context.Context, arg ClaimInvi
 	return i, err
 }
 
+const countAllInvitationDeliveriesSince = `-- name: CountAllInvitationDeliveriesSince :one
+SELECT count(*) AS used, min(a.at)::timestamptz AS oldest
+FROM organizations.invitations i
+CROSS JOIN LATERAL unnest(i.delivery_attempt_times) AS a(at)
+WHERE a.at >= $1::timestamptz
+`
+
+type CountAllInvitationDeliveriesSinceRow struct {
+	Used   int64              `json:"used"`
+	Oldest pgtype.Timestamptz `json:"oldest"`
+}
+
+// The whole environment's outbound mail (#417, NFR-SEC-1). Counts across
+// organizations on purpose and returns a number only, no organization's data.
+func (q *Queries) CountAllInvitationDeliveriesSince(ctx context.Context, since pgtype.Timestamptz) (CountAllInvitationDeliveriesSinceRow, error) {
+	row := q.db.QueryRow(ctx, countAllInvitationDeliveriesSince, since)
+	var i CountAllInvitationDeliveriesSinceRow
+	err := row.Scan(&i.Used, &i.Oldest)
+	return i, err
+}
+
 const countInvitationDeliveryBudgetSince = `-- name: CountInvitationDeliveryBudgetSince :one
 SELECT count(*) AS used, min(a.at)::timestamptz AS oldest
 FROM organizations.invitations i
@@ -459,6 +480,17 @@ func (q *Queries) ListInvitations(ctx context.Context, arg ListInvitationsParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockInvitationDailyCeiling = `-- name: LockInvitationDailyCeiling :exec
+SELECT pg_advisory_xact_lock(hashtext('organizations.invitation_daily_ceiling'))
+`
+
+// Serializes every organization's sends while the environment ceiling is checked
+// and spent (#417). Released at the end of the transaction.
+func (q *Queries) LockInvitationDailyCeiling(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockInvitationDailyCeiling)
+	return err
 }
 
 const recordInvitationDeliveryOutcome = `-- name: RecordInvitationDeliveryOutcome :one

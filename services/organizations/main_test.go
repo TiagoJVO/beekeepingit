@@ -215,3 +215,17 @@ func createSchema(ctx context.Context, t *testing.T, cfg dbaccess.Config, name s
 		t.Fatalf("create schema %s: %v", name, err)
 	}
 }
+
+// A typo must not silently switch the ceiling off (#417, NFR-SEC-1).
+func TestParseDailyCeiling(t *testing.T) {
+	for raw, want := range map[string]int{"": 0, "0": 0, "100": 100} {
+		if got, err := parseDailyCeiling(raw); err != nil || got != want {
+			t.Errorf("parseDailyCeiling(%q) = %d, %v; want %d", raw, got, err, want)
+		}
+	}
+	for _, raw := range []string{"-1", "1e3", "lots"} {
+		if _, err := parseDailyCeiling(raw); err == nil {
+			t.Errorf("parseDailyCeiling(%q) accepted", raw)
+		}
+	}
+}
