@@ -1188,7 +1188,7 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
 
 - **Decision (product owner, 2026-12-26, #540).** No recurring maintenance process may depend on
   Claude or on somebody remembering it. It runs through GitHub: scheduled workflows, update bots,
-  and the issues they open.
+  and the issues they open. A pull request opened by a bot never merges by itself.
 - **Patch deadlines.** A critical fix is deployed within **7 days** and a high one within **30**,
   counted from the first scan that sees a fix. Everything else waits for the monthly update.
 - The issue that lists what must be fixed, and by when, **may be public**.
