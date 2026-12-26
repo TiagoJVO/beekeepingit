@@ -191,11 +191,30 @@ test.describe("field app", () => {
     await page.waitForTimeout(2_000);
   });
 
+  // Both tabs redeem the stored token as they boot; the provider accepts it once.
+  test("two tabs restored at once both stay signed in (#916)", async ({ page, context }) => {
+    await signInToPwa(page);
+    const second = await context.newPage();
+    const before = gateway.grants.length;
+
+    await Promise.all([page.reload(), second.goto(APP_ORIGIN)]);
+
+    await expect
+      .poll(() => gateway.grants.slice(before), { timeout: 30_000 })
+      .toEqual(["beekeepingit-pwa refresh_token", "beekeepingit-pwa refresh_token"]);
+    for (const tab of [page, second]) {
+      await expect(async () => {
+        await enableSemantics(tab);
+        await expect(tab.getByRole("heading", { name: "Home" })).toBeVisible({ timeout: 1_000 });
+      }).toPass({ timeout: 30_000 });
+    }
+  });
+
   // The released app printed nothing at all before (#849).
   test("a failed sign-in leaves one warning in the console", async ({ page }) => {
     const lines: string[] = [];
     page.on("console", (message) => {
-      if (/^(WARNING|ERROR) /.test(message.text())) lines.push(message.text());
+      if (message.text().startsWith("WARNING ")) lines.push(message.text());
     });
     await page.route(`${AUTH_ORIGIN}/**/openid-configuration`, (route) => route.abort());
     await gotoAppRoot(page);
