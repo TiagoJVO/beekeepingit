@@ -29,7 +29,12 @@ func newTestStore(t *testing.T) *objectstore.Store {
 	// the S3 API answers "Server not initialized yet, please try again". Override with
 	// the /minio/health/ready (readiness) endpoint, which only returns 200 once the
 	// server can actually serve requests.
-	container, err := tcminio.Run(ctx, "quay.io/minio/minio:RELEASE.2025-04-08T15-41-24Z",
+	//
+	// Chainguard's build, because MinIO's own images on Docker Hub and Quay can no longer
+	// be pulled anonymously. Pinned by digest since the free tier only offers moving tags;
+	// Chainguard may stop serving old free-tier digests, so if this pull starts failing,
+	// take the current digest of cgr.dev/chainguard/minio:latest.
+	container, err := tcminio.Run(ctx, "cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7",
 		testcontainers.WithWaitStrategy(
 			wait.ForHTTP("/minio/health/ready").
 				WithPort("9000/tcp").
