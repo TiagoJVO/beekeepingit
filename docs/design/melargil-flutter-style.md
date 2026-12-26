@@ -94,7 +94,9 @@ blocked. An error rendered **outside** a field's decoration (the apiary location
 - **Floating buttons over a scroll view** (`#777`): pad _outside_ the scroll
   view by `BrandDimens.fabBand` (88) and reduce the view's own bottom inset to
   `scrollBottomInset - fabBand`. An inset alone only clears the button at the
-  end of the scroll; anywhere else, content sits under it.
+  end of the scroll; anywhere else, content sits under it. Take the band from
+  `BrandDimens.fabBandOf(context)`: it is 0 on a window under 500px tall (a
+  phone in landscape), where it would leave almost nothing to scroll.
 
 - **Toasts:** every confirmation goes through
   `showAppToast(messenger, message)` (`core/widgets/app_toast.dart`) — the one
@@ -113,9 +115,10 @@ blocked. An error rendered **outside** a field's decoration (the apiary location
   read. The one kind of message that does queue is a **notice**:
   `shell/app_shell.dart`'s engine-notification batch (`D-24`) uses
   `showAppNotice(...)`, because a batch carries several distinct messages that
-  each have to be readable. A notice stays owed until it has been fully shown:
-  a confirmation or a sync conflict still appears at once, and the unseen
-  notices queue again behind it (`#821`). Sign-out discards them all
+  each have to be readable. A notice stays owed until its time on screen runs
+  out or the user dismisses it: a confirmation or a sync conflict still appears
+  at once, and the notices still owed queue again behind it (`#821`). Sign-out
+  discards them all
   (`discardAppToasts`, `app.dart`), since a notice names one user's records.
 
   On a **pushed screen** the shell gives up the toast's height at the bottom

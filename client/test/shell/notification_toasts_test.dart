@@ -8,9 +8,11 @@ import 'dart:async';
 import 'package:beekeepingit_client/app.dart';
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/geo/device_location.dart';
+import 'package:beekeepingit_client/core/storage/local_prefs.dart';
 import 'package:beekeepingit_client/core/widgets/app_toast.dart';
 import 'package:beekeepingit_client/features/apiaries/apiaries_repository.dart';
 import 'package:beekeepingit_client/features/notifications/notification_check_provider.dart';
+import 'package:beekeepingit_client/features/notifications/notification_dedup_store.dart';
 import 'package:beekeepingit_client/features/notifications/notification_feed_provider.dart';
 import 'package:beekeepingit_client/features/notifications/notification_models.dart';
 import 'package:beekeepingit_client/features/notifications/notification_preferences_repository.dart';
@@ -75,10 +77,27 @@ const _confirmation = 'Apiary saved';
 
 final _signedIn = StateProvider<bool>((ref) => true);
 
+class _MemoryPrefs implements LocalPrefs {
+  final values = <String, String>{};
+
+  @override
+  String? read(String key) => values[key];
+
+  @override
+  void write(String key, String value) => values[key] = value;
+
+  @override
+  void remove(String key) => values.remove(key);
+}
+
 void main() {
   late StreamController<SupersededChange> conflicts;
+  late _MemoryPrefs prefs;
 
-  setUp(() => conflicts = StreamController<SupersededChange>.broadcast());
+  setUp(() {
+    conflicts = StreamController<SupersededChange>.broadcast();
+    prefs = _MemoryPrefs();
+  });
   tearDown(() => conflicts.close());
 
   Widget app() => ProviderScope(
@@ -94,6 +113,9 @@ void main() {
       // The engine's own check is not under test; the feed is published to
       // directly.
       notificationCheckProvider.overrideWithValue(null),
+      notificationDedupStoreProvider.overrideWithValue(
+        NotificationDedupStore(prefs: prefs),
+      ),
       notificationPreferencesRepositoryProvider.overrideWithValue(
         NotificationPreferencesRepository(),
       ),
@@ -150,12 +172,10 @@ void main() {
   int count(List<String> shown, String part) =>
       shown.where((text) => text.contains(part)).length;
 
-  testWidgets('a confirmation appears at once and the unseen notices follow, '
-      'each once', (tester) async {
+  /// A confirmation raised [after] the first notice was published.
+  Future<List<String>> interrupt(WidgetTester tester, Duration after) async {
     await publish(tester);
-    // The first notice has been fully shown.
-    await tester.pump(const Duration(seconds: 1));
-
+    await tester.pump(after - const Duration(milliseconds: 100));
     showAppToast(
       ScaffoldMessenger.of(tester.element(find.byType(AppShell))),
       _confirmation,
@@ -164,12 +184,53 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text(_confirmation), findsOneWidget);
+    return playOut(tester);
+  }
+
+  // Just after the entrance animation, and well into its time on screen:
+  // neither notice has been read out, so it is still owed.
+  for (final after in const [
+    Duration(milliseconds: 300),
+    Duration(seconds: 2),
+  ]) {
+    testWidgets('a confirmation appears at once and the notices follow, the '
+        'interrupted one too (after ${after.inMilliseconds} ms)', (
+      tester,
+    ) async {
+      final shown = await interrupt(tester, after);
+
+      expect(shown.first, _confirmation);
+      expect(count(shown, 'Alpha'), 1, reason: '$shown');
+      expect(count(shown, 'Bravo'), 1, reason: '$shown');
+      expect(count(shown, 'Charlie'), 1, reason: '$shown');
+    });
+  }
+
+  testWidgets('a notice that ran its time is not repeated', (tester) async {
+    await publish(tester);
+    final shown = await playOut(tester);
+
+    showAppToast(
+      ScaffoldMessenger.of(tester.element(find.byType(AppShell))),
+      _confirmation,
+    );
+    expect(await playOut(tester), [_confirmation], reason: '$shown');
+  });
+
+  testWidgets('a swiped-away notice is not repeated', (tester) async {
+    await publish(tester);
+    await tester.pump(const Duration(seconds: 1));
+
+    await tester.drag(find.byType(SnackBar), const Offset(0, 100));
+    await tester.pump(const Duration(seconds: 1));
+    showAppToast(
+      ScaffoldMessenger.of(tester.element(find.byType(AppShell))),
+      _confirmation,
+    );
 
     final shown = await playOut(tester);
-    expect(shown.first, _confirmation);
     expect(count(shown, 'Alpha'), 0, reason: '$shown');
     expect(count(shown, 'Bravo'), 1, reason: '$shown');
-    expect(count(shown, 'Charlie'), 1, reason: '$shown');
   });
 
   testWidgets('a sync-conflict toast does not discard the batch', (
@@ -221,5 +282,34 @@ void main() {
     for (final title in ['Alpha', 'Bravo', 'Charlie']) {
       expect(count(shown, title), 0, reason: '$shown');
     }
+  });
+
+  testWidgets('sign-out forgets what was delivered, so that the next check '
+      'raises it again', (tester) async {
+    await publish(tester);
+    prefs.write(kNotificationDedupStateKey, '{"wasFullySynced":true}');
+
+    containerOf(tester).read(_signedIn.notifier).state = false;
+    await tester.pumpAndSettle();
+
+    expect(prefs.read(kNotificationDedupStateKey), isNull);
+  });
+
+  testWidgets('sign-out empties a feed that no shell has shown', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('shell-account-button')));
+    await tester.pumpAndSettle();
+    final container = containerOf(tester);
+    container.read(notificationFeedProvider.notifier).publish(_batch);
+    await tester.pump();
+    expect(container.read(notificationFeedProvider), isNotEmpty);
+
+    container.read(_signedIn.notifier).state = false;
+    await tester.pumpAndSettle();
+
+    expect(container.read(notificationFeedProvider), isEmpty);
   });
 }

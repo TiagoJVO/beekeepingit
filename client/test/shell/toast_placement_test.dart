@@ -146,7 +146,39 @@ class _FakeTodos extends TodosRepository {
 
 const _apiary = Apiary(id: 'a1', name: 'Serra Norte', hiveCount: 3);
 
-Widget _buildApp({_FakeTodos? todos}) {
+Widget _buildApp({_FakeTodos? todos, bool filledLists = false}) {
+  final activities = [
+    if (filledLists)
+      for (var i = 0; i < 12; i++)
+        Activity(
+          id: 'act$i',
+          apiaryId: 'a1',
+          type: 'harvest',
+          occurredAt: '2026-06-01',
+          attributes: const {},
+        ),
+  ];
+  final journeys = [
+    if (filledLists)
+      for (var i = 0; i < 12; i++)
+        Journey(
+          id: 'j$i',
+          name: 'Journey $i',
+          mainActivityType: 'harvest',
+          status: 'open',
+        ),
+  ];
+  final todoList = [
+    if (filledLists)
+      for (var i = 0; i < 12; i++)
+        Todo(
+          id: 'todo$i',
+          title: 'Todo $i',
+          priority: 'medium',
+          status: 'open',
+          organizationId: 'test-org',
+        ),
+  ];
   return ProviderScope(
     overrides: [
       if (todos != null) ...[
@@ -167,16 +199,12 @@ Widget _buildApp({_FakeTodos? todos}) {
       apiaryCountersProvider.overrideWith(
         (ref, apiaryId) => Stream.value(const <ApiaryCounter>[]),
       ),
-      activitiesStreamProvider.overrideWith(
-        (ref) => Stream.value(const <Activity>[]),
-      ),
+      activitiesStreamProvider.overrideWith((ref) => Stream.value(activities)),
       activitiesByApiaryProvider.overrideWith(
         (ref, apiaryId) => Stream.value(const <Activity>[]),
       ),
-      journeysStreamProvider.overrideWith(
-        (ref) => Stream.value(const <Journey>[]),
-      ),
-      todosStreamProvider.overrideWith((ref) => Stream.value(const <Todo>[])),
+      journeysStreamProvider.overrideWith((ref) => Stream.value(journeys)),
+      todosStreamProvider.overrideWith((ref) => Stream.value(todoList)),
       memberNamesProvider.overrideWith((ref) async => const <String, String>{}),
       notificationDedupStoreProvider.overrideWithValue(
         NotificationDedupStore(prefs: _FakeLocalPrefs()),
@@ -509,4 +537,54 @@ void main() {
       expect(find.byKey(const Key('todo-title-field')), findsNothing);
     },
   );
+
+  for (final (tab, list, button) in const [
+    (
+      'apiaries',
+      'apiaries-list-refresh-indicator',
+      'actions-speed-dial-toggle',
+    ),
+    ('activities', 'activity-list', 'shell-fab'),
+    ('journeys', 'journeys-list', 'shell-fab'),
+    ('todos', 'todo-list', 'shell-fab'),
+  ]) {
+    testWidgets('the $tab list does not scroll under the floating button '
+        '(#777)', (tester) async {
+      useFieldPhone(tester);
+      await tester.pumpWidget(_buildApp(filledLists: true));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('shell-tab-$tab')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .getRect(find.byKey(Key(list)))
+            .overlaps(tester.getRect(find.byKey(Key(button)))),
+        isFalse,
+      );
+    });
+  }
+
+  testWidgets('a phone in landscape keeps the whole body for a detail screen '
+      '(#777)', (tester) async {
+    tester.view.physicalSize = const Size(812, 375);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_buildApp());
+    await tester.pumpAndSettle();
+    await open(tester, '/apiaries/a1');
+
+    final scroll = tester.getRect(
+      find
+          .ancestor(
+            of: find.byKey(const Key('apiary-detail-header')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    final navigation = tester.getRect(
+      find.byKey(const Key('shell-bottom-nav')),
+    );
+    expect(scroll.bottom, navigation.top - BrandDimens.gapToastNav);
+  });
 }

@@ -110,6 +110,9 @@ class NotificationDedupStore {
     }
   }
 
+  /// Forgets what has been delivered, so the next check raises it again.
+  void clear() => _prefs.remove(kNotificationDedupStateKey);
+
   void write(NotificationDedupState state) {
     _prefs.write(kNotificationDedupStateKey, jsonEncode(state.toJson()));
   }

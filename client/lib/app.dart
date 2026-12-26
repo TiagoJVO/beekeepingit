@@ -25,10 +25,13 @@ class BeekeepingitApp extends ConsumerWidget {
     final router = ref.watch(routerProvider);
     final messengerKey = ref.watch(_messengerKeyProvider);
     // A notice names one user's records and must not reach the next one, so
-    // sign-out drops those still queued or owed (#821, NFR-SEC-1).
+    // sign-out drops those still queued or owed (#821, NFR-SEC-1). That also
+    // covers an expired session, where the same person may return: forgetting
+    // what was delivered lets the next check raise it again (D-24).
     ref.listen(isAuthenticatedProvider, (_, signedIn) {
       if (signedIn) return;
       ref.read(notificationFeedProvider.notifier).drain();
+      ref.read(notificationDedupStoreProvider).clear();
       final messenger = messengerKey.currentState;
       if (messenger != null) discardAppToasts(messenger);
     });

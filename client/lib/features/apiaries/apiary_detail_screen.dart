@@ -157,18 +157,18 @@ class _ApiaryDetailBody extends StatelessWidget {
         ),
         // Nothing scrolls under the floating button (#777).
         child: Padding(
-          padding: const EdgeInsets.only(bottom: BrandDimens.fabBand),
+          padding: EdgeInsets.only(bottom: BrandDimens.fabBandOf(context)),
           child: SingleChildScrollView(
             // The bottom inset is the shared reserved band, not a local 96
             // (#631): the last card here is the change history — the very thing
             // a "saved" toast is confirming — and 96 was narrower than the toast
             // measures at the larger text sizes the field UX supports, so the
             // toast clipped it.
-            padding: const EdgeInsets.fromLTRB(
+            padding: EdgeInsets.fromLTRB(
               24,
               24,
               24,
-              BrandDimens.scrollBottomInset - BrandDimens.fabBand,
+              BrandDimens.scrollBottomInset - BrandDimens.fabBandOf(context),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

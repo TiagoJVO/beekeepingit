@@ -197,16 +197,16 @@ class _ActivityDetailBody extends ConsumerWidget {
         ),
         // Nothing scrolls under the floating button (#777).
         child: Padding(
-          padding: const EdgeInsets.only(bottom: BrandDimens.fabBand),
+          padding: EdgeInsets.only(bottom: BrandDimens.fabBandOf(context)),
           child: SingleChildScrollView(
             // The shared reserved band, not a local 96 (#631): the last card
             // here is the change history, and a confirmation toast is wider
             // than 96 at the larger text sizes the field UX supports.
-            padding: const EdgeInsets.fromLTRB(
+            padding: EdgeInsets.fromLTRB(
               24,
               24,
               24,
-              BrandDimens.scrollBottomInset - BrandDimens.fabBand,
+              BrandDimens.scrollBottomInset - BrandDimens.fabBandOf(context),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

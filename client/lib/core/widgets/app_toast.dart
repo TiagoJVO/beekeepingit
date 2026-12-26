@@ -58,8 +58,8 @@ void showAppToast(ScaffoldMessengerState messenger, String message) {
 }
 
 /// Shows [message] as a notice: unlike a confirmation it waits its turn, and
-/// stays owed until it has been fully shown, however often [showAppToast]
-/// clears the queue meanwhile (#821, D-24 — a notice is raised once per
+/// stays owed until its time on screen runs out or the user dismisses it,
+/// however often [showAppToast] replaces it or clears the queue meanwhile (#821, D-24 — a notice is raised once per
 /// change, so a dropped one never comes back).
 void showAppNotice(ScaffoldMessengerState messenger, String message) {
   final notice = _Notice(message);
@@ -84,13 +84,15 @@ class _Notice {
 final _unseenNotices = Expando<List<_Notice>>();
 
 void _queueNotice(ScaffoldMessengerState messenger, _Notice notice) {
-  messenger.showSnackBar(
-    appToast(
-      notice.message,
-      // Called once per scaffold, so removal has to be safe to repeat.
-      onVisible: () => _unseenNotices[messenger]?.remove(notice),
-    ),
-  );
+  // Never completes for a bar cleared while still waiting its turn.
+  messenger.showSnackBar(appToast(notice.message)).closed.then((reason) {
+    // Hidden or removed means something else took its place: still owed.
+    if (reason == SnackBarClosedReason.hide ||
+        reason == SnackBarClosedReason.remove) {
+      return;
+    }
+    _unseenNotices[messenger]?.remove(notice);
+  });
 }
 
 /// The height of the toast bar on screen, or 0 while there is none. The app
@@ -187,10 +189,8 @@ class _MeasuredToastState extends State<_MeasuredToast> {
 /// one would hold short confirmations on screen too, and engine notices queue
 /// serially, so a bumped duration multiplies across a batch.
 ///
-/// Only [showAppToast] and [showAppNotice] raise it; [onVisible] is how a
-/// notice learns it has been seen.
-SnackBar appToast(String message, {VoidCallback? onVisible}) => SnackBar(
-  onVisible: onVisible,
+/// Only [showAppToast] and [showAppNotice] raise it.
+SnackBar appToast(String message) => SnackBar(
   content: _MeasuredToast(child: _BoundedToastContent(message: message)),
 );
 
