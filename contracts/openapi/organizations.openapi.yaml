@@ -2,8 +2,9 @@
 # Onboarding (FR-ONB) + the management surface the React Admin App consumes (NFR-ROL-2).
 # Organization create/read (#26), membership listing and email invitations (#27), organization
 # update (PATCH, #289), member removal + role changes (#290), and the platform-operator-only
-# cross-org list (GET /organizations, #467, D-32) are built. Invitation expiry/re-invite remain
-# still-open detail per D-3/FR-ONB-3.
+# cross-org list (GET /organizations, #467, D-32) are built. Re-inviting a removed member
+# reactivates their membership (#459). Invitation expiry remains still-open detail per
+# D-3/FR-ONB-3.
 # Stamped from ./_shared/components.openapi.yaml; conventions in
 # docs/architecture/api-contracts.md. Decisions: D-3 (creator=admin, invite by email),
 # D-32 (two-tier admin: organization + platform operator, ADR-0021).
@@ -399,7 +400,7 @@ paths:
     delete:
       operationId: revokeInvitation
       summary: Revoke an invitation (admin only)
-      description: Revokes a pending invitation. (Expiry/re-invite detail is Q-JOIN — EPIC-01.)
+      description: Revokes a pending invitation. (Invitation expiry is still-open detail, D-3.)
       tags: [Invitations]
       responses:
         '204':

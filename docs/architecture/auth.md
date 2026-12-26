@@ -678,13 +678,21 @@ admin-only routes and one accept-on-login step:
   (`status = 'removed'`), so accepting a later invitation **reactivates** that row at the
   invitation's role, with an `update` history row, instead of inserting a second one. Only a
   `removed` row is reactivated; an `active` one is returned unchanged.
-  - **An invitation older than the removal never reactivates anyone.** An active member can
+  - **An invitation older than the removal never brings the same account back.** An active member can
     hold a pending invitation (creating one does not check membership, and removal does not
     touch invitations), and accepting it would undo the removal. Both the pending-invitation
     lookup and the accept transaction, under the organization lock, ignore an invitation
     created at or before the removal (`memberships.updated_at`, stamped with
     `clock_timestamp()`). Such an invitation stays `pending`, so inviting the address again
-    answers **409** until an admin revokes it; a resend does not refresh it.
+    answers **409** until an admin revokes it; a resend does not refresh it. The check is by
+    account (`user_id`): a **new account** with the same address is not covered
+    ([#970](https://github.com/TiagoJVO/beekeepingit/issues/970)). An invitation's `created_at`
+    is also `clock_timestamp()`, so one that waited behind a removal counts as newer than it.
+  - **The caller is checked again under the organization lock.** Creating, resending and
+    revoking an invitation, changing a role, removing a member and editing the organization all
+    re-read the caller's membership inside the transaction: an admin removed or demoted while
+    the request was in flight gets the same 404 or 403 as any later request. A platform operator
+    has no membership and is exempt on the routes that admit one.
 - History recording (FR-HIS-1) for invite/accept/revoke landed with #165 (closed) — audit
   rows are written for these events; the deferral this bullet originally recorded is done.
 
@@ -748,7 +756,9 @@ awaiting response_ (FR-ONB-3 says the admin "can invite members by email"; #641)
   counted message leaves the window, rounded up to five minutes. The send path reads its
   clock from the database, after the organization lock. `invitations` is already in the
   PowerSync publication, so the column enters it too, but no sync rule selects the table and
-  it reaches no device.
+  it reaches no device. During a rollout (ADR-0023) new pods cannot create or resend an
+  invitation until the migration has run, and sends made by old pods after it are not counted,
+  for at most an hour; the per-invitation attempt cap and cooldown still hold.
 - **Language (FR-ONB-3 AC 3, NFR-I18N-1).** The recipient's `identity.users.locale` when
   identity knows the address, otherwise `organizations.organizations.locale` — a new column
   seeded at org-creation time from the creating admin's own locale (D-3: the creator is the
@@ -1601,7 +1611,8 @@ cannot express").
     the profile and name lookups clean rows stored earlier. A name is **at most 200 characters** everywhere, the same
     number the blueprint's `MAX_NAME_LENGTH` uses. The field app (`member_display.dart`) and the
     admin app (`memberIdentity.ts`) apply the same rules when drawing a name, and
-    `contracts/validation/display-name.corpus.json` holds the three together.
+    `contracts/validation/display-name.corpus.json` runs against all three; they can still differ
+    on the mark cap for recently added marks, because of each runtime's Unicode version.
 - **`email_verified` gains a second writer — deliberately, and user-confirmed.** §8.10's
   restored-token stamp policy was the single writer; the enroll branch is now the second. The
   justification: §8.14 already trusts the upstream's strict boolean for the **stronger** operation

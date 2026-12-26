@@ -315,7 +315,8 @@ harvest, which requires visiting all apiaries).
   - _Clarified (D-3 / #459):_ an admin can **re-invite a removed member**, who
     comes back on their old membership at the new invitation's role. Only an
     invitation made **after** the removal does that: an older one still pending
-    never brings the person back.
+    never brings the same account back. A new account with the same address is
+    not covered (#970).
 
 ## Accounts & Subscription (FR-AU)
 
