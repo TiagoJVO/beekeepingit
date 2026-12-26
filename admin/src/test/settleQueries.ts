@@ -13,21 +13,25 @@ import { onTestFinished } from "vitest";
  * never finishes still fails, on the test's own timeout.
  */
 export async function settleQueries(queryClient: QueryClient): Promise<void> {
-  // Results reach React one timer tick after a request finishes, and a render can start further
-  // requests, so stop only after a full tick that both began and ended with nothing in flight.
-  let idle = false;
+  // Rendering a result can start another request, which with mock data can also finish before the
+  // next check. So stop only after a round in which no query or mutation did anything: by then the
+  // last result, which TanStack Query hands over on a zero-delay timer, has been rendered too.
+  let active = true;
+  const markActive = () => {
+    active = true;
+  };
+  const unsubscribe = [
+    queryClient.getQueryCache().subscribe(markActive),
+    queryClient.getMutationCache().subscribe(markActive),
+  ];
   // A test that timed out is over: do not keep rendering into the next one.
   let testOver = false;
   onTestFinished(() => {
     testOver = true;
   });
-  while (!idle && !testOver) {
-    const wasIdle = isIdle(queryClient);
+  while (!testOver && (active || queryClient.isFetching() > 0 || queryClient.isMutating() > 0)) {
+    active = false;
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
-    idle = wasIdle && isIdle(queryClient);
   }
-}
-
-function isIdle(queryClient: QueryClient): boolean {
-  return queryClient.isFetching() === 0 && queryClient.isMutating() === 0;
+  unsubscribe.forEach((stop) => stop());
 }
