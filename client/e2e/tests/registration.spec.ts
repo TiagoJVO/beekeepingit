@@ -420,6 +420,9 @@ test.describe("self-service registration (#366)", () => {
     expect(mine.json.role).toBe("admin");
 
     // ── FR-TEN-2: PowerSync keeps the two organizations apart (#897) ──────
+    // Taken once: the listener above records every bearer this page sends, and the
+    // calls below send the admin's from it too.
+    const founderToken = userToken;
     if (!seedAdminToken) {
       const admin = await loginAndCaptureToken(browser, ADMIN_USER, ADMIN_PASS);
       seedAdminToken = admin.token;
@@ -430,34 +433,32 @@ test.describe("self-service registration (#366)", () => {
       const seedOrg = await apiJson(page, seedAdminToken, "GET", "/organizations/me");
       expect(seedOrg.status).toBe(200);
       const devices = [
-        { token: () => seedAdminToken, orgId: seedOrg.json.id as string },
-        { token: () => userToken, orgId: mine.json.id as string },
+        { token: seedAdminToken, orgId: seedOrg.json.id as string },
+        { token: founderToken, orgId: mine.json.id as string },
       ].map((device) => ({ ...device, apiaryId: randomUUID() }));
       expect(devices[0].orgId).not.toBe(devices[1].orgId);
 
       for (const device of devices) {
-        const created = await apiJson(page, device.token(), "POST", "/apiaries", {
+        const created = await apiJson(page, device.token, "POST", "/apiaries", {
           id: device.apiaryId,
           name: `Isolation ${RUN}`,
           location: { type: "Point", coordinates: [-8.0, 39.5] },
         });
         expect(created.status).toBe(201);
-        cleanups.push(() =>
-          apiJson(page, device.token(), "DELETE", `/apiaries/${device.apiaryId}`),
-        );
+        cleanups.push(() => apiJson(page, device.token, "DELETE", `/apiaries/${device.apiaryId}`));
       }
 
       // Both apiaries must have reached PowerSync before anything is asserted
       // absent, or a leaked row could simply not have been replicated yet.
       for (const device of devices) {
         await expect(async () => {
-          const rows = await downloadSyncedRows(page, device.token());
+          const rows = await downloadSyncedRows(page, device.token);
           expect(rows.map((row) => row.id)).toContain(device.apiaryId);
         }).toPass({ timeout: 90_000 });
       }
 
       for (const device of devices) {
-        const rows = await downloadSyncedRows(page, device.token());
+        const rows = await downloadSyncedRows(page, device.token);
         expect(rows.map((row) => row.id)).toContain(device.apiaryId);
         const foreign = rows
           .filter((row) => {
