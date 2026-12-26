@@ -310,10 +310,13 @@ if [ -n "$new_email$new_google" ]; then
     done
     # The old worker may have applied the new blueprint file with the old values before it
     # stopped, and Authentik then skips that file. So it is applied again by the new worker.
-    if [ -n "$new_google" ] &&
-      [ -n "$(kubectl -n "$namespace" get deployment authentik-worker --ignore-not-found -o name)" ]; then
-      kubectl -n "$namespace" rollout status deployment/authentik-worker --timeout=10m
-      "$script_dir/scw-blueprint-retry.sh" "$namespace" --apply
+    if [ -n "$new_google" ]; then
+      # Assigned first: inside `[ -n "$(...)" ]` a failed look-up would read as "no worker".
+      worker="$(kubectl -n "$namespace" get deployment authentik-worker --ignore-not-found -o name)"
+      if [ -n "$worker" ]; then
+        kubectl -n "$namespace" rollout status deployment/authentik-worker --timeout=10m
+        "$script_dir/scw-blueprint-retry.sh" "$namespace" --apply
+      fi
     fi
     if [ -n "$new_email" ]; then mark_rolled_out "$email_secret" "$email_login"; fi
     if [ -n "$new_google" ]; then mark_rolled_out "$google_secret" "$google_login"; fi

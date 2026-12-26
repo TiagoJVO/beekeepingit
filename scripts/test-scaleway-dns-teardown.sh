@@ -162,7 +162,16 @@ case "$*" in
     done ;;
   "-n flux-system get helmrelease beekeepingit --ignore-not-found -o name")
     [ ! -e "$FAKE/release" ] || echo helmrelease/beekeepingit ;;
-  *" get deployment "*" --ignore-not-found -o name") echo deployment.apps/x ;;
+  *" get deployment "*" --ignore-not-found -o name")
+    # WORKER_LOOKUP_FAILS: the API fails when the worker is asked for again, after the restarts.
+    case "$*" in
+      *" authentik-worker "*)
+        if [ -n "${WORKER_LOOKUP_FAILS:-}" ] && grep -q "rollout restart deployment/authentik-worker" "$FAKE/log"; then
+          echo "error: the server is currently unable to handle the request" >&2
+          exit 1
+        fi ;;
+    esac
+    echo deployment.apps/x ;;
   *" get secret beekeepingit-authentik-google-credentials "*"-o jsonpath="*)
     [ ! -e "$FAKE/marker-google" ] || cat "$FAKE/marker-google" ;;
   *" annotate secret beekeepingit-authentik-google-credentials beekeepingit.io/rolled-out-")
@@ -808,6 +817,14 @@ case_58() {
   if [ "$(grep -c 'rollout restart deployment/authentik-server' "${FAKE}/log")" != 1 ]; then
     fail "authentik-server restarted more than once"
   fi
+}
+
+case_59() {
+  scenario "a failed look-up of the worker is not read as 'no worker'"
+  google_up fail WORKER_LOOKUP_FAILS=1
+  not_called "kubectl annotate google"
+  google_up ok
+  in_order "blueprint apply" "kubectl annotate google"
 }
 
 # --- run --------------------------------------------------------------------

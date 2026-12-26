@@ -15,7 +15,12 @@ mkdir -p "${tmp}/bin"
 cat >"${tmp}/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
-  *send_with_options*) echo apply >>"$FAKE/applies" ;;
+  *send_with_options*)
+    # Before Authentik has found the file, `B.objects.get` raises.
+    case "$(head -1 "$FAKE/answers")" in
+      missing | down) echo "BlueprintInstance.DoesNotExist" >&2; exit 1 ;;
+    esac
+    echo apply >>"$FAKE/applies" ;;
   *BKI_BLUEPRINT*)
     answer="$(head -1 "$FAKE/answers")"
     # The last answer repeats.
@@ -40,8 +45,11 @@ chmod +x "${tmp}/bin/kubectl" "${tmp}/bin/timeout"
 failures=0
 cases=0
 # run <name> <applies expected> <warning expected: yes|no> <status answers...>
+# With STRICT=1 the script gets --apply, and a warning is an error that fails it.
 run() {
-  local name="$1" want_applies="$2" want_warning="$3" applies warned=no
+  local name="$1" want_applies="$2" want_warning="$3" applies warned=no failed=no want_failed=no
+  local args=(beekeepingit-test) level=warning
+  if [ -n "${STRICT:-}" ]; then args+=(--apply) level=error want_failed="$3"; fi
   shift 3
   cases=$((cases + 1))
   export FAKE="${tmp}/${name}"
@@ -49,12 +57,15 @@ run() {
   printf '%s\n' "$@" >"${FAKE}/answers"
   : >"${FAKE}/applies"
   if ! PATH="${tmp}/bin:${PATH}" BK_BLUEPRINT_WAIT_SECONDS="${WAIT:-60}" BK_BLUEPRINT_POLL_SECONDS=0 \
-    bash "${script}" beekeepingit-test >"${FAKE}/out" 2>&1; then
-    printf '✗ [scaleway-blueprint-retry-test] %s: the script failed\n' "${name}" >&2
+    bash "${script}" "${args[@]}" >"${FAKE}/out" 2>&1; then
+    failed=yes
+  fi
+  if [ "${failed}" != "${want_failed}" ]; then
+    printf '✗ [scaleway-blueprint-retry-test] %s: failed=%s (want %s)\n' "${name}" "${failed}" "${want_failed}" >&2
     failures=$((failures + 1))
   fi
   applies="$(wc -l <"${FAKE}/applies" | tr -d ' ')"
-  if grep -q '^::warning::.*ak shell -c' "${FAKE}/out"; then warned=yes; fi
+  if grep -q "^::${level}::.*ak shell -c" "${FAKE}/out"; then warned=yes; fi
   if [ "${applies}" != "${want_applies}" ] || [ "${warned}" != "${want_warning}" ]; then
     printf '✗ [scaleway-blueprint-retry-test] %s: %s re-applies (want %s), warning %s (want %s)\n' \
       "${name}" "${applies}" "${want_applies}" "${warned}" "${want_warning}" >&2
@@ -71,6 +82,10 @@ run another-error 0 yes error
 run waits-for-the-other-apply 1 no busy 'error deadlock' unknown successful
 WAIT=2 run not-up-yet 0 yes down
 run comes-up-later 0 no down missing unknown successful
+STRICT=1 run strict-applies 1 no successful
+STRICT=1 run strict-first-bring-up 1 no down missing missing successful
+STRICT=1 WAIT=2 run strict-never-found 0 yes missing
+STRICT=1 run strict-error 1 yes error
 
 if [ "$(sort -u "${tmp}/deadlock-then-healed/timed" 2>/dev/null)" != '120 kubectl' ]; then
   printf '✗ [scaleway-blueprint-retry-test] kubectl is not limited to 120 seconds\n' >&2

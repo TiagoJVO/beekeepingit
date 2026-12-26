@@ -36,7 +36,10 @@ confirm (`kubectl get`, `kubectl rollout status`, `flux get`, and a read-only
 - handle a credential value (`gh secret set` is the user's, at a prompt);
 - release to **production** (a tag without `-rc`) unless the user said yes while the release was
   being planned (D-27). D-26 also keeps prod closed until `Q-DR` and #90, and
-  `release-deploy.yml` fails such a release while #993 is open (#992).
+  `release-deploy.yml` fails such a release unless #993 is closed as completed (#992). A tag on a
+  commit older than that check has no guard: while #993 is open, the `production-gate` environment
+  should accept only the branch `main` (the product owner's setting), and `v*` tags again once it
+  closes (ADR-0018, addendum on production releases).
 
 **Staging** releases need no question: cut the `-rc` tag and merge its promotion PR (D-27).
 

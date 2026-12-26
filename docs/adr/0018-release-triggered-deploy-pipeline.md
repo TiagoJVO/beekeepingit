@@ -178,6 +178,16 @@ that misses one (`scripts/check-image-tags.sh`). Prod holds `v0.0.0` until its f
 
 ## Addendum (2026-12-26): no production release before production is open
 
-A release to production fails in its first job while issue #993, which lists what must be done
-before production has real users, is open or cannot be read (`scripts/check-production-open.sh`,
-#992). Nothing is published or promoted. Staging releases are not affected.
+A release to production fails in its first job unless issue #993, which lists what must be done
+before production has real users, is closed as completed; it also fails when the issue cannot be
+read (`scripts/check-production-open.sh`, #992). Nothing is published or promoted. Staging releases
+are not affected.
+
+**The limit.** A release runs the workflow of the tagged commit, so a production tag on a commit
+older than this check has no guard. The remedy is a repository setting, which the product owner
+decides. Under _Settings → Environments → `production-gate` → Deployment branches and tags_, while
+#993 is open, choose _Selected branches and tags_ with one rule of ref type _Branch_, `main`. A
+release's ref is `refs/tags/<tag>`, which a branch rule does not match, so no release gets past the
+gate; `cluster-ops` started from `main` still does. When #993 closes, add a rule of ref type _Tag_,
+`v*`. GitHub lets administrators bypass an environment's protection rules unless that is turned off
+on the same page.

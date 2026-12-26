@@ -12,17 +12,17 @@ trap 'rm -rf "${tmp}"' EXIT
 mkdir -p "${tmp}/bin"
 cat >"${tmp}/bin/gh" <<'STUB'
 #!/usr/bin/env bash
-if [ "$*" != "api repos/owner/repo/issues/993 --jq .state" ]; then
+if [ "$1 $2 $3" != "api repos/owner/repo/issues/993 --jq" ]; then
   echo "unexpected: gh $*" >&2
   exit 1
 fi
 [ "$ANSWER" != unreadable ] || { echo "gh: HTTP 403" >&2; exit 1; }
-[ "$ANSWER" = nothing ] || echo "$ANSWER"
+[ "$ANSWER" = nothing ] || jq -r "$4" <<<"$ANSWER"
 STUB
 chmod +x "${tmp}/bin/gh"
 
 failures=0
-# run <gh's answer> <want: ok|fail> <output must mention>
+# run <the issue as GitHub's JSON, or unreadable|nothing> <want: ok|fail> <output must mention>
 run() {
   local got=ok out
   out="$(PATH="${tmp}/bin:${PATH}" ANSWER="$1" GITHUB_REPOSITORY=owner/repo \
@@ -32,8 +32,12 @@ run() {
     failures=$((failures + 1))
   fi
 }
-run closed ok 'production is open'
-run open fail '::error::Issue #993'
+run '{"state":"closed","state_reason":"completed"}' ok 'production is open'
+run '{"state":"open","state_reason":null}' fail '::error::Issue #993'
+run '{"state":"open","state_reason":"reopened"}' fail '::error::Issue #993'
+run '{"state":"closed","state_reason":"not_planned"}' fail '::error::Issue #993'
+run '{"state":"closed","state_reason":"duplicate"}' fail '::error::Issue #993'
+run '{"state":"closed","state_reason":null}' fail '::error::Issue #993'
 run unreadable fail '::error::Could not read issue #993'
 run nothing fail '::error::Could not read issue #993'
 

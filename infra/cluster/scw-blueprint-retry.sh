@@ -5,7 +5,8 @@
 #
 # Usage: scw-blueprint-retry.sh <namespace> [--apply]. Run at the end of scaleway-up.sh. It never
 # fails: if the file is not applied within the limit it prints a warning with the command to run.
-# With --apply (new Google credentials, #983) it applies the file first and exits 1 instead.
+# With --apply (new Google credentials, #983) it waits until Authentik knows the file, applies it,
+# and exits 1 instead.
 # Tested by scripts/test-scaleway-blueprint-retry.sh.
 set -uo pipefail
 
@@ -44,16 +45,25 @@ warn() {
   exit "$code"
 }
 
+current_status() {
+  worker "$status_code" | sed -n 's/^BKI_BLUEPRINT=//p'
+}
+
+retried=0
+deadline=$((SECONDS + limit))
 if [ "$strict" = --apply ]; then
+  # On a first bring-up Authentik may not have found the file yet, and there is nothing to apply.
+  while status="$(current_status)"; [ -z "$status" ] || [ "$status" = missing ]; do
+    [ "$SECONDS" -lt "$deadline" ] || warn "Authentik did not find our blueprint within ${limit}s."
+    sleep "$poll"
+  done
   echo "applying our blueprint"
   worker "$apply_code" >/dev/null || warn "The apply of our Authentik blueprint did not start."
 fi
 
 echo "checking that Authentik applied our blueprint (up to ${limit}s)"
-retried=0
-deadline=$((SECONDS + limit))
 while :; do
-  status="$(worker "$status_code" | sed -n 's/^BKI_BLUEPRINT=//p')"
+  status="$(current_status)"
   case "$status" in
     successful*)
       echo "our blueprint is applied"

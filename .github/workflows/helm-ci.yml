@@ -350,14 +350,18 @@ jobs:
               found, pods, policies, seen = [], {}, [], set()
               for d in docs:
                   kind, name = d["kind"], d["metadata"]["name"]
-                  if kind == "Deployment" and name in callers:
-                      pods[name] = d["spec"]["template"]["metadata"]["labels"]
+                  if kind == "Deployment":
+                      template = d["spec"]["template"]
+                      if name in callers:
+                          pods[name] = template["metadata"]["labels"]
+                      elif any("/beekeepingit/services-" in c["image"] for c in template["spec"]["containers"]):
+                          found.append(f"{name} is a Go service without a list of callers")
                   elif kind == "NetworkPolicy" and "Ingress" in d["spec"]["policyTypes"]:
                       policies.append(d)
                   elif kind == "Service" and name in callers:
                       if d["spec"].get("type", "ClusterIP") != "ClusterIP":
                           found.append(f"Service {name} is not ClusterIP")
-                  elif kind.startswith("IngressRoute"):
+                  elif "Route" in kind:
                       found.append(f"{kind} {name}: this check reads Ingress objects only")
                   elif kind == "Ingress":
                       rewrites = d["metadata"].get("annotations", {}).get(
@@ -407,6 +411,14 @@ jobs:
                   "podSelector": {}, "policyTypes": ["Ingress"],
                   "ingress": [{"from": [{"podSelector": {"matchLabels": {"app.kubernetes.io/name": "pwa"}}}]}]}})
 
+          def new_service(docs):
+              docs.append({"kind": "Deployment", "metadata": {"name": "new"}, "spec": {"template": {
+                  "metadata": {"labels": {}},
+                  "spec": {"containers": [{"image": "ghcr.io/x/beekeepingit/services-new:v1"}]}}}})
+
+          def http_route(docs):
+              docs.append({"kind": "HTTPRoute", "metadata": {"name": "extra"}, "spec": {}})
+
           for env in ("dev", "staging", "prod"):
               out = subprocess.check_output(
                   ["helm", "template", "beekeepingit", ".", "-f", f"environments/{env}.yaml",
@@ -416,7 +428,9 @@ jobs:
                   raise SystemExit("\n".join(f"::error::{env}: {p}" for p in found))
               for what, breaker in (("an /internal route", lambda d: route(d, "/internal")),
                                     ("a / route to identity", lambda d: route(d, "/")),
-                                    ("an extra caller", extra_caller)):
+                                    ("an extra caller", extra_caller),
+                                    ("an unlisted Go service", new_service),
+                                    ("an HTTPRoute", http_route)):
                   broken = copy.deepcopy(docs)
                   breaker(broken)
                   if not problems(broken):
