@@ -1376,7 +1376,7 @@
   "@apiaryMapPickerRecenterAction": {
     "description": "Tooltip/semantics label for the recenter control on the apiary form's map picker that moves the camera back onto the placed pin at street zoom after panning away (#420)"
   },
-  "apiaryMapPickerMaximizeAction": "Maximize map",
+  "apiaryMapPickerMaximizeAction": "Maximise map",
   "@apiaryMapPickerMaximizeAction": {
     "description": "Tooltip/semantics label for the control on the apiary form's map picker that opens the full-screen map picker so the pin can be placed precisely (#421)"
   },

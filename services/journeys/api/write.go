@@ -284,7 +284,7 @@ func unownedApiaryFieldErrors(apiaryIDs []uuid.UUID, owned map[string]bool) []pr
 			errs = append(errs, problem.FieldError{
 				Field:   fmt.Sprintf("apiary_ids[%d]", i),
 				Code:    "not_found",
-				Message: "apiary_ids entries must refer to an apiary in this organization",
+				Message: "apiary_ids entries must refer to an apiary in this organisation",
 			})
 		}
 	}

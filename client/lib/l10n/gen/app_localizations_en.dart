@@ -1116,7 +1116,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get apiaryMapPickerRecenterAction => 'Recentre on the pin';
 
   @override
-  String get apiaryMapPickerMaximizeAction => 'Maximize map';
+  String get apiaryMapPickerMaximizeAction => 'Maximise map';
 
   @override
   String get apiaryLocationPickerFullScreenTitle => 'Place the apiary\'s pin';

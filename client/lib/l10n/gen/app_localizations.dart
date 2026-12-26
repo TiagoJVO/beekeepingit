@@ -1864,7 +1864,7 @@ abstract class AppLocalizations {
   /// Tooltip/semantics label for the control on the apiary form's map picker that opens the full-screen map picker so the pin can be placed precisely (#421)
   ///
   /// In en, this message translates to:
-  /// **'Maximize map'**
+  /// **'Maximise map'**
   String get apiaryMapPickerMaximizeAction;
 
   /// App bar title of the full-screen apiary location picker opened from the form's maximize control (#421)

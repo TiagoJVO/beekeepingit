@@ -50,9 +50,9 @@ func recheckAdmin(ctx context.Context, txq *sqlcgen.Queries, caller callerMember
 func writeCallerError(w http.ResponseWriter, r *http.Request, err error) bool {
 	switch {
 	case errors.Is(err, errCallerGone):
-		problem.Write(w, r, problem.NotFound("no organization found for the caller"))
+		problem.Write(w, r, problem.NotFound("no organisation found for the caller"))
 	case errors.Is(err, errCallerNotAdmin):
-		problem.Write(w, r, problem.Forbidden("only an organization admin may perform this action"))
+		problem.Write(w, r, problem.Forbidden("only an organisation admin may perform this action"))
 	default:
 		return false
 	}

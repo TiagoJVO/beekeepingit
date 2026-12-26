@@ -48,6 +48,11 @@ won because it only meant regenerating this set, while changing honey meant re-c
 contrast pairs pinned against it. `client/test/brand_mark_asset_test.dart` fails if the manifest,
 `index.html` or this generator drifts from it.
 
+**One copy is made by hand elsewhere**, besides the in-app mark: the sign-in pages inline
+`infra/helm/beekeepingit/charts/authentik/files/beekeepingit-mark.png`, a copy of
+`web/icons/Icon-192.png` (a chart cannot read files outside itself). After regenerating, re-copy
+it; `task repo:authentik-brand-posture` fails if the two differ.
+
 ## The master
 
 `melargil-logo-master.pdf` is the **Melargil brand master**: the wordmark with the amber
