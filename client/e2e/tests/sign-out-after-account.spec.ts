@@ -24,10 +24,18 @@ const TEST_USER = process.env.E2E_USER ?? "test.beekeeper@beekeepingit.local";
 const TEST_PASS = process.env.E2E_PASS ?? "dev-password123";
 const ACCOUNT_PAGE = "https://auth.beekeepingit.local:8443/if/user/#/settings";
 
-/** The account page in its own tab, as both apps open it, loaded far enough to start its flow. */
+/**
+ * The account page in its own tab, as both apps open it. Its text and its flow load separately,
+ * and only the flow matters here, so wait for that too: otherwise sign-out could win the race.
+ */
 async function openAccountPage(page: Page) {
   const account = await page.context().newPage();
+  const flowStarted = account.waitForResponse(
+    (r) => r.url().includes("/api/v3/flows/executor/default-user-settings-flow/") && r.ok(),
+    { timeout: 60_000 },
+  );
   await account.goto(ACCOUNT_PAGE);
+  await flowStarted;
   await expect(account.getByText("Change your password")).toBeVisible({ timeout: 60_000 });
 }
 

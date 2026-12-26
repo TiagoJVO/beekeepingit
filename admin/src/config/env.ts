@@ -13,7 +13,7 @@ export interface AppConfig {
   readonly accountUrl: string;
   /**
    * Path on the provider's host to pass through on the way to its end-session endpoint, given that
-   * endpoint in a `next` query parameter. Empty goes there directly. See `signOut` (#958).
+   * endpoint in a `next` query parameter. Empty goes there directly. See `AdminUserManager` (#958).
    */
   readonly signOutViaPath: string;
   /**
