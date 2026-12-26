@@ -19,6 +19,7 @@ import '../activities/activity_list_widgets.dart';
 import '../history/history_section.dart';
 import '../organization/organization_repository.dart';
 import '../organization/registration_number.dart';
+import '../sync/save_time_validation.dart';
 import 'apiaries_repository.dart';
 import 'counter_types.dart';
 
@@ -483,7 +484,7 @@ class _CountersSectionState extends ConsumerState<_CountersSection> {
   /// [_openedValue] is 0) collapses immediately.
   Future<void> _maybeCloseEditor() async {
     if (_saving) return;
-    if (_draftValue == _openedValue) {
+    if (_typedValue == _openedValue) {
       _closeEditor();
       return;
     }
@@ -491,19 +492,39 @@ class _CountersSectionState extends ConsumerState<_CountersSection> {
     if (discard && mounted) _closeEditor();
   }
 
-  int get _draftValue {
-    final n = int.tryParse(_valueController.text.trim()) ?? 0;
-    return n < 0 ? 0 : n;
+  /// What the field says. Digits too long to parse count as above any limit,
+  /// never as 0 (#644).
+  num get _typedValue {
+    final text = _valueController.text.trim();
+    if (text.isEmpty) return 0;
+    return int.tryParse(text) ?? double.infinity;
   }
 
+  int get _draftValue {
+    final n = _typedValue;
+    if (n is! int || n < 0) return 0;
+    return n;
+  }
+
+  /// The save-time check of [value] (#644, D-12).
+  SaveTimeFieldErrors _check(num value) => SaveTimeFieldErrors.check(
+    ApiariesRepository.draftForCounter(
+      apiaryId: widget.apiary.id,
+      counterType: _editingType!,
+      value: value,
+    ),
+    columns: const {'value'},
+  );
+
   void _bumpBy(int delta) {
+    if (_typedValue is! int) return;
     final next = (_draftValue + delta).clamp(0, 1 << 30);
     _valueController.text = '$next';
   }
 
   Future<void> _save() async {
     final type = _editingType;
-    if (type == null) return;
+    if (type == null || _check(_typedValue).isNotEmpty) return;
     final messenger = ScaffoldMessenger.of(context);
     final l10n = AppLocalizations.of(context);
     setState(() => _saving = true);
@@ -599,9 +620,29 @@ class _CountersSectionState extends ConsumerState<_CountersSection> {
             controller: _valueController,
             saving: _saving,
             onDecrement: () => setState(() => _bumpBy(-1)),
-            onIncrement: () => setState(() => _bumpBy(1)),
-            onSave: _save,
+            onIncrement: _check(_typedValue + 1).isEmpty
+                ? () => setState(() => _bumpBy(1))
+                : null,
+            onSave: _check(_typedValue).isEmpty ? _save : null,
+            onChanged: () => setState(() {}),
           ),
+          if (_check(_typedValue).messageFor(l10n, 'value') case final problem?)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, left: 12),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  problem,
+                  key: const Key('apiary-counter-edit-error'),
+                  style: TextStyle(
+                    fontFamily: AppTheme.bodyFontFamily,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                    color: context.brand.onHeroSurface,
+                  ),
+                ),
+              ),
+            ),
         ],
         if (addable.isNotEmpty) ...[
           const SizedBox(height: 12),
@@ -686,14 +727,16 @@ class _CounterEditor extends StatelessWidget {
     required this.onDecrement,
     required this.onIncrement,
     required this.onSave,
+    required this.onChanged,
   });
 
   final String typeLabel;
   final TextEditingController controller;
   final bool saving;
   final VoidCallback onDecrement;
-  final VoidCallback onIncrement;
-  final VoidCallback onSave;
+  final VoidCallback? onIncrement;
+  final VoidCallback? onSave;
+  final VoidCallback onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -756,6 +799,7 @@ class _CounterEditor extends StatelessWidget {
                 key: const Key('apiary-counter-edit-field'),
                 controller: controller,
                 enabled: !saving,
+                onChanged: (_) => onChanged(),
                 textAlign: TextAlign.center,
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],

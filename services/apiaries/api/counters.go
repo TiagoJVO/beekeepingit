@@ -57,6 +57,10 @@ const (
 	// from counterTypeHive: a captured colony not yet established as a counted
 	// hive (#392). Mirrored in the client's counter_types.dart.
 	counterTypeSwarm = "swarm"
+
+	// maxCounterValue is the highest value of any counter (#644, D-20). It is
+	// checked on new values only; no database CHECK, older rows may be higher.
+	maxCounterValue = 1000
 )
 
 // knownCounterTypes is the extensible set counter_type is validated against

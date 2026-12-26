@@ -193,6 +193,7 @@ enum SyncCheckKind {
   maxLength,
   maxBytes,
   min,
+  max,
   range,
   uuid,
   date,
@@ -227,6 +228,7 @@ class SyncCheck {
       case SyncCheckKind.maxLength:
       case SyncCheckKind.maxBytes:
       case SyncCheckKind.min:
+      case SyncCheckKind.max:
         if (limit == null) {
           throw FormatException('check kind $kind needs a limit');
         }
@@ -261,7 +263,7 @@ class SyncCheck {
   /// the client from rejecting perfectly valid partial patches.
   final List<String> on;
 
-  /// [SyncCheckKind.maxLength] / [SyncCheckKind.maxBytes] / [SyncCheckKind.min].
+  /// The bound of `maxLength`, `maxBytes`, `min` and `max`.
   final num? limit;
 
   /// [SyncCheckKind.range] bounds.
@@ -338,6 +340,7 @@ SyncCheckKind _checkKind(String raw) => switch (raw) {
   'maxLength' => SyncCheckKind.maxLength,
   'maxBytes' => SyncCheckKind.maxBytes,
   'min' => SyncCheckKind.min,
+  'max' => SyncCheckKind.max,
   'range' => SyncCheckKind.range,
   'uuid' => SyncCheckKind.uuid,
   'date' => SyncCheckKind.date,

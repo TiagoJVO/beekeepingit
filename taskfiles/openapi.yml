@@ -37,8 +37,8 @@ tasks:
         set -e
         base="{{.BASE}}"
         # Sanctioned/accepted breaking changes (e.g. pre-launch, product-owner-confirmed) live
-        # here, one per non-empty non-'#' line; oasdiff suppresses a breaking change when a line
-        # is a case-insensitive substring of its rendered message. See the file's own header and
+        # here, one per non-empty non-'#' line. oasdiff suppresses a breaking change when a line
+        # holds its method, path and message (case ignored). See the file's own header and
         # requirements/decisions.md for the policy this implements.
         ignore="$(git rev-parse --show-toplevel)/contracts/openapi/.oasdiff-ignore"
         changed=$(git diff --name-only "$base"...HEAD -- 'contracts/openapi/*.openapi.yaml' | grep -v '/_shared/' || true)

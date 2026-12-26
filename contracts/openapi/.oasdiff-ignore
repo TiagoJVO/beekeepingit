@@ -8,3 +8,9 @@
 POST /apiaries the request property `location` became required
 the request property `location` became required
 request property location became required
+#
+# #644 (FR-AP-7, D-20, D-28): a counter holds at most 1000, so `hive_count` gets a maximum in the
+# create and update requests. Accepted by the product owner on 2026-12-26. Both places that write
+# a count refuse a higher value: the REST routes here and the sync route.
+POST /apiaries the `hive_count` request property's max was set to `1000.00`
+PATCH /apiaries/{apiaryId} the `hive_count` request property's max was set to `1000.00`

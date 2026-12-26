@@ -30,6 +30,7 @@ import '../features/organization/organization_screen.dart';
 import '../features/organization/organization_waiting_screen.dart';
 import '../features/profile/profile_repository.dart';
 import '../features/profile/profile_screen.dart';
+import '../features/stock_declarations/stock_declaration_detail_screen.dart';
 import '../features/stock_declarations/stock_declarations_screen.dart';
 import '../features/sync/sync_needs_fix_screen.dart';
 import '../features/todos/todo_detail_screen.dart';
@@ -313,6 +314,18 @@ final routerProvider = Provider<GoRouter>((ref) {
             state.uri.queryParameters['from'] == 'needs-fix'
             ? const StockDeclarationsScreen(backLocation: '/sync-needs-fix')
             : const StockDeclarationsScreen(),
+        routes: [
+          GoRoute(
+            path: ':id',
+            name: 'stockDeclarationDetail',
+            builder: (context, state) => StockDeclarationDetailScreen(
+              declarationId: state.pathParameters['id']!,
+              backLocation: state.uri.queryParameters['from'] == 'needs-fix'
+                  ? '/stock-declarations?from=needs-fix'
+                  : '/stock-declarations',
+            ),
+          ),
+        ],
       ),
       // The needs-fix list (EPIC-06 #7, D-12 notify-and-fix): offline writes
       // the server permanently rejected, retained in the local dead-letter so

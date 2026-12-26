@@ -190,6 +190,36 @@ void main() {
     },
   );
 
+  // With one declaration the card must not turn into that row's button (#643,
+  // FR-AX-1): the number and the record action stay apart from it.
+  testWidgets('a single declaration row is a screen-reader node of its own', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _buildScreen(
+        orgRegistrationNumber: 'PT-111',
+        declarations: [
+          StockDeclaration(
+            id: 'd1',
+            registrationNumber: 'PT-111',
+            declaredOn: DateTime(2026, 9, 12),
+            totalHiveCount: 30,
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final row = tester.getSemantics(
+      find.byKey(const Key('stock-declaration-d1')),
+    );
+    expect(row.label, contains('30 hives'));
+    expect(row.label, isNot(contains('PT-111')));
+    expect(row.label, isNot(contains('Current hive count')));
+    handle.dispose();
+  });
+
   testWidgets('offers a per-row delete so a mis-entered declaration can be '
       'removed', (tester) async {
     await tester.pumpWidget(

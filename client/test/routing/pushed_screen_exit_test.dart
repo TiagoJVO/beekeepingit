@@ -111,7 +111,7 @@ GoRouter _routerOf(WidgetTester tester) =>
 String _locationOf(GoRouter router) =>
     router.routerDelegate.currentConfiguration.uri.toString();
 
-Widget _buildApp() {
+Widget _buildApp({List<StockDeclaration> declarations = const []}) {
   return ProviderScope(
     overrides: [
       isAuthenticatedProvider.overrideWithValue(true),
@@ -136,7 +136,7 @@ Widget _buildApp() {
       // without these they would spin on a PowerSync connection this suite
       // has no business opening.
       stockDeclarationsStreamProvider.overrideWith(
-        (ref) => Stream.value(const <StockDeclaration>[]),
+        (ref) => Stream.value(declarations),
       ),
       syncRejectedOpsProvider.overrideWith(
         (ref) => Stream.value(const <RejectedOp>[]),
@@ -386,6 +386,62 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(_locationOf(_routerOf(tester)), destination);
+      });
+    }
+  });
+
+  group('tapping a declaration in the log opens its detail', () {
+    for (final from in ['', '?from=needs-fix']) {
+      testWidgets('from /stock-declarations$from', (tester) async {
+        await tester.pumpWidget(
+          _buildApp(
+            declarations: [
+              StockDeclaration(
+                id: 'd1',
+                registrationNumber: 'PT-111',
+                declaredOn: DateTime(2026, 9, 12),
+                totalHiveCount: 30,
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        final router = _routerOf(tester);
+        router.go('/stock-declarations$from');
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('stock-declaration-d1')));
+        await tester.pumpAndSettle();
+
+        expect(_locationOf(router), '/stock-declarations/d1$from');
+      });
+    }
+  });
+
+  // #643: a declaration's detail goes back to the log, which keeps its origin.
+  group('a declaration detail returns to the log it was opened from', () {
+    for (final (from, origin) in const [
+      ('', '/account'),
+      ('?from=needs-fix', '/sync-needs-fix'),
+    ]) {
+      testWidgets('then to $origin', (tester) async {
+        await tester.pumpWidget(_buildApp());
+        await tester.pumpAndSettle();
+        final router = _routerOf(tester);
+        router.go('/stock-declarations/unknown$from');
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const Key('stock-declaration-detail-back-button')),
+        );
+        await tester.pumpAndSettle();
+        expect(_locationOf(router), '/stock-declarations$from');
+
+        await tester.tap(
+          find.byKey(const Key('stock-declarations-back-button')),
+        );
+        await tester.pumpAndSettle();
+        expect(_locationOf(router), origin);
       });
     }
   });

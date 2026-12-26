@@ -75,8 +75,9 @@ type Entry struct {
 	// §6) — the op's device timestamp, not the server receive time.
 	OccurredAt time.Time
 	// RecordedAt is the server time the change was applied/committed.
-	// Callers normally leave this to the database's DEFAULT now() on
-	// INSERT; it is here for callers that need to set it explicitly (e.g.
+	// Services write it with clock_timestamp() on INSERT, so a change that
+	// waited for a row lock is dated after the one it waited for (#979).
+	// It is here for callers that need to set it explicitly (e.g.
 	// tests asserting recorded_at is close to "now").
 	RecordedAt time.Time
 	// ChangedFields is, on update, the columns that changed (drives the
