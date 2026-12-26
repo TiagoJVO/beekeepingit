@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Verify that every role the chart declares can really connect to its database, and that it holds
-# its own CONNECT grant rather than relying on PUBLIC's (#890, D-6). Run by cnpg-operator.yml.
+# its own CONNECT grant rather than relying on PUBLIC's (#890, D-6). Also that nobody else is
+# granted powersync_storage (#918). Run by cnpg-operator.yml.
 #
 #   infra/ci/cnpg-connect-probe.sh <namespace> <public|restricted>
 #
@@ -76,5 +77,21 @@ while read -r role secret <&3; do
   check "$role" "$secret" "$app_db"
   if [ "$role" = powersync ]; then check "$role" "$secret" powersync_storage; fi
 done 3<<<"$roles"
+
+# PowerSync's storage is for its owner, powersync and the metrics exporter, where that role exists.
+# Every grantee of any privilege counts, PUBLIC (oid 0) included.
+granted="$(admin_sql "SELECT string_agg(DISTINCT coalesce(r.rolname, 'PUBLIC')::text, ',')
+  FROM pg_database d
+  CROSS JOIN aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
+  LEFT JOIN pg_roles r ON r.oid = a.grantee
+  WHERE d.datname = 'powersync_storage'")"
+wanted="$(admin_sql "SELECT string_agg(DISTINCT rolname::text, ',') FROM pg_roles
+  WHERE rolname IN ('$app_db', 'powersync', 'cnpg_metrics_exporter')")"
+if [ "$granted" != "$wanted" ]; then
+  echo "::error::$ns: powersync_storage is granted to '$granted', expected '$wanted'"
+  failed=1
+else
+  echo "ok: powersync_storage is granted to $granted only"
+fi
 
 exit "$failed"
