@@ -74,6 +74,18 @@ abstract final class AppConfig {
         'https://auth.beekeepingit.local:8443/if/flow/beekeepingit-enrollment/',
   );
 
+  /// Path on the provider's host that sign-out passes through on its way to the
+  /// discovered end-session endpoint, which it is given in
+  /// a `next` parameter. Authentik ignores a sign-out, and keeps the session,
+  /// while the browser has a flow unfinished there, and opening
+  /// [oidcAccountUrl] leaves one; this path drops it first (#958, `auth.md`
+  /// §8.18). A **config value** like the two above (D-7), but a path, so it is
+  /// the same in every environment. Empty goes to the endpoint directly.
+  static const String oidcSignOutViaPath = String.fromEnvironment(
+    'OIDC_SIGN_OUT_VIA_PATH',
+    defaultValue: '/flows/-/cancel/',
+  );
+
   /// PowerSync sync-stream endpoint (gateway route `/sync-stream/**` → the
   /// PowerSync service). The **trailing slash is required**: the SDK builds each
   /// request as `Uri.parse(endpoint).resolve('sync/stream')`, and RFC 3986

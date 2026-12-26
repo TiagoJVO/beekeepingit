@@ -856,7 +856,7 @@ jobs:
           # Its own bucket: sign-in still answers while registration is throttled.
           code=$(status "/api/v3/flows/executor/default-authentication-flow/?query=")
           [ "$code" = 200 ] || { echo "::error::sign-in answered $code"; exit 1; }
-          drain "/api/v3/flows/executor/default-authentication-flow/?query=" 250
+          drain "/api/v3/flows/executor/default-authentication-flow/?query=" 350
           # Only the flow API is limited.
           code=$(status "/application/o/beekeepingit/.well-known/openid-configuration")
           [ "$code" = 200 ] || { echo "::error::OIDC discovery answered $code"; exit 1; }

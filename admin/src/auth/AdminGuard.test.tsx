@@ -26,6 +26,7 @@ const config: AppConfig = {
   oidcRedirectUri: "http://localhost:5174",
   apiBaseUrl: "https://app.example",
   accountUrl: "https://auth.example/if/user/#/settings",
+  signOutViaPath: "",
   quotasSeamEnabled: false,
 };
 
