@@ -29,21 +29,30 @@ tasks:
         redocly bundle "$SPEC" -o "$OUT"
 
   breaking-diff:
-    desc: "Fail if any service spec changed vs BASE (default origin/main) has a breaking change"
+    desc: "Fail if any service spec has a breaking change since it forked from BASE (default origin/main)"
     vars:
       BASE: '{{.BASE | default "origin/main"}}'
     cmds:
       - |
         set -e
-        base="{{.BASE}}"
+        # The merge base: what BASE gained since this branch forked is not this branch's change.
+        base=$(git merge-base "{{.BASE}}" HEAD)
         # Sanctioned/accepted breaking changes (e.g. pre-launch, product-owner-confirmed) live
         # here, one per non-empty non-'#' line. oasdiff suppresses a breaking change when a line
         # holds its method, path and message (case ignored). See the file's own header and
         # requirements/decisions.md for the policy this implements.
         ignore="$(git rev-parse --show-toplevel)/contracts/openapi/.oasdiff-ignore"
-        changed=$(git diff --name-only "$base"...HEAD -- 'contracts/openapi/*.openapi.yaml' | grep -v '/_shared/' || true)
+        changed=$(git diff --name-only "$base" HEAD -- 'contracts/openapi/*.openapi.yaml' | grep -v '/_shared/' || true)
+        # Every spec $refs _shared/, so a change there is a change to all of them.
+        if ! git diff --quiet "$base" HEAD -- contracts/openapi/_shared/; then
+          changed=$(printf '%s\n' $changed $({{.FIND_SPECS}}) | sort -u)
+        fi
         if [ -z "$changed" ]; then echo "› [openapi] no service spec changed vs $base — skipping"; exit 0; fi
 
+        # --flatten-allof: oasdiff only warns about a change inside an allOf branch, and most
+        # response schemas here are built that way. --severity-levels: it also lets the removal
+        # of an optional response field or a request field pass unless told otherwise.
+        levels="$(git rev-parse --show-toplevel)/contracts/openapi/.oasdiff-levels"
         fail=0
         for spec in $changed; do
           if ! git cat-file -e "${base}:${spec}" 2>/dev/null; then
@@ -58,10 +67,10 @@ tasks:
           git worktree remove -f "$workdir/base-tree"
           if [ -f "$ignore" ]; then
             diff_ok=0
-            oasdiff breaking "$workdir/base.yaml" "$workdir/head.yaml" --fail-on ERR --err-ignore "$ignore" || diff_ok=1
+            oasdiff breaking "$workdir/base.yaml" "$workdir/head.yaml" --fail-on ERR --flatten-allof --severity-levels "$levels" --err-ignore "$ignore" || diff_ok=1
           else
             diff_ok=0
-            oasdiff breaking "$workdir/base.yaml" "$workdir/head.yaml" --fail-on ERR || diff_ok=1
+            oasdiff breaking "$workdir/base.yaml" "$workdir/head.yaml" --fail-on ERR --flatten-allof --severity-levels "$levels" || diff_ok=1
           fi
           if [ "$diff_ok" -ne 0 ]; then
             echo "::error file=${spec}::breaking change detected vs $base"

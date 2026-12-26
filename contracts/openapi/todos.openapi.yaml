@@ -1,0 +1,257 @@
+# Todos service — client-facing REST contract (FR-TD, D-23). Lists are served offline from the
+# replicated slice, so there are no read routes.
+openapi: 3.1.0
+info:
+  title: BeekeepingIT — To-dos API
+  version: 0.1.0
+  description: >-
+    To-dos, general or for one apiary. Org scope comes from the JWT (ADR-0002), never from the request.
+  license:
+    name: AGPL-3.0-only
+    identifier: AGPL-3.0-only
+
+servers:
+  - url: /v1
+    description: >-
+      Served through the API gateway; the gateway routes `/v1/todos/**` to this service.
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Todos
+    description: To-dos (FR-TD).
+
+paths:
+  /todos:
+    post:
+      operationId: createTodo
+      summary: Create a to-do (FR-TD-1)
+      tags: [Todos]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TodoCreate'
+      responses:
+        '201':
+          description: Created, open. A re-send with the same id and content gets the first result.
+          headers:
+            Location:
+              $ref: './_shared/components.openapi.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Todo'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Conflict'
+        '422':
+          $ref: './_shared/components.openapi.yaml#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+
+  /todos/{todoId}:
+    parameters:
+      - $ref: '#/components/parameters/TodoId'
+    patch:
+      operationId: updateTodo
+      summary: Edit a to-do
+      description: >-
+        Every editable field is sent again: an omitted optional field is cleared. The status does not change.
+      tags: [Todos]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TodoUpdate'
+      responses:
+        '200':
+          description: The edited to-do.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Todo'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './_shared/components.openapi.yaml#/components/responses/NotFound'
+        '422':
+          $ref: './_shared/components.openapi.yaml#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+    delete:
+      operationId: deleteTodo
+      summary: Delete a to-do (soft)
+      tags: [Todos]
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './_shared/components.openapi.yaml#/components/responses/NotFound'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+
+  /todos/{todoId}/complete:
+    parameters:
+      - $ref: '#/components/parameters/TodoId'
+    post:
+      operationId: completeTodo
+      summary: Mark a to-do done
+      description: >-
+        No body. Repeating it changes nothing.
+      tags: [Todos]
+      responses:
+        '200':
+          description: The to-do.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Todo'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './_shared/components.openapi.yaml#/components/responses/NotFound'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+
+  /todos/{todoId}/reopen:
+    parameters:
+      - $ref: '#/components/parameters/TodoId'
+    post:
+      operationId: reopenTodo
+      summary: Reopen a to-do
+      description: >-
+        No body. Repeating it changes nothing.
+      tags: [Todos]
+      responses:
+        '200':
+          description: The to-do.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Todo'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './_shared/components.openapi.yaml#/components/responses/NotFound'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      $ref: './_shared/components.openapi.yaml#/components/securitySchemes/bearerAuth'
+
+  parameters:
+    TodoId:
+      name: todoId
+      in: path
+      required: true
+      schema:
+        $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+
+  schemas:
+    Todo:
+      type: object
+      description: A to-do (FR-TD-1). Unset optional fields are absent.
+      allOf:
+        - $ref: './_shared/components.openapi.yaml#/components/schemas/Timestamps'
+        - type: object
+          properties:
+            id:
+              $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+            organization_id:
+              $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+            title:
+              type: string
+            description:
+              type: string
+            due_date:
+              type: string
+              format: date
+            priority:
+              type: string
+              description: "`low`, `medium` or `high`."
+            status:
+              type: string
+              description: "`open` or `done`."
+            completed_at:
+              type: string
+              format: date-time
+            assignee_id:
+              $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+            apiary_id:
+              $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+          required: [id, organization_id, title, priority, status, created_at, updated_at]
+
+    TodoCreate:
+      type: object
+      description: Create payload.
+      properties:
+        id:
+          $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Not blank; the service counts UTF-8 bytes.
+        priority:
+          type: string
+          enum: [low, medium, high]
+        description:
+          type: [string, 'null']
+          maxLength: 10000
+          description: Omitted, null or empty means none. The service counts UTF-8 bytes.
+        due_date:
+          type: [string, 'null']
+          description: A YYYY-MM-DD date; omitted, null or empty means none.
+        assignee_id:
+          type: [string, 'null']
+          description: A member's user id; omitted, null or empty means unassigned (D-23).
+        apiary_id:
+          type: [string, 'null']
+          description: An apiary id; omitted, null or empty means a general to-do.
+      required: [id, title, priority]
+
+    TodoUpdate:
+      type: object
+      description: Edit payload.
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Not blank; the service counts UTF-8 bytes.
+        priority:
+          type: string
+          enum: [low, medium, high]
+        description:
+          type: [string, 'null']
+          maxLength: 10000
+          description: Omitted, null or empty means none. The service counts UTF-8 bytes.
+        due_date:
+          type: [string, 'null']
+          description: A YYYY-MM-DD date; omitted, null or empty means none.
+        assignee_id:
+          type: [string, 'null']
+          description: A member's user id; omitted, null or empty means unassigned (D-23).
+        apiary_id:
+          type: [string, 'null']
+          description: An apiary id; omitted, null or empty means a general to-do.
+      required: [title, priority]

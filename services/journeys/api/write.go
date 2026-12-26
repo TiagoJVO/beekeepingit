@@ -341,6 +341,10 @@ func updateJourney(pool *pgxpool.Pool, verifier *ApiaryVerifier) http.HandlerFun
 		}
 
 		apiaryIDs, fieldErrs := validateJourneyFields(body.Name, body.MainActivityType, body.ApiaryIDs)
+		// nil is an absent or null list; emptying the plan takes [] (#1001).
+		if body.ApiaryIDs == nil {
+			fieldErrs = append(fieldErrs, problem.FieldError{Field: "apiary_ids", Code: "required", Message: "apiary_ids is required; send an empty list to empty the plan"})
+		}
 		if body.Status != nil && !IsKnownStatus(*body.Status) {
 			fieldErrs = append(fieldErrs, problem.FieldError{Field: "status", Code: "invalid", Message: fmt.Sprintf("status must be one of %v", []string{StatusOpen, StatusClosed})})
 		}

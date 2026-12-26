@@ -185,7 +185,7 @@ schema.sql = sqlc's virtual (codegen-only) schema; mirrors cumulative migrations
 
 ## Contracts
 
-OpenAPI specs in `contracts/openapi/*.yaml` (apiaries, identity, organizations, sync);
+OpenAPI specs in `contracts/openapi/*.yaml`, one per service;
 services validate responses against them in tests (`servicetemplate/contracttest`).
 
 See [data.md](data.md) for tables, [dependencies.md](dependencies.md) for the module graph.
