@@ -392,7 +392,9 @@ optional.
   `locale` fields, `default-user-settings-authorization`; [auth.md §8.14](auth.md)), the internals
   the signed-out redirect calls (`EndSessionView.resolve_provider_application`/`validate`, the flow
   session keys; [auth.md §8.23](auth.md)), the tables the end-every-session script deletes from
-  (`infra/cluster/authentik-end-sessions.py`) — flow-email
+  (`infra/cluster/authentik-end-sessions.py`). **From authentik 2026.8** `EndSessionView` handles a
+  signed-out visitor itself: the `beekeepingit-signed-out-redirect` policy goes at that update
+  (#1003) — flow-email
   localization (2026.5.4 renders flow-triggered mail per the request's negotiated language and
   can never reach the shipped `pt_PT` catalog — [auth.md §8.10](auth.md),
   [#412](https://github.com/TiagoJVO/beekeepingit/issues/412); re-check whether a bump fixes

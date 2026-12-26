@@ -2304,7 +2304,7 @@ entries:
   # up" link and the confirmation email would carry the sign-out address, with the previous
   # person's id_token_hint, so nobody may see it. When `next` is such an address this redirects
   # to the registered return address that EndSessionView itself accepts, and to our app when it
-  # refuses one. On any other error the result is False and sign-in is as before.
+  # refuses one or fails in any way. Only the error's type is logged: its text could hold the token.
   - model: authentik_policies_expression.expressionpolicy
     id: policy-signed-out-redirect
     identifiers: { name: beekeepingit-signed-out-redirect }
@@ -2319,7 +2319,6 @@ entries:
 
         from authentik.flows.planner import PLAN_CONTEXT_REDIRECT_STAGE_TARGET
         from authentik.flows.views.executor import NEXT_ARG_NAME, SESSION_KEY_GET, SESSION_KEY_PLAN
-        from authentik.providers.oauth2.errors import TokenError
         from authentik.providers.oauth2.views.end_session import EndSessionView
 
         flow_plan = request.context.get("flow_plan")
@@ -2339,11 +2338,12 @@ entries:
         view = EndSessionView()
         view.request = end_session
         view.kwargs = {"application_slug": path[1]}
-        view.resolve_provider_application()
         try:
+            view.resolve_provider_application()
             view.validate()
             target = view.post_logout_redirect_uri
-        except TokenError:
+        except Exception as exc:
+            ak_logger.warning("signed-out redirect: end-session refused", error=type(exc).__name__)
             target = None
 
         flow_plan.context[PLAN_CONTEXT_REDIRECT_STAGE_TARGET] = target or "{{ .Values.global.appOrigin }}"

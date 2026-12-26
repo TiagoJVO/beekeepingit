@@ -2590,7 +2590,7 @@ first). Authentik's end-session page asks an anonymous visitor to sign in. That 
 link and confirmation email would carry the sign-out address with the previous person's
 `id_token_hint`. So `beekeepingit-signed-out-redirect`, on the login flow's first stage, redirects
 to the return address that `EndSessionView`'s own checks accept, and to the field app when they
-refuse the address or the token. On any other error it does nothing.
+refuse the address or the token, or fail in any other way.
 
 **"Create account" with an old login still open.** A logout stage runs first in
 `beekeepingit-enrollment`: the old login ends and the form shows. On a shared phone that login may

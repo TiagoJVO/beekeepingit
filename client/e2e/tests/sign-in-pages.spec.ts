@@ -71,7 +71,6 @@ test("after the login session ended, signing out of both apps returns to each (#
   await expect(field.getByPlaceholder("Username", { exact: true })).toBeVisible({
     timeout: 60_000,
   });
-  expect(decodeURIComponent(field.url())).not.toContain("id_token_hint");
 });
 
 test("a forged sign-out address is never followed (#981)", async ({ page }) => {

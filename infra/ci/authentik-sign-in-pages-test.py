@@ -9,6 +9,8 @@ import json
 import os
 import subprocess
 import sys
+import time
+from unittest import mock
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from uuid import uuid4
 
@@ -22,6 +24,7 @@ from authentik.core.management.commands.shell import Command as Shell
 from authentik.core.models import AuthenticatedSession, Token, TokenIntents, User, UserTypes
 from authentik.flows.models import FlowToken
 from authentik.providers.oauth2.models import AuthorizationCode, RefreshToken
+from authentik.providers.oauth2.views.end_session import EndSessionView
 
 OURS = "mounted/ours/beekeepingit.yaml"
 AUTH = "auth.beekeepingit.local:8443"
@@ -192,6 +195,12 @@ def signed_out_after_the_session_ended():
             redirected_to(sign_out(Browser(), hint, back), APP),
         )
 
+    broken = mock.patch.object(EndSessionView, "validate", side_effect=RuntimeError("boom"))
+    with broken:
+        # The end-session page itself must still reach the login flow.
+        page = Browser().flow(LOGIN, urlencode({"next": end_session(pwa, CLIENTS["pwa"][1])}))
+    check("an unexpected error: our app, never the login page", redirected_to(page, APP))
+
     browser = Browser()
     tokens = browser.authorize("pwa")
     challenge = sign_out(browser, tokens["id_token"], CLIENTS["pwa"][1])
@@ -289,12 +298,12 @@ def account_page():
     )
 
 
-def run_end_sessions(who):
+def run_end_sessions(who="", **flags):
     """As the runbook does it: the file piped to `ak shell`."""
     with open(END_SESSIONS) as script:
         return subprocess.run(
             ["ak", "shell", "-c", script.read()],
-            env={**os.environ, "END_SESSIONS_FOR": who},
+            env={**os.environ, "END_SESSIONS_FOR": who, **flags},
             capture_output=True,
             text=True,
         )
@@ -338,6 +347,30 @@ def refused(label, session):
     check(f"{label}: nothing is left", f"{left} rows" if left else None)
 
 
+def late_token(user):
+    """A refresh in flight saves a token just after the first pass."""
+    late = []
+
+    def save_one(_seconds):
+        if not late:
+            late.append(
+                Token.objects.create(
+                    identifier="saved-late", user=user, intent=TokenIntents.INTENT_APP_PASSWORD
+                )
+            )
+
+    with open(END_SESSIONS) as script, mock.patch.object(time, "sleep", save_one):
+        code = compile(script.read(), END_SESSIONS, "exec")
+        with mock.patch.dict(os.environ, {"END_SESSIONS_FOR": user.username}):
+            exec(code, {"__name__": "__main__"})  # noqa: S102
+    check(
+        "a token saved after the first pass is deleted too",
+        None
+        if late and not Token.objects.filter(pk=late[0].pk).exists()
+        else ("it is still there" if late else "the script did not wait"),
+    )
+
+
 def end_every_session():
     """#980: one person, then everybody. Service and managed tokens stay."""
     if not os.path.exists(END_SESSIONS):
@@ -359,25 +392,46 @@ def end_every_session():
     one = session_of(EMAIL, EMAIL)
     two = session_of(other_email, other_email)
 
-    for who in ("", "nobody@example.test", "test"):
+    for who in ("", "nobody@example.test", "test", "everybody"):
         result = run_end_sessions(who)
         check(f"end sessions: {who!r} stops", "it succeeded" if result.returncode == 0 else None)
-    check("end sessions: nothing was deleted", None if one[1].signed_in() else "signed out")
+    both = run_end_sessions(one[0].username, END_SESSIONS_EVERYBODY="yes")
+    check("end sessions: a name and everybody stops", None if both.returncode else "it succeeded")
+
+    # Somebody holds another account's email as username, or its name in other letter case.
+    for held, asked in ((other_email, other_email), ("Other-Person", other.username)):
+        impostor = User.objects.create(username=held, email="impostor@example.test")
+        result = run_end_sessions(asked)
+        check(
+            f"end sessions: {asked!r} with another account holding it stops",
+            "it succeeded" if result.returncode == 0 else None,
+        )
+        impostor.delete()
+    check(
+        "end sessions: nothing was deleted",
+        None if one[1].signed_in() and two[1].signed_in() else "signed out",
+    )
 
     result = run_end_sessions(one[0].username)
     print(result.stdout[-600:], result.stderr[-600:] if result.returncode else "")
     check("one person: the script succeeds", None if result.returncode == 0 else "it failed")
+    matched = [str(one[0].pk), one[0].username, one[0].email]
+    check(
+        "one person: the script prints who it matched",
+        None if all(value in result.stdout for value in matched) else result.stdout[-300:],
+    )
     refused("one person", one)
     check("one person: the other stays signed in", None if two[1].signed_in() else "signed out")
     status = refresh("pwa", two[2])
     check("one person: the other's refresh token works", None if status == 200 else f"HTTP {status}")
 
     two = session_of(other_email, other_email)
-    result = run_end_sessions("everybody")
+    result = run_end_sessions(END_SESSIONS_EVERYBODY="yes")
     check("everybody: the script succeeds", None if result.returncode == 0 else result.stderr[-600:])
     refused("everybody", two)
     missing = [t.identifier for t in kept if not Token.objects.filter(pk=t.pk).exists()]
     check("everybody: service, managed and bootstrap tokens stay", f"{missing}" if missing else None)
+    late_token(User.objects.get(pk=other.pk))
     tokens = Browser().authorize("pwa")
     check("everybody: people can sign in again", None if "refresh_token" in tokens else f"{tokens}")
 

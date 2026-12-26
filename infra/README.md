@@ -716,20 +716,29 @@ kubectl -n "$ns" exec deploy/authentik-server -- env END_SESSIONS_FOR='<username
   ak shell -c "$(cat infra/cluster/authentik-end-sessions.py)"
 ```
 
-It stops unless exactly one account matches. Make a recovery link for them only after the run,
+It prints the account it matched. It stops unless exactly one matches, and if another account has
+that value as username or email, ignoring case: then use the id, or rename the other account. Make a recovery link for them only after the run,
 never before.
 
-**Everybody.** The same command with `END_SESSIONS_FOR=everybody`. If the operator's account may be
-affected, also rotate `authentik-bootstrap-token`.
+**Everybody.** The same command with `env END_SESSIONS_EVERYBODY=yes` and no `END_SESSIONS_FOR`. If
+the operator's account may be affected, also rotate `authentik-bootstrap-token`.
 
 **What does not end at once.** An access token already issued keeps working until it expires: up to
-15 minutes for the APIs, about 20 for sync. To stop everything at once, stop the gateway for those
-20 minutes (optional).
+15 minutes for the APIs, about 20 for sync. To stop everything at once (optional), stop the gateway
+for those 20 minutes. Every host on the cluster is down meanwhile:
+
+```bash
+kubectl -n traefik get deploy traefik -o jsonpath='{.spec.replicas}' # note the number
+kubectl -n traefik scale deploy/traefik --replicas=0
+# after 20 minutes, with the number noted above
+kubectl -n traefik scale deploy/traefik --replicas=1
+```
 
 **Phones.** At its next refresh the field app is refused and shows the login screen. Its local data
 stays, and changes not yet sent upload when the **same** person signs in again. They are lost if
-somebody else signs in on that device first, or if the account is deleted. A phone that is offline
-keeps working until it reconnects.
+somebody else signs in on that device first, or if the account is deleted. A deactivated person's
+unsent changes upload only once the account is active again. A phone that is offline keeps working
+until it reconnects.
 
 ## Outbound email (#417)
 
