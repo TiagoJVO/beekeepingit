@@ -376,14 +376,14 @@ test.describe("admin app", () => {
   async function signInToAdmin(page: Page) {
     await page.goto(ADMIN_ORIGIN);
     await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.getByRole("heading", { name: "Organization details" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Organisation details" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
   }
 
   test("signs in and loads the organization and its members", async ({ page }) => {
     const before = gateway.hits.length;
     await signInToAdmin(page);
-    await expect(page.getByLabel("Organization name")).toHaveValue("Stub Apiaries");
+    await expect(page.getByLabel("Organisation name")).toHaveValue("Stub Apiaries");
     const hits = gateway.hits.slice(before);
     expect(hits).toContain(`POST ${AUTH_ORIGIN}/token`);
     expect(hits).toContain(`GET ${APP_ORIGIN}/v1/organizations/me`);
@@ -396,7 +396,7 @@ test.describe("admin app", () => {
     await expect
       .poll(() => gateway.grants.slice(before), { timeout: 20_000 })
       .toContain("beekeepingit-admin refresh_token");
-    await expect(page.getByRole("heading", { name: "Organization details" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Organisation details" })).toBeVisible();
     expect(page.frames()).toHaveLength(1);
   });
 

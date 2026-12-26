@@ -117,7 +117,7 @@ describe("AdminGuard", () => {
     expect(screen.getByText(/signed in as admin/i)).toBeInTheDocument();
     // The shell's first administrative screen is organization management (#73).
     expect(
-      await screen.findByRole("heading", { name: /organization details/i }),
+      await screen.findByRole("heading", { name: /organisation details/i }),
     ).toBeInTheDocument();
   });
 
@@ -150,7 +150,7 @@ describe("AdminGuard", () => {
 
     await renderGuard();
 
-    expect(await screen.findByText(/not a member of any organization/i)).toBeInTheDocument();
+    expect(await screen.findByText(/not a member of any organisation/i)).toBeInTheDocument();
     expect(ensureProfile).not.toHaveBeenCalled();
   });
 
@@ -175,7 +175,7 @@ describe("AdminGuard", () => {
       await renderGuard();
 
       expect(
-        await screen.findByRole("heading", { name: /choose an organization to administer/i }),
+        await screen.findByRole("heading", { name: /choose an organisation to administer/i }),
       ).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /apiário alfa/i })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /apiário beta/i })).toBeInTheDocument();
@@ -272,11 +272,11 @@ describe("AdminGuard", () => {
       await settle();
       await screen.findByText(/platform operator view/i);
 
-      await userEvent.click(screen.getByRole("button", { name: /switch organization/i }));
+      await userEvent.click(screen.getByRole("button", { name: /switch organisation/i }));
       await settle();
 
       expect(
-        await screen.findByRole("heading", { name: /choose an organization to administer/i }),
+        await screen.findByRole("heading", { name: /choose an organisation to administer/i }),
       ).toBeInTheDocument();
     });
 
@@ -305,7 +305,7 @@ describe("AdminGuard", () => {
       vi.spyOn(organizations, "listOrganizations").mockResolvedValue(operatorOrgs());
 
       const { container } = await renderGuard();
-      await screen.findByRole("heading", { name: /choose an organization to administer/i });
+      await screen.findByRole("heading", { name: /choose an organisation to administer/i });
 
       expect(await axe(container)).toHaveNoViolations();
     });
@@ -457,7 +457,7 @@ describe("AdminGuard", () => {
     });
 
     const { container } = await renderGuard();
-    await screen.findByRole("heading", { name: /organization details/i });
+    await screen.findByRole("heading", { name: /organisation details/i });
 
     expect(await axe(container)).toHaveNoViolations();
   });
