@@ -329,7 +329,7 @@ jobs:
           for attempt in 1 2 3; do
             echo "k3d image import attempt ${attempt}/3: $PWA_IMAGE"
             k3d image import "$PWA_IMAGE" -c beekeeping
-            if docker exec "$node" ctr -n k8s.io images ls -q | grep -qxF "$PWA_IMAGE"; then
+            if grep -qxF "$PWA_IMAGE" < <(docker exec "$node" ctr -n k8s.io images ls -q); then
               echo "verified: $PWA_IMAGE present in $node's containerd"
               exit 0
             fi
@@ -353,7 +353,7 @@ jobs:
           for attempt in 1 2 3; do
             echo "k3d image import attempt ${attempt}/3: $ADMIN_IMAGE"
             k3d image import "$ADMIN_IMAGE" -c beekeeping
-            if docker exec "$node" ctr -n k8s.io images ls -q | grep -qxF "$ADMIN_IMAGE"; then
+            if grep -qxF "$ADMIN_IMAGE" < <(docker exec "$node" ctr -n k8s.io images ls -q); then
               echo "verified: $ADMIN_IMAGE present in $node's containerd"
               exit 0
             fi
@@ -385,7 +385,7 @@ jobs:
             k3d image import $SERVICE_IMAGES -c beekeeping
             missing=0
             for image in $SERVICE_IMAGES; do
-              if ! docker exec "$node" ctr -n k8s.io images ls -q | grep -qxF "$image"; then
+              if ! grep -qxF "$image" < <(docker exec "$node" ctr -n k8s.io images ls -q); then
                 echo "warning: $image missing from $node's containerd after attempt ${attempt}"
                 missing=1
               fi
@@ -535,8 +535,28 @@ jobs:
           # in time. Nothing about `todos` itself is different from its siblings (same
           # servicetemplate bootstrap, same probes/resources) — this is margin, not a
           # code fix.
-          kubectl -n beekeepingit-dev wait --for=condition=available deployment \
-            -l app.kubernetes.io/part-of=beekeepingit --timeout=900s
+          #
+          # `rollout status`, not `wait --for=condition=available` (#209): right after the
+          # restart above, a Deployment is still Available through its OLD pod, so a new pod
+          # that crash-loops would pass. Retried until the shared deadline because
+          # `rollout status` also gives up at the Deployment's own 600s progress deadline.
+          set -euo pipefail
+          deadline=$((SECONDS + 900))
+          deployments="$(kubectl -n beekeepingit-dev get deployment \
+            -l app.kubernetes.io/part-of=beekeepingit -o name)"
+          if [ -z "$deployments" ]; then
+            echo "::error::no application deployment found, nothing was checked"
+            exit 1
+          fi
+          for deployment in $deployments; do
+            until kubectl -n beekeepingit-dev rollout status "$deployment" --timeout=60s; do
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "::error::$deployment is not ready within 900s"
+                exit 1
+              fi
+              sleep 5
+            done
+          done
 
       # The AC: the postgres PostGIS smoke-query hook AND the authentik readiness hook run
       # automatically. As minio/gateway grow their own `helm test` liveness hooks, they run
@@ -567,8 +587,8 @@ jobs:
             --field-selector=status.phase=Running \
             -o jsonpath='{.items[0].metadata.name}')
           for i in $(seq 1 12); do
-            if kubectl -n beekeepingit-dev exec "$SERVER" -- \
-                 curl -sf http://mailpit:8025/api/v1/messages | grep -q "helm-e2e smtp probe"; then
+            if grep -q "helm-e2e smtp probe" < <(kubectl -n beekeepingit-dev exec "$SERVER" -- \
+                 curl -sf http://mailpit:8025/api/v1/messages); then
               echo "probe email delivered after ~$((i*5))s"
               exit 0
             fi
