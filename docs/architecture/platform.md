@@ -250,7 +250,7 @@ GitHub Actions runs a **path-filtered monorepo** pipeline (#88, D-9; see
   that the umbrella `HelmRelease` sources its chart from it (`#611`).
 
 Deploy is **not** done from CI: a published GitHub Release triggers CI to publish images and open a
-tag-bump **pull request** against the GitOps state; a human merges it and Flux reconciles (D-27,
+tag-bump **pull request** against the GitOps state; it is merged and Flux reconciles (D-27,
 [ADR-0018](../adr/0018-release-triggered-deploy-pipeline.md)) — see GitOps below.
 
 ### Web images: Content-Security-Policy
@@ -300,8 +300,9 @@ updated once a change merges. See that repo's README for layout and day-to-day o
 **Release-triggered promotion** closes the CI/CD loop (D-27,
 [ADR-0018](../adr/0018-release-triggered-deploy-pipeline.md), superseding the image-automation plan
 in [ADR-0014](../adr/0014-cicd-pipeline.md) §4): a published Release makes CI build the release
-version's images and open a promotion **PR** against the GitOps manifests; a human merges it and Flux
-reconciles. That PR moves **both halves of the release** — the image tags in `apps/<env>/` **and**
+version's images and open a promotion **PR** against the GitOps manifests; it is merged and Flux
+reconciles. The AI agent merges it for staging without asking; for production it needs the user's yes
+first. That PR moves **both halves of the release** — the image tags in `apps/<env>/` **and**
 the `beekeepingit` `GitRepository`'s `ref` in `clusters/<env>/`, so the umbrella **chart** is taken
 from the release rather than from `main` (the source `ref` is the only pin available: Flux ignores
 `chart.spec.version` for a git source). A merge to `main` therefore changes **nothing** on a live

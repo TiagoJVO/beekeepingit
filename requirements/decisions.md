@@ -737,6 +737,10 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   `staging`/`production` environment names for the beekeepingit-gitops repo's `notify-deploy`
   workflow to record the _actual_ deploy (when its tag-bump PR merges), not the release approval —
   see ADR-0018's addendum.
+- **Amendment (user, 2026-12-26): who merges the promotion PR.** For **staging**, the AI agent cuts
+  the release and merges the promotion PR on its own, without asking. For **production**, the agent
+  asks the user while planning the release and goes ahead only with a yes; the `production-gate`
+  approval stays. This replaces "a human merges it" above.
 - **Why image-automation was dropped:** Flux's `image-automation-controller` requires a **standing
   git-write credential** (a deploy key) to auto-commit tag bumps to `main` — rejected by the user. A
   direct-push-after-approval variant is also **impossible on this repo**: `main` requires PRs, and

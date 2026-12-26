@@ -160,3 +160,10 @@ registry dependency, and would not remove the per-release edit anyway.
 
 `dev` is unchanged: no release to pin to, never a target of `release-deploy.yml`, and tracking
 `main` is what makes it the post-merge integration environment.
+
+## Addendum (2026-12-26): who merges the promotion PR
+
+The user decided that the AI agent cuts staging releases and merges their promotion PRs without
+asking. For production, the agent asks the user while planning the release and goes ahead only with
+a yes; the `production-gate` approval stays. So "a human eye on every tag bump" (Consequences) now
+holds for production only. Recorded in D-27.
