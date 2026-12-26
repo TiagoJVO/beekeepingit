@@ -245,8 +245,9 @@ purge/repartitioning is deferred to when multi-org lands.
 so nothing can read it. When the session ends, for example because a renewal is rejected, the
 database is closed and **not** cleared: the rows and the upload queue wait for the same person.
 It opens again, after the ownership check above, when someone signs in. A renewed token changes
-nothing. A store disposed while it is still opening is closed once the open and the check are
-done.
+nothing. A store disposed while it is still opening is closed once it is open. The ownership
+check is skipped, and the store not handed out, when the session ended meanwhile or the stored
+id token names another user: the store on disk may already be theirs.
 
 ---
 

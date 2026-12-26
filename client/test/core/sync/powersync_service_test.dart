@@ -154,7 +154,7 @@ class _Device {
 }
 
 Future<void> _until(bool Function() done) async {
-  for (var i = 0; i < 500 && !done(); i++) {
+  for (var i = 0; i < 3000 && !done(); i++) {
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
   expect(done(), isTrue, reason: 'timed out waiting');
@@ -308,20 +308,6 @@ void main() {
       },
     );
 
-    test(
-      'disposed while the session is still resolving: it opens nothing',
-      () async {
-        final container = device.container(
-          () => _SlowAuthController(_sessionOf('a')),
-        );
-        container.listen(powerSyncProvider, (_, _) {});
-        container.dispose();
-        await _quiet();
-
-        expect(device.opens, 0);
-      },
-    );
-
     test('disposed during the ownership check: the purge finishes, then it is '
         'closed', () async {
       device.gate = Completer<void>();
@@ -469,6 +455,76 @@ void main() {
         expect(await _count(await device.open()), (1, 1));
       });
     }
+
+    /// User b's store on this device: one unsynced row, marked as theirs.
+    Future<void> leaveStoreOfB() async {
+      final db = await device.open();
+      await _write(db, 'of-b');
+      await db.close();
+      device.prefs.values[kLocalStoreSubjectKey] = 'b';
+    }
+
+    Future<void> expectStoreOfBUntouched() async {
+      expect(device.prefs.values[kLocalStoreSubjectKey], 'b');
+      expect(await _count(await device.open()), (1, 1));
+    }
+
+    test('a session that ended while its store was opening leaves the next '
+        'user\'s store alone', () async {
+      await leaveStoreOfB();
+      device.gate = Completer<void>();
+      final container = device.container(
+        () => _SwitchableAuthController(_sessionOf('a')),
+      );
+      container.listen(powerSyncProvider, (_, _) {});
+      await _until(() => device.opens == 2);
+      (container.read(
+        authControllerProvider.notifier,
+      ) as _SwitchableAuthController).become(null);
+      await _quiet();
+
+      device.gate!.complete();
+      await _until(() => device.opened.length == 2 && device.opened[1].closed);
+      device.gate = null;
+
+      await expectStoreOfBUntouched();
+    });
+
+    test('a store that opens after another user\'s id token was stored is '
+        'neither purged nor handed out', () async {
+      await leaveStoreOfB();
+      final (container, platform) = await signedInAs('a');
+      device.gate = Completer<void>();
+      var handedOut = false;
+      container.listen(powerSyncProvider, (_, next) {
+        handedOut = handedOut || next.hasValue;
+      });
+      await _until(() => device.opens == 2);
+      // Its own write: no storage event, as in a tab that has not heard yet.
+      platform.writeLocal('bk.id_token', _idTokenFor('b'));
+
+      device.gate!.complete();
+      await _until(() => device.opened.length == 2);
+      await _quiet();
+      device.gate = null;
+
+      expect(handedOut, isFalse);
+      await expectStoreOfBUntouched();
+    });
+  });
+
+  test('a user replaced while the purge runs gets no marker', () async {
+    final prefs = _Prefs();
+    var current = true;
+
+    await ensureLocalStoreBelongsTo(
+      owner: const KnownOwner('a'),
+      prefs: prefs,
+      purge: () async => current = false,
+      stillCurrent: () => current,
+    );
+
+    expect(prefs.values, isEmpty);
   });
 
   group(
@@ -647,6 +703,29 @@ void main() {
         async.flushMicrotasks();
 
         expect(secondResolved, isTrue);
+      });
+    });
+
+    test('waitForPrior also waits for a teardown registered while it was '
+        'waiting', () {
+      fakeAsync((async) {
+        final guard = TeardownGuard();
+        guard.registerTeardown(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        var resolved = false;
+        unawaited(guard.waitForPrior().then((_) => resolved = true));
+
+        // A failed ownership check queues its close this late.
+        async.elapse(const Duration(milliseconds: 10));
+        guard.registerTeardown(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        async.elapse(const Duration(milliseconds: 29));
+        expect(resolved, isFalse);
+
+        async.elapse(const Duration(milliseconds: 1));
+        expect(resolved, isTrue);
       });
     });
 

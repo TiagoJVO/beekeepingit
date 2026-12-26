@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/auth/token_revocation.dart';
+import 'package:beekeepingit_client/core/storage/local_prefs.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -122,6 +123,20 @@ class _FakeProvider {
 
 String _idFor(String subject) =>
     'h.${base64Url.encode(utf8.encode('{"sub":"$subject"}'))}.s';
+
+/// A provider that never answers, over a client that can abort the request.
+class _HangingClient extends http.BaseClient {
+  int aborted = 0;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final trigger = request is http.Abortable ? request.abortTrigger : null;
+    if (trigger == null) return Completer<http.StreamedResponse>().future;
+    await trigger;
+    aborted++;
+    throw http.RequestAbortedException(request.url);
+  }
+}
 
 /// Records which session keys are written, in order.
 class _OrderedPlatform extends FakeAuthPlatform {
@@ -930,4 +945,119 @@ void main() {
       expect(platform.written, ['bk.id_token', 'bk.refresh_token']);
     });
   });
+
+  test('a token request that never returns is aborted after a minute, frees '
+      'the lock and signs nobody out', () {
+    fakeAsync((async) {
+      final hanging = _HangingClient();
+      final platform = FakeAuthPlatform();
+      platform.writeLocal('bk.refresh_token', 'old');
+      platform.writeLocal('bk.id_token', _idFor('user-a'));
+      final container = ProviderContainer(
+        overrides: [
+          oidcIssuerProvider.overrideWith((ref) async => _issuer()),
+          authControllerProvider.overrideWith(
+            () => AuthController(platform: platform, httpClient: hanging),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(authControllerProvider, (_, _) {});
+      async.elapse(const Duration(seconds: 59));
+      expect(hanging.aborted, 0);
+
+      async.elapse(const Duration(seconds: 2));
+
+      expect(hanging.aborted, 1);
+      expect(container.read(authControllerProvider).value, isNotNull);
+      expect(platform.readLocal('bk.refresh_token'), 'old');
+      var freed = false;
+      unawaited(
+        platform.withLock('bk.refresh', Duration.zero, () async {
+          freed = true;
+        }),
+      );
+      async.flushMicrotasks();
+      expect(freed, isTrue);
+    });
+  });
+
+  // A boot that gave up waiting must not carry on as a session the provider,
+  // or another tab, has meanwhile ended: with no id token left, its store's
+  // owner is unproven and it would be purged.
+  test(
+    'a boot that fails after the stored token is gone ends signed out',
+    () async {
+      final platform = FakeAuthPlatform();
+      platform.writeLocal('bk.refresh_token', 'old');
+      platform.writeLocal('bk.id_token', _idFor('user-a'));
+      final container = ProviderContainer(
+        overrides: [
+          oidcIssuerProvider.overrideWith((ref) async => _issuer()),
+          authControllerProvider.overrideWith(
+            () => AuthController(
+              platform: platform,
+              httpClient: MockClient((request) async {
+                platform
+                  ..removeLocal('bk.refresh_token')
+                  ..removeLocal('bk.id_token');
+                throw http.ClientException('dropped', request.url);
+              }),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      expect(await container.read(authControllerProvider.future), isNull);
+    },
+  );
+
+  // The other tab's write has not been heard of yet: same storage, no event.
+  for (final duringTheWipe in [false, true]) {
+    test('signing out after another user took over '
+        '${duringTheWipe ? 'during the wipe ' : ''}leaves their tokens'
+        '${duringTheWipe ? '' : ', store'} and SSO session alone', () async {
+      final provider = _FakeProvider()..subject = 'user-a';
+      final platform = FakeAuthPlatform(
+        initialUri: Uri.parse('https://app.example/?code=c&state=s'),
+      );
+      platform.writeSession('bk.oauth_state', 's');
+      platform.writeSession('bk.pkce_verifier', 'v');
+      final store = FakeLocalStoreEngine();
+      final prefs = FakeLocalPrefs()..write(kProfileCacheKey, 'of-b');
+      void takeOver() => platform
+        ..writeLocal('bk.id_token', _idFor('user-b'))
+        ..writeLocal('bk.refresh_token', 'token-b');
+      final container = ProviderContainer(
+        overrides: [
+          oidcIssuerProvider.overrideWith((ref) => provider.discover()),
+          authControllerProvider.overrideWith(
+            () => AuthController(
+              platform: platform,
+              httpClient: provider.client,
+              localPrefs: prefs,
+              clearLocalStore: () async {
+                if (duringTheWipe) takeOver();
+                return store;
+              },
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(authControllerProvider.future);
+      if (!duringTheWipe) takeOver();
+
+      await container.read(authControllerProvider.notifier).logout();
+      await pumpEventQueue();
+
+      expect(store.clearCalls, 0);
+      expect(platform.readLocal('bk.refresh_token'), 'token-b');
+      expect(prefs.read(kProfileCacheKey), 'of-b');
+      expect(platform.assignedLocation, isNull);
+      expect(container.read(authControllerProvider).value, isNull);
+      expect(provider.redeemable, isEmpty, reason: 'its own token is revoked');
+    });
+  }
 }

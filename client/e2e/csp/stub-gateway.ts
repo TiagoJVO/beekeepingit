@@ -195,6 +195,11 @@ export async function startStubGateway(upstreams: {
           expires_in: lifetime,
         });
       }
+      case "/revoke": {
+        // For real, so that revoking the wrong token signs a test out.
+        unused.delete(new URLSearchParams(await readBody(request)).get("token") ?? "");
+        return json(response, 200, {});
+      }
       case "/jwks":
         return json(response, 200, {
           keys: [{ ...publicKey.export({ format: "jwk" }), kid: "stub", alg: "RS256", use: "sig" }],

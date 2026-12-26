@@ -73,6 +73,30 @@ void main() {
       expect(lines.join('\n'), isNot(contains(_planted)));
     });
 
+    // The web engine never calls PlatformDispatcher.onError: without a zone the
+    // browser prints an uncaught error, text and all.
+    test(
+      'in release, an error nobody caught is logged without its text',
+      () async {
+        final lines = <String>[];
+        await runZoned(
+          () async {
+            runGuarded(
+              () => Future<void>.error(StateError('no row for $_planted')),
+              releaseMode: true,
+            );
+            await Future<void>.delayed(Duration.zero);
+          },
+          zoneSpecification: ZoneSpecification(
+            print: (_, _, _, line) => lines.add(line),
+          ),
+        );
+
+        expect(lines.single, contains('Uncaught async error (StateError)'));
+        expect(lines.single, isNot(contains(_planted)));
+      },
+    );
+
     test('a provider failure is logged without its arguments or error', () {
       final failing = Provider.family<int, String>(
         (ref, name) => throw StateError('no row for $name'),

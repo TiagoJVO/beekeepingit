@@ -210,6 +210,16 @@ test.describe("field app", () => {
         await expect(tab.getByRole("heading", { name: "Home" })).toBeVisible({ timeout: 1_000 });
       }).toPass({ timeout: 30_000 });
     }
+
+    // Neither tab may have revoked the token they now share.
+    await page.reload();
+    await expect
+      .poll(() => gateway.grants.length - before, { timeout: 30_000 })
+      .toBe(3);
+    await expect(async () => {
+      await enableSemantics(page);
+      await expect(page.getByRole("heading", { name: "Home" })).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 30_000 });
   });
 
   // The released app printed nothing at all before (#849).
@@ -225,6 +235,50 @@ test.describe("field app", () => {
 
     await expect.poll(() => lines).toHaveLength(1);
     expect(lines[0]).toContain("WARNING [auth] login() failed");
+  });
+
+  // The web engine never calls PlatformDispatcher.onError (#849).
+  test("signs in, then logs an error nobody caught without its text", async ({ page }) => {
+    const lines: string[] = [];
+    page.on("console", (message) => lines.push(message.text()));
+    page.on("pageerror", (error) => lines.push(`${error.message}\n${error.stack}`));
+    await signInToPwa(page);
+
+    // Another tab's write is handled by a listener with nothing to catch it.
+    await page.evaluate(() => {
+      const read = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (key: string) {
+        // A thrown string reaches Dart as that string, so it is the error's text.
+        if (key === "bk.refresh_token") throw "Colmeia do Ze";
+        return read.call(this, key);
+      };
+      window.dispatchEvent(new StorageEvent("storage"));
+    });
+
+    await expect
+      .poll(() => lines.filter((line) => line.includes("Uncaught async error")))
+      .toHaveLength(1);
+    expect(lines.join("\n")).not.toContain("Colmeia");
+  });
+
+  // So that an app revoking the wrong token would sign these tests out.
+  test("the stub revokes a refresh token for real", async ({ page }) => {
+    await signInToPwa(page);
+    const status = await page.evaluate(async (auth) => {
+      const token = localStorage.getItem("bk.refresh_token")!;
+      const answer = await fetch(`${auth}/revoke`, {
+        method: "POST",
+        body: new URLSearchParams({ token }),
+      });
+      return answer.status;
+    }, AUTH_ORIGIN);
+    expect(status).toBe(200);
+
+    await page.reload();
+    await expect(async () => {
+      await enableSemantics(page);
+      await expect(page.getByRole("button", { name: /sign in/i })).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 30_000 });
   });
 
   test("blocks injected scripts and connections", async ({ page, csp }) => {

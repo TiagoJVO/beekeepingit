@@ -13,6 +13,7 @@ import '../sync/connectivity_signal.dart';
 import '../sync/local_store.dart';
 import '../sync/local_store_owner.dart';
 import '../sync/powersync_service.dart';
+import 'abort_after_client.dart';
 import 'auth_platform.dart';
 import 'pkce.dart';
 import 'token_revocation.dart';
@@ -81,6 +82,9 @@ const _kRefreshLock = 'bk.refresh';
 /// How long to wait for it before treating the refresh as a network failure,
 /// so a frozen tab cannot hang the others.
 const _kRefreshLockWait = Duration(seconds: 10);
+
+/// The holder's own limit: a token request still unanswered is aborted.
+const _kTokenRequestLimit = Duration(seconds: 60);
 
 /// Cached OIDC discovery: fetches the provider's `.well-known` document once
 /// (its endpoints — authorize, token, end-session, JWKS — are read from here,
@@ -253,8 +257,8 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     return ref.read(oidcIssuerProvider.future);
   }
 
-  Client _client(Issuer issuer) =>
-      Client(issuer, AppConfig.oidcClientId, httpClient: _http);
+  Client _client(Issuer issuer, {http.Client? httpClient}) =>
+      Client(issuer, AppConfig.oidcClientId, httpClient: httpClient ?? _http);
 
   TokenRevocationQueue? _revocationQueue;
 
@@ -325,6 +329,10 @@ class AuthController extends AsyncNotifier<AuthSession?> {
             timeout: _authNetworkTimeout,
           );
         } on Exception catch (e, st) {
+          // The token may have been rejected, or signed out in another tab,
+          // while boot waited. A stale session would then have no id token, and
+          // its store, unproven, would be purged with the unsynced work.
+          if (platform.readLocal(_kRefresh) == null) return null;
           // _refresh() already handles a genuine provider rejection
           // (OpenIdException) internally — wiping the stored tokens and
           // returning null — so anything that reaches here is a network/
@@ -615,6 +623,16 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   Future<void> logout() async {
     final session = state.value;
     final platform = _platform;
+    // Another person's session may have taken over this browser: the store and
+    // the stored tokens are then theirs, and so is the provider's session.
+    bool replaced() =>
+        session != null &&
+        platform != null &&
+        _namesAnother(platform.readLocal(_kIdToken), session);
+    if (replaced()) {
+      _endIfReplaced(platform!);
+      return;
+    }
     _signingOut = true;
     _sessionEpoch++;
 
@@ -640,7 +658,8 @@ class AuthController extends AsyncNotifier<AuthSession?> {
           await (_injectedLocalStore ??
                   () => ref.container.read(localStoreProvider.future))()
               .timeout(_authNetworkTimeout);
-      await store.clear().timeout(_authNetworkTimeout);
+      // Asked again: opening the store can take a while.
+      if (!replaced()) await store.clear().timeout(_authNetworkTimeout);
     } catch (e, st) {
       // Deliberately catch-all (not narrowed to Exception): a test double's
       // wipe failure (or a real PowerSync failure) can surface as a
@@ -674,6 +693,12 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     // is exactly the identifier `clearPerUserPrefs` is there to drop.
     if (ref.mounted) ref.container.invalidate(storeOwnerProvider);
     if (ref.mounted) ref.container.invalidate(powerSyncProvider);
+
+    if (replaced()) {
+      _signingOut = false;
+      _endIfReplaced(platform!);
+      return;
+    }
 
     // Clear local session state — the redirect below may never complete
     // offline, but the user must still end up locally logged out.
@@ -861,8 +886,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     final signedOut =
         session.refreshToken.isNotEmpty &&
         platform.readLocal(_kRefresh) == null;
-    final owner = oidcSubject(platform.readLocal(_kIdToken));
-    final replaced = owner != null && owner != oidcSubject(session.idToken);
+    final replaced = _namesAnother(platform.readLocal(_kIdToken), session);
     if (!signedOut && !replaced) return false;
     // Nothing else may remember this tab's token, so revoke it (#889).
     _revocations(platform).add([session.refreshToken]);
@@ -870,6 +894,18 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     _sessionEpoch++;
     state = const AsyncData(null);
     return true;
+  }
+
+  /// Whether [idToken] names somebody other than [session]'s user.
+  static bool _namesAnother(String? idToken, AuthSession session) {
+    final owner = oidcSubject(idToken);
+    return owner != null && owner != oidcSubject(session.idToken);
+  }
+
+  /// Whether the id token stored now names somebody other than [subject].
+  bool isStoredForAnother(String? subject) {
+    final owner = oidcSubject(_platform?.readLocal(_kIdToken));
+    return owner != null && owner != subject;
   }
 
   /// Completes the redirect callback: reconstructs the [Flow] with the persisted
@@ -1007,12 +1043,16 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       _sinceTokenSent
         ..reset()
         ..start();
-      final token = await _client(issuer)
-          .createCredential(
-            refreshToken: refreshToken,
-            idToken: platform.readLocal(_kIdToken),
-          )
-          .getTokenResponse(true);
+      final token =
+          await _client(
+                issuer,
+                httpClient: AbortAfterClient(_kTokenRequestLimit, inner: _http),
+              )
+              .createCredential(
+                refreshToken: refreshToken,
+                idToken: platform.readLocal(_kIdToken),
+              )
+              .getTokenResponse(true);
 
       final stored = platform.readLocal(_kRefresh);
       if (epoch != _sessionEpoch || stored != refreshToken) {

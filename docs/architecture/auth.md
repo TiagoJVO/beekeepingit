@@ -2506,15 +2506,18 @@ so two tabs sending the same one could both be signed out. A refresh checks stor
 discovery, takes the `bk.refresh` [Web Lock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API)
 and reads storage again before it sends anything. A lock that is not free within 10 s is
 treated as a network failure: the session is kept and the refresh is tried again later.
-This also covers a second refresh in one tab while an earlier one hangs. A browser without
-the API refreshes as before.
+This also covers a second refresh in one tab while an earlier one hangs. The holder aborts a
+token request with no answer after 60 s, which frees the lock and signs nobody out. A browser
+without the API refreshes as before. A start that gives up on a refresh resolves signed out,
+not stale, when the stored refresh token is gone by then.
 
 **A tab ends when another takes over (#982).** When another tab signs out, or signs in as
 someone else, this tab ends its own session: on the browser's `storage` event, and again in
 `accessToken()` before anything else, so sync gets no token even offline. It happens when the
 stored refresh token is gone (ignored for a session that never had one) or the stored id token
 names another user, which is why the id token is written first. The tab revokes its own token,
-leaves the stored ones alone, and closes the local store without emptying it
+leaves the stored ones alone, and closes the local store without emptying it. A sign-out in a
+tab whose user has been replaced does only that: no wipe, no token removal, no redirect
 ([sync.md §3.5](sync.md#35-local-data-lifecycle--purge-on-logout-membership-loss--subject-change-125-664)).
 
 **The callback parameters leave the address alone otherwise (#912).** After the code

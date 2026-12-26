@@ -208,7 +208,10 @@ work, deliberately out of scope here (no external account/secret exists to wire 
 The field app sends no logs or telemetry anywhere. It logs through one seam,
 [`client/lib/core/diagnostics/log.dart`](../../client/lib/core/diagnostics/log.dart)
 (#849): a debug build uses `dart:developer`, and the released app prints warnings and
-errors to the browser's console, because `dart:developer` prints nothing there. A
+errors to the browser's console, because `dart:developer` prints nothing there. The web
+engine never calls `PlatformDispatcher.onError`, so a released build runs the app in a
+`runZonedGuarded` zone that logs uncaught errors the same way; without it the browser
+prints them with their text. A
 released line holds a fixed message, the error's type, an API error's status and code,
 and for errors the stack frames. It never holds the error's text, which can contain a
 record (NFR-SEC-1), so a message must not contain organization data either. A test fails

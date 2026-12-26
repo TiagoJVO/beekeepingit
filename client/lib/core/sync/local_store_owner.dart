@@ -152,11 +152,18 @@ String? oidcSubject(String? idToken) {
 /// the marker first would hand the next user a store that merely *claims* to
 /// be theirs. A throwing [purge] propagates for the same reason: the caller
 /// must not hand out a store it failed to clean.
+///
+/// [stillCurrent] says whether [owner] is still the user. It is asked before
+/// anything is touched and again after [purge]: a session that ended meanwhile
+/// must not purge, or claim, the next user's store. The caller must not hand out
+/// the store when it says no.
 Future<bool> ensureLocalStoreBelongsTo({
   required StoreOwner owner,
   required LocalPrefs prefs,
   required Future<void> Function() purge,
+  bool Function()? stillCurrent,
 }) async {
+  if (stillCurrent?.call() == false) return false;
   switch (owner) {
     case SignedOutOwner():
       return false;
@@ -168,6 +175,7 @@ Future<bool> ensureLocalStoreBelongsTo({
       if (_readMarker(prefs) == subject) return false;
       _removeMarker(prefs);
       await purge();
+      if (stillCurrent?.call() == false) return true;
       _writeMarker(prefs, subject);
       return true;
   }

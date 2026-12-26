@@ -120,8 +120,15 @@ class TeardownGuard {
   Future<void>? _pending;
 
   /// Awaits any teardown registered by a previous [registerTeardown] call
-  /// that hasn't finished yet. Resolves immediately if nothing is pending.
-  Future<void> waitForPrior() => _pending ?? Future.value();
+  /// that hasn't finished yet, also one registered while waiting: a failed
+  /// ownership check queues its close late. Resolves at once if nothing is
+  /// pending.
+  Future<void> waitForPrior() async {
+    Future<void>? awaited;
+    while (_pending != null && !identical(_pending, awaited)) {
+      await (awaited = _pending);
+    }
+  }
 
   /// Registers [teardown] so the *next* [waitForPrior] call awaits it, along
   /// with any teardown still in flight. Fire-and-forget by design — [teardown]
@@ -191,12 +198,14 @@ Future<void> ensureStoreOwnershipOrTeardown({
   required Future<void> Function() purge,
   required TeardownGuard guard,
   required Future<void> Function() closeDb,
+  bool Function()? stillCurrent,
 }) async {
   try {
     final purged = await ensureLocalStoreBelongsTo(
       owner: owner,
       prefs: prefs,
       purge: purge,
+      stillCurrent: stillCurrent,
     );
     if (purged) {
       // The only place in the client that destroys unsynced work with no user
@@ -246,9 +255,14 @@ bool _rebuildOnSignInOrOut(Ref ref, {required bool signedIn}) {
 /// When the check fails it has already queued the close.
 Future<PowerSyncDatabase> _openOwnedDatabase(
   StoreOwner owner,
-  LocalPrefs prefs,
-) async {
+  LocalPrefs prefs, {
+  required bool Function() disposed,
+  required bool Function() stillCurrent,
+}) async {
   final db = await _openDatabase();
+  // The session may have ended during the open, and the store on this disk may
+  // be the next user's by now: leave it for whoever opens it next to check.
+  if (disposed()) return db;
 
   // The store just opened may belong to a PREVIOUS user of this shared device
   // (#664, D-38, FR-TEN-1/FR-TEN-2/NFR-SEC-1). `_dbFilename` is a constant, so
@@ -271,6 +285,7 @@ Future<PowerSyncDatabase> _openOwnedDatabase(
       // `db.disconnectAndClear()` directly, so it uses the same NFR-ARC-2 seam
       // (#55) the other two purge sites do.
       await PowerSyncLocalStore(db).clear();
+      if (!stillCurrent()) return;
       // ...and the sibling `localStorage` caches, which are just as much the
       // previous user's: `bk.profile`/`bk.organization` are read as
       // last-known-good whenever a post-login fetch fails or the device is
@@ -280,6 +295,7 @@ Future<PowerSyncDatabase> _openOwnedDatabase(
     },
     guard: _teardownGuard,
     closeDb: db.close,
+    stillCurrent: stillCurrent,
   );
   return db;
 }
@@ -334,7 +350,9 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
   // must still close what was, or is being, opened.
   Future<PowerSyncDatabase>? opening;
   void Function()? disposeSession;
+  var disposed = false;
   ref.onDispose(() {
+    disposed = true;
     final wired = disposeSession;
     final pending = opening;
     if (wired != null) {
@@ -364,9 +382,20 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
   if (stale || !signedIn) return _abandoned();
   final prefs = ref.read(localPrefsProvider);
 
-  final pending = opening = _openOwnedDatabase(owner, prefs);
+  // Tabs share storage, not memory: another user can have signed in without
+  // this tab having heard of it yet.
+  final auth = ref.read(authControllerProvider.notifier);
+  final subject = owner is KnownOwner ? owner.subject : null;
+  bool stillCurrent() => !auth.isStoredForAnother(subject);
+  final pending = opening = _openOwnedDatabase(
+    owner,
+    prefs,
+    disposed: () => disposed,
+    stillCurrent: stillCurrent,
+  );
   final db = await pending;
-  if (!ref.mounted) return _abandoned();
+  // Never hand out a store whose owner was not checked.
+  if (!ref.mounted || !stillCurrent()) return _abandoned();
 
   // Read into a local rather than handing the connector a `ref` to re-read
   // (#622): [BeekeepingitConnector] outlives this provider — PowerSync can
