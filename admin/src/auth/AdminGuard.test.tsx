@@ -213,6 +213,21 @@ describe("AdminGuard", () => {
       expect(await screen.findByRole("button", { name: /apiário alfa/i })).toBeInTheDocument();
     });
 
+    it("shows a retryable error when that record cannot be created", async () => {
+      useAuthMock.mockReturnValue(authenticatedAs("Opal Operator"));
+      vi.spyOn(organizations, "getMyOrganization").mockRejectedValue(
+        new ApiError("not-found", 404, "no membership"),
+      );
+      vi.spyOn(organizations, "listOrganizations").mockResolvedValue(operatorOrgs());
+      ensureProfile.mockRejectedValueOnce(new ApiError("network", 0, "offline"));
+
+      renderGuard();
+
+      await userEvent.click(await screen.findByRole("button", { name: /try again|retry/i }));
+      expect(await screen.findByRole("button", { name: /apiário alfa/i })).toBeInTheDocument();
+      expect(ensureProfile).toHaveBeenCalledTimes(2);
+    });
+
     it("switching organizations returns the operator to the picker", async () => {
       useAuthMock.mockReturnValue(authenticatedAs("Opal Operator"));
       vi.spyOn(organizations, "getMyOrganization").mockRejectedValue(

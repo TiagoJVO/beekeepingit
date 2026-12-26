@@ -259,7 +259,7 @@ GET /v1/organizations (#467) ──▶ ?
 
 - **The operator's own user record** (#899) — the services refuse an operator who has no
   `identity.users` row, and only `GET /v1/profile` creates one. An operator who never used the
-  field app has none, so `useOrganizations` calls it (`src/api/profile.ts`) after the first page of
+  field app has none, so `useOrganizations` calls it (`src/api/profile.ts`) once per sign-in, after
   the list succeeds and before the picker shows. A non-operator gets the `403` first and creates
   nothing.
 - **Where this is decided** — `src/auth/operatorAccess.ts`'s `decideOperatorGate`, a pure

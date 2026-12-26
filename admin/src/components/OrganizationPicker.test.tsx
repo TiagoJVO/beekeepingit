@@ -112,6 +112,9 @@ describe("OrganizationPicker", () => {
     await waitFor(() =>
       expect(list).toHaveBeenLastCalledWith(expect.anything(), { cursor: null, q: "Alfa" }),
     );
+    // The operator's user record is ensured once, not on every search (#899).
+    await screen.findByRole("button", { name: /apiário alfa/i });
+    expect(profile.ensureProfile).toHaveBeenCalledOnce();
   });
 
   it("loads the next page on demand (cursor pagination)", async () => {
