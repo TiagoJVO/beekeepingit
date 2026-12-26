@@ -33,8 +33,12 @@ One thing doesn't: the **CloudNativePG operator** (below) is cluster-scoped, so 
 it's installed once by `up.sh` itself rather than through the umbrella chart.
 
 - **CloudNativePG operator**: `up.sh` also does
-  `helm upgrade --install cnpg-operator oci://ghcr.io/cloudnative-pg/charts/cloudnative-pg -n cnpg-system --create-namespace`,
-  right after cluster bring-up. The chart is pulled from CNPG's **OCI registry**, not the classic
+  `helm upgrade --install cnpg-operator oci://ghcr.io/cloudnative-pg/charts/cloudnative-pg --version … -n cnpg-system --create-namespace`,
+  right after cluster bring-up. The version is **pinned, the same in `up.sh` and
+  `scw-cluster-prereqs.sh`** (`#890`). Raising it upgrades a Scaleway cluster on its next resume and
+  restarts Postgres once; it changes no privilege on an existing database. From operator 1.31, a
+  _new_ application database refuses every role without a `CONNECT` grant, so `schema-grants`
+  grants it to each role by name. The chart is pulled from CNPG's **OCI registry**, not the classic
   `https://cloudnative-pg.github.io/charts` Helm repo: that URL now redirects to
   `cloudnative-pg.io`, whose DNS delegation is broken, so `helm repo add` fails outright — while
   the same releases are pushed to `ghcr.io/cloudnative-pg/charts` by upstream's own release
@@ -232,6 +236,11 @@ GitHub Actions runs a **path-filtered monorepo** pipeline (#88, D-9; see
   those. The whole client tree gates the run (not just `client/e2e/**`) because the PWA image
   under test is built in-job from the PR's own checkout (`#236`) — a client-only PR that skipped
   the e2e would ship the one artifact the test exists to exercise unverified (`#245`).
+- [`cnpg-operator.yml`](../../.github/workflows/cnpg-operator.yml) — the `postgres` chart alone, on
+  the pinned CloudNativePG operator and the next one (`#890`): every database role must connect with
+  its own grant on an existing database, on the same one after a pause and resume onto the newer
+  operator (which must also keep its data), and on a new one. Runs only when those files change; not
+  a required check.
 - GitOps-manifest validation (`kubeconform` against the Flux CRD schemas) moved to the
   `beekeepingit-gitops` repo's own `gitops-ci.yml` when the manifests were split out (D-27/ADR-0018).
   That workflow's `chart-pin` job also asserts, on every gitops PR, that the staging and prod

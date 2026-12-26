@@ -16,7 +16,7 @@ it to look like an oversight.
 
 HOOK WEIGHT 0, moved down from 1 to free a slot for the gated adopt Job:
 
-  0  THIS JOB               powersync DB grant + schema USAGE/CREATE
+  0  THIS JOB               database CONNECT + powersync DB grant + schema USAGE/CREATE
   1  migrator-adopt-job     [gated] per-schema ownership transition
   2  charts/services migrate-job.yaml
   3  table-grants-job       table DML grants, history/ledger REVOKEs
@@ -38,6 +38,13 @@ role exist yet) is polled on its own — under ONE bounded budget for the whole
 wait, which gives up on purpose with the failing state on stderr (#551) — and
 the grants then run ONCE under ON_ERROR_STOP=1 so a real error surfaces as a
 real error.
+
+THE DATABASE ACL. Every role that logs in is granted CONNECT by name. CNPG 1.31
+revokes CONNECT from PUBLIC on the databases it creates, so on a new cluster a
+role without its own grant is refused with "permission denied for database"
+(#890). A database created by an older operator keeps PUBLIC's CONNECT; there
+the grants change nothing and repeating them is harmless. Checked against both
+by .github/workflows/cnpg-operator.yml.
 
 THE SCHEMA ACL THIS ESTABLISHES, per schema:
   <schema>_migrator  USAGE, CREATE   — it creates and owns every relation here
@@ -153,17 +160,19 @@ spec:
               # PowerSync's readiness probe, and nothing below it may delay it.
               wait_for_role "EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'powersync')" "role powersync"
               psql -v ON_ERROR_STOP=1 \
-                -c "GRANT ALL PRIVILEGES ON DATABASE powersync_storage TO powersync;"
-              echo "powersync_storage: database grant applied."
+                -c "GRANT ALL PRIVILEGES ON DATABASE powersync_storage TO powersync;" \
+                -c "GRANT CONNECT ON DATABASE beekeepingit TO powersync;"
+              echo "powersync: database grants applied."
 
               {{- range .Values.schemas }}
 
               wait_for_role "EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{{ . }}_migrator')" "role {{ . }}_migrator"
               wait_for_role "EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{{ . }}_svc')" "role {{ . }}_svc"
               psql -v ON_ERROR_STOP=1 --single-transaction \
+                -c "GRANT CONNECT ON DATABASE beekeepingit TO {{ . }}_migrator, {{ . }}_svc;" \
                 -c "GRANT USAGE, CREATE ON SCHEMA {{ . }} TO {{ . }}_migrator;" \
                 -c "GRANT USAGE ON SCHEMA {{ . }} TO {{ . }}_svc;" \
                 -c "REVOKE CREATE ON SCHEMA {{ . }} FROM {{ . }}_svc;"
-              echo "{{ . }}: schema grants applied."
+              echo "{{ . }}: database and schema grants applied."
               {{- end }}
 {{- end }}
