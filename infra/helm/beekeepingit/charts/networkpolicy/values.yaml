@@ -56,9 +56,8 @@ edges:
   # traffic into this namespace from outside it.
   - name: gateway-to-pwa
     from: { namespaceSelector: __gateway__ }
-    # 80, not 8080: the pwa reverted to the stock nginx image on port 80 (#224
-    # path-B revert, #235); NetworkPolicy matches the CONTAINER port, so this
-    # ingress allow must be 80 or Traefik→pwa is dropped and the gateway 502s.
+    # NetworkPolicy matches the CONTAINER port, and the pwa's nginx listens on 80
+    # (non-root, #235), so any other number drops Traefik→pwa and the gateway 502s.
     to: { app.kubernetes.io/name: pwa }
     port: 80
   # gateway-to-admin (#460, gap in #449): the admin host route

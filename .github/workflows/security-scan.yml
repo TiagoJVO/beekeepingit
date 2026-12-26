@@ -12,9 +12,8 @@
 # findings): fixed most (securityContext on every Go domain service, drop-caps on powersync),
 # and added narrowly-scoped, individually-justified entries to the repo-root .trivyignore for the
 # deferred ones (false positives on the Authentik blueprint ConfigMap; and
-# the readOnlyRootFilesystem/non-root hardening of the two vendored web/sync images, powersync
-# and the pwa's nginx, deferred to #89/#235 after they proved fragile to verify without a live
-# cluster). Every ignore entry is dated/justified in .trivyignore itself, per NFR-SEC-1.
+# the readOnlyRootFilesystem/non-root hardening of two third-party images, powersync and
+# mailpit, #972). Every ignore entry is justified in .trivyignore itself, per NFR-SEC-1.
 name: security-scan
 
 on:

@@ -76,8 +76,10 @@ locally, build both bundles with their dev URLs, then:
 docker build --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 -t csp-pwa client
 docker build --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 \
   --build-arg CSP_API_ORIGIN=https://app.beekeepingit.local:8443 -t csp-admin admin
-docker run -d -p 127.0.0.1:18080:80 csp-pwa
-docker run -d -p 127.0.0.1:18081:80 csp-admin
+# As restricted as their pods, as helm-e2e.yml runs them (#235).
+restricted="--read-only --cap-drop ALL --user 101 --tmpfs /tmp --sysctl net.ipv4.ip_unprivileged_port_start=0"
+docker run -d $restricted -p 127.0.0.1:18080:80 csp-pwa
+docker run -d $restricted -p 127.0.0.1:18081:80 csp-admin
 cd client/e2e && CSP_PWA_UPSTREAM=http://127.0.0.1:18080 CSP_ADMIN_UPSTREAM=http://127.0.0.1:18081 \
   npm run test:csp
 ```

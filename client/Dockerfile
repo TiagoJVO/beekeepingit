@@ -63,6 +63,14 @@ COPY build/web /usr/share/nginx/html
 # script fails the build when they are missing or are not.
 ARG CSP_OIDC_ORIGIN
 RUN --mount=type=bind,source=render-csp.sh,target=/tmp/render-csp.sh \
-    sh /tmp/render-csp.sh /etc/nginx/conf.d/default.conf /usr/share/nginx/html CSP_OIDC_ORIGIN \
- && nginx -t
+    sh /tmp/render-csp.sh /etc/nginx/conf.d/default.conf /usr/share/nginx/html CSP_OIDC_ORIGIN
+# The pod runs nginx as uid 101 on a read-only root filesystem with only /tmp
+# writable (#235). No `user` directive, as there is no privilege to drop, and the
+# pid file moves to /tmp (nginx.conf moves the temp directories). The grep fails
+# the build if a new base image words the line differently.
+RUN sed -i -e '/^user /d' -e 's|^pid .*|pid /tmp/nginx.pid;|' /etc/nginx/nginx.conf \
+ && grep -qx 'pid /tmp/nginx.pid;' /etc/nginx/nginx.conf
+# No `nginx -t` in this build: as non-root it would have to bind :80, which the pod
+# allows with a sysctl. helm-e2e.yml runs it restricted the way the pod is.
+USER 101:101
 EXPOSE 80

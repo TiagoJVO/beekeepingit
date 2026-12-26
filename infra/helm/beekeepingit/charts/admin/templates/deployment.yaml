@@ -24,12 +24,31 @@ spec:
         app.kubernetes.io/name: admin
     spec:
       automountServiceAccountToken: false
+      # nginx runs as the image's uid 101 and still listens on 80 (#235), which the
+      # sysctl allows without a capability; it is in Kubernetes' safe set.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "0"
       containers:
         - name: admin
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           ports:
             - containerPort: {{ .Values.port }}
+          # A new pod that cannot serve never becomes ready, so the old one stays.
+          startupProbe:
+            httpGet: { path: /, port: {{ .Values.port }} }
+            periodSeconds: 2
+            failureThreshold: 30
           livenessProbe:
             httpGet: { path: /, port: {{ .Values.port }} }
             periodSeconds: 10
@@ -38,4 +57,11 @@ spec:
             periodSeconds: 5
           resources:
             {{- index .Values.global.resources .Values.resourceTier | toYaml | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
 {{- end }}

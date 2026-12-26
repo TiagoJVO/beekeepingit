@@ -207,6 +207,30 @@ jobs:
             fi
           done
 
+      # The two nginx web pods stay non-root on a read-only root filesystem (#235). Trivy cannot
+      # say so while .trivyignore still carries KSV-0014 and KSV-0118, and k3d may let a non-root
+      # process bind :80 without the sysctl that a stock kubelet needs.
+      - name: helm template (web pods hardened in every environment)
+        if: steps.changes.outputs.helm == 'true'
+        run: |
+          set -euo pipefail
+          for env in dev staging prod default; do
+            overlay=()
+            if [ "$env" != default ]; then overlay=(-f "environments/$env.yaml"); fi
+            for app in pwa admin; do
+              out="$(helm template beekeepingit . "${overlay[@]}" \
+                --show-only "charts/$app/templates/deployment.yaml")"
+              for want in 'runAsNonRoot: true' 'runAsUser: 101' 'readOnlyRootFilesystem: true' \
+                'allowPrivilegeEscalation: false' 'drop: ["ALL"]' \
+                '- name: net.ipv4.ip_unprivileged_port_start'; do
+                if ! grep -qF -- "$want" <<<"$out"; then
+                  echo "::error::$env: deployment/$app is missing '$want'"
+                  exit 1
+                fi
+              done
+            done
+          done
+
       # Every overlay, plus the gated Jobs that no overlay turns on (#865, NFR-SEC-1).
       - name: No pod mounts a ServiceAccount token
         if: steps.changes.outputs.helm == 'true'

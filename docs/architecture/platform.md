@@ -288,6 +288,21 @@ What checks it:
 To allow a new host, add it to `connect-src` in `nginx.conf`: literally if it is the same everywhere,
 or as a new `__CSP_*__` placeholder with its `ARG` and build argument if it is not.
 
+### Web images: non-root on a read-only root filesystem
+
+Both nginx web images run as uid 101 (#235, NFR-SEC-1), and their pods drop every capability and
+mount the root filesystem read-only. An `emptyDir` at `/tmp` takes all nginx writes: the Dockerfiles
+move the pid file there and `nginx.conf` the temp directories.
+
+They still listen on port 80. The pod sets the sysctl `net.ipv4.ip_unprivileged_port_start=0`, part
+of Kubernetes' safe set, so the Service, the routes and the NetworkPolicy did not move, and the
+chart and the images need not change in the same instant: a new pod that cannot start (an older
+image in the hardened pod, or the hardened image in an older pod on a kubelet that keeps low ports
+privileged) never becomes ready, and the rolling update leaves the old one serving.
+
+`helm-e2e.yml` runs `nginx -t` and the CSP suite on both built images with the same restrictions,
+and `helm-ci.yml` requires them in every rendered environment.
+
 ## GitOps (Flux)
 
 The Flux manifests live in the separate
