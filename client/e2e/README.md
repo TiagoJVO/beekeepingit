@@ -117,6 +117,12 @@ nginx's `add_header` **inheritance trap** (#89): an `add_header` inside a
 explicitly because they break first: losing cross-origin isolation takes
 `SharedArrayBuffer`, and with it PowerSync's wasm/OPFS sync worker.
 
+**`tests/admin-cache-headers.spec.ts`** (#706, NFR-SEC-1/NFR-PER-1) is the same kind of login-free
+check for the admin app, and self-skips without `E2E_ADMIN_ORIGIN`. Vite hashes its asset names, so
+the document and every client-side route must be `no-cache` while each script and stylesheet the
+document names must be `immutable`; all carry their own `Content-Type`, and the security headers,
+with an enforcing CSP, must still arrive.
+
 **`tests/compression.spec.ts`** (#670/#688, NFR-PER-1/FR-OF-1/C-2) is the second
 login-free header spec, and it exists because the bundle used to be served with
 **no compression at any layer** — `main.dart.js` (4.4 MB) and the CanvasKit

@@ -393,9 +393,9 @@ built admin image the way it already does for the client's.
 the SPA's `index.html`, which a browser would try to run as a script. The map keys on the status as
 well as the path, so that `404` is `no-cache`: during a release an old pod can give it for a chunk
 the new one has, and `immutable` would keep it for a year. `client/e2e/csp/csp-enforced.spec.ts`
-checks the served headers of both cases against the built image. What the admin app does **not** yet
-have is a live probe through the cluster's gateway like `client/e2e/tests/cache-headers.spec.ts`
-([#706](https://github.com/TiagoJVO/beekeepingit/issues/706)).
+checks the served headers of both cases against the built image.
+`client/e2e/tests/admin-cache-headers.spec.ts` reads the same cache policy and the security headers
+through the cluster's gateway ([#706](https://github.com/TiagoJVO/beekeepingit/issues/706)).
 
 CI wiring:
 
