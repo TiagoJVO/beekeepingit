@@ -37,7 +37,7 @@ it's installed once by `up.sh` itself rather than through the umbrella chart.
   right after cluster bring-up. The version is **pinned, the same in `up.sh` and
   `scw-cluster-prereqs.sh`** (`#890`). Raising it upgrades a Scaleway cluster on its next resume and
   restarts Postgres once; it changes no privilege on an existing database. From operator 1.31, a
-  _new_ database refuses every role that has no `CONNECT` grant of its own, so `schema-grants`
+  _new_ application database refuses every role without a `CONNECT` grant, so `schema-grants`
   grants it to each role by name. The chart is pulled from CNPG's **OCI registry**, not the classic
   `https://cloudnative-pg.github.io/charts` Helm repo: that URL now redirects to
   `cloudnative-pg.io`, whose DNS delegation is broken, so `helm repo add` fails outright — while

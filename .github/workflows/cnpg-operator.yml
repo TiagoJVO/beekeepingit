@@ -13,7 +13,10 @@ on:
   pull_request:
     paths:
       - "infra/helm/beekeepingit/charts/postgres/**"
+      - "infra/helm/beekeepingit/charts/networkpolicy/**"
+      - "infra/helm/beekeepingit/templates/**"
       - "infra/cluster/up.sh"
+      - "infra/cluster/k3d-config.yaml"
       - "infra/cluster/scw-cluster-prereqs.sh"
       - "infra/ci/cnpg-connect-probe.sh"
       - ".github/workflows/cnpg-operator.yml"
@@ -78,16 +81,30 @@ jobs:
             kubectl -n existing exec beekeepingit-postgres-1 -c postgres -- \
               psql -U postgres -d beekeepingit -tAX -v ON_ERROR_STOP=1 -c "$1"
           }
-          sql "CREATE TABLE identity.resume_marker (id int); INSERT INTO identity.resume_marker VALUES (890)"
+          # In `public`, not in a service's schema: table-grants would fail on a table its migrator
+          # does not own.
+          sql "CREATE TABLE public.resume_marker (id int); INSERT INTO public.resume_marker VALUES (890)"
           before="$(sql 'SELECT system_identifier FROM pg_control_system()')"
           uid="$(kubectl -n existing get pod beekeepingit-postgres-1 -o jsonpath='{.metadata.uid}')"
 
-          # As scaleway-scale-down.sh does it. Then the old operator is back before the new one is
-          # installed, as on a real resume.
+          # As scaleway-scale-down.sh does it. On a real resume the old operator can bring the
+          # database back before the new one is installed, so wait for that: the new operator then
+          # has to replace a running instance, the harder of the two orders.
           node="$(kubectl get nodes -o name)"
           kubectl cordon "$node"
           kubectl drain "$node" --ignore-daemonsets --delete-emptydir-data --disable-eviction --timeout=300s
           kubectl uncordon "$node"
+          kubectl -n cnpg-system rollout status deployment --timeout=300s
+          for _ in $(seq 1 60); do
+            now="$(kubectl -n existing get pod beekeepingit-postgres-1 -o jsonpath='{.metadata.uid}' 2>/dev/null || true)"
+            if [ -n "$now" ] && [ "$now" != "$uid" ]; then break; fi
+            sleep 5
+          done
+          if [ -z "$now" ] || [ "$now" = "$uid" ]; then
+            echo "::error::the pinned operator did not recreate the instance after the pause"
+            exit 1
+          fi
+          kubectl -n existing wait --for=condition=ready pod/beekeepingit-postgres-1 --timeout=300s
           CNPG_CHART_VERSION="$NEXT_CNPG_CHART_VERSION" infra/cluster/up.sh
 
           # Done when the instance runs the new instance manager, which the operator injects through
@@ -104,9 +121,8 @@ jobs:
           done
           kubectl -n existing wait --for=condition=ready pod/beekeepingit-postgres-1 --timeout=300s
 
-          [ "$(kubectl -n existing get pod beekeepingit-postgres-1 -o jsonpath='{.metadata.uid}')" != "$uid" ]
           after="$(sql 'SELECT system_identifier FROM pg_control_system()')"
-          marker="$(sql 'SELECT id FROM identity.resume_marker')"
+          marker="$(sql 'SELECT id FROM public.resume_marker')"
           echo "system identifier: $before -> $after, marker row: $marker"
           if [ "$before" != "$after" ] || [ "$marker" != 890 ]; then
             echo "::error::the data did not survive the resume"

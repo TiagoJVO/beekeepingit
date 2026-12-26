@@ -32,8 +32,13 @@ holds_connect() {
              WHERE d.datname = '$db' AND a.grantee = $oid AND a.privilege_type = 'CONNECT'"
 }
 
-public_now=restricted
-if [ "$(holds_connect "$app_db" PUBLIC)" != 0 ]; then public_now=public; fi
+# Assigned first, then compared: inside `[ "$(...)" ]` a failed query would go unnoticed.
+held="$(holds_connect "$app_db" PUBLIC)"
+case "$held" in
+  0) public_now=restricted ;;
+  1) public_now=public ;;
+  *) echo "::error::$ns: unexpected ACL answer for PUBLIC on $app_db: '$held'" && exit 1 ;;
+esac
 echo "$ns: $app_db is '$public_now' for PUBLIC"
 if [ "$public_now" != "$want_public" ]; then
   echo "::error::$ns: expected $app_db to be '$want_public' for PUBLIC, it is '$public_now'"
@@ -41,15 +46,18 @@ if [ "$public_now" != "$want_public" ]; then
 fi
 
 check() {
-  local role="$1" secret="$2" db="$3" password out
+  local role="$1" secret="$2" db="$3" password out held
   password="$(kubectl -n "$ns" get secret "$secret" -o jsonpath='{.data.password}' | base64 -d)"
   # Over TCP with the password, the way the workloads connect. The local socket would be `peer`.
   if ! out="$(kubectl -n "$ns" exec "$pod" -c postgres -- env PGPASSWORD="$password" \
     psql -h "$cluster-rw" -U "$role" -d "$db" -tAX -c 'SELECT current_user' 2>&1)"; then
     echo "::error::$ns: $role cannot connect to $db: $out"
     failed=1
-  elif [ "$(holds_connect "$db" "$role")" = 0 ]; then
-    echo "::error::$ns: $role connects to $db only through PUBLIC, it has no CONNECT grant"
+    return
+  fi
+  held="$(holds_connect "$db" "$role")"
+  if [ "$held" != 1 ]; then
+    echo "::error::$ns: $role has no CONNECT grant of its own on $db (answer: '$held'), only PUBLIC's or another role's"
     failed=1
   else
     echo "ok: $role -> $db"
