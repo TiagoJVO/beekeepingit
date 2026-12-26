@@ -62,16 +62,13 @@ while IFS= read -r file; do
   # Comment lines are excluded so a file may explain the build command in prose
   # without being asked to run the generator.
   #
-  # The needle is matched FIRST and the comment filter second, deliberately: the
-  # other order pipes the whole file into `grep -q`, which exits on its first
-  # match and SIGPIPEs the upstream grep — and under `set -o pipefail` that is
-  # exit 141, i.e. `|| continue` would SKIP a build site without a word. It only
-  # works today because every scanned file is under the 64 KB pipe buffer, and
-  # helm-e2e.yml grows with every issue.
-  grep -F -- "$BUILD_CMD" "$file" | grep -qvE '^[[:space:]]*#' || continue
+  # `< <(...)`, not a pipe: `grep -q` exits on its first match and can SIGPIPE
+  # the upstream grep, and under `set -o pipefail` that is exit 141, i.e.
+  # `|| continue` would SKIP a build site without a word.
+  grep -qvE '^[[:space:]]*#' < <(grep -F -- "$BUILD_CMD" "$file") || continue
   found_any=1
 
-  if ! grep -F -- "$GENERATOR" "$file" | grep -qvE '^[[:space:]]*#'; then
+  if ! grep -qvE '^[[:space:]]*#' < <(grep -F -- "$GENERATOR" "$file"); then
     echo "✗ [app-shell-precache] $file runs '$BUILD_CMD' but never invokes $GENERATOR."
     echo "  Without it the deployed service worker ships an empty precache manifest and"
     echo "  the app cannot start offline (#619). Add, right after the build:"

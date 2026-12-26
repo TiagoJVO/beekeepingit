@@ -179,10 +179,10 @@ install_cluster_prereqs
 if [ -n "${AUTHENTIK_EMAIL_USERNAME:-}" ] && [ -n "${AUTHENTIK_EMAIL_PASSWORD:-}" ]; then
   echo "creating/updating the beekeepingit-authentik-email-credentials Secret in $namespace"
   kubectl create namespace "$namespace" --dry-run=client -o yaml | kubectl apply -f -
-  if kubectl -n "$namespace" create secret generic beekeepingit-authentik-email-credentials \
+  if grep -qv "unchanged$" < <(kubectl -n "$namespace" create secret generic beekeepingit-authentik-email-credentials \
     --from-file=username=<(printf %s "$AUTHENTIK_EMAIL_USERNAME") \
     --from-file=password=<(printf %s "$AUTHENTIK_EMAIL_PASSWORD") \
-    --dry-run=client -o yaml | kubectl apply -f - | grep -qv "unchanged$"; then
+    --dry-run=client -o yaml | kubectl apply -f -); then
     authentik_secret_changed=1
   fi
 else
@@ -211,10 +211,10 @@ fi
 if [ -n "${AUTHENTIK_GOOGLE_CLIENT_ID:-}" ] && [ -n "${AUTHENTIK_GOOGLE_CLIENT_SECRET:-}" ]; then
   echo "creating/updating the beekeepingit-authentik-google-credentials Secret in $namespace"
   kubectl create namespace "$namespace" --dry-run=client -o yaml | kubectl apply -f -
-  if kubectl -n "$namespace" create secret generic beekeepingit-authentik-google-credentials \
+  if grep -qv "unchanged$" < <(kubectl -n "$namespace" create secret generic beekeepingit-authentik-google-credentials \
     --from-file=client-id=<(printf %s "$AUTHENTIK_GOOGLE_CLIENT_ID") \
     --from-file=client-secret=<(printf %s "$AUTHENTIK_GOOGLE_CLIENT_SECRET") \
-    --dry-run=client -o yaml | kubectl apply -f - | grep -qv "unchanged$"; then
+    --dry-run=client -o yaml | kubectl apply -f -); then
     authentik_secret_changed=1
   fi
 else

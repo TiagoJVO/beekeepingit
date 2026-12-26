@@ -72,7 +72,7 @@ jobs:
           include=""
           for dir in $components; do
             # Affected if any changed file lives under the component directory.
-            if echo "$changed" | grep -q "^${dir}/"; then
+            if grep -q "^${dir}/" <<<"$changed"; then
               name="$(echo "$dir" | tr '/' '-')"
               image="ghcr.io/${owner}/beekeepingit/${name}"
               # Every component (Go service, the Flutter PWA, or the React admin app) is one
