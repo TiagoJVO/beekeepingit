@@ -97,7 +97,7 @@ services/servicetemplate  (Go module): authn, config, health, logging, otelboot,
                           problem (RFC 9457), contracttest — every service bootstraps from it
 services/shared           (Go module): dbaccess (pool/migrate/tenancy), objectstore,
                           history (audit delta), devseed
-contracts/openapi         REST contracts (apiaries, identity, organizations, sync) — contract tests
+contracts/openapi         REST contracts, one per service — contract tests
 client/lib/core           app-wide seams: auth, sync (LocalStoreEngine), geo, l10n, config, widgets
 ```
 

@@ -191,7 +191,65 @@ components:
           format: date-time
           readOnly: true
 
+    # One row of a record's change history (FR-HIS-1, history.md §6), the same for every
+    # service. entity_type and event_kind are open text: a new value is not a breaking change.
+    HistoryEntry:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        entity_type:
+          type: string
+          description: What changed, e.g. `apiary`, `apiary_counter`, `activity`, `journey`.
+        entity_id:
+          $ref: '#/components/schemas/Uuid'
+        event_kind:
+          type: string
+          description: >-
+            `create`, `update` or `delete` for a change; `superseded` for an edit that lost a
+            sync conflict.
+        actor_user_id:
+          type: string
+          format: uuid
+          description: Who made the change; absent when unknown.
+        occurred_at:
+          type: string
+          format: date-time
+          description: When it was made; absent when the device sent no time.
+        recorded_at:
+          type: string
+          format: date-time
+          description: When the server recorded it.
+        changed_fields:
+          type: array
+          items:
+            type: string
+          description: The fields an `update` changed; absent on every other kind.
+        change:
+          type: object
+          description: >-
+            Shape depends on `event_kind`. `create`: the starting values, by field name.
+            `update`: each changed field's `from` and `to`. `delete`: `{"deleted": true}`.
+            `superseded`: `winning_payload`, `losing_payload` and `winner`.
+      required: [id, entity_type, entity_id, event_kind, recorded_at, change]
+
+    HistoryList:
+      type: object
+      description: A record's whole history, oldest first. Not paginated.
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryEntry'
+      required: [data]
+
   responses:
+    History:
+      description: The record's history (also after it is deleted).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HistoryList'
     BadRequest:
       description: Malformed request (syntax, params).
       content:
