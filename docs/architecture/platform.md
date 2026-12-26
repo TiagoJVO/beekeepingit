@@ -194,7 +194,7 @@ when the collector's own scrape target goes down; Alertmanager's default route s
 every alert to `alert-webhook-sink` — a tiny local subchart
 (`mendhak/http-https-echo`) that just logs each received webhook POST to stdout, so
 delivery can be observed with no external account/secret. To simulate:
-`kubectl scale deploy/otel-collector --replicas=0 -n beekeepingit-dev`, wait ~1 minute,
+`kubectl --context k3d-beekeeping scale deploy/otel-collector --replicas=0 -n beekeepingit-dev`, wait ~1 minute,
 check `kubectl logs deploy/alert-webhook-sink -n beekeepingit-dev` for the
 alert payload, then scale back to `1`.
 

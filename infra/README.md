@@ -29,6 +29,10 @@ see its README for the post-merge bootstrap step.
 
 ### Step-by-step (what `dev-up.sh`/`dev-down.sh` actually do)
 
+Every command that reaches the cluster names the local context, `k3d-beekeeping`, so it cannot act on
+another cluster that happens to be active (`#914`). `scripts/test-local-kube-context.sh` (part of
+`task lint`) checks this for the scripts.
+
 ```sh
 # 1. Bring up the local cluster (k3d, idempotent) — also installs/upgrades the
 #    CloudNativePG operator, a cluster-scoped prerequisite for the `postgres`
@@ -38,7 +42,7 @@ infra/cluster/up.sh
 # 2. Install/upgrade the Flux controllers (idempotent) — authentik/minio below are
 #    Flux HelmReleases, so this is a real prerequisite, not optional. Base
 #    controllers only: Flux is read-only (D-27/ADR-0018 dropped image-automation).
-flux install
+flux --context k3d-beekeeping install
 
 # 3. Fetch chart dependencies (local + vendored third-party, see the chart's README) —
 #    re-run after cloning, after changing a dependency version, AND after editing any
@@ -68,7 +72,7 @@ helm dependency build infra/helm/beekeepingit
 #                           DML grants, history-table and goose-ledger REVOKEs
 #    Weight 0 is deliberately kept independent of migrations: it is what unblocks
 #    PowerSync (see step 7), so a slow or stuck migration must never stall it.
-infra/cluster/with-lock.sh helm upgrade --install beekeepingit infra/helm/beekeepingit \
+infra/cluster/with-lock.sh helm --kube-context k3d-beekeeping upgrade --install beekeepingit infra/helm/beekeepingit \
   -f infra/helm/beekeepingit/environments/dev.yaml \
   --namespace beekeepingit-dev --create-namespace
 
@@ -77,7 +81,7 @@ infra/cluster/with-lock.sh helm upgrade --install beekeepingit infra/helm/beekee
 #    call — `kubectl wait` errors immediately ("no matching resources found")
 #    rather than waiting, if the Deployment/StatefulSet/HelmRelease that owns
 #    the pod hasn't created it yet:
-kubectl -n beekeepingit-dev wait --for=condition=ready pod \
+kubectl --context k3d-beekeeping -n beekeepingit-dev wait --for=condition=ready pod \
   -l cnpg.io/cluster=beekeepingit-postgres --timeout=180s
 
 # 6. Authentik/MinIO are separate Flux HelmReleases (ADR-0012/ADR-0016), not part
@@ -93,27 +97,27 @@ kubectl -n beekeepingit-dev wait --for=condition=ready pod \
 gitops_dir="$(infra/cluster/gitops-dir.sh)"
 for f in authentik-helmrelease.yaml minio-helmrelease.yaml; do
   sed '/^  dependsOn:$/,+1d' "$gitops_dir/apps/dev/$f" \
-    | infra/cluster/with-lock.sh kubectl apply -f -
+    | infra/cluster/with-lock.sh kubectl --context k3d-beekeeping apply -f -
 done
 
 # 7. Wait for the PowerSync rollout (now unblocked by the schema-grants hook above)
-kubectl -n beekeepingit-dev rollout status deployment/beekeepingit-powersync --timeout=180s
+kubectl --context k3d-beekeeping -n beekeepingit-dev rollout status deployment/beekeepingit-powersync --timeout=180s
 
 # 8. Wait for Authentik/MinIO (see step 5's note on the pod-exists-first race), then
 #    smoke-test the backing services (Postgres/PostGIS; #84). Authentik + its bundled
 #    Postgres takes a few minutes to boot (bootstrap migrations + blueprint apply), so
 #    allow more time. MinIO's vendored chart predates the app.kubernetes.io/* label
 #    convention — it only sets the legacy app=minio,release=<release-name> labels.
-kubectl -n beekeepingit-dev wait --for=condition=ready pod -l app.kubernetes.io/instance=authentik --timeout=420s
-kubectl -n beekeepingit-dev rollout status deployment/authentik-server --timeout=420s
-kubectl -n beekeepingit-dev wait --for=condition=ready pod -l app=minio,release=minio --timeout=180s
-helm test beekeepingit --namespace beekeepingit-dev
+kubectl --context k3d-beekeeping -n beekeepingit-dev wait --for=condition=ready pod -l app.kubernetes.io/instance=authentik --timeout=420s
+kubectl --context k3d-beekeeping -n beekeepingit-dev rollout status deployment/authentik-server --timeout=420s
+kubectl --context k3d-beekeeping -n beekeepingit-dev wait --for=condition=ready pod -l app=minio,release=minio --timeout=180s
+helm --kube-context k3d-beekeeping test beekeepingit --namespace beekeepingit-dev
 
 # 9. Tear down
-infra/cluster/with-lock.sh kubectl delete --ignore-not-found \
+infra/cluster/with-lock.sh kubectl --context k3d-beekeeping delete --ignore-not-found \
   -f "$gitops_dir/apps/dev/authentik-helmrelease.yaml" \
   -f "$gitops_dir/apps/dev/minio-helmrelease.yaml"
-infra/cluster/with-lock.sh helm uninstall beekeepingit --namespace beekeepingit-dev
+infra/cluster/with-lock.sh helm --kube-context k3d-beekeeping uninstall beekeepingit --namespace beekeepingit-dev
 infra/cluster/down.sh
 ```
 
@@ -279,7 +283,7 @@ mutates the cluster — `helm install`/`upgrade`/`uninstall`, ad-hoc `kubectl ap
 [`infra/cluster/with-lock.sh`](cluster/with-lock.sh), which takes the same lock:
 
 ```sh
-infra/cluster/with-lock.sh helm install beekeepingit infra/helm/beekeepingit -f ...
+infra/cluster/with-lock.sh helm --kube-context k3d-beekeeping install beekeepingit infra/helm/beekeepingit -f ...
 ```
 
 Read-only commands (`kubectl get`, `helm test`, `helm lint`/`template`) don't need the lock.
