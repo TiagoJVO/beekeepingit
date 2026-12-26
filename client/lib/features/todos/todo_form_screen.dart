@@ -325,7 +325,9 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
       // identically (FR-UX-1, #769).
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
+          constraints: const BoxConstraints(
+            maxWidth: BrandDimens.maxWidthContent,
+          ),
           // The fields scroll, the actions stay pinned — the structure
           // apiary_form_screen.dart adopted for #341 and
           // journey_quick_create_sheet.dart already used (#357). With the

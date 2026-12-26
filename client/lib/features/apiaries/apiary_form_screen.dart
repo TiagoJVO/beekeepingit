@@ -11,6 +11,7 @@ import '../../core/widgets/field_error.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../../theming/brand_dimens.dart';
 import '../../theming/brand_tokens.dart';
 import '../../theming/brand_widgets.dart';
 import '../organization/organization_repository.dart';
@@ -505,7 +506,9 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
           // render identically (FR-UX-1, #769).
           : Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
+                constraints: const BoxConstraints(
+                  maxWidth: BrandDimens.maxWidthContent,
+                ),
                 // The fields scroll, the actions stay pinned — the same
                 // structure journey_quick_create_sheet.dart already uses,
                 // and the fix for the #341 regression described in the

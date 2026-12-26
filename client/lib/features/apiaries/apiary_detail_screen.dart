@@ -151,7 +151,9 @@ class _ApiaryDetailBody extends StatelessWidget {
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
+        constraints: const BoxConstraints(
+          maxWidth: BrandDimens.maxWidthContent,
+        ),
         child: SingleChildScrollView(
           // The bottom inset is the shared reserved band, not a local 96
           // (#631): the last card here is the change history — the very thing

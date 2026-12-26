@@ -12,6 +12,7 @@ import '../../core/widgets/field_error.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
 import '../apiaries/apiaries_repository.dart';
 import '../journeys/journey_matching.dart';
@@ -868,7 +869,9 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
           // render identically (FR-UX-1, #769).
           : Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
+                constraints: const BoxConstraints(
+                  maxWidth: BrandDimens.maxWidthContent,
+                ),
                 // The fields scroll, the actions stay pinned — the structure
                 // apiary_form_screen.dart adopted for #341 (#357). With the
                 // actions as the last children of the scroll view, a
