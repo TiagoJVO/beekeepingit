@@ -109,14 +109,12 @@ auth:
 # for org data here.
 syncConfig:
   bucket_definitions:
-    everyone:
-      data:
-        - SELECT id, organization_id, name, notes, place_label, registration_number, created_at,
-          updated_at, ST_X(location) AS location_lon, ST_Y(location) AS location_lat
-          FROM apiaries.apiaries WHERE deleted_at IS NULL
     by_organization:
       parameters: SELECT request.jwt() ->> 'organization_id' AS organization_id
       data:
+        - SELECT id, organization_id, name, notes, place_label, registration_number, created_at,
+          updated_at, ST_X(location) AS location_lon, ST_Y(location) AS location_lat
+          FROM apiaries.apiaries WHERE organization_id = bucket.organization_id AND deleted_at IS NULL
         - SELECT * FROM apiaries.apiary_counters WHERE organization_id = bucket.organization_id
         # apiaries.stock_declarations (#298, FR-AP-10, migration 00010): the
         # declared-stock log (Portugal's "Declaração de Existências" is the

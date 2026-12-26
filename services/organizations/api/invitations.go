@@ -170,7 +170,8 @@ func requireOrgMember(w http.ResponseWriter, r *http.Request, q *sqlcgen.Queries
 	if !ok {
 		return callerMembership{}, false
 	}
-	if _, err := uuid.Parse(chi.URLParam(r, "orgId")); err != nil {
+	requested, err := uuid.Parse(chi.URLParam(r, "orgId"))
+	if err != nil || requested != uuid.UUID(member.OrgID.Bytes) {
 		problem.Write(w, r, problem.NotFound("organization not found"))
 		return callerMembership{}, false
 	}
@@ -186,7 +187,7 @@ func requireOrgAdmin(w http.ResponseWriter, r *http.Request, q *sqlcgen.Queries,
 	if !ok {
 		return callerMembership{}, false
 	}
-	if member.Role == "" {
+	if member.Role != "admin" {
 		problem.Write(w, r, problem.Forbidden("only an organization admin may perform this action"))
 		return callerMembership{}, false
 	}
