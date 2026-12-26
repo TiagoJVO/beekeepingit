@@ -711,11 +711,12 @@ entries:
   - model: authentik_core.application
     id: app-beekeepingit-admin
     identifiers: { slug: beekeepingit-admin }
-    attrs:
-      {
+    attrs: {
         name: BeekeepingIT Admin,
         slug: beekeepingit-admin,
         provider: !KeyOf provider-beekeepingit-admin,
+        # Not in anybody's list of applications (#940). It does not change who may sign in.
+        meta_hide: true,
       }
 
   # Flow header text: "Welcome to authentik!" -> "Sign in".
