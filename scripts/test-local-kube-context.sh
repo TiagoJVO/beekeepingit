@@ -39,7 +39,7 @@ while [ $# -gt 0 ]; do
 done
 case "$tool ${args[*]}" in
   # These two never reach a cluster.
-  "kubectl config use-context "* | "helm dependency build "*) exit 0 ;;
+  "kubectl config use-context k3d-beekeeping" | "helm dependency build "*) exit 0 ;;
   "kubectl apply -f -") cat >/dev/null ;;
   "kubectl get --raw=/readyz") echo ok ;;
   "kubectl "*" get pod "*) echo "a-pod 1/1 Running" ;;
@@ -49,7 +49,11 @@ STUB
 cp "${tmp}/bin/kubectl" "${tmp}/bin/helm"
 cp "${tmp}/bin/kubectl" "${tmp}/bin/flux"
 # k3d acts on a cluster by name, not through the kube context.
-for bin in k3d docker git flock; do
+cat >"${tmp}/bin/k3d" <<'STUB'
+#!/usr/bin/env bash
+echo "k3d-beekeeping|k3d $*" >>"$CALLS"
+STUB
+for bin in docker git flock; do
   printf '#!/usr/bin/env bash\n' >"${tmp}/bin/${bin}"
 done
 chmod +x "${tmp}"/bin/*
@@ -93,7 +97,8 @@ check() {
 
 check dev-down.sh \
   "kubectl delete" \
-  "helm uninstall beekeepingit"
+  "helm uninstall beekeepingit" \
+  "k3d cluster delete beekeeping"
 check dev-up.sh \
   "helm upgrade --install cnpg-operator" \
   "flux install" \
