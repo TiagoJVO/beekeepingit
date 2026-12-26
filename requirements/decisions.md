@@ -617,6 +617,9 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   journey's plan, does not retroactively change other activities' links.
 - **Narrows FR-JO-4** to one main activity per journey for M4; a manual per-apiary
   activity-list plan is a deferred future extension.
+- **Revised 2026-12-26 (user, #752):** closing asks for confirmation, and a closed journey can
+  be reopened, online or offline. Reopening makes it selectable and auto-matched again;
+  existing `journey_id` links do not change.
 - **Supersedes:** Q-JOUR. **Touches:** FR-JO-1, FR-JO-4, #38, #39, #46.
 
 ## D-22 — Cloud AI provider & GDPR posture

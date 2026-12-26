@@ -2503,6 +2503,42 @@ abstract class AppLocalizations {
   /// **'Couldn\'t close the journey: {error}'**
   String journeyCloseError(String error);
 
+  /// Title of the dialog that confirms closing a journey (#752)
+  ///
+  /// In en, this message translates to:
+  /// **'Close journey?'**
+  String get closeJourneyConfirmTitle;
+
+  /// Body of the close-journey confirmation dialog: what closing changes and that it can be undone
+  ///
+  /// In en, this message translates to:
+  /// **'It will be hidden by default when you record an activity. You can reopen it later.'**
+  String get closeJourneyConfirmMessage;
+
+  /// Button that dismisses the close-journey confirmation dialog
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get closeJourneyCancelAction;
+
+  /// Button that reopens a closed journey, on the journey edit form
+  ///
+  /// In en, this message translates to:
+  /// **'Reopen journey'**
+  String get reopenJourneyAction;
+
+  /// Toast shown after a journey is reopened
+  ///
+  /// In en, this message translates to:
+  /// **'Journey reopened'**
+  String get journeyReopenSuccess;
+
+  /// Toast shown when reopening a journey fails
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t reopen the journey: {error}'**
+  String journeyReopenError(String error);
+
   /// Display label for a journey's open status (#45, D-21)
   ///
   /// In en, this message translates to:

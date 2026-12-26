@@ -12,6 +12,8 @@ import 'package:material_ui/material_ui.dart';
 /// )
 /// ```
 ///
+/// A field that also has a `maxLength` sets `buildCounter: fieldCounter` too.
+///
 /// The signature matches [FormFieldErrorBuilder] exactly, which is why call
 /// sites read `errorBuilder: announcedFieldError` with no closure. Both
 /// [TextFormField] and [DropdownButtonFormField] support it.
@@ -116,5 +118,44 @@ Widget announcedFieldError(BuildContext context, String errorText) {
   return Semantics(
     liveRegion: true,
     child: Text(errorText, overflow: TextOverflow.ellipsis),
+  );
+}
+
+/// The `n/max` counter for a field with both `maxLength` and [errorBuilder].
+/// Every such field must set it:
+///
+/// ```dart
+/// TextFormField(
+///   maxLength: 200,
+///   buildCounter: fieldCounter,
+///   errorBuilder: announcedFieldError,
+/// )
+/// ```
+///
+/// With the built-in counter, a value over `maxLength` (loaded from storage,
+/// since typing is capped) that also has an error trips an assertion in
+/// `InputDecorator`: the SDK adds its own `errorText` next to the error
+/// widget (#803). A counter built here skips that path. It also skips the
+/// SDK's over-limit styling: a value over the limit with no other error turns
+/// only the counter red, not the field's border.
+Widget? fieldCounter(
+  BuildContext context, {
+  required int currentLength,
+  required int? maxLength,
+  required bool isFocused,
+}) {
+  if (maxLength == null) return null;
+  final theme = Theme.of(context);
+  return Text(
+    '$currentLength/$maxLength',
+    style: theme.textTheme.bodySmall?.copyWith(
+      color: currentLength > maxLength
+          ? theme.colorScheme.error
+          : theme.colorScheme.onSurfaceVariant,
+    ),
+    semanticsLabel: MaterialLocalizations.of(context)
+        .remainingTextFieldCharacterCount(
+          (maxLength - currentLength).clamp(0, maxLength),
+        ),
   );
 }

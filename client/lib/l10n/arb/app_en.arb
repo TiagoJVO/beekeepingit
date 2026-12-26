@@ -1898,6 +1898,35 @@
       }
     }
   },
+  "closeJourneyConfirmTitle": "Close journey?",
+  "@closeJourneyConfirmTitle": {
+    "description": "Title of the dialog that confirms closing a journey (#752)"
+  },
+  "closeJourneyConfirmMessage": "It will be hidden by default when you record an activity. You can reopen it later.",
+  "@closeJourneyConfirmMessage": {
+    "description": "Body of the close-journey confirmation dialog: what closing changes and that it can be undone"
+  },
+  "closeJourneyCancelAction": "Cancel",
+  "@closeJourneyCancelAction": {
+    "description": "Button that dismisses the close-journey confirmation dialog"
+  },
+  "reopenJourneyAction": "Reopen journey",
+  "@reopenJourneyAction": {
+    "description": "Button that reopens a closed journey, on the journey edit form"
+  },
+  "journeyReopenSuccess": "Journey reopened",
+  "@journeyReopenSuccess": {
+    "description": "Toast shown after a journey is reopened"
+  },
+  "journeyReopenError": "Couldn't reopen the journey: {error}",
+  "@journeyReopenError": {
+    "description": "Toast shown when reopening a journey fails",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "journeyStatusOpenLabel": "Open",
   "@journeyStatusOpenLabel": {
     "description": "Display label for a journey's open status (#45, D-21)"

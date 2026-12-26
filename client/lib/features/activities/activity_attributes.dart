@@ -107,11 +107,8 @@ final Map<String, List<_AttrSpec>> _typeSchemas = {
     _AttrSpec(
       'disease',
       vocab: diseaseConditions,
-      requiredIf: (attrs) {
-        final ctx = attrs['treatment_context'];
-        return ctx == treatmentContextDiseaseSpecific ||
-            ctx == treatmentContextDetectionOnly;
-      },
+      requiredIf: (attrs) =>
+          treatmentContextRequiresDisease(attrs['treatment_context']),
     ),
     const _AttrSpec('hives_involved', kind: _Kind.integer, min: 0),
     const _AttrSpec('notes', maxLen: _maxNotesLength),

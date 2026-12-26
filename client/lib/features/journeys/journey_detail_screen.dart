@@ -124,7 +124,9 @@ class _JourneyDetailBody extends StatelessWidget {
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
+        constraints: const BoxConstraints(
+          maxWidth: BrandDimens.maxWidthContent,
+        ),
         child: SingleChildScrollView(
           // The shared reserved band, not a local 96 (#631) — see
           // BrandDimens.scrollBottomInset.

@@ -192,7 +192,9 @@ class _ActivityDetailBody extends ConsumerWidget {
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
+        constraints: const BoxConstraints(
+          maxWidth: BrandDimens.maxWidthContent,
+        ),
         child: SingleChildScrollView(
           // The shared reserved band, not a local 96 (#631): the last card
           // here is the change history, and a confirmation toast is wider

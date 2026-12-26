@@ -154,11 +154,9 @@ Widget _buildApp() {
 /// saying so with only a "location changed" assertion behind it would let the
 /// destination drift silently — the shape of failure #639 itself is.
 ///
-/// The destinations below record what the app does TODAY; they are not one
-/// rule. The two reached from the shell header (`/account`,
-/// `/organization/members`) go to `/home`; the three reached from Account go
-/// back to `/account`. Settling on a single convention is #820 — until then
-/// this table is the record, not the derivation.
+/// The destinations follow one rule (#820, written above the routes in
+/// `app_router.dart`): Back goes to the leaf's parent. Account's parent is
+/// `/home`; every screen listed in Account has `/account`.
 typedef _PushedScreen = ({
   String route,
   Key backButton,
@@ -176,7 +174,7 @@ const _pushedScreens = <_PushedScreen>[
   (
     route: '/organization/members',
     backButton: Key('members-back-button'),
-    destination: '/home',
+    destination: '/account',
     description: 'the members screen',
   ),
   (
@@ -367,4 +365,28 @@ void main() {
       });
     });
   }
+
+  // #819: the needs-fix list's "Fix" names itself in the URL, so Back returns
+  // there. Only that one value counts; the query is never used as a path.
+  group('/stock-declarations returns to where it was opened from', () {
+    for (final (location, destination) in const [
+      ('/stock-declarations?from=needs-fix', '/sync-needs-fix'),
+      ('/stock-declarations', '/account'),
+      ('/stock-declarations?from=%2Fprofile', '/account'),
+    ]) {
+      testWidgets('$location goes back to $destination', (tester) async {
+        await tester.pumpWidget(_buildApp());
+        await tester.pumpAndSettle();
+        _routerOf(tester).go(location);
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const Key('stock-declarations-back-button')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(_locationOf(_routerOf(tester)), destination);
+      });
+    }
+  });
 }

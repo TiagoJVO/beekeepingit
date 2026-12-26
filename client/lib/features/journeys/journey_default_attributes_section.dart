@@ -33,11 +33,16 @@ class JourneyDefaultAttributesController {
         treatmentContext = attrs['treatment_context'] as String?;
         treatmentType = attrs['treatment_type'] as String?;
         disease = attrs['disease'] as String?;
+        _dropUnneededDisease();
       case activityTypeFeeding:
         feedType = attrs['feed_type'] as String?;
       case activityTypeHarvest:
         lotBatchController.text = (attrs['lot_batch'] as String?) ?? '';
     }
+  }
+
+  void _dropUnneededDisease() {
+    if (!treatmentContextRequiresDisease(treatmentContext)) disease = null;
   }
 
   /// Clears every field — called whenever the journey's main_activity_type
@@ -62,7 +67,9 @@ class JourneyDefaultAttributesController {
         return {
           if (treatmentContext != null) 'treatment_context': treatmentContext,
           if (treatmentType != null) 'treatment_type': treatmentType,
-          if (disease != null) 'disease': disease,
+          if (treatmentContextRequiresDisease(treatmentContext) &&
+              disease != null)
+            'disease': disease,
         };
       case activityTypeFeeding:
         return {if (feedType != null) 'feed_type': feedType};
@@ -124,9 +131,9 @@ class JourneyDefaultAttributesSection extends StatelessWidget {
   List<Widget> _fields(BuildContext context, AppLocalizations l10n) {
     switch (type) {
       case activityTypeTreatment:
-        final requiresDisease =
-            controller.treatmentContext == treatmentContextDiseaseSpecific ||
-            controller.treatmentContext == treatmentContextDetectionOnly;
+        final requiresDisease = treatmentContextRequiresDisease(
+          controller.treatmentContext,
+        );
         return [
           _dropdown(
             context,
@@ -136,7 +143,10 @@ class JourneyDefaultAttributesSection extends StatelessWidget {
             value: controller.treatmentContext,
             options: treatmentContexts,
             optionLabel: (v) => treatmentContextLabel(l10n, v) ?? v,
-            onChanged: (v) => controller.treatmentContext = v,
+            onChanged: (v) {
+              controller.treatmentContext = v;
+              controller._dropUnneededDisease();
+            },
           ),
           // The revealed field sits directly under the dropdown that
           // reveals it, before `treatment_type` — rather than after it

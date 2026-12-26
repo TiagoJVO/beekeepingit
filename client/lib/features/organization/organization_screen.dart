@@ -110,7 +110,9 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
+          constraints: const BoxConstraints(
+            maxWidth: BrandDimens.maxWidthContent,
+          ),
           child: SingleChildScrollView(
             // The bottom gutter is the chrome band, not a gutter (#789): this
             // form scrolls on a field phone even at 1x, and the

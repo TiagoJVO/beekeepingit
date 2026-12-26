@@ -161,7 +161,9 @@ class _JourneyStatsDetailBody extends ConsumerWidget {
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (err, _) => Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
+          constraints: const BoxConstraints(
+            maxWidth: BrandDimens.maxWidthContent,
+          ),
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Text(l10n.journeysError('$err')),
@@ -192,7 +194,9 @@ class _JourneyStatsDetailBody extends ConsumerWidget {
         return Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
+            constraints: const BoxConstraints(
+              maxWidth: BrandDimens.maxWidthContent,
+            ),
             child: SingleChildScrollView(
               // The shared reserved band, not a local 96 (#631) — see
               // BrandDimens.scrollBottomInset.

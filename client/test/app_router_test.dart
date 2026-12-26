@@ -420,23 +420,21 @@ void main() {
     },
   );
 
-  testWidgets(
-    'the members screen\'s back button returns to Home (#658, D-35)',
-    (tester) async {
-      await tester.pumpWidget(_buildApp(profileComplete: true));
-      await tester.pumpAndSettle();
+  testWidgets('the members screen\'s back button returns to Account (#820)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildApp(profileComplete: true));
+    await tester.pumpAndSettle();
 
-      _routerOf(tester).go('/organization/members');
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('members-back-button')), findsOneWidget);
+    _routerOf(tester).go('/organization/members');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('members-back-button')), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('members-back-button')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('members-back-button')));
+    await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('home-screen')), findsOneWidget);
-      expect(find.byKey(const Key('todo-filter-bar')), findsNothing);
-    },
-  );
+    expect(find.byKey(const Key('account-back-button')), findsOneWidget);
+  });
 
   // #390: a previously-onboarded user must not be bounced to /profile or
   // /organization/new just because the REST fetch fails offline — the

@@ -37,9 +37,11 @@ onException:    any unmatched location → /home/not-found (#638; logs the attem
   bottom navigation nor the rail, and the installed PWA (D-10, display: standalone) has no
   browser back button. The five NON-GATE ones (/organization/members, /account,
   /sync-needs-fix, /organization/details, /stock-declarations) therefore each owe their OWN
-  AppBar `leading` back control with a tooltip. Where it lands is NOT one rule today: the
-  two reached from the shell header go to /home (/organization/members, /account), the
-  three reached from Account go to /account — picking one convention is #820. The four
+  AppBar `leading` back control with a tooltip. One rule says where it lands (#820):
+  Back goes to the leaf's parent. Account's parent is /home; every screen listed in Account has
+  /account. A second entry point may name itself in the URL, and Back then returns there
+  (/stock-declarations?from=needs-fix, the needs-fix list's "Fix", goes back to
+  /sync-needs-fix, #819). The four
   redirect gates (/login,
   /profile, /organization/new, /organization/waiting) are exempt: the redirect above bounces
   the user straight back, so there is no exit to offer. Swept by
@@ -154,7 +156,7 @@ StatefulShellRoute (AppShell, 5-tab bottom nav below BrandDimens.breakpointExpan
   │       │                #49's apiaries visited/hives harvested/honey collected/média
   │       │                alças/colmeia; edit reachable via its own FAB)
   │       ├ edit                        JourneyFormScreen features/journeys (#45; edit/close/
-  │       │                              delete, isEdit)
+  │       │                              reopen/delete, isEdit; close confirms, #752)
   │       ├ history                     HistoryScreen     features/history (#315, FR-HIS-1;
   │       │                              full per-journey change timeline)
   │       ├ stats                       JourneyStatsDetailScreen features/journeys (#391; the

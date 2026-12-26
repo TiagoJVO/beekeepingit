@@ -1,12 +1,15 @@
 import 'package:beekeepingit_client/app.dart';
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
+import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/core/sync/local_store.dart';
 import 'package:beekeepingit_client/features/apiaries/apiaries_repository.dart';
+import 'package:beekeepingit_client/features/journeys/journey_form_screen.dart';
 import 'package:beekeepingit_client/features/journeys/journey_status.dart';
 import 'package:beekeepingit_client/features/journeys/journeys_repository.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
 import 'package:beekeepingit_client/features/profile/profile_repository.dart';
 import 'package:beekeepingit_client/features/todos/todos_repository.dart';
+import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:beekeepingit_client/shell/app_shell.dart';
 import 'package:beekeepingit_client/theming/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +18,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/a11y_matchers.dart';
+import 'journeys_repository_test.dart' show FakeLocalStore;
 
 /// A no-op [LocalStoreEngine] — [_FakeJourneysRepository] overrides every
 /// method the form touches, mirroring add_activity_screen_test.dart's
@@ -59,14 +63,12 @@ class _UpdatedJourney {
     this.id,
     this.name,
     this.mainActivityType,
-    this.status,
     this.apiaryIds,
     this.defaultAttributes,
   );
   final String id;
   final String name;
   final String mainActivityType;
-  final String status;
   final List<String> apiaryIds;
   final Map<String, dynamic> defaultAttributes;
 }
@@ -82,6 +84,7 @@ class _FakeJourneysRepository extends JourneysRepository {
     this.throwOnCreate = false,
     this.throwOnUpdate = false,
     this.throwOnClose = false,
+    this.throwOnReopen = false,
     this.throwOnDelete = false,
     this.throwOnGetById = false,
     this.existing,
@@ -90,6 +93,7 @@ class _FakeJourneysRepository extends JourneysRepository {
   final bool throwOnCreate;
   final bool throwOnUpdate;
   final bool throwOnClose;
+  final bool throwOnReopen;
   final bool throwOnDelete;
   final bool throwOnGetById;
   final Journey? existing;
@@ -97,6 +101,7 @@ class _FakeJourneysRepository extends JourneysRepository {
   final List<_CreatedJourney> created = [];
   final List<_UpdatedJourney> updated = [];
   bool closeCalled = false;
+  bool reopenCalled = false;
   bool deleteCalled = false;
 
   @override
@@ -124,20 +129,12 @@ class _FakeJourneysRepository extends JourneysRepository {
     String id, {
     required String name,
     required String mainActivityType,
-    required String status,
     required List<String> apiaryIds,
     required Map<String, dynamic> defaultAttributes,
   }) async {
     if (throwOnUpdate) throw Exception('boom-update');
     updated.add(
-      _UpdatedJourney(
-        id,
-        name,
-        mainActivityType,
-        status,
-        apiaryIds,
-        defaultAttributes,
-      ),
+      _UpdatedJourney(id, name, mainActivityType, apiaryIds, defaultAttributes),
     );
   }
 
@@ -145,6 +142,12 @@ class _FakeJourneysRepository extends JourneysRepository {
   Future<void> close(String id) async {
     if (throwOnClose) throw Exception('boom-close');
     closeCalled = true;
+  }
+
+  @override
+  Future<void> reopen(String id) async {
+    if (throwOnReopen) throw Exception('boom-reopen');
+    reopenCalled = true;
   }
 
   @override
@@ -184,7 +187,7 @@ const _apiaryA = Apiary(id: 'a1', name: 'Monte Alto', hiveCount: 4);
 const _apiaryB = Apiary(id: 'a2', name: 'Serra Norte', hiveCount: 2);
 
 Widget _buildApp({
-  required _FakeJourneysRepository repo,
+  required JourneysRepository repo,
   List<Apiary> apiaries = const [_apiaryA, _apiaryB],
 }) {
   return ProviderScope(
@@ -632,21 +635,70 @@ void main() {
       },
     );
 
-    testWidgets(
-      'tapping close calls close() and reflects the new status without '
-      'navigating away (D-21)',
-      (tester) async {
-        final repo = _FakeJourneysRepository(existing: existingJourney());
-        await goToEditForm(tester, repo);
+    Future<void> tapClose(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('journey-close-button')));
+      await tester.pumpAndSettle();
+    }
 
-        await tester.tap(find.byKey(const Key('journey-close-button')));
-        await tester.pumpAndSettle();
+    Future<void> confirmClose(WidgetTester tester) async {
+      await tapClose(tester);
+      await tester.tap(find.byKey(const Key('journey-close-confirm-close')));
+      await tester.pumpAndSettle();
+    }
 
-        expect(repo.closeCalled, isTrue);
-        expect(find.byKey(const Key('journey-close-button')), findsNothing);
-        expect(find.textContaining('Journey closed'), findsOneWidget);
-      },
-    );
+    testWidgets('tapping close asks first and writes nothing yet (#752)', (
+      tester,
+    ) async {
+      final repo = _FakeJourneysRepository(existing: existingJourney());
+      await goToEditForm(tester, repo);
+
+      await tapClose(tester);
+
+      expect(
+        find.byKey(const Key('journey-close-confirm-dialog')),
+        findsOneWidget,
+      );
+      expect(repo.closeCalled, isFalse);
+      for (final key in const [
+        Key('journey-close-confirm-cancel'),
+        Key('journey-close-confirm-close'),
+      ]) {
+        expectMinTapTarget(tester, find.byKey(key));
+      }
+    });
+
+    testWidgets('cancelling or tapping outside the dialog keeps the journey '
+        'open (#752)', (tester) async {
+      final repo = _FakeJourneysRepository(existing: existingJourney());
+      await goToEditForm(tester, repo);
+
+      await tapClose(tester);
+      await tester.tap(find.byKey(const Key('journey-close-confirm-cancel')));
+      await tester.pumpAndSettle();
+      await tapClose(tester);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('journey-close-confirm-dialog')),
+        findsNothing,
+      );
+      expect(repo.closeCalled, isFalse);
+      expect(find.byKey(const Key('journey-close-button')), findsOneWidget);
+    });
+
+    testWidgets('confirming calls close() and reflects the new status without '
+        'navigating away (D-21)', (tester) async {
+      final repo = _FakeJourneysRepository(existing: existingJourney());
+      await goToEditForm(tester, repo);
+
+      await confirmClose(tester);
+
+      expect(repo.closeCalled, isTrue);
+      expect(find.byKey(const Key('journey-close-button')), findsNothing);
+      expect(find.byKey(const Key('journey-reopen-button')), findsOneWidget);
+      expect(find.textContaining('Journey closed'), findsOneWidget);
+    });
 
     testWidgets('a failing close() keeps the form open and shows an error', (
       tester,
@@ -657,12 +709,98 @@ void main() {
       );
       await goToEditForm(tester, repo);
 
-      await tester.tap(find.byKey(const Key('journey-close-button')));
-      await tester.pumpAndSettle();
+      await confirmClose(tester);
 
       expect(find.textContaining('boom-close'), findsOneWidget);
       // Still open — the close action is still offered.
       expect(find.byKey(const Key('journey-close-button')), findsOneWidget);
+    });
+
+    testWidgets('a closed journey can be reopened, which brings Close back '
+        '(#752, D-21)', (tester) async {
+      final repo = _FakeJourneysRepository(
+        existing: existingJourney(status: journeyStatusClosed),
+      );
+      await goToEditForm(tester, repo);
+
+      await tester.tap(find.byKey(const Key('journey-reopen-button')));
+      await tester.pumpAndSettle();
+
+      expect(repo.reopenCalled, isTrue);
+      expect(find.byKey(const Key('journey-reopen-button')), findsNothing);
+      expect(find.byKey(const Key('journey-close-button')), findsOneWidget);
+      expect(find.textContaining('Journey reopened'), findsOneWidget);
+    });
+
+    testWidgets('a failing reopen() shows an error and stays closed', (
+      tester,
+    ) async {
+      final repo = _FakeJourneysRepository(
+        existing: existingJourney(status: journeyStatusClosed),
+        throwOnReopen: true,
+      );
+      await goToEditForm(tester, repo);
+
+      await tester.tap(find.byKey(const Key('journey-reopen-button')));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('boom-reopen'), findsOneWidget);
+      expect(find.byKey(const Key('journey-reopen-button')), findsOneWidget);
+    });
+
+    for (final (locale, title, confirm) in const [
+      (Locale('en'), 'Close journey?', 'Close journey'),
+      (Locale('pt'), 'Fechar jornada?', 'Fechar jornada'),
+    ]) {
+      testWidgets('the close dialog reads in ${locale.languageCode} (#752)', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: locale,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: kSupportedLocales,
+            home: const Scaffold(body: CloseJourneyConfirmDialog()),
+          ),
+        );
+
+        expect(find.text(title), findsOneWidget);
+        expect(find.widgetWithText(TextButton, confirm), findsOneWidget);
+        expectMinTapTarget(
+          tester,
+          find.byKey(const Key('journey-close-confirm-close')),
+        );
+      });
+    }
+
+    testWidgets('saving a rename keeps a status changed since the form loaded '
+        '(#752)', (tester) async {
+      final store = FakeLocalStore();
+      addTearDown(store.dispose);
+      final repo = JourneysRepository(store);
+      final id = await repo.create(
+        name: 'Journey',
+        mainActivityType: 'feeding',
+        apiaryIds: const ['a1'],
+      );
+      _useTallViewport(tester);
+      await tester.pumpWidget(_buildApp(repo: repo));
+      await tester.pumpAndSettle();
+      GoRouter.of(tester.element(find.byType(AppShell)))
+          .go('/journeys/$id/edit');
+      await tester.pumpAndSettle();
+
+      // Another device closed it and the change synced in.
+      store.rows.single['status'] = journeyStatusClosed;
+      await tester.enterText(
+        find.byKey(const Key('journey-name-field')),
+        'Renamed Journey',
+      );
+      await tester.tap(find.byKey(const Key('journey-save-button')));
+      await tester.pumpAndSettle();
+
+      expect(store.rows.single['name'], 'Renamed Journey');
+      expect(store.rows.single['status'], journeyStatusClosed);
     });
   });
 
@@ -1011,59 +1149,65 @@ void _pinnedActionTests() {
       },
     );
 
-    testWidgets('the edit form pins Close and Delete alongside Save', (
-      tester,
-    ) async {
-      final repo = _FakeJourneysRepository(
-        existing: const Journey(
-          id: 'j1',
-          name: 'Existing Journey',
-          mainActivityType: 'feeding',
-          status: journeyStatusOpen,
-          apiaryIds: ['a1'],
-        ),
+    for (final (status, statusKey) in const [
+      (journeyStatusOpen, Key('journey-close-button')),
+      (journeyStatusClosed, Key('journey-reopen-button')),
+    ]) {
+      testWidgets(
+        'the edit form of a $status journey pins its status action and '
+        'Delete alongside Save',
+        (tester) async {
+          final repo = _FakeJourneysRepository(
+            existing: Journey(
+              id: 'j1',
+              name: 'Existing Journey',
+              mainActivityType: 'feeding',
+              status: status,
+              apiaryIds: const ['a1'],
+            ),
+          );
+          tester.view.physicalSize = shortViewport;
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          await tester.pumpWidget(_buildApp(repo: repo));
+          await tester.pumpAndSettle();
+          GoRouter.of(tester.element(find.byType(AppShell)))
+              .go('/journeys/j1/edit');
+          await tester.pumpAndSettle();
+
+          for (final key in [
+            const Key('journey-save-button'),
+            statusKey,
+            const Key('journey-delete-button'),
+          ]) {
+            final finder = find.byKey(key);
+            expectFullyOnScreen(
+              tester,
+              finder,
+              reason: '$key must be pinned on-screen on a short viewport',
+            );
+            expectMinTapTarget(tester, finder);
+          }
+        },
       );
-      tester.view.physicalSize = shortViewport;
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(_buildApp(repo: repo));
-      await tester.pumpAndSettle();
-      GoRouter.of(tester.element(find.byType(AppShell)))
-          .go('/journeys/j1/edit');
-      await tester.pumpAndSettle();
 
-      for (final key in const [
-        Key('journey-save-button'),
-        Key('journey-close-button'),
-        Key('journey-delete-button'),
-      ]) {
-        final finder = find.byKey(key);
-        expectFullyOnScreen(
-          tester,
-          finder,
-          reason: '$key must be pinned on-screen on a short viewport',
-        );
-        expectMinTapTarget(tester, finder);
-      }
-    });
-
-    testWidgets(
-      'the three-action edit bar fits a short landscape body instead of '
-      'overflowing and clipping Delete',
-      (tester) async {
+      testWidgets('the three-action edit bar of a $status journey fits a short '
+          'landscape body instead of overflowing and clipping Delete', (
+        tester,
+      ) async {
         // A handset in landscape leaves the shell body shorter than the
         // edit-mode bar's own height. A fixed-height bar in a Column would
         // hand the scroll view 0px, overflow the Column, and paint the
         // destructive Delete clipped under the navigation bar — below the
         // 44x44 floor (D-18) this very pinning is meant to protect.
         final repo = _FakeJourneysRepository(
-          existing: const Journey(
+          existing: Journey(
             id: 'j1',
             name: 'Existing Journey',
             mainActivityType: 'feeding',
-            status: journeyStatusOpen,
-            apiaryIds: ['a1'],
+            status: status,
+            apiaryIds: const ['a1'],
           ),
         );
         tester.view.physicalSize = const Size(740, 360);
@@ -1089,14 +1233,14 @@ void _pinnedActionTests() {
           find.byKey(const Key('journey-save-button')),
           reason: 'Save must stay on-screen in a short landscape body',
         );
-        for (final key in const [
-          Key('journey-save-button'),
-          Key('journey-close-button'),
-          Key('journey-delete-button'),
+        for (final key in [
+          const Key('journey-save-button'),
+          statusKey,
+          const Key('journey-delete-button'),
         ]) {
           expectMinTapTarget(tester, find.byKey(key));
         }
-      },
-    );
+      });
+    }
   });
 }

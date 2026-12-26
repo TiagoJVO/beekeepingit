@@ -611,6 +611,20 @@ void main() {
       expect(find.text('edit journey journey-1'), findsOneWidget);
     });
 
+    testWidgets('a stock declaration rejection\'s Fix opens the log, saying '
+        'where it came from (#819)', (tester) async {
+      final store = _FakeRejectedStore([
+        _row(id: 'r1', entityType: 'stock_declaration', fixApiaryId: 'sd-1'),
+      ]);
+      await tester.pumpWidget(_harness(store));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('needs-fix-fix-r1')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('/stock-declarations?from=needs-fix'), findsOneWidget);
+    });
+
     testWidgets('a todo rejection\'s Fix opens the todo edit screen', (
       tester,
     ) async {
@@ -745,6 +759,11 @@ Widget _harness(_FakeRejectedStore store) {
         name: 'apiaryEdit',
         builder: (context, state) =>
             Scaffold(body: Text('edit ${state.pathParameters['id']}')),
+      ),
+      GoRoute(
+        path: '/stock-declarations',
+        name: 'stockDeclarations',
+        builder: (context, state) => Scaffold(body: Text('${state.uri}')),
       ),
       GoRoute(
         path: '/journeys',

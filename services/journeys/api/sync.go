@@ -73,8 +73,8 @@ type Batch struct {
 // write.go doc comment); status is optional both times — absent on put
 // defaults to StatusOpen (a materializing offline create), absent on patch
 // preserves the row's current status (an edit that doesn't touch it — the
-// common case, since the client's "close journey" action is the only UI
-// affordance that ever sets it).
+// common case, since the client's "close journey" and "reopen journey"
+// actions are the only UI affordances that ever set it).
 // DefaultAttributes (#385) follows the SAME absent-keeps-current convention
 // as Status: for a row that already exists, absent on EITHER put or patch
 // preserves the row's current default_attributes unchanged; only when

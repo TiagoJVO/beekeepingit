@@ -21,8 +21,8 @@ import 'journeys_repository.dart';
 /// therefore put a save-time parity error against (#597).
 ///
 /// Two are deliberately absent. `status` is not editable here (it changes
-/// through the close action), so an error on it would be unfixable in this
-/// form. `default_attributes` is capped in BYTES of encoded JSON server-side, a
+/// through the close and reopen actions), so an error on it would be unfixable
+/// in this form. `default_attributes` is capped in BYTES of encoded JSON server-side, a
 /// bound the defaults section cannot reach — its only free-text control is
 /// itself capped at 100 characters — so binding it would add an error surface
 /// for a failure no user can produce; it stays the pre-push pass's and the
@@ -35,7 +35,7 @@ const journeyFormSyncCheckedColumns = {'name', 'main_activity_type'};
 
 /// Create a journey (#45, FR-JO-4), or — when [journeyId] is given — edit an
 /// existing one (name, main activity type, apiaries-to-visit plan) and
-/// close it (D-21). Mirrors add_activity_screen.dart's own single-screen
+/// close or reopen it (D-21). Mirrors add_activity_screen.dart's own single-screen
 /// create/edit pattern ([isEdit]) rather than two separate widgets, so the
 /// validation/save logic has exactly one implementation for both flows.
 /// Delete rides along here too, as a destructive action only shown in edit
@@ -49,7 +49,8 @@ const journeyFormSyncCheckedColumns = {'name', 'main_activity_type'};
 class JourneyFormScreen extends ConsumerStatefulWidget {
   const JourneyFormScreen({this.journeyId, super.key});
 
-  /// Null for create; the journey being edited/closed/deleted for edit.
+  /// Null for create; the journey being edited/closed/reopened/deleted for
+  /// edit.
   final String? journeyId;
 
   bool get isEdit => journeyId != null;
@@ -142,7 +143,6 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
           id: widget.journeyId,
           name: name,
           mainActivityType: _mainActivityType,
-          status: _status,
           defaultAttributes: defaultAttributes,
         ),
         columns: journeyFormSyncCheckedColumns,
@@ -158,7 +158,6 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
           widget.journeyId!,
           name: name,
           mainActivityType: _mainActivityType,
-          status: _status,
           apiaryIds: _apiaryIds.toList(),
           defaultAttributes: defaultAttributes,
         );
@@ -181,26 +180,60 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
     }
   }
 
-  /// Closes the journey in place (D-21) — no confirmation dialog (unlike
-  /// delete): closing only changes visibility in the #46 activity-form
-  /// picker's default view, it never discards data.
-  Future<void> _close() async {
+  /// Asks before closing (#752): closing hides the journey from the activity
+  /// form's default picker.
+  Future<void> _confirmClose() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => const CloseJourneyConfirmDialog(),
+    );
+    if (!mounted) return;
+    if (confirmed != true) return;
+    await _close();
+  }
+
+  Future<void> _close() {
     final l10n = AppLocalizations.of(context);
+    return _changeStatus(
+      (repo) => repo.close(widget.journeyId!),
+      status: journeyStatusClosed,
+      success: l10n.journeyCloseSuccess,
+      failure: l10n.journeyCloseError,
+    );
+  }
+
+  /// Unconfirmed: reopening hides nothing and Close undoes it.
+  Future<void> _reopen() {
+    final l10n = AppLocalizations.of(context);
+    return _changeStatus(
+      (repo) => repo.reopen(widget.journeyId!),
+      status: journeyStatusOpen,
+      success: l10n.journeyReopenSuccess,
+      failure: l10n.journeyReopenError,
+    );
+  }
+
+  Future<void> _changeStatus(
+    Future<void> Function(JourneysRepository repo) write, {
+    required String status,
+    required String success,
+    required String Function(String error) failure,
+  }) async {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
     try {
       final repo = await ref.read(journeysRepositoryProvider.future);
-      await repo.close(widget.journeyId!);
+      await write(repo);
       if (!mounted) return;
       setState(() {
-        _status = journeyStatusClosed;
+        _status = status;
         _busy = false;
       });
-      showAppToast(messenger, l10n.journeyCloseSuccess);
+      showAppToast(messenger, success);
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.journeyCloseError('$e'));
+      showAppToast(messenger, failure('$e'));
     }
   }
 
@@ -252,7 +285,9 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
       // identically (FR-UX-1, #769).
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
+          constraints: const BoxConstraints(
+            maxWidth: BrandDimens.maxWidthContent,
+          ),
           // The fields scroll, the actions stay pinned — the structure
           // apiary_form_screen.dart adopted for #341 and
           // journey_quick_create_sheet.dart already used (#357). With the
@@ -325,6 +360,7 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
                               key: const Key('journey-name-field'),
                               controller: _nameController,
                               maxLength: 200,
+                              buildCounter: fieldCounter,
                               autovalidateMode:
                                   AutovalidateMode.onUserInteraction,
                               // The form's own "required" rule first, then whatever
@@ -403,16 +439,13 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
                 ),
                 // Pinned action bar. SafeArea (bottom only — the top belongs to the
                 // scroll view) keeps it clear of the home indicator / browser
-                // chrome. Close and Delete are pinned alongside Save rather than
-                // left trailing the scrollable: the same swipe the multi-select
-                // swallows would strand them too. Delete is protected against a
-                // gloved mis-tap by [DeleteJourneyConfirmDialog]; Close, by
-                // this screen's existing design, is not (`_close` writes
-                // straight through, see its own doc comment) — pinning does not
-                // change that, and #752 tracks giving it a confirmation. All
-                // three keep the shared field-action sizing (at least 56px
-                // tall, well over the 44x44 floor — D-18, FR-UX-1) and their
-                // own semantics labels.
+                // chrome. Close (or Reopen) and Delete are pinned alongside Save
+                // rather than left trailing the scrollable: the same swipe the
+                // multi-select swallows would strand them too. Close and Delete
+                // are protected against a gloved mis-tap by a confirmation
+                // dialog. All actions keep the shared field-action sizing (at
+                // least 56px tall, well over the 44x44 floor — D-18, FR-UX-1)
+                // and their own semantics labels.
                 ConstrainedBox(
                   constraints: BoxConstraints(
                     maxHeight: constraints.maxHeight / 2,
@@ -437,15 +470,24 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
                               busy: _busy,
                               onPressed: _save,
                             ),
-                            if (widget.isEdit && !isClosed) ...[
+                            if (widget.isEdit) ...[
                               const SizedBox(height: 12),
-                              SecondaryActionButton(
-                                key: const Key('journey-close-button'),
-                                label: l10n.closeJourneyAction,
-                                icon: Icons.lock_outline,
-                                busy: _busy,
-                                onPressed: _close,
-                              ),
+                              if (isClosed)
+                                SecondaryActionButton(
+                                  key: const Key('journey-reopen-button'),
+                                  label: l10n.reopenJourneyAction,
+                                  icon: Icons.lock_open_outlined,
+                                  busy: _busy,
+                                  onPressed: _reopen,
+                                )
+                              else
+                                SecondaryActionButton(
+                                  key: const Key('journey-close-button'),
+                                  label: l10n.closeJourneyAction,
+                                  icon: Icons.lock_outline,
+                                  busy: _busy,
+                                  onPressed: _confirmClose,
+                                ),
                             ],
                             if (widget.isEdit) ...[
                               const SizedBox(height: 12),
@@ -550,6 +592,40 @@ class DeleteJourneyConfirmDialog extends StatelessWidget {
           ),
           onPressed: () => Navigator.of(context).pop(true),
           child: Text(l10n.deleteJourneyConfirmAction),
+        ),
+      ],
+    );
+  }
+}
+
+/// Confirmation shown before closing a journey (#752). Not styled as
+/// destructive: nothing is lost and the journey can be reopened.
+class CloseJourneyConfirmDialog extends StatelessWidget {
+  const CloseJourneyConfirmDialog({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final style = TextButton.styleFrom(
+      minimumSize: const Size(kMinTapTarget, kMinTapTarget),
+    );
+    return AlertDialog(
+      key: const Key('journey-close-confirm-dialog'),
+      icon: const Icon(Icons.lock_outline),
+      title: Text(l10n.closeJourneyConfirmTitle),
+      content: Text(l10n.closeJourneyConfirmMessage),
+      actions: [
+        TextButton(
+          key: const Key('journey-close-confirm-cancel'),
+          style: style,
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(l10n.closeJourneyCancelAction),
+        ),
+        TextButton(
+          key: const Key('journey-close-confirm-close'),
+          style: style,
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(l10n.closeJourneyAction),
         ),
       ],
     );

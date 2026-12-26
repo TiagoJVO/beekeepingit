@@ -1489,6 +1489,27 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get closeJourneyConfirmTitle => 'Close journey?';
+
+  @override
+  String get closeJourneyConfirmMessage =>
+      'It will be hidden by default when you record an activity. You can reopen it later.';
+
+  @override
+  String get closeJourneyCancelAction => 'Cancel';
+
+  @override
+  String get reopenJourneyAction => 'Reopen journey';
+
+  @override
+  String get journeyReopenSuccess => 'Journey reopened';
+
+  @override
+  String journeyReopenError(String error) {
+    return 'Couldn\'t reopen the journey: $error';
+  }
+
+  @override
   String get journeyStatusOpenLabel => 'Open';
 
   @override

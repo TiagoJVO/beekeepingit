@@ -38,7 +38,8 @@ class OrganizationDetailsScreen extends ConsumerStatefulWidget {
 }
 
 class _OrganizationDetailsScreenState
-    extends ConsumerState<OrganizationDetailsScreen> {
+    extends ConsumerState<OrganizationDetailsScreen>
+    with UnsavedChangesMixin {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _addressController = TextEditingController();
@@ -51,24 +52,6 @@ class _OrganizationDetailsScreenState
   /// a save diffs against, so an untouched field is omitted from the PATCH
   /// rather than sent stale (see [OrganizationController.saveDetails]).
   Organization? _seededFrom;
-
-  /// Whether the user has touched this form since the last seed — set from the
-  /// fields' `onChanged`, i.e. from the user's actual INTENT, not inferred by
-  /// comparing the controllers against the baseline.
-  ///
-  /// The comparison this replaces answered a subtly different question ("does
-  /// the form still hold exactly the seeded values?") and so said "not edited"
-  /// in two cases where the user very much is editing: while `_seededFrom` is
-  /// still null (nothing to compare against, so it defaulted to "clean"), and
-  /// after the user has typed their way back to a seeded value mid-edit. In
-  /// both, a provider emission landing at that moment would re-seed straight
-  /// over the open form. An explicit flag cannot drift from intent that way:
-  /// the screen stops re-seeding the moment the user starts editing and
-  /// resumes only once a save has reconciled the form with the server.
-  ///
-  /// Deliberately not a `setState` — it changes nothing that is rendered, only
-  /// whether the NEXT build is allowed to re-seed.
-  bool _userHasEdited = false;
 
   @override
   void dispose() {
@@ -88,11 +71,15 @@ class _OrganizationDetailsScreenState
     // organization id (the original rule) meant a later refresh could never
     // re-seed, so the fields could stay stale indefinitely; seeding on every
     // rebuild would clobber what the user is halfway through typing. So:
-    // re-seed only while the user has not touched the form (see
-    // [_userHasEdited]).
+    // re-seed only while there are no unsaved edits and no save is in flight.
+    // "Unsaved" is what the user did ([markUnsavedChanges] from the fields'
+    // `onChanged`), not a comparison with the seeded values, which would call
+    // the form clean while it is still being typed into. Not
+    // `Form.onChanged`: that also fires when the controllers are seeded here.
     if (organization != null &&
         organization != _seededFrom &&
-        !_userHasEdited) {
+        !hasUnsavedChanges &&
+        !_busy) {
       _seededFrom = organization;
       _nameController.text = organization.name;
       _addressController.text = organization.address;
@@ -102,16 +89,29 @@ class _OrganizationDetailsScreenState
     final isAdmin = organization?.role == 'admin';
     final editable = isAdmin && !_busy;
 
+    // A blocked pop goes through [_leave] so that the route's `onExit`, the
+    // one place that prompts, sees it.
+    return PopScope(
+      canPop: !hasUnsavedChanges,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leave();
+      },
+      child: _buildScaffold(context, l10n, isAdmin, editable),
+    );
+  }
+
+  Widget _buildScaffold(
+    BuildContext context,
+    AppLocalizations l10n,
+    bool isAdmin,
+    bool editable,
+  ) {
     return Scaffold(
       appBar: AppBar(
         // Same dead end #639 fixed on the stock-declaration log, and for the
         // same reason: an out-of-shell route has no bottom navigation, and a
         // standalone-display PWA has no browser back button. Back to Account,
         // the only screen that links here (FR-UX-2).
-        //
-        // Unlike the other four out-of-shell screens this is an EDIT FORM, so
-        // the exit is guarded: a one-tap control that silently discards typed
-        // edits trades a dead end for data loss (#345's rule, FR-UX-1).
         leading: IconButton(
           key: const Key('organization-details-back-button'),
           icon: const Icon(Icons.arrow_back),
@@ -129,7 +129,9 @@ class _OrganizationDetailsScreenState
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
+          constraints: const BoxConstraints(
+            maxWidth: BrandDimens.maxWidthContent,
+          ),
           child: SingleChildScrollView(
             // The bottom gutter is the chrome band, not a gutter (#789):
             // nothing stood between the "Organization details saved" toast
@@ -172,7 +174,7 @@ class _OrganizationDetailsScreenState
                       key: const Key('organization-details-name-field'),
                       controller: _nameController,
                       enabled: editable,
-                      onChanged: _markEdited,
+                      onChanged: (_) => markUnsavedChanges(),
                       // Announced, not just painted (#750, FR-AX-1, D-18).
                       errorBuilder: announcedFieldError,
                       validator: (v) => (v == null || v.trim().isEmpty)
@@ -187,7 +189,7 @@ class _OrganizationDetailsScreenState
                       key: const Key('organization-details-address-field'),
                       controller: _addressController,
                       enabled: editable,
-                      onChanged: _markEdited,
+                      onChanged: (_) => markUnsavedChanges(),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -199,7 +201,7 @@ class _OrganizationDetailsScreenState
                       ),
                       controller: _registrationNumberController,
                       enabled: editable,
-                      onChanged: _markEdited,
+                      onChanged: (_) => markUnsavedChanges(),
                       maxLength: 50,
                       decoration: InputDecoration(
                         helperText: l10n.organizationRegistrationNumberHint,
@@ -224,37 +226,9 @@ class _OrganizationDetailsScreenState
     );
   }
 
-  /// Records that the user is editing this form. Takes (and ignores) the new
-  /// value so it can be passed straight as a field's `onChanged`: WHAT they
-  /// typed is irrelevant here, only THAT they typed.
-  void _markEdited(String _) => _userHasEdited = true;
-
-  /// Leaves for Account, confirming first if there are unsaved edits (#345).
-  ///
-  /// Reuses [_userHasEdited] — already the screen's record of "the user has
-  /// touched this form and a save has not reconciled it since", which is
-  /// exactly the dirty question — rather than introducing a second flag that
-  /// could disagree with it. `_save` clears it, so leaving right after a save
-  /// does not prompt.
-  ///
-  /// Not while [_busy]: a save is already in flight and will complete whatever
-  /// this screen does next, so "discard your changes?" would be asking about
-  /// edits that are on their way to the server — the prompt would state the
-  /// opposite of what happens. Leaving stays available rather than being
-  /// disabled during the save; a control that goes dead mid-request is the
-  /// dead end this issue is about, only briefer.
-  ///
-  /// This is the deliberately narrow version of the guard: it covers the
-  /// control #639 adds. The OS/browser back gesture still bypasses it, because
-  /// that needs the `PopScope` half of the full `UnsavedChangesMixin` wiring
-  /// this screen has never had — tracked in #829.
-  Future<void> _leave() async {
-    if (!_busy && _userHasEdited && !await showDiscardChangesDialog(context)) {
-      return;
-    }
-    if (!mounted) return;
-    context.go('/account');
-  }
+  /// Leaves for Account. With unsaved edits the route's `onExit`
+  /// (app_router.dart) asks first.
+  void _leave() => context.go('/account');
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
@@ -262,6 +236,10 @@ class _OrganizationDetailsScreenState
     if (seeded == null) return;
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
+    // The edits are on their way to the server, so leaving mid-save must not
+    // ask to discard them. They are marked unsaved again if the save fails.
+    clearUnsavedChanges();
+    var saved = false;
     setState(() => _busy = true);
     try {
       final sent = await ref
@@ -274,12 +252,11 @@ class _OrganizationDetailsScreenState
           );
       // Reconciled with the server either way — a PATCH went out and state
       // now holds its response, or nothing differed from the baseline in the
-      // first place. So drop both the baseline and the edited flag and let the
-      // next build re-seed: the canonical (trimmed, possibly
-      // concurrently-changed by another admin) values are what this screen
-      // should now show.
+      // first place. So drop the baseline and let the next build re-seed: the
+      // canonical (trimmed, possibly concurrently-changed by another admin)
+      // values are what this screen should now show.
+      saved = true;
       _seededFrom = null;
-      _userHasEdited = false;
       // A distinct message when no request was sent, never the success one.
       // Saying "saved" for a no-op is how the silent-failure this fixes stayed
       // invisible: it makes "your edit was lost" indistinguishable from "your
@@ -298,9 +275,9 @@ class _OrganizationDetailsScreenState
       // changed the organization since this screen read it (#601). That is
       // the one failure with different advice — "try again" would either lose
       // their change or fail identically — so it gets its own copy, and the
-      // form is deliberately left as the user typed it (the baseline and the
-      // edited flag are NOT reset here, so the next build cannot re-seed over
-      // what they still have on screen).
+      // form is deliberately left as the user typed it (the baseline is kept
+      // and the form stays unsaved, so the next build cannot re-seed over what
+      // they still have on screen).
       showAppToast(
         messenger,
         e.statusCode == 409
@@ -313,7 +290,10 @@ class _OrganizationDetailsScreenState
       // specific cause is not actionable to the beekeeper beyond "try again".
       showAppToast(messenger, l10n.organizationDetailsSaveFailed);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        if (!saved) markUnsavedChanges();
+        setState(() => _busy = false);
+      }
     }
   }
 }

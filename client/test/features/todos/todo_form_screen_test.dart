@@ -713,6 +713,44 @@ void main() {
       },
     );
 
+    // A field loaded over its maxLength (another client, or an older limit)
+    // must still be able to show an error (#803).
+    testWidgets('a title loaded over its maxLength shows its error without '
+        'crashing', (tester) async {
+      final repo = _FakeTodosRepository(
+        existing: Todo(
+          id: 't1',
+          title: ' ' * 501,
+          priority: 'low',
+          status: 'open',
+        ),
+      );
+      await _goToEditForm(tester, repo: repo);
+
+      await tester.tap(find.byKey(const Key('todo-save-button')));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Title is required'), findsOneWidget);
+      expect(find.text('501/500'), findsOneWidget);
+      expect(repo.updated, isEmpty);
+    });
+
+    testWidgets('a title loaded over its maxLength is not shortened', (
+      tester,
+    ) async {
+      final title = 'a' * 501;
+      final repo = _FakeTodosRepository(
+        existing: Todo(id: 't1', title: title, priority: 'low', status: 'open'),
+      );
+      await _goToEditForm(tester, repo: repo);
+
+      final field = tester.widget<TextFormField>(
+        find.byKey(const Key('todo-title-field')),
+      );
+      expect(field.controller!.text, title);
+    });
+
     group('complete/reopen toggle (#293, FR-TD-1)', () {
       testWidgets(
         'tapping the toggle on an open todo calls complete(), updates in '
