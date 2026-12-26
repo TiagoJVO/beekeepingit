@@ -2604,8 +2604,9 @@ entries:
   # Keep this entry LAST, never above `flow-default-authentication`. Authentik's
   # `flow-oobe.yaml` writes this stage too and saves the whole row, so we take
   # its lock as late as we can. No `state: created` and no condition: the value
-  # must also reach a cluster where the stage already exists. Held by
-  # scripts/check-authorization-redirect-posture.sh.
+  # must also reach a cluster where the stage already exists.
+  # scripts/check-authorization-redirect-posture.sh holds the value, not the
+  # position.
   - model: authentik_stages_user_login.userloginstage
     identifiers: { name: default-authentication-login }
     attrs:

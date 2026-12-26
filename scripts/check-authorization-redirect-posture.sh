@@ -234,14 +234,14 @@ awk -v PWA="${pwa_provider_id}" -v ADMIN="${admin_provider_id}" -v STAGES="${log
          "(NFR-SEC-1).")
   }
   entry_model ~ /userloginstage/ {
-    if ($0 ~ /^    identifiers[[:space:]]*:/) {
+    if ($0 ~ /^    ["\047]?identifiers["\047]?[[:space:]]*:/) {
       n_identifiers++
       if ($0 ~ /^    identifiers: \{ name: [a-z0-9-]+ \}[[:space:]]*$/) stage_name = $4
     }
-    if ($0 ~ /^    attrs[[:space:]]*:/) n_attrs++
+    if ($0 ~ /^    ["\047]?attrs["\047]?[[:space:]]*:/) n_attrs++
     if ($0 ~ /session_duration/) n_durations++
     if ($0 ~ /^      session_duration: hours=8[[:space:]]*$/) n_durations_ok++
-    if ($0 ~ /^    (state|conditions)[[:space:]]*:/) inert = 1
+    if ($0 ~ /^    ["\047]?(state|conditions)["\047]?[[:space:]]*:/) inert = 1
   }
 
   function check_login_stage() {

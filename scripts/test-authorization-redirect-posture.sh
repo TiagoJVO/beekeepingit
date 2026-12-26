@@ -225,6 +225,14 @@ for stage in default-authentication-login beekeepingit-source-authentication-log
     "    identifiers: { name: ${stage} }
     state: created"
   expect 1 "${stage}-never-updated"
+  # YAML reads a quoted key as the same key.
+  sub_stage "${stage}-second-attrs-quoted" "${stage}" "${duration}" "${duration}
+    \"attrs\": {}"
+  expect 1 "${stage}-second-attrs-quoted"
+  sub_stage "${stage}-never-updated-quoted" "${stage}" "    identifiers: { name: ${stage} }" \
+    "    identifiers: { name: ${stage} }
+    'state': created"
+  expect 1 "${stage}-never-updated-quoted"
   sub_stage "${stage}-remember-me" "${stage}" "${duration}" "${duration}
       remember_me_offset: days=30"
   expect 1 "${stage}-remember-me"
