@@ -72,7 +72,7 @@ section covers the _why_.
   `postgres` (a CloudNativePG `Cluster` CR + per-service credential Secrets) and `gateway` (a
   portable `Ingress` + a TLS Secret, reusing k3d's Traefik locally) are hand-rolled — there's
   nothing to vendor for either. `gateway` can also rate-limit Authentik's flow API per client IP
-  (`authRateLimits`, #416, [auth.md §8.21](auth.md)); that is on in every environment, and needs
+  (`authRateLimits`, #416, [auth.md §8.21](auth.md)); every environment overlay enables it, and it needs
   the real client addresses that Kapsule's Load Balancer passes to Traefik. `authentik` and `minio` only hold what a vendored chart can't own
   itself (generated config/credential Secrets; for the IdP, also the declarative **blueprint**
   ConfigMap — the analogue of a realm import) — the actual vendored charts (the `authentik` chart

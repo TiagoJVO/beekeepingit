@@ -2298,8 +2298,13 @@ carry the real address through, and all three are needed
   go through the Load Balancer; Traefik also accepts connections that carry no PROXY header.
 - **Forging an address** takes a connection from inside the cluster or its private network. Kapsule's
   default security group blocks the node ports from the internet; opening them would let anyone forge.
+- **Order on a cluster**: real addresses first, limits second. Run `cluster-ops`, confirm that a failed
+  login's event shows a public address, then release the chart with the limits.
 - **Switching it off**: `TRAEFIK_PROXY_PROTOCOL=false` on the gate environment, then `cluster-ops`. Turn
-  `gateway.authRateLimits` off first.
+  `gateway.authRateLimits` off first. On a running cluster either direction can drop connections for a
+  moment, while the Load Balancer and Traefik disagree.
+- **People behind one address** share the gateway limit: about 12 sign-ins in quick succession use up the
+  burst. The numbers were kept for staging; raise `burst` if a real shared network hits them.
 
 **Where the gateway limit is on.** In every environment, by its own overlay; the chart default stays off,
 because a gateway that cannot see real addresses must not have it.

@@ -21,8 +21,10 @@ install_cluster_prereqs() {
   # repo — that URL 301s to a domain whose DNS delegation is currently dead, so
   # `helm repo add` fails outright. See the longer note in up.sh; keep both call
   # sites on the same source.
+  # Pinned like up.sh: chart 0.30.0 breaks newly created databases (#890).
   echo "installing/upgrading the CloudNativePG operator"
   helm upgrade --install cnpg-operator oci://ghcr.io/cloudnative-pg/charts/cloudnative-pg \
+    --version 0.29.2 \
     --namespace cnpg-system --create-namespace --wait
 
   echo "installing/upgrading Traefik (ingress controller — k3d bundles this, Kapsule doesn't)"
