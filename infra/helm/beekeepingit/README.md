@@ -86,6 +86,13 @@ helm template beekeepingit . -f environments/dev.yaml
 helm install beekeepingit . -f environments/dev.yaml --namespace beekeepingit-dev --create-namespace
 ```
 
+## Platform operator
+
+Every environment gets one `platform-operator` account (#899), created once by the blueprint. Its
+first password is generated into the `beekeepingit-platform-operator` Secret, and the blueprint
+ConfigMap carries only a bcrypt hash of it. How to use and rotate it:
+[`infra/README.md`](../../README.md#the-platform-operator-account-899).
+
 ## Seed accounts and data
 
 `global.seedDevData` creates the seed users and their organization for local development and CI

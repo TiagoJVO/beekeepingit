@@ -8,7 +8,8 @@ this ConfigMap into the worker's blueprint file-discovery dir; the worker then a
 docs/architecture/oidc-integration.md §8. The key is `beekeepingit.yaml` (the mounted
 filename) regardless of the source file's name.
 
-The dev/CI seed users are appended to it when `global.seedDevData` is on; everywhere else
+The environment's platform operator (files/platform-operator.yaml) is appended to it, and so
+are the dev/CI seed users when `global.seedDevData` is on; everywhere else
 entries that delete them are appended instead (#899). `entries:` is the blueprint's last
 key, so an appended list item is one more entry, and `!KeyOf` still resolves because it is
 the same file.
@@ -32,6 +33,8 @@ metadata:
 data:
   beekeepingit.yaml: |
     {{- tpl (.Files.Get (printf "files/%s" .Values.blueprintFile)) . | nindent 4 }}
+    {{- include "authentik.operator" . }}
+    {{- tpl (.Files.Get "files/platform-operator.yaml") . | nindent 6 }}
     {{- .Files.Get (printf "files/seed-users.%s.yaml" (ternary "dev" "absent" (eq (toString .Values.global.seedDevData) "true"))) | nindent 6 }}
     {{- /*
       Credential fingerprint — the line below is why a rotated or newly-created

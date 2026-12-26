@@ -139,8 +139,9 @@ app, where a client secret cannot be kept confidential.
   **`platform-operator`** — an Authentik **group** (not a realm role, not a membership role) — is
   declared in the blueprint; the dev/CI seed user has been a member since the Authentik cut-over
   (#191), and it is also the **ops/infra marker** (managing the IdP/cluster). The group exists in
-  every environment; outside dev/CI it starts **empty** (#899) — see
-  [creating the first platform operator](../../infra/README.md#creating-the-first-platform-operator-899).
+  every environment, and every environment starts with one member (#899): the account
+  `platform-operator`, created once by the blueprint with a password of its own — see
+  [the platform operator account](../../infra/README.md#the-platform-operator-account-899).
   - **Built (#465):** it is the **platform tier's** source of authority
     ([D-32](../../requirements/decisions.md), §5.3.2) — surfaced as the verified
     **`platform_operator`** claim on **admin-app** tokens only

@@ -13,7 +13,9 @@ forgets an override.
     cluster that once ran with seeding on;
   * dev still seeds (e2e signs in with these users);
   * turning the switch on outside dev refuses to render;
-  * the `platform-operator` group exists everywhere.
+  * the `platform-operator` group exists everywhere, with one operator account created once
+    (`state: created`, or a deploy would reset its password) from a bcrypt hash, whose password
+    is long, different on every render, and only in its Secret.
 
 Needs `helm` on PATH and the chart's dependencies built (`helm dependency build`). Stdlib
 only: the blueprint carries authentik `!Tags`, so entries are read as text.
@@ -28,6 +30,9 @@ from pathlib import Path
 CHART = Path(__file__).resolve().parent.parent / "infra/helm/beekeepingit"
 SWITCH = "global.seedDevData=true"
 USER_MODEL = "authentik_core.user"
+OPERATOR = "platform-operator"
+OPERATOR_SECRET = "beekeepingit-platform-operator"
+BCRYPT = r"bcrypt_sha256\$\$2a\$\d\d\$[./A-Za-z0-9]{53}"
 
 
 def helm(*args):
@@ -51,17 +56,23 @@ def uncommented(text):
     return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
 
 
-def blueprint_entries(manifests):
+def document(manifests, name):
     for doc in re.split(r"^---$", manifests, flags=re.M):
-        if re.search(r"^  name: beekeepingit-authentik-blueprint$", doc, flags=re.M):
-            text = uncommented(doc)
-            # The list indentation, so an entry is found whatever its first key is.
-            indent = re.search(r"^ +entries:\n( +)- ", text, flags=re.M).group(1)
-            entries = re.split(rf"^{indent}- +", text, flags=re.M)[1:]
-            if any(field(e, "model") is None for e in entries):
-                sys.exit("✗ [seed-accounts] a blueprint entry has no readable `model`")
-            return entries
-    sys.exit("✗ [seed-accounts] no authentik blueprint ConfigMap in the render")
+        if re.search(rf"^  name: {name}$", doc, flags=re.M):
+            return uncommented(doc)
+    return ""
+
+
+def blueprint_entries(manifests):
+    text = document(manifests, "beekeepingit-authentik-blueprint")
+    if not text:
+        sys.exit("✗ [seed-accounts] no authentik blueprint ConfigMap in the render")
+    # The list indentation, so an entry is found whatever its first key is.
+    indent = re.search(r"^ +entries:\n( +)- ", text, flags=re.M).group(1)
+    entries = re.split(rf"^{indent}- +", text, flags=re.M)[1:]
+    if any(field(e, "model") is None for e in entries):
+        sys.exit("✗ [seed-accounts] a blueprint entry has no readable `model`")
+    return entries
 
 
 def field(entry, key):
@@ -70,8 +81,35 @@ def field(entry, key):
 
 
 def users(entries):
-    """{username: entry} for every user entry in the blueprint."""
-    return {field(e, "username"): e for e in entries if field(e, "model") == USER_MODEL}
+    """{username: entry} for every user entry in the blueprint except the operator."""
+    found = {field(e, "username"): e for e in entries if field(e, "model") == USER_MODEL}
+    found.pop(OPERATOR, None)
+    return found
+
+
+def operator_problems(manifests, entries):
+    found = [
+        e
+        for e in entries
+        if field(e, "model") == USER_MODEL and field(e, "username") == OPERATOR
+    ]
+    if len(found) != 1:
+        return [f"expected one {OPERATOR} account, found {len(found)}"]
+    entry, problems = found[0], []
+    if field(entry, "state") != "created":
+        problems.append(f"{OPERATOR} must be `state: created`, or a deploy resets its password")
+    if not re.fullmatch(BCRYPT, field(entry, "password_hash") or ""):
+        problems.append(f"{OPERATOR} has no bcrypt password hash")
+    if not (field(entry, "email") or "").endswith("@beekeepingit.invalid"):
+        problems.append(f"{OPERATOR} must default to an address nobody can own")
+    if "groups: [!KeyOf group-platform-operator]" not in entry:
+        problems.append(f"{OPERATOR} is not in the group")
+    password = field(document(manifests, OPERATOR_SECRET), "password") or ""
+    if len(password) < 32:
+        problems.append(f"the {OPERATOR_SECRET} Secret has no strong generated password")
+    elif manifests.count(password) != 1:
+        problems.append(f"the {OPERATOR} password is rendered outside its Secret")
+    return problems
 
 
 def is_absent(entry):
@@ -100,6 +138,8 @@ def main():
         problems.append("dev: identity and organizations must both get SEED_DEV_DATA")
     if not has_operator_group(dev_entries):
         problems.append("dev: the platform-operator group is missing")
+    problems += [f"dev: {p}" for p in operator_problems(dev, dev_entries)]
+    operator_passwords = [field(document(dev, OPERATOR_SECRET), "password")]
 
     for env in (None, "staging", "prod"):
         name = env or "base values"
@@ -111,7 +151,13 @@ def main():
                 problems.append(f"{name}: renders the user {username}")
         for username in seeds.keys() - found.keys():
             problems.append(f"{name}: a leftover {username} is not removed (`state: absent`)")
-        if any(re.search(r"\bpassword(_hash)?[\"']?:\s*\S", e) for e in entries):
+        problems += [f"{name}: {p}" for p in operator_problems(manifests, entries)]
+        operator_passwords.append(field(document(manifests, OPERATOR_SECRET), "password"))
+        if any(
+            re.search(r"\bpassword[\"']?:\s*\S", e)
+            or ("password_hash" in e and field(e, "username") != OPERATOR)
+            for e in entries
+        ):
             problems.append(f"{name}: the blueprint sets a literal password")
         if any(password in manifests for password in passwords):
             problems.append(f"{name}: the seed password appears in the render")
@@ -119,6 +165,9 @@ def main():
             problems.append(f"{name}: a service would seed dev data (SEED_DEV_DATA)")
         if not has_operator_group(entries):
             problems.append(f"{name}: the platform-operator group is missing")
+
+    if len(set(operator_passwords)) != len(operator_passwords):
+        problems.append(f"the {OPERATOR} password is the same in two renders")
 
     for env in ("staging", "prod"):
         result = helm("-f", str(CHART / f"environments/{env}.yaml"), "--set", SWITCH)

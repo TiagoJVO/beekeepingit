@@ -37,6 +37,7 @@ const ADMIN_PASS = process.env.E2E_PASS ?? "dev-password123";
 // `user-non-operator`, #465) — the negative half of the claim proof.
 const NON_OPERATOR_USER = process.env.E2E_NON_OPERATOR_USER ?? "non.operator@beekeepingit.local";
 const NON_OPERATOR_PASS = process.env.E2E_NON_OPERATOR_PASS ?? ADMIN_PASS;
+const OPERATOR_PASS = process.env.E2E_OPERATOR_PASS;
 // The beekeepingit issuer the services are pinned to (and the admin build's
 // VITE_OIDC_ISSUER). The override makes the admin token claim exactly this.
 const EXPECTED_ISSUER =
@@ -96,6 +97,17 @@ test.describe("platform-operator claim (#465)", () => {
       claims.platform_operator,
       "a platform-operator's admin access token must carry platform_operator: true",
     ).toBe(true);
+  });
+
+  // The account every environment starts with (#899), signing in with the password its deploy
+  // generated. This is the only proof that authentik accepts the hash the chart renders.
+  test("the environment's own platform operator can sign in and is one", async ({ page }) => {
+    test.skip(!OPERATOR_PASS, "E2E_OPERATOR_PASS unset — generated per environment");
+    await adminSignIn(page, "platform-operator", OPERATOR_PASS!);
+
+    const claims = await readAdminAccessTokenClaims(page);
+
+    expect(claims.platform_operator).toBe(true);
   });
 
   test("a non-operator's admin token carries platform_operator: false", async ({ page }) => {

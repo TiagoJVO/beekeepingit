@@ -1,5 +1,5 @@
-# Seed-account removal probe (#899, NFR-SEC-1, NFR-TST-1), run inside the authentik worker:
-# `env SEED_PROBE_BEFORE=<json> ak shell -c "$(cat authentik-seed-removal-probe.py)"`.
+# Seed-account removal and platform-operator probe (#899, NFR-SEC-1, NFR-TST-1), run inside the authentik worker:
+# `env SEED_PROBE_BEFORE=<json> ak shell -c "$(cat authentik-accounts-probe.py)"`.
 #
 # Proves live what a render cannot: turning `global.seedDevData` off over a RUNNING environment
 # deletes the seed users together with their sessions and tokens. helm-e2e.yml runs it twice:
@@ -8,6 +8,9 @@
 #   2. with that value, after the blueprint without seeding was applied to the ConfigMap: waits
 #      for authentik to pick the file up by itself, then checks nothing is left and that the
 #      same blueprint still applies when the users do not exist.
+# It also changes the platform operator's password in 1 and checks in 2 that applying a file with
+# another hash kept it, that a missing operator is created on a running environment, and that an
+# account somebody registered under that username does not become an operator.
 #
 # Everything lives in one function for the reason given in authentik-federation-probe.py.
 import sys
@@ -30,6 +33,10 @@ def _run():
         "non.operator@beekeepingit.local",
     ]
 
+    operator = User.objects.filter(username="platform-operator")
+    group = Group.objects.get(name="platform-operator")
+    changed = "changed-by-the-operator-" + str(group.pk)
+
     def tokens(pks):
         return sum(
             model.objects.including_expired().filter(user_id__in=pks).count()
@@ -46,7 +53,10 @@ def _run():
         if len(pks) != len(seeds) or not sessions or not tokens(pks):
             print("FAIL: expected every seed user, with at least one session and token")
             return 1
-        print("SEED_PROBE_BEFORE=" + json.dumps({"pks": pks, "sessions": sessions}))
+        user = operator.get()
+        user.set_password(changed)
+        user.save()
+        print("SEED_PROBE_BEFORE=" + json.dumps({"pks": pks, "sessions": sessions, "upn": user.attributes["upn"]}))
         return 0
 
     before = json.loads(before)
@@ -64,7 +74,7 @@ def _run():
     check("seed users are gone", not User.objects.filter(pk__in=before["pks"]).exists())
     check("their sessions are gone", not Session.objects.filter(pk__in=before["sessions"]).exists())
     check("their access and refresh tokens are gone", tokens(before["pks"]) == 0)
-    check("platform-operator still exists", Group.objects.filter(name="platform-operator").exists())
+    check("the platform-operator group still exists", Group.objects.filter(pk=group.pk).exists())
 
     instance = BlueprintInstance.objects.get(path__endswith="/beekeepingit.yaml")
     content = instance.retrieve()
@@ -88,6 +98,22 @@ def _run():
     if not valid:
         print(logs)
     check("it still applies with no seed users left", Importer.from_string(content).apply())
+
+    check("there is one platform operator", operator.count() == 1)
+    user = operator.get()
+    check("the operator's changed password is kept", user.check_password(changed))
+    check("the operator's subject is kept", user.attributes["upn"] == before["upn"])
+
+    user.delete()
+    check("it applies without an operator", Importer.from_string(content).apply())
+    user = operator.first()
+    check("a missing operator is created", user is not None and group in user.groups.all())
+    check("with a usable password", user is not None and user.has_usable_password())
+
+    operator.delete()
+    User.objects.create(username="platform-operator", name="somebody else")
+    check("it applies over a taken username", Importer.from_string(content).apply())
+    check("a taken username is not promoted", group not in operator.get().groups.all())
     return 1 if failed else 0
 
 

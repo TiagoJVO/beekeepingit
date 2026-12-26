@@ -314,6 +314,7 @@ credentials, #361), which `scaleway-up.sh` creates when the variables below are 
 | `CF_API_TOKEN` / `CF_ZONE_ID`                                   | environment secret       | Cloudflare dynamic DNS on bring-up (optional)                                                                                                  |
 | `AUTHENTIK_EMAIL_USERNAME` / `AUTHENTIK_EMAIL_PASSWORD`         | environment secret       | out-of-band SMTP relay Secret (optional, #361)                                                                                                 |
 | `AUTHENTIK_GOOGLE_CLIENT_ID` / `AUTHENTIK_GOOGLE_CLIENT_SECRET` | environment secret       | out-of-band Google federation Secret (optional, #363/#364)                                                                                     |
+| `PLATFORM_OPERATOR_EMAIL` / `PLATFORM_OPERATOR_PASSWORD`        | environment secret       | first credentials of the platform operator (optional, #899; generated when unset)                                                              |
 | `APP_HOST` / `AUTH_HOST` / `ADMIN_HOST`                         | environment **variable** | per-environment public hostnames, scoped to each gate environment — `ADMIN_HOST` is **optional** (unset skips the admin host's A record; #556) |
 
 Store the secrets **scoped to the gate environments** (`staging-gate`/`production-gate`), not
@@ -453,32 +454,41 @@ Two things this design does **not** have a documented answer for, so don't treat
 | `scaleway-scale-down.sh` | delete the node pool; cluster/control plane keep running       | **kept**      |
 | `scaleway-scale-up.sh`   | recreate the node pool; fails if the cluster doesn't exist     | **kept**      |
 
-### Creating the first platform operator (#899)
+### The platform operator account (#899)
 
-Outside dev/CI no account is seeded, so a new environment has no platform operator
-([D-32](../requirements/decisions.md)). Membership of the `platform-operator` group is granted in
-Authentik, by its built-in administrator:
+Every environment starts with one account that can administer the whole platform
+([D-32](../requirements/decisions.md)): username `platform-operator`, in Authentik's
+`platform-operator` group. A deploy creates it once, on a new environment and on one that is
+already running, with nothing to configure and no step in Authentik.
 
-1. **Register** a normal account in the app and confirm its email address. Where the environment
-   still sends mail to Mailpit (#417), read the message with
-   `kubectl -n <namespace> port-forward svc/mailpit 8025`.
-2. **Sign in to Authentik** at `https://<AUTH_HOST>/if/admin/` as `akadmin`. Its password was
-   generated on the first boot; if it has not been changed since, read it with:
+**Get in.** Read the generated password, then sign in to the admin app with username
+`platform-operator` and change the password:
 
-   ```sh
-   kubectl -n <namespace> get secret beekeepingit-authentik-config \
-     -o jsonpath='{.data.AUTHENTIK_BOOTSTRAP_PASSWORD}' | base64 -d
-   ```
+```sh
+kubectl -n <namespace> get secret beekeepingit-platform-operator \
+  -o jsonpath='{.data.password}' | base64 -d
+```
 
-   Change that password after the first sign-in.
+**Choose the credentials instead (optional).** Before the first deploy that creates the account,
+set `PLATFORM_OPERATOR_EMAIL` and/or `PLATFORM_OPERATOR_PASSWORD` (at least 16 characters) as
+secrets of the gate environment and run `cluster-ops` `up`. They are read once: after the account
+exists they change nothing. Use an address that no other account in the environment has, or
+signing in by email or with Google becomes ambiguous.
 
-3. **Add the account** under _Directory → Groups → platform-operator → Users_. Usernames are free
-   text, so first open the account and check its email and `email_verified: true`. The blueprint
-   declares the group but not its members, so a later deploy keeps them.
-4. **Sign in to the admin app** with that account (sign out first if it was already signed in): the
-   `platform_operator` claim is set when the token is issued.
+**Rotate.** Change the password in Authentik: sign in at `https://<AUTH_HOST>/if/user/`, then
+_Settings → Change password_. Later deploys keep it, and the Secret above goes stale.
 
-Use a personal account rather than `akadmin`, so the history shows who acted.
+**Lost password.** Sign in at `https://<AUTH_HOST>/if/admin/` as `akadmin` (password in the
+`beekeepingit-authentik-config` Secret, key `AUTHENTIK_BOOTSTRAP_PASSWORD`) and reset it under
+_Directory → Users_.
+
+**Stop using it.** To work under a personal account, add that account to the `platform-operator`
+group in Authentik, then **deactivate** `platform-operator`. Do not delete it: a later deploy would
+create it again with its first password.
+
+If somebody had already registered the username `platform-operator`, the deploy leaves that account
+as it is and it is **not** an operator. Rename it in Authentik; the next release that changes
+the blueprint then creates the operator.
 
 ### Turning seed accounts off on an existing environment (#899)
 
