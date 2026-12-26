@@ -1,5 +1,5 @@
 import { WebStorageStateStore } from "oidc-client-ts";
-import type { AuthProviderProps } from "react-oidc-context";
+import type { AuthProviderNoUserManagerProps } from "react-oidc-context";
 import type { AppConfig } from "../config/env";
 
 /**
@@ -12,7 +12,7 @@ import type { AppConfig } from "../config/env";
  * Public client, Authorization Code + PKCE (`response_type: "code"`; PKCE is on by default
  * in oidc-client-ts) — no client secret (auth.md §3.2).
  */
-export function buildOidcConfig(config: AppConfig): AuthProviderProps {
+export function buildOidcConfig(config: AppConfig): AuthProviderNoUserManagerProps {
   return {
     authority: config.oidcIssuer,
     client_id: config.oidcClientId,

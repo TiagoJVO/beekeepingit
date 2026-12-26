@@ -86,6 +86,10 @@ It needs port 8443 free (no local cluster running) and `openssl` on the `PATH`.
 
 ## The other specs
 
+**`tests/sign-out-after-account.spec.ts`** (#958, NFR-SEC-1) opens the provider's account page and
+then signs out, in both apps, and expects the password to be asked for again. The admin half needs
+`E2E_ADMIN_ORIGIN`.
+
 **`tests/cache-headers.spec.ts`** (#621, FR-PL-1) is the cheap one — no login,
 and it deliberately does **not** wait for the Flutter app to boot (it only needs
 a same-origin document to fetch from, so it retries `/` just while a cold gateway
