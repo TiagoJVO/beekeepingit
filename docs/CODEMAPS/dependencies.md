@@ -13,7 +13,7 @@ Deployed via Helm umbrella chart (`infra/helm/beekeepingit`), GitOps by Flux.
 | **Mailpit**                  | Dev/CI SMTP sink for Authentik's outbound email (ADR-0019)  | charts/mailpit; authentik `email.*` values  |
 | **PowerSync**                | Sync engine — streams Postgres→device, JWKS-verified tokens | charts/powersync (+ Sync Rules)             |
 | **Postgres+PostGIS**         | Primary datastore (CloudNativePG operator)                  | charts/postgres; `beekeepingit-postgres-rw` |
-| **MinIO**                    | S3-compatible object storage                                | charts/minio; via `shared/objectstore`      |
+| **MinIO**                    | S3-compatible object storage (Chainguard image, ADR-0012)   | charts/minio; via `shared/objectstore`      |
 | **Traefik**                  | Gateway/ingress (`/`, `/v1/*`, `/sync-stream/**`)           | charts/gateway; ADR-0012                    |
 | **OTel Collector → Grafana** | Traces/metrics/logs (observability)                         | helm/observability; ADR-0013                |
 | **Flux**                     | GitOps reconciliation                                       | beekeepingit-gitops repo; ADR-0009          |

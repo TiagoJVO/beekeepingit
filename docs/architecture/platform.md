@@ -83,7 +83,8 @@ section covers the _why_.
   [ADR-0012](../adr/0012-keycloak-minio-standalone-helmreleases.md) (which set this standalone
   pattern for the then-Keycloak IdP + MinIO and supersedes the wrapper-chart part of ADR-0010) and
   [ADR-0016](../adr/0016-replace-keycloak-with-authentik.md) (which swapped that IdP to Authentik,
-  same pattern).
+  same pattern). MinIO's own images can no longer be pulled, so its release runs Chainguard's build,
+  pinned by digest ([ADR-0012 addendum](../adr/0012-keycloak-minio-standalone-helmreleases.md#addendum-2026-12-26-minio-runs-chainguards-image), #900).
 - `powersync` (`#22`, D-6/[ADR-0005](../adr/0005-sync-engine-choice.md)) is hand-rolled too —
   PowerSync's self-hosted Open Edition ships as a bare Docker image, not a Helm chart, and its
   bucket-storage backend is Postgres (not MongoDB, PowerSync's historical default), matching the
