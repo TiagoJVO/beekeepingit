@@ -106,6 +106,14 @@ bool _isInvisible(int rune) =>
     // default-ignorables around them
     (rune >= 0xE0000 && rune <= 0xE0FFF);
 
+/// A run of more than four non-spacing or enclosing marks on one base. Four
+/// covers pointed Hebrew, Vietnamese, Arabic and Thai; spacing marks sit beside
+/// the base and do not stack.
+final _excessMarks = RegExp(
+  r'([\p{Mn}\p{Me}]{4})[\p{Mn}\p{Me}]+',
+  unicode: true,
+);
+
 /// Makes an upstream-authored display name safe to render as a person's
 /// IDENTITY, returning `null` when nothing readable survives (#582,
 /// NFR-SEC-1, security-review HIGH).
@@ -124,6 +132,8 @@ bool _isInvisible(int rune) =>
 ///   newline in a name would otherwise paint a second line under it, forging
 ///   the row's own role/status subtitle; leading/trailing padding would make
 ///   two rows look like the same person.
+/// * **Stacked combining marks are capped** at four per base ([_excessMarks],
+///   #844): more would paint over the rows around the name.
 ///
 /// What it deliberately does NOT attempt, and why each is left alone:
 ///
@@ -139,12 +149,6 @@ bool _isInvisible(int rune) =>
 ///   name claiming "(Admin)" sits against the authoritative answer. Same
 ///   consequence for the fallback label — the id fragment it is *derived
 ///   from* cannot be forged, but the rendered string can be imitated.
-/// * **Combining marks.** Stacked marks overflow their glyph box and can
-///   paint over the row beneath — the same outcome as the forged second line
-///   above, reached differently. Not fixed by dropping them: legitimate
-///   scripts need marks, so the fix is a stacking cap, and that is a
-///   rendering concern for every name in the app rather than something this
-///   filter can decide. Tracked in #844.
 /// * **Implicit bidi.** Dropping the explicit controls does not stop
 ///   reordering: strongly-RTL letters — a genuine Arabic or Hebrew name, the
 ///   input this app must render — reorder the NEUTRAL characters that follow
@@ -169,7 +173,9 @@ String? sanitizedMemberName(String? raw) {
       .split(' ')
       .where((part) => part.isNotEmpty)
       .join(' ');
-  return collapsed.isEmpty ? null : collapsed;
+  // After the drop, so an invisible character cannot split a run in two.
+  final capped = collapsed.replaceAllMapped(_excessMarks, (m) => m[1]!);
+  return capped.isEmpty ? null : capped;
 }
 
 /// Wraps [name] in first-strong-isolate marks, for a name composed into a

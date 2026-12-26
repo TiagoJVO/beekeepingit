@@ -1,11 +1,20 @@
 package api
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
+
+// excessMarks matches a run of more than four non-spacing or enclosing marks on
+// one base: stacked further they paint over the neighbouring rows (#844). Four
+// covers pointed Hebrew, Vietnamese, Arabic and Thai. Spacing marks sit beside
+// the base and do not stack.
+var excessMarks = regexp.MustCompile(`([\p{Mn}\p{Me}]{4})[\p{Mn}\p{Me}]+`)
 
 // sanitizeDisplayName makes a name safe to show as someone's identity (#824,
 // NFR-SEC-1): every kind of white space or blank filler becomes one space, and
-// characters that render as nothing are dropped. "" means nothing readable is
-// left.
+// characters that render as nothing are dropped, and stacked combining marks are
+// capped. "" means nothing readable is left.
 //
 // The field app (member_display.dart) and the admin app (memberIdentity.ts)
 // apply the same rules; contracts/validation/display-name.corpus.json holds the
@@ -20,7 +29,9 @@ func sanitizeDisplayName(raw string) string {
 			b.WriteRune(r)
 		}
 	}
-	return strings.Join(strings.FieldsFunc(b.String(), func(r rune) bool { return r == ' ' }), " ")
+	collapsed := strings.Join(strings.FieldsFunc(b.String(), func(r rune) bool { return r == ' ' }), " ")
+	// After the drop, so an invisible character cannot split a run in two.
+	return excessMarks.ReplaceAllString(collapsed, "$1")
 }
 
 // isSpaceLike covers white space and the characters that are not classed as

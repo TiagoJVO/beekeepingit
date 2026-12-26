@@ -142,7 +142,8 @@ components:
           description: >-
             Cleaned before it is validated and stored (#824): every kind of white space or
             blank filler becomes one space and characters that render as nothing (controls,
-            bidi overrides, zero-width characters) are dropped. A name with nothing readable
+            bidi overrides, zero-width characters) are dropped, and at most four combining marks
+            stay on one letter (#844). A name with nothing readable
             left is a 422 with `name`/`required`.
         locale:
           type: string

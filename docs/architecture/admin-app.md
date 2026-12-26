@@ -188,6 +188,7 @@ remove:  confirm dialog ─▶ DELETE /v1/organizations/{orgId}/members/{userId}
 - **Member names** ([#815](https://github.com/TiagoJVO/beekeepingit/issues/815)) — for each loaded
   page, `useMembers` also reads `GET .../members/names` with the same cursor. The row, its controls
   and both confirmations show that name, cleaned of invisible and reordering characters
+  and with stacked combining marks capped at four ([#844](https://github.com/TiagoJVO/beekeepingit/issues/844))
   (`src/components/memberIdentity.ts`, the same rules as the field app). People choose their own
   name, so the row and both confirmations also show the last 8 characters of the id. A member without a name,
   or a failed names request, shows as "Member" plus those 8 characters, and never

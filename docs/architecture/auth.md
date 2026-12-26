@@ -1596,8 +1596,9 @@ cannot express").
     column. The guarantee for every writer is in the identity service
     ([#824](https://github.com/TiagoJVO/beekeepingit/issues/824),
     `services/identity/api/display_name.go`): the first-seen seed and `PATCH` store the name with
-    blank characters folded to one space and invisible ones dropped, and the profile and name
-    lookups clean rows stored earlier. A name is **at most 200 characters** everywhere, the same
+    blank characters folded to one space and invisible ones dropped, keeps at most four stacked
+    combining marks per letter ([#844](https://github.com/TiagoJVO/beekeepingit/issues/844)), and
+    the profile and name lookups clean rows stored earlier. A name is **at most 200 characters** everywhere, the same
     number the blueprint's `MAX_NAME_LENGTH` uses. The field app (`member_display.dart`) and the
     admin app (`memberIdentity.ts`) apply the same rules when drawing a name, and
     `contracts/validation/display-name.corpus.json` holds the three together.
