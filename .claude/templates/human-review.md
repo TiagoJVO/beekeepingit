@@ -1,7 +1,7 @@
 # Review: <PR title>
 
 <!--
-Copy this file to `.reviews/pr-<number>.md` and fill it in, in the user's language. That folder is
+Copy this file to `.reviews/pr-<number>.md` and fill it in, in English. That folder is
 ignored by Git: the document stays in the checkout where the work was done.
 Plain, short sentences. Only the points a person must decide, as few as possible.
 Delete these comments.
