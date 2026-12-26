@@ -1903,6 +1903,19 @@ and its two guards changed — no Go service, no client, no token, no requiremen
   ([`scw-blueprint-retry.sh`](../../infra/cluster/scw-blueprint-retry.sh)). That step runs only on a
   bring-up, not on an upgrade that Flux applies.
 
+- **One worker thread (#956).** The chart sets `AUTHENTIK_WORKER__THREADS: "1"` for every
+  environment, so no two worker tasks overlap and the three deadlocks above cannot happen between
+  them. What runs outside the worker (a sign-in, the admin API, `ak` commands) can still collide with a
+  task, and the retry step stays as a safety net.
+  - _Cost._ Background tasks wait for each other. During an upgrade a mail can wait up to about 50 s
+    (measured once, with the worker at half a CPU: median 15 s, longest 51 s; idle, 0.1 s), and a
+    first start can take about twice as long.
+  - _Restart._ A change to the Secret does not restart pods, so a running Authentik takes it only
+    after its server and worker restart.
+  - _Look at it again_ before setting up a SCIM, Google Workspace or Entra sync provider, an LDAP
+    source or the enterprise account-lockdown stage. Their tasks wait for other tasks, and with one
+    thread they would stall.
+
 - **A second-order benefit, now structural.** Both providers reference **one** pin entry for the
   signing key. [oidc-integration.md §8](oidc-integration.md) records that the shared key is
   load-bearing — the admin app overrides `iss` to the beekeepingit issuer, so its tokens only

@@ -251,6 +251,22 @@ Two silent failure shapes, both of which look like "the feature just isn't there
   created at all. Always `!Env [VAR, ""]`; `scripts/check-federation-source-posture.sh` pins it
   offline — a YAML parse does not catch it.
 
+## Runbook — Authentik runs one worker thread (user runs the restart)
+
+The chart sets `AUTHENTIK_WORKER__THREADS: "1"` in `beekeepingit-authentik-config`, so that two
+blueprint tasks cannot deadlock each other (#956, `auth.md` §8.17).
+
+- **A running Authentik needs a restart to take it.** A new Secret value restarts nothing:
+
+  ```sh
+  kubectl -n beekeepingit-<env> rollout restart deploy/authentik-server deploy/authentik-worker
+  ```
+
+- **It costs time.** Background tasks wait for each other: during an upgrade a mail can wait up to
+  about 50 s.
+- **Look at it again** before setting up SCIM, Google Workspace or Entra sync, LDAP or the
+  enterprise account-lockdown stage: their tasks wait for other tasks and would stall.
+
 ## Runbook — cluster up / down / pause
 
 `cluster-ops` (`workflow_dispatch`; inputs `environment`, `action`, `confirm`) runs the same
