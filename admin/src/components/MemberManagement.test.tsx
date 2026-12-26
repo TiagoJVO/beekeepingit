@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import type { RenderResult } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -9,7 +9,9 @@ import { MemberManagement } from "./MemberManagement";
 import { ApiError } from "../api/client";
 import type { AppConfig } from "../config/env";
 import * as members from "../api/members";
-import type { Member, MemberList } from "../api/members";
+import type { Member, MemberList, MemberName } from "../api/members";
+import i18n from "../i18n";
+import { settleQueries } from "../test/settleQueries";
 
 // The screen is only ever reached by an authenticated admin — mock the OIDC auth context.
 const useAuthMock = vi.fn<() => Partial<AuthContextProps>>();
@@ -26,7 +28,7 @@ const config: AppConfig = {
   quotasSeamEnabled: false,
 };
 
-const adminMember: Member = { user_id: "user-admin", role: "admin", status: "active" };
+const adminMember: Member = { user_id: "user-ada", role: "admin", status: "active" };
 const plainMember: Member = { user_id: "user-bob", role: "user", status: "active" };
 
 function page(data: Member[], nextCursor: string | null = null): MemberList {
@@ -39,21 +41,38 @@ function authenticated(): Partial<AuthContextProps> {
     isAuthenticated: true,
     user: {
       access_token: "tok",
-      profile: { sub: "user-admin", name: "Ana Admin" },
+      profile: { sub: "user-ada", name: "Ana Admin" },
     } as AuthContextProps["user"],
   };
 }
 
-function renderMembers(): RenderResult {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+let queryClient: QueryClient;
+/** Wait for the requests an action started, as the render helper does for the first ones. */
+const settle = () => settleQueries(queryClient);
+
+async function renderMembers(): Promise<RenderResult> {
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <MemberManagement config={config} orgId="org-1" />
     </QueryClientProvider>,
   );
+  await settleQueries(queryClient);
+  return view;
 }
 
-afterEach(() => {
+// Members have no name unless a test gives them one, so rows read "Member <id>".
+const listMemberNames = vi.spyOn(members, "listMemberNames");
+beforeEach(() => {
+  listMemberNames.mockResolvedValue({ data: [], page: { next_cursor: null, limit: 50 } });
+});
+
+function names(...data: MemberName[]) {
+  return { data, page: { next_cursor: null, limit: 50 } };
+}
+
+afterEach(async () => {
+  await i18n.changeLanguage("en-GB");
   vi.clearAllMocks();
 });
 
@@ -62,11 +81,11 @@ describe("MemberManagement — roster (NFR-ROL-2)", () => {
     useAuthMock.mockReturnValue(authenticated());
     vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember, plainMember]));
 
-    renderMembers();
+    await renderMembers();
 
     const table = await screen.findByRole("table", { name: /current members/i });
-    expect(within(table).getByText("user-admin")).toBeInTheDocument();
-    expect(within(table).getByText("user-bob")).toBeInTheDocument();
+    expect(within(table).getByText("Member user-ada")).toBeInTheDocument();
+    expect(within(table).getByText("Member user-bob")).toBeInTheDocument();
     // Role + status are rendered as localized labels, not raw enum values. Ignore the per-row role
     // <option>s (which also read "Admin"/"Member") so we match the Role column cell only.
     expect(
@@ -82,15 +101,96 @@ describe("MemberManagement — roster (NFR-ROL-2)", () => {
       .mockResolvedValueOnce(page([adminMember], "cursor-2"))
       .mockResolvedValueOnce(page([plainMember], null));
 
-    renderMembers();
+    await renderMembers();
 
-    await screen.findByText("user-admin");
+    await screen.findByText("Member user-ada");
     // A "load more" affordance appears only because the first page reported a next_cursor.
     await userEvent.click(screen.getByRole("button", { name: /load more members/i }));
+    await settle();
 
-    expect(await screen.findByText("user-bob")).toBeInTheDocument();
+    expect(await screen.findByText("Member user-bob")).toBeInTheDocument();
     // The second call carried the cursor from the first page.
     expect(list).toHaveBeenNthCalledWith(2, expect.anything(), "org-1", "cursor-2");
+  });
+});
+
+describe("MemberManagement — member names (#815, FR-TEN-2)", () => {
+  const uuid = "0b8f5a1e-3c4d-4e5f-8a9b-1c2d3e4f5a6b";
+  const member: Member = { user_id: uuid, role: "user", status: "active" };
+
+  it("names the member in the row, its controls and both confirmations", async () => {
+    useAuthMock.mockReturnValue(authenticated());
+    vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember, member]));
+    listMemberNames.mockResolvedValue(names({ user_id: uuid, name: "Bruno Costa" }));
+
+    const { container } = await renderMembers();
+
+    expect(screen.getByText("Bruno Costa")).toBeInTheDocument();
+    expect(container).not.toHaveTextContent(uuid);
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove Bruno Costa" }));
+    const removal = screen.getByRole("alertdialog");
+    expect(removal).toHaveTextContent(/^.*Bruno Costa will lose access/);
+    await userEvent.click(within(removal).getByRole("button", { name: /cancel/i }));
+
+    await userEvent.selectOptions(screen.getByLabelText("Change role for Bruno Costa"), "admin");
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+      /Bruno Costa will change from Member to Admin/,
+    );
+  });
+
+  it.each([
+    ["missing from the names list", names()],
+    ["listed with an empty name", names({ user_id: uuid, name: "" })],
+  ])("shows a short id for a member %s", async (_case, response) => {
+    useAuthMock.mockReturnValue(authenticated());
+    vi.spyOn(members, "listMembers").mockResolvedValue(page([member]));
+    listMemberNames.mockResolvedValue(response);
+
+    const { container } = await renderMembers();
+
+    expect(screen.getByText("Member 3e4f5a6b")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove Member 3e4f5a6b" })).toBeInTheDocument();
+    expect(container).not.toHaveTextContent(uuid);
+  });
+
+  it("still shows the roster when the names cannot be loaded", async () => {
+    useAuthMock.mockReturnValue(authenticated());
+    vi.spyOn(members, "listMembers").mockResolvedValue(page([member]));
+    listMemberNames.mockRejectedValue(new ApiError("http", 502, "identity is unavailable"));
+
+    await renderMembers();
+
+    expect(screen.getByText("Member 3e4f5a6b")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("loads the names of each further page of members", async () => {
+    useAuthMock.mockReturnValue(authenticated());
+    vi.spyOn(members, "listMembers")
+      .mockResolvedValueOnce(page([adminMember], "cursor-2"))
+      .mockResolvedValueOnce(page([member], null));
+    listMemberNames
+      .mockResolvedValueOnce(names({ user_id: adminMember.user_id, name: "Ana Silva" }))
+      .mockResolvedValueOnce(names({ user_id: uuid, name: "Bruno Costa" }));
+
+    await renderMembers();
+    await userEvent.click(screen.getByRole("button", { name: /load more members/i }));
+    await settle();
+
+    expect(await screen.findByText("Bruno Costa")).toBeInTheDocument();
+    expect(screen.getByText("Ana Silva")).toBeInTheDocument();
+    expect(listMemberNames).toHaveBeenLastCalledWith(expect.anything(), "org-1", "cursor-2");
+  });
+
+  it("localizes the short id label (NFR-I18N-1)", async () => {
+    useAuthMock.mockReturnValue(authenticated());
+    vi.spyOn(members, "listMembers").mockResolvedValue(page([member]));
+    await i18n.changeLanguage("pt-PT");
+
+    await renderMembers();
+
+    expect(screen.getByText("Membro 3e4f5a6b")).toBeInTheDocument();
   });
 });
 
@@ -102,13 +202,14 @@ describe("MemberManagement — invite (FR-ONB-3, D-3)", () => {
       .spyOn(members, "createInvitation")
       .mockResolvedValue({ id: "inv-1", email: "new@hive.co", role: "admin", status: "pending" });
 
-    renderMembers();
-    await screen.findByText("user-admin");
+    await renderMembers();
+    await screen.findByText("Member user-ada");
 
     await userEvent.type(screen.getByLabelText(/email address/i), "new@hive.co");
     // Target the invite role picker exactly — roster rows now also carry "…role…" labelled selects.
     await userEvent.selectOptions(screen.getByLabelText("Role"), "admin");
     await userEvent.click(screen.getByRole("button", { name: /send invitation/i }));
+    await settle();
 
     await waitFor(() => expect(invite).toHaveBeenCalledTimes(1));
     // createInvitation(client, orgId, { email, role }) — assert the org-scope + chosen role.
@@ -122,11 +223,12 @@ describe("MemberManagement — invite (FR-ONB-3, D-3)", () => {
     vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember]));
     const invite = vi.spyOn(members, "createInvitation");
 
-    renderMembers();
-    await screen.findByText("user-admin");
+    await renderMembers();
+    await screen.findByText("Member user-ada");
 
     await userEvent.type(screen.getByLabelText(/email address/i), "not-an-email");
     await userEvent.click(screen.getByRole("button", { name: /send invitation/i }));
+    await settle();
 
     expect(await screen.findByText(/enter a valid email address/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/email address/i)).toHaveAttribute("aria-invalid", "true");
@@ -140,8 +242,8 @@ describe("MemberManagement — remove (FR-TEN-2, NFR-ROL-1)", () => {
     vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember, plainMember]));
     const remove = vi.spyOn(members, "removeMember").mockResolvedValue(undefined);
 
-    renderMembers();
-    await screen.findByText("user-bob");
+    await renderMembers();
+    await screen.findByText("Member user-bob");
 
     await userEvent.click(screen.getByRole("button", { name: /remove member user-bob/i }));
 
@@ -150,6 +252,7 @@ describe("MemberManagement — remove (FR-TEN-2, NFR-ROL-1)", () => {
     expect(remove).not.toHaveBeenCalled();
 
     await userEvent.click(within(dialog).getByRole("button", { name: /^remove member$/i }));
+    await settle();
 
     await waitFor(() =>
       expect(remove).toHaveBeenCalledWith(expect.anything(), "org-1", "user-bob"),
@@ -162,8 +265,8 @@ describe("MemberManagement — remove (FR-TEN-2, NFR-ROL-1)", () => {
     vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember, plainMember]));
     const remove = vi.spyOn(members, "removeMember");
 
-    renderMembers();
-    await screen.findByText("user-bob");
+    await renderMembers();
+    await screen.findByText("Member user-bob");
 
     await userEvent.click(screen.getByRole("button", { name: /remove member user-bob/i }));
     const dialog = await screen.findByRole("alertdialog");
@@ -178,8 +281,8 @@ describe("MemberManagement — remove (FR-TEN-2, NFR-ROL-1)", () => {
     vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember, plainMember]));
     const remove = vi.spyOn(members, "removeMember");
 
-    renderMembers();
-    await screen.findByText("user-bob");
+    await renderMembers();
+    await screen.findByText("Member user-bob");
 
     await userEvent.click(screen.getByRole("button", { name: /remove member user-bob/i }));
     const dialog = await screen.findByRole("alertdialog");
@@ -199,12 +302,13 @@ describe("MemberManagement — remove (FR-TEN-2, NFR-ROL-1)", () => {
       new ApiError("conflict", 409, "cannot remove the last admin"),
     );
 
-    renderMembers();
-    await screen.findByText("user-admin");
+    await renderMembers();
+    await screen.findByText("Member user-ada");
 
-    await userEvent.click(screen.getByRole("button", { name: /remove member user-admin/i }));
+    await userEvent.click(screen.getByRole("button", { name: /remove member user-ada/i }));
     const dialog = await screen.findByRole("alertdialog");
     await userEvent.click(within(dialog).getByRole("button", { name: /^remove member$/i }));
+    await settle();
 
     expect(await within(dialog).findByText(/can't remove the last admin/i)).toBeInTheDocument();
     // The dialog stays open so the admin sees why; the roster is unchanged.
@@ -218,12 +322,12 @@ describe("MemberManagement — change role (NFR-ROL-1, D-3)", () => {
     const invited: Member = { user_id: "user-inv", role: "user", status: "invited" };
     vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember, plainMember, invited]));
 
-    renderMembers();
-    await screen.findByText("user-bob");
+    await renderMembers();
+    await screen.findByText("Member user-bob");
 
     // Active members get a role picker…
     expect(screen.getByLabelText(/change role for member user-bob/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/change role for member user-admin/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/change role for member user-ada/i)).toBeInTheDocument();
     // …an invited (not-yet-active) member does not — the change endpoint is for active members.
     expect(screen.queryByLabelText(/change role for member user-inv/i)).not.toBeInTheDocument();
   });
@@ -238,8 +342,8 @@ describe("MemberManagement — change role (NFR-ROL-1, D-3)", () => {
       .spyOn(members, "changeMemberRole")
       .mockResolvedValue({ ...plainMember, role: "admin" });
 
-    renderMembers();
-    await screen.findByText("user-bob");
+    await renderMembers();
+    await screen.findByText("Member user-bob");
 
     // Picking a different role opens a confirmation step; nothing is sent yet.
     await userEvent.selectOptions(
@@ -250,6 +354,7 @@ describe("MemberManagement — change role (NFR-ROL-1, D-3)", () => {
     expect(change).not.toHaveBeenCalled();
 
     await userEvent.click(within(dialog).getByRole("button", { name: /^change role$/i }));
+    await settle();
 
     // The PATCH carries the org scope, the target user, and the chosen role.
     await waitFor(() =>
@@ -273,16 +378,17 @@ describe("MemberManagement — change role (NFR-ROL-1, D-3)", () => {
       new ApiError("conflict", 409, "cannot demote the last admin"),
     );
 
-    renderMembers();
-    await screen.findByText("user-admin");
+    await renderMembers();
+    await screen.findByText("Member user-ada");
 
     // Demote the only admin → the server's last-admin guard rejects it.
     await userEvent.selectOptions(
-      screen.getByLabelText(/change role for member user-admin/i),
+      screen.getByLabelText(/change role for member user-ada/i),
       "user",
     );
     const dialog = await screen.findByRole("alertdialog");
     await userEvent.click(within(dialog).getByRole("button", { name: /^change role$/i }));
+    await settle();
 
     expect(await within(dialog).findByText(/can't demote the last admin/i)).toBeInTheDocument();
     // The dialog stays open so the admin sees why; no success announced.
@@ -298,8 +404,8 @@ describe("MemberManagement — change role (NFR-ROL-1, D-3)", () => {
       .mockRejectedValueOnce(new ApiError("not-found", 404, "not a member"))
       .mockRejectedValueOnce(new ApiError("forbidden", 403, "not permitted"));
 
-    renderMembers();
-    await screen.findByText("user-bob");
+    await renderMembers();
+    await screen.findByText("Member user-bob");
 
     // 404 — the target is no longer a member.
     await userEvent.selectOptions(
@@ -308,6 +414,7 @@ describe("MemberManagement — change role (NFR-ROL-1, D-3)", () => {
     );
     let dialog = await screen.findByRole("alertdialog");
     await userEvent.click(within(dialog).getByRole("button", { name: /^change role$/i }));
+    await settle();
     expect(await within(dialog).findByText(/no longer a member/i)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: /cancel/i }));
 
@@ -318,6 +425,7 @@ describe("MemberManagement — change role (NFR-ROL-1, D-3)", () => {
     );
     dialog = await screen.findByRole("alertdialog");
     await userEvent.click(within(dialog).getByRole("button", { name: /^change role$/i }));
+    await settle();
     expect(
       await within(dialog).findByText(/don't have permission to change roles/i),
     ).toBeInTheDocument();
@@ -329,8 +437,8 @@ describe("MemberManagement — change role (NFR-ROL-1, D-3)", () => {
     vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember, plainMember]));
     vi.spyOn(members, "changeMemberRole").mockRejectedValue(new ApiError("network", 0, "offline"));
 
-    renderMembers();
-    await screen.findByText("user-bob");
+    await renderMembers();
+    await screen.findByText("Member user-bob");
 
     await userEvent.selectOptions(
       screen.getByLabelText(/change role for member user-bob/i),
@@ -338,6 +446,7 @@ describe("MemberManagement — change role (NFR-ROL-1, D-3)", () => {
     );
     const dialog = await screen.findByRole("alertdialog");
     await userEvent.click(within(dialog).getByRole("button", { name: /^change role$/i }));
+    await settle();
 
     expect(await within(dialog).findByText(/could not reach the server/i)).toBeInTheDocument();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
@@ -349,12 +458,12 @@ describe("MemberManagement — change role (NFR-ROL-1, D-3)", () => {
     const oddRole = { user_id: "user-x", role: "owner", status: "active" } as unknown as Member;
     vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember, oddRole]));
 
-    renderMembers();
-    await screen.findByText("user-x");
+    await renderMembers();
+    await screen.findByText("Member user-x");
 
     // No mis-rendering select for the unknown role; the active admin still has one.
     expect(screen.queryByLabelText(/change role for member user-x/i)).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/change role for member user-admin/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/change role for member user-ada/i)).toBeInTheDocument();
   });
 
   it("cancelling the confirmation does not change the role", async () => {
@@ -362,8 +471,8 @@ describe("MemberManagement — change role (NFR-ROL-1, D-3)", () => {
     vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember, plainMember]));
     const change = vi.spyOn(members, "changeMemberRole");
 
-    renderMembers();
-    await screen.findByText("user-bob");
+    await renderMembers();
+    await screen.findByText("Member user-bob");
 
     await userEvent.selectOptions(
       screen.getByLabelText(/change role for member user-bob/i),
@@ -381,8 +490,8 @@ describe("MemberManagement — change role (NFR-ROL-1, D-3)", () => {
     vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember, plainMember]));
     const change = vi.spyOn(members, "changeMemberRole");
 
-    renderMembers();
-    await screen.findByText("user-bob");
+    await renderMembers();
+    await screen.findByText("Member user-bob");
 
     await userEvent.selectOptions(
       screen.getByLabelText(/change role for member user-bob/i),
@@ -401,8 +510,8 @@ describe("MemberManagement — change role (NFR-ROL-1, D-3)", () => {
     useAuthMock.mockReturnValue(authenticated());
     vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember, plainMember]));
 
-    renderMembers();
-    await screen.findByText("user-bob");
+    await renderMembers();
+    await screen.findByText("Member user-bob");
 
     // The collapsible reference is present with its capability rows (row headers).
     expect(screen.getByText(/what can each role do/i)).toBeInTheDocument();
@@ -415,11 +524,9 @@ describe("MemberManagement — accessibility", () => {
     useAuthMock.mockReturnValue(authenticated());
     vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember, plainMember]));
 
-    const { container } = renderMembers();
+    const { container } = await renderMembers();
     await screen.findByRole("table", { name: /current members/i });
 
-    await waitFor(async () => {
-      expect(await axe(container)).toHaveNoViolations();
-    });
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

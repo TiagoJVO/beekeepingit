@@ -2,7 +2,8 @@
   "app": {
     "title": "BeekeepingIT Admin",
     "signOut": "Sign out",
-    "manageAccount": "Manage account"
+    "manageAccount": "Manage account",
+    "unnamedAccount": "unnamed account"
   },
   "login": {
     "heading": "Sign in to the admin app",
@@ -65,6 +66,7 @@
       "loading": "Loading members…",
       "loadFailed": "We could not load the members. Please try again.",
       "empty": "No members yet.",
+      "unnamed": "Member {{id}}",
       "loadMore": "Load more members",
       "loadingMore": "Loading…",
       "columns": {
@@ -85,10 +87,10 @@
     },
     "remove": {
       "action": "Remove",
-      "ariaLabel": "Remove member {{member}}",
+      "ariaLabel": "Remove {{member}}",
       "confirm": {
         "title": "Remove this member?",
-        "body": "Member {{member}} will lose access to this organization. This cannot be undone from here.",
+        "body": "{{member}} will lose access to this organization. This cannot be undone from here.",
         "confirm": "Remove member",
         "removing": "Removing…",
         "cancel": "Cancel"
@@ -100,11 +102,11 @@
       }
     },
     "changeRole": {
-      "selectLabel": "Change role for member {{member}}",
-      "success": "Member {{member}} is now {{role}}.",
+      "selectLabel": "Change role for {{member}}",
+      "success": "{{member}} is now {{role}}.",
       "confirm": {
         "title": "Change this member's role?",
-        "body": "Member {{member}} will change from {{from}} to {{to}}. The new permissions take effect on their next request.",
+        "body": "{{member}} will change from {{from}} to {{to}}. The new permissions take effect on their next request.",
         "confirm": "Change role",
         "changing": "Changing…",
         "cancel": "Cancel"

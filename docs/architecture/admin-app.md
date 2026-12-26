@@ -57,6 +57,13 @@ Login is **Authorization Code + PKCE** against the platform OIDC provider, drive
   provisioning of that client is an **infra concern**, not app code.
 - **Token storage** — access/refresh tokens in `localStorage` via oidc-client-ts
   (`WebStorageStateStore`); silent renew keeps the access token fresh.
+- **Sign-out** — an RP-initiated logout at the provider, but only while the shared store still
+  holds an `id_token` (`src/auth/signOut.ts`). A second tab signing out after the first has none
+  to send, and the provider answers that with a `400` (auth.md §8.18), so that tab clears its own
+  copy and shows the login screen ([#831](https://github.com/TiagoJVO/beekeepingit/issues/831)).
+- **Who is signed in** — the shell shows the `name` claim, then the email, then a localized
+  "unnamed account". It never shows `preferred_username`, which for a Google account is a generated
+  key ([#838](https://github.com/TiagoJVO/beekeepingit/issues/838)).
 - **Account & password** — **out of scope, stays at the IdP** (D-7). The shell links out to
   `VITE_ACCOUNT_URL`; the app never implements account/password flows.
 
@@ -172,10 +179,17 @@ remove:  confirm dialog ─▶ DELETE /v1/organizations/{orgId}/members/{userId}
 
 - **Roster + pagination** — `useMembers` fetches the roster with `useInfiniteQuery`, keyed off
   the server's opaque `page.next_cursor` (ADR-0003 keyset pagination); pages accumulate behind a
-  "load more" affordance. The `Member` shape is `user_id`/`role`/`status` only — display names
-  live behind the separate least-privilege `.../members/names` roster, not consumed here. The
-  **role control (#75) builds on this same roster** — its per-member role picker slots into the
+  "load more" affordance. The `Member` shape is `user_id`/`role`/`status` only; names are the next
+  point. The **role control (#75) builds on this same roster** — its per-member role picker slots into the
   table's actions column (§5c).
+- **Member names** ([#815](https://github.com/TiagoJVO/beekeepingit/issues/815)) — for each loaded
+  page, `useMembers` also reads `GET .../members/names` with the same cursor. The row, its controls
+  and both confirmations show that name, cleaned of invisible and reordering characters
+  (`src/components/memberIdentity.ts`, the same rules as the field app). A member without a name,
+  or a failed names request, shows as "Member" plus the last 8 characters of the id, and never
+  turns the roster into an error. That endpoint admits members of the organization only, so a
+  platform operator (§5d) always sees the short ids
+  ([#922](https://github.com/TiagoJVO/beekeepingit/issues/922)).
 - **Invite with a role at invite time** — the invitee's role is chosen from the fixed
   `admin`/`user` model (`InvitationCreate.role`, auth.md §5.3, NFR-ROL-1) via a labelled
   `<select>`, defaulting to least-privilege `user`. Client-side email validation is a fast-feedback
@@ -342,6 +356,11 @@ public-client + PKCE design means there is no client secret to hold.
 `npm run build` (`tsc` typecheck + Vite) emits a static `dist/` bundle, served by nginx via
 `admin/Dockerfile` with security headers (`admin/nginx.conf`; CSP shipped Report-Only for the
 first release, same rollout as the client — #89).
+
+**Component tests wait for requests, not for a clock** (#707). `findBy*` and `waitFor` give up after
+one second, which includes the cost of their own first role lookup, so on a busy machine they failed
+on a loading state whose data had already arrived. Test render helpers therefore call
+`settleQueries` (`src/test/settleQueries.ts`) before the first query.
 
 **Cache policy (#677, NFR-PER-1).** Vite emits **content-hashed** asset filenames
 (`dist/assets/index-<hash>.js`, `…-<hash>.css`; `vite.config.ts` overrides none of Vite's output

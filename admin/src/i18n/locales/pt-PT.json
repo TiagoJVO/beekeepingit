@@ -2,7 +2,8 @@
   "app": {
     "title": "Administração BeekeepingIT",
     "signOut": "Terminar sessão",
-    "manageAccount": "Gerir conta"
+    "manageAccount": "Gerir conta",
+    "unnamedAccount": "conta sem nome"
   },
   "login": {
     "heading": "Inicie sessão na aplicação de administração",
@@ -65,6 +66,7 @@
       "loading": "A carregar membros…",
       "loadFailed": "Não foi possível carregar os membros. Por favor, tente novamente.",
       "empty": "Ainda não há membros.",
+      "unnamed": "Membro {{id}}",
       "loadMore": "Carregar mais membros",
       "loadingMore": "A carregar…",
       "columns": {
@@ -85,10 +87,10 @@
     },
     "remove": {
       "action": "Remover",
-      "ariaLabel": "Remover o membro {{member}}",
+      "ariaLabel": "Remover {{member}}",
       "confirm": {
         "title": "Remover este membro?",
-        "body": "O membro {{member}} perderá o acesso a esta organização. Esta ação não pode ser anulada aqui.",
+        "body": "{{member}} perderá o acesso a esta organização. Esta ação não pode ser anulada aqui.",
         "confirm": "Remover membro",
         "removing": "A remover…",
         "cancel": "Cancelar"
@@ -100,11 +102,11 @@
       }
     },
     "changeRole": {
-      "selectLabel": "Alterar a função do membro {{member}}",
-      "success": "O membro {{member}} é agora {{role}}.",
+      "selectLabel": "Alterar a função de {{member}}",
+      "success": "{{member}} é agora {{role}}.",
       "confirm": {
         "title": "Alterar a função deste membro?",
-        "body": "O membro {{member}} passará de {{from}} para {{to}}. As novas permissões entram em vigor no próximo pedido.",
+        "body": "{{member}} passará de {{from}} para {{to}}. As novas permissões entram em vigor no próximo pedido.",
         "confirm": "Alterar função",
         "changing": "A alterar…",
         "cancel": "Cancelar"
