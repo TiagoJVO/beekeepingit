@@ -2501,6 +2501,14 @@ neither, because what is stored may be another user's: without an `id_token` it 
 login (the new refresh token is revoked and nothing is stored), and without a
 `refresh_token` it signs in and removes the stored one.
 
+**One tab redeems the stored token at a time (#916).** The provider rotates the token on use,
+so two tabs sending the same one could both be signed out. A refresh checks storage, runs
+discovery, takes the `bk.refresh` [Web Lock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API)
+and reads storage again before it sends anything. A lock that is not free within 10 s is
+treated as a network failure: the session is kept and the refresh is tried again later.
+This also covers a second refresh in one tab while an earlier one hangs. A browser without
+the API refreshes as before.
+
 ## 9. Acceptance-criteria traceability (#109)
 
 - [x] **OIDC provider application + client + roles (`admin`/`user`)** documented (NFR-ROL) — §3

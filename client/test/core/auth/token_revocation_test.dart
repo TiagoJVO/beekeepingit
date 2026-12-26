@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/auth/token_revocation.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -118,6 +119,9 @@ class _FakeProvider {
     );
   }
 }
+
+String _idFor(String subject) =>
+    'h.${base64Url.encode(utf8.encode('{"sub":"$subject"}'))}.s';
 
 /// localStorage with no room left for the retry record. Throws a plain object,
 /// as a JS `QuotaExceededError` surfaces in Dart: neither Exception nor Error.
@@ -473,6 +477,8 @@ void main() {
         ..allowsDoubleRedemption = true
         ..subject = 'user-a';
       final (tabA, platform) = await _signedIn(provider);
+      // Only a browser without the lock can still overlap them (#916).
+      platform.locks = null;
       platform.currentUri = Uri.parse('https://app.example/home');
       final tabB = _boot(provider, platform);
       await tabB.read(authControllerProvider.future);
@@ -613,6 +619,162 @@ void main() {
         expect(platform.readLocal(kPendingRevocationsKey), isNull);
         expect(container.read(revocationPendingProvider), isFalse);
       }
+    });
+  });
+
+  group('two tabs refreshing at once (#916, NFR-SEC-1, FR-OF-1, D-7)', () {
+    /// Two tabs signed in over one storage, both about to refresh.
+    (AuthController, AuthController, FakeAuthPlatform) twoTabs(
+      FakeAsync async,
+      _FakeProvider provider, {
+      bool lockApi = true,
+    }) {
+      provider
+        ..subject = 'user-a'
+        ..redeemable.add('old');
+      final platform = FakeAuthPlatform();
+      if (!lockApi) platform.locks = null;
+      platform.writeLocal('bk.refresh_token', 'old');
+      platform.writeLocal('bk.id_token', _idFor('user-a'));
+      provider.online = false;
+      final tabs = [_boot(provider, platform), _boot(provider, platform)];
+      for (final tab in tabs) {
+        tab.listen(authControllerProvider, (_, _) {});
+      }
+      async.elapse(const Duration(seconds: 1));
+      provider.online = true;
+      return (
+        tabs[0].read(authControllerProvider.notifier),
+        tabs[1].read(authControllerProvider.notifier),
+        platform,
+      );
+    }
+
+    /// Both call `accessToken()` while the provider's answer is on its way.
+    List<String?> race(
+      FakeAsync async,
+      _FakeProvider provider,
+      AuthController a,
+      AuthController b, {
+      Duration answerAfter = const Duration(seconds: 1),
+    }) {
+      final tokens = <String?>['pending', 'pending'];
+      provider.tokenGate = Completer<void>();
+      unawaited(a.accessToken().then((t) => tokens[0] = t));
+      async.flushMicrotasks();
+      unawaited(b.accessToken().then((t) => tokens[1] = t));
+      async.elapse(answerAfter);
+      provider.tokenGate!.complete();
+      async.elapse(const Duration(seconds: 1));
+      return tokens;
+    }
+
+    test('both stay signed in and no token is sent twice', () {
+      fakeAsync((async) {
+        final provider = _FakeProvider();
+        final (a, b, platform) = twoTabs(async, provider);
+
+        final tokens = race(async, provider, a, b);
+
+        expect(tokens, ['access-1', 'access-2']);
+        expect(provider.redeemed, ['old', 'refresh-1']);
+        expect(platform.readLocal('bk.refresh_token'), 'refresh-2');
+        expect(a.state.value, isNotNull);
+        expect(b.state.value, isNotNull);
+      });
+    });
+
+    test('a lock not free within 10s is a network failure: the session is kept '
+        'and nothing is sent, also once the lock is free', () {
+      fakeAsync((async) {
+        final provider = _FakeProvider();
+        final (a, b, platform) = twoTabs(async, provider);
+
+        final tokens = race(
+          async,
+          provider,
+          a,
+          b,
+          answerAfter: const Duration(seconds: 11),
+        );
+
+        // B's boot never reached the provider, so it has no token to fall
+        // back on.
+        expect(tokens, ['access-1', null]);
+        expect(provider.redeemed, ['old']);
+        expect(b.state.value, isNotNull);
+        expect(platform.readLocal('bk.refresh_token'), 'refresh-1');
+      });
+    });
+
+    test('a tab signed out while it waits for the lock ends signed out and '
+        'sends nothing', () {
+      fakeAsync((async) {
+        final provider = _FakeProvider();
+        final (a, b, platform) = twoTabs(async, provider);
+        provider.tokenGate = Completer<void>();
+        unawaited(a.accessToken());
+        async.flushMicrotasks();
+        String? token = 'pending';
+        unawaited(b.accessToken().then((t) => token = t));
+        async.flushMicrotasks();
+
+        unawaited(a.logout());
+        async.elapse(const Duration(seconds: 1));
+        provider.tokenGate!.complete();
+        async.elapse(const Duration(seconds: 1));
+
+        expect(token, isNull);
+        expect(b.state.value, isNull);
+        expect(provider.redeemed, ['old']);
+        expect(platform.readLocal('bk.refresh_token'), isNull);
+        expect(provider.redeemable, isEmpty, reason: 'nothing left live');
+      });
+    });
+
+    test('offline, with storage emptied by another tab, ends signed out', () {
+      fakeAsync((async) {
+        final provider = _FakeProvider();
+        final (a, _, platform) = twoTabs(async, provider);
+        platform
+          ..removeLocal('bk.refresh_token')
+          ..removeLocal('bk.id_token');
+        provider.online = false;
+
+        unawaited(a.accessToken());
+        async.elapse(const Duration(seconds: 1));
+
+        expect(a.state.value, isNull);
+      });
+    });
+
+    test('a browser without the lock API behaves as before', () {
+      fakeAsync((async) {
+        final provider = _FakeProvider();
+        final (a, b, _) = twoTabs(async, provider, lockApi: false);
+
+        race(async, provider, a, b);
+
+        expect(provider.redeemed.take(2), ['old', 'old']);
+      });
+    });
+
+    test('in one tab, a second refresh while the first hangs for more than 30s '
+        'is not sent, and the session is kept', () {
+      fakeAsync((async) {
+        final provider = _FakeProvider();
+        final (a, _, platform) = twoTabs(async, provider);
+        provider.tokenGate = Completer<void>();
+        unawaited(a.accessToken());
+        async.elapse(const Duration(seconds: 31));
+
+        unawaited(a.accessToken());
+        async.elapse(const Duration(seconds: 11));
+
+        expect(provider.redeemed, ['old']);
+        expect(a.state.value, isNotNull);
+        expect(platform.readLocal('bk.refresh_token'), 'old');
+      });
     });
   });
 }

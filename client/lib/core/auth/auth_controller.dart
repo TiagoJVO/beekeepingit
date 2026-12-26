@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:http/http.dart' as http;
@@ -73,6 +74,13 @@ const _kAuthNetworkTimeout = Duration(seconds: 5);
 /// How long after a refresh sent the token callers still join it rather than
 /// start their own (#889).
 const _kRefreshSharedFor = Duration(seconds: 30);
+
+/// Held by the one tab that is redeeming the stored refresh token (#916).
+const _kRefreshLock = 'bk.refresh';
+
+/// How long to wait for it before treating the refresh as a network failure,
+/// so a frozen tab cannot hang the others.
+const _kRefreshLockWait = Duration(seconds: 10);
 
 /// Cached OIDC discovery: fetches the provider's `.well-known` document once
 /// (its endpoints — authorize, token, end-session, JWKS — are read from here,
@@ -216,7 +224,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   /// token to the provider (#889). Not running while discovery is pending: that
   /// is one shared request anyway, so a second refresh would gain nothing.
   Future<AuthSession?>? _refreshInFlight;
-  final Stopwatch _sinceTokenSent = Stopwatch();
+  final Stopwatch _sinceTokenSent = clock.stopwatch();
 
   /// Test-only seam (defaults to [_kAuthNetworkTimeout]) so the boot
   /// discovery/refresh timeout path (#390) can be exercised with a short
@@ -910,13 +918,30 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   }
 
   /// Redeems [refreshToken], or the newer one another tab has stored for the
-  /// same user, and stores the result.
+  /// same user, and stores the result. One tab at a time does this (#916).
   Future<AuthSession?> _redeem(
     AuthPlatform platform,
     String refreshToken,
     String idToken,
   ) async {
     final epoch = _sessionEpoch;
+    // Before discovery, so a sign-out in another tab is seen offline too.
+    final current = _tokenToRedeem(platform, refreshToken, idToken);
+    if (current == null) return null;
+    final issuer = await _issuer();
+    return platform.withLock(_kRefreshLock, _kRefreshLockWait, () async {
+      if (epoch != _sessionEpoch) return null;
+      return _redeemLocked(platform, issuer, current, idToken, epoch);
+    });
+  }
+
+  /// The stored token this tab may redeem in place of [refreshToken], or null
+  /// when its session is over.
+  String? _tokenToRedeem(
+    AuthPlatform platform,
+    String refreshToken,
+    String idToken,
+  ) {
     // Tabs share storage but not memory, so another tab's sign-out shows only
     // there: its token gone, or already awaiting revocation (#830).
     final revocations = _revocations(platform);
@@ -929,16 +954,24 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       revocations.add([refreshToken]);
       unawaited(_flushRevocations(platform));
       if (!_isSameUser(idToken, platform.readLocal(_kIdToken))) return null;
-      refreshToken = current;
     }
-    if (revocations.contains(refreshToken)) return null;
+    return revocations.contains(current) ? null : current;
+  }
+
+  /// [_redeem] once it holds the lock: storage is read again, because the tab
+  /// that held it before may have rotated the token.
+  Future<AuthSession?> _redeemLocked(
+    AuthPlatform platform,
+    Issuer issuer,
+    String refreshToken,
+    String idToken,
+    int epoch,
+  ) async {
+    final current = _tokenToRedeem(platform, refreshToken, idToken);
+    if (current == null) return null;
+    refreshToken = current;
+    final revocations = _revocations(platform);
     try {
-      final issuer = await _issuer();
-      // Discovery can be slow: check again that this is still the token to use.
-      if (epoch != _sessionEpoch) return null;
-      if (platform.readLocal(_kRefresh) != refreshToken) {
-        return await _redeem(platform, refreshToken, idToken);
-      }
       _sinceTokenSent
         ..reset()
         ..start();
@@ -997,7 +1030,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       }
       // Another tab got there first and stored a newer one: that one was not
       // rejected, so keep it (#889) and use it if it is this user's.
-      return _redeem(platform, refreshToken, idToken);
+      return _redeemLocked(platform, issuer, refreshToken, idToken, epoch);
     }
     // Any other failure (network/discovery timeout, DNS failure, etc. while
     // offline) intentionally propagates rather than being swallowed here: the

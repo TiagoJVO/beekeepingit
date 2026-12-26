@@ -91,6 +91,16 @@ class FakeAuthPlatform implements AuthPlatform {
   @override
   void removeLocal(String key) => _local.remove(key);
 
+  /// The Web Locks API; null stands for a browser without it.
+  FakeLocks? locks = FakeLocks();
+
+  @override
+  Future<T> withLock<T>(
+    String name,
+    Duration wait,
+    Future<T> Function() body,
+  ) => locks?.run(wait, body) ?? body();
+
   bool get hasAnySession => _session.isNotEmpty;
   bool get hasAnyLocal => _local.isNotEmpty;
 
@@ -100,6 +110,36 @@ class FakeAuthPlatform implements AuthPlatform {
   void simulateBrowserRestart({Uri? newUri}) {
     _session.clear();
     if (newUri != null) currentUri = newUri;
+  }
+}
+
+/// One origin's lock, shared by every tab over the same platform. A waiter that
+/// gives up leaves the queue, as an aborted `navigator.locks.request` does.
+class FakeLocks {
+  bool _held = false;
+  final _queue = <Completer<void>>[];
+
+  Future<T> run<T>(Duration wait, Future<T> Function() body) async {
+    if (_held) {
+      final turn = Completer<void>();
+      _queue.add(turn);
+      try {
+        await turn.future.timeout(wait);
+      } on TimeoutException {
+        _queue.remove(turn);
+        rethrow;
+      }
+    }
+    _held = true;
+    try {
+      return await body();
+    } finally {
+      if (_queue.isEmpty) {
+        _held = false;
+      } else {
+        _queue.removeAt(0).complete();
+      }
+    }
   }
 }
 
