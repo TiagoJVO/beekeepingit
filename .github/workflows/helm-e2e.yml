@@ -152,7 +152,7 @@ jobs:
         id: mise
         if: steps.changes.outputs.e2e == 'true'
         continue-on-error: true
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
 
       # Retried once. The mise setup downloads a release binary from GitHub and
       # has failed transiently in CI: release-deploy run 33490109770 lost an
@@ -164,7 +164,7 @@ jobs:
       # again. A second failure fails the job, as it should.
       - name: Set up toolchains from mise.toml (retry)
         if: steps.changes.outputs.e2e == 'true' && steps.mise.outcome == 'failure'
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
 
       # Build the PWA image from THIS checkout (#236). The pwa subchart defaults
       # to `client:latest`, which build-publish.yml only publishes on push to
@@ -495,7 +495,7 @@ jobs:
       # above already created the config/Postgres Secrets + blueprint ConfigMap it needs).
       - name: Set up Flux CLI
         if: steps.changes.outputs.e2e == 'true'
-        uses: fluxcd/flux2/action@dd233c4fadef306a62b7893204f8e3817fecc2b2 # v2.9.5
+        uses: fluxcd/flux2/action@b9c17924adb533d3617ec7de97a7b0f4acc07b39 # v2.9.6
       - name: Bring up Authentik (Flux HelmRelease)
         if: steps.changes.outputs.e2e == 'true'
         run: |
@@ -750,7 +750,7 @@ jobs:
       # debug a red run without re-running the whole live cluster locally.
       - name: Upload Playwright report
         if: failure() && steps.changes.outputs.e2e == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report
           path: client/e2e/playwright-report/

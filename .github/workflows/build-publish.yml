@@ -113,7 +113,7 @@ jobs:
       - name: Set up toolchains from mise.toml
         id: mise
         continue-on-error: true
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
 
       # Retried once. The mise setup downloads a release binary from GitHub and
       # has failed transiently in CI: release-deploy run 33490109770 lost an
@@ -125,7 +125,7 @@ jobs:
       # again. A second failure fails the job, as it should.
       - name: Set up toolchains from mise.toml (retry)
         if: steps.mise.outcome == 'failure'
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
 
       # AC #2: lint → test → build the deployable artifact, scoped to just this
       # component (#23) — the repo-wide hygiene + library-module checks run in
@@ -225,7 +225,7 @@ jobs:
         working-directory: ${{ matrix.path }}
         run: npx --yes @lhci/cli@0.13.0 autorun --config=./lighthouserc.json
 
-      - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Image metadata (tag by commit)
         id: meta
@@ -245,7 +245,7 @@ jobs:
       # Build to the local daemon first so the image is scanned BEFORE it can be published —
       # a failing scan must block the push, not chase an already-published tag.
       - name: Build image (load, no push)
-        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.path }}
           # Web images only: empty for a Go service, whose Dockerfile declares neither.
@@ -297,7 +297,7 @@ jobs:
 
       - name: Push image (merge only; cache reused from build above)
         if: github.event_name == 'push'
-        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.path }}
           # Web images only: empty for a Go service, whose Dockerfile declares neither.
