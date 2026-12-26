@@ -15,7 +15,7 @@
 > per upstream chart, **pinned `releaseName`**, and a wrapper subchart for the generated
 > Secrets/ConfigMap — is **unchanged** and now governs **Authentik** and **MinIO**. The MinIO half is
 > unaffected. Read `keycloak` below as `authentik` for the mechanics.
-
+>
 > **Amended (2026-12-26, #900):** the MinIO chart is unchanged, but its default images are replaced.
 > See the [addendum](#addendum-2026-12-26-minio-runs-chainguards-image).
 
