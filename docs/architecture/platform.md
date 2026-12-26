@@ -253,7 +253,7 @@ live in [`client/nginx.conf`](../../client/nginx.conf) and
 
 The hosts are filled in **when the image is built**, not when the container starts, because the
 bundle inside already has its URLs compiled in: an image belongs to one environment, and a policy
-chosen later could only disagree with it. `nginx.conf` holds `__CSP_AUTH_ORIGIN__` /
+chosen later could only disagree with it. `nginx.conf` holds `__CSP_OIDC_ORIGIN__` /
 `__CSP_API_ORIGIN__`, each `Dockerfile` declares the matching `ARG` with **no default**, and
 `render-csp.sh` fails the build when a value is missing, is not a plain `https://host[:port]`, or is
 not an origin the bundle actually calls. There is no fallback to a dev host. In

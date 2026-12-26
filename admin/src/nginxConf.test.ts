@@ -194,6 +194,6 @@ describe("the Content-Security-Policy (#462)", () => {
     // `render-csp.sh` replaces these when the image is built and refuses to when
     // the bundle does not call the origin it was given. A literal host would be
     // right in one environment and break sign-in in every other.
-    expect(connectSrc).toEqual(["'self'", "__CSP_AUTH_ORIGIN__", "__CSP_API_ORIGIN__"]);
+    expect(connectSrc).toEqual(["'self'", "__CSP_OIDC_ORIGIN__", "__CSP_API_ORIGIN__"]);
   });
 });

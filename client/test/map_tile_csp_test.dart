@@ -99,7 +99,7 @@ void main() {
       // one environment and login-breaking in every other.
       expect(
         unexplained,
-        <String>{'__CSP_AUTH_ORIGIN__'},
+        <String>{'__CSP_OIDC_ORIGIN__'},
         reason:
             'every connect-src entry must be traceable to code that calls it: '
             "`'self'` for our own APIs and sync stream, the tile hosts for the "
@@ -123,6 +123,17 @@ void main() {
         reason: 'a Report-Only header blocks nothing (NFR-SEC-1)',
       );
       expect(headers.single, endsWith('" always;'));
+    });
+
+    test('img-src lets browsers without ImageDecoder draw images (#462)', () {
+      // Off Chromium, CanvasKit decodes every tile and bundled image by pointing
+      // an <img> at a blob: URL. Without this source the map is blank in Safari
+      // and Firefox while everything still passes in Chromium.
+      final imgSrc = _cspDirective(
+        nginxConf.readAsStringSync(),
+        directive: 'img-src',
+      );
+      expect(imgSrc.split(' '), <String>["'self'", 'data:', 'blob:']);
     });
 
     test('the tile hosts are not also granted img-src', () {

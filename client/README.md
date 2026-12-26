@@ -79,8 +79,8 @@ hard-coded, so swapping the identity provider is just changing `OIDC_ISSUER`
 | `OIDC_REDIRECT_URI`     | _(empty → the app's own origin)_                                        | Post-login redirect URI                                                                                                                                                                                                                                             |
 
 **Building the image needs the auth host again.** The nginx Content-Security-Policy is enforcing, so
-`docker build` requires `--build-arg CSP_AUTH_ORIGIN=https://<auth host>` and fails unless that is the
-origin of the `OIDC_ISSUER` the bundle was built with
+`docker build` requires `--build-arg CSP_OIDC_ORIGIN=https://<auth host>` and fails if that origin
+appears nowhere in the bundle. Pass the origin of the `OIDC_ISSUER` it was built with
 ([how it works](../docs/architecture/platform.md#web-images-content-security-policy), #462).
 
 **Leave `OIDC_REDIRECT_URI` empty unless you also edit the IdP.** Since

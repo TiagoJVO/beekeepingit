@@ -67,12 +67,14 @@ Playwright has no hook into them.
 real web images behind `csp/stub-gateway.ts`, which fakes the identity provider
 and the APIs, and drives sign-in, the local database, the sync connection, a map
 and an offline boot, then tries an inline script, a foreign script, `eval`, a
-foreign connection and a blob worker, all of which must be blocked. To run it
+foreign connection and a blob worker, all of which must be blocked. The sign-in
+flows also run in Firefox, because Flutter decodes images differently outside
+Chromium (through `blob:` URLs) and a policy can blank the map there alone. To run it
 locally, build both bundles with their dev URLs, then:
 
 ```bash
-docker build --build-arg CSP_AUTH_ORIGIN=https://auth.beekeepingit.local:8443 -t csp-pwa client
-docker build --build-arg CSP_AUTH_ORIGIN=https://auth.beekeepingit.local:8443 \
+docker build --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 -t csp-pwa client
+docker build --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 \
   --build-arg CSP_API_ORIGIN=https://app.beekeepingit.local:8443 -t csp-admin admin
 docker run -d -p 127.0.0.1:18080:80 csp-pwa
 docker run -d -p 127.0.0.1:18081:80 csp-admin

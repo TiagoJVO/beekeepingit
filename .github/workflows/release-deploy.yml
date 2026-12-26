@@ -262,7 +262,7 @@ jobs:
           # The enforcing CSP must name the auth host this bundle calls (#462). Read
           # it back out of the value baked in above, so it is not one more copy to
           # keep in sync; client/render-csp.sh fails the image build if it is empty.
-          echo "csp_auth_origin=$(sed -nE 's|.*--dart-define=OIDC_ISSUER=(https://[^/ ]+)/.*|\1|p' <<<"$DART_DEFINES")" >> "$GITHUB_OUTPUT"
+          echo "csp_oidc_origin=$(sed -nE 's|.*--dart-define=OIDC_ISSUER=(https://[^/ ]+)/.*|\1|p' <<<"$DART_DEFINES")" >> "$GITHUB_OUTPUT"
           # $DART_DEFINES is intentionally unquoted below (word-splits into several
           # --dart-define flags), matching build-publish.yml's client build.
           task dart:l10n-check
@@ -304,7 +304,7 @@ jobs:
         with:
           context: client
           build-args: |
-            CSP_AUTH_ORIGIN=${{ steps.bundle.outputs.csp_auth_origin }}
+            CSP_OIDC_ORIGIN=${{ steps.bundle.outputs.csp_oidc_origin }}
           load: true
           push: false
           tags: ${{ steps.meta.outputs.tags }}
@@ -333,7 +333,7 @@ jobs:
         with:
           context: client
           build-args: |
-            CSP_AUTH_ORIGIN=${{ steps.bundle.outputs.csp_auth_origin }}
+            CSP_OIDC_ORIGIN=${{ steps.bundle.outputs.csp_oidc_origin }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -401,7 +401,7 @@ jobs:
           fi
           # Same for the admin app's enforcing CSP, which names two origins (#462).
           {
-            echo "csp_auth_origin=$(sed -nE 's|^(https://[^/]+)/.*|\1|p' <<<"$VITE_OIDC_ISSUER")"
+            echo "csp_oidc_origin=$(sed -nE 's|^(https://[^/]+)/.*|\1|p' <<<"$VITE_OIDC_ISSUER")"
             echo "csp_api_origin=${VITE_API_BASE_URL}"
           } >> "$GITHUB_OUTPUT"
           export VITE_OIDC_CLIENT_ID="beekeepingit-admin"
@@ -426,7 +426,7 @@ jobs:
         with:
           context: admin
           build-args: |
-            CSP_AUTH_ORIGIN=${{ steps.bundle.outputs.csp_auth_origin }}
+            CSP_OIDC_ORIGIN=${{ steps.bundle.outputs.csp_oidc_origin }}
             CSP_API_ORIGIN=${{ steps.bundle.outputs.csp_api_origin }}
           load: true
           push: false
@@ -456,7 +456,7 @@ jobs:
         with:
           context: admin
           build-args: |
-            CSP_AUTH_ORIGIN=${{ steps.bundle.outputs.csp_auth_origin }}
+            CSP_OIDC_ORIGIN=${{ steps.bundle.outputs.csp_oidc_origin }}
             CSP_API_ORIGIN=${{ steps.bundle.outputs.csp_api_origin }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}

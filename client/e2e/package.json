@@ -13,7 +13,7 @@
     "format": "prettier --write \"tests/**/*.ts\" \"csp/**/*.ts\" \"*.ts\"",
     "test": "playwright test",
     "test:csp": "playwright test --config playwright.csp.config.ts",
-    "install-browsers": "playwright install --with-deps chromium"
+    "install-browsers": "playwright install --with-deps chromium firefox"
   },
   "devDependencies": {
     "@playwright/test": "^1.49.0",

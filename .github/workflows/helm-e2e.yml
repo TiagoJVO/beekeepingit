@@ -195,7 +195,7 @@ jobs:
             && flutter build web --release --no-web-resources-cdn \
             && dart run tool/build_app_shell_cache.dart build/web )
           docker build \
-            --build-arg CSP_AUTH_ORIGIN=https://auth.beekeepingit.local:8443 \
+            --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 \
             -t "ghcr.io/${owner}/beekeepingit/client:e2e-${GITHUB_SHA}" client
           # Parse client/nginx.conf in the real base image, in the real `http {}`
           # context, before anything is deployed (#688). Without this a plain
@@ -232,7 +232,7 @@ jobs:
                VITE_ACCOUNT_URL="https://auth.beekeepingit.local:8443/if/user/#/settings" \
                npm run build )
           docker build \
-            --build-arg CSP_AUTH_ORIGIN=https://auth.beekeepingit.local:8443 \
+            --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 \
             --build-arg CSP_API_ORIGIN=https://app.beekeepingit.local:8443 \
             -t "ghcr.io/${owner}/beekeepingit/admin:e2e-${GITHUB_SHA}" admin
           # Parse admin/nginx.conf in the real base image, in the real `http {}`
@@ -255,7 +255,7 @@ jobs:
         working-directory: client/e2e
         run: npm ci
 
-      # Chromium only (playwright.config.ts's one project) + its OS deps.
+      # Chromium for both suites, Firefox for the CSP one (playwright.csp.config.ts).
       - name: Install Playwright browsers
         if: steps.changes.outputs.e2e == 'true'
         working-directory: client/e2e

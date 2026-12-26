@@ -123,8 +123,8 @@ check_csp_args() { # <job> <CSP_* name>...
       grep -qF "${output}=" || err "$job: its bundle step never outputs ${output}"
   done
 }
-check_csp_args publish-client CSP_AUTH_ORIGIN
-check_csp_args publish-admin CSP_AUTH_ORIGIN CSP_API_ORIGIN
+check_csp_args publish-client CSP_OIDC_ORIGIN
+check_csp_args publish-admin CSP_OIDC_ORIGIN CSP_API_ORIGIN
 
 # Value of a single VITE_* export inside one environment's assignment string.
 # Values are URLs (no spaces), so a space-split isolates each `KEY="value"`.

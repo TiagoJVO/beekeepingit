@@ -186,6 +186,9 @@ test.describe("field app", () => {
     await enableSemantics(page);
     await page.getByText("Set on map", { exact: true }).click();
     await expect.poll(() => tiles.length, { timeout: 30_000 }).toBeGreaterThan(0);
+    // Decoding comes after the download and can be refused on its own: outside
+    // Chromium it goes through a blob: image. Give a violation time to surface.
+    await page.waitForTimeout(2_000);
   });
 
   test("blocks injected scripts and connections", async ({ page, csp }) => {
