@@ -453,6 +453,30 @@ Two things this design does **not** have a documented answer for, so don't treat
 | `scaleway-scale-down.sh` | delete the node pool; cluster/control plane keep running       | **kept**      |
 | `scaleway-scale-up.sh`   | recreate the node pool; fails if the cluster doesn't exist     | **kept**      |
 
+### Creating the first platform operator (#899)
+
+Outside dev/CI no account is seeded, so a new environment has no platform operator
+([D-32](../requirements/decisions.md)). Membership of the `platform-operator` group is granted in
+Authentik, by its built-in administrator:
+
+1. **Register** a normal account in the app and confirm its email address. Where the environment
+   still sends mail to Mailpit (#417), read the message with
+   `kubectl -n <namespace> port-forward svc/mailpit 8025`.
+2. **Sign in to Authentik** at `https://<AUTH_HOST>/if/admin/` as `akadmin`. Its password was
+   generated on the first boot; if it has not been changed since, read it with:
+
+   ```sh
+   kubectl -n <namespace> get secret beekeepingit-authentik-config \
+     -o jsonpath='{.data.AUTHENTIK_BOOTSTRAP_PASSWORD}' | base64 -d
+   ```
+
+3. **Add the account** under _Directory → Groups → platform-operator → Users_. The blueprint
+   declares the group but not its members, so a later deploy keeps them.
+4. **Sign in to the admin app** with that account (sign out first if it was already signed in): the
+   `platform_operator` claim is set when the token is issued.
+
+Use a personal account rather than `akadmin`, so the history shows who acted.
+
 ### Enabling "Continue with Google" on an environment (#363, #365)
 
 Google federation is **off unless its credentials exist in the cluster** — the blueprint entry is

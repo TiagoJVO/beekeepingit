@@ -8,23 +8,6 @@
 # CI as intended; add a new dated, justified entry only after the same triage
 # rigor, or fix the underlying misconfig instead.
 
-# KSV-0109 (ConfigMap with secrets) — infra/helm/beekeepingit/charts/authentik/
-# templates/blueprint-configmap.yaml, flagging the Authentik declarative
-# blueprint's seed-user `password: dev-password123`
-# (infra/helm/beekeepingit/charts/authentik/files/beekeepingit.blueprint.yaml).
-# Accepted: this is a fixed, non-secret dev/CI login for the
-# `test.beekeeper@beekeepingit.local` seed account used only by the local k3d
-# dev cluster and the ephemeral CI k3d job (helm-e2e.yml) — both
-# world-disposable environments with no real user data, torn down after every
-# run. It grants no access to anything outside that ephemeral cluster. Moving
-# it to a generated Secret would need the blueprint's YAML templating to
-# reference a Secret key (Authentik blueprints don't support that natively —
-# only ConfigMap-delivered file content), a nontrivial rework out of scope for
-# this triage pass. Production-grade IdP hardening (real accounts, no seed
-# user) is explicitly deferred to EPIC-14 (docs/architecture/platform.md "Not
-# yet covered here").
-KSV-0109
-
 # DS-0002 (image user should not be 'root') — client/Dockerfile (the pwa's
 # nginx image). Deferred to #235: making stock nginx run non-root reliably
 # under a read-only root filesystem in the CI k3d job proved fragile and cost

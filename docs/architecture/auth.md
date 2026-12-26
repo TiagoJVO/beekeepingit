@@ -138,7 +138,9 @@ app, where a client secret cannot be kept confidential.
 - **IdP groups/roles** are kept minimal: every end user is simply an **authenticated user**. A
   **`platform-operator`** — an Authentik **group** (not a realm role, not a membership role) — is
   declared in the blueprint; the dev/CI seed user has been a member since the Authentik cut-over
-  (#191), and it is also the **ops/infra marker** (managing the IdP/cluster).
+  (#191), and it is also the **ops/infra marker** (managing the IdP/cluster). The group exists in
+  every environment; outside dev/CI it starts **empty** (#899) — see
+  [creating the first platform operator](../../infra/README.md#creating-the-first-platform-operator-899).
   - **Built (#465):** it is the **platform tier's** source of authority
     ([D-32](../../requirements/decisions.md), §5.3.2) — surfaced as the verified
     **`platform_operator`** claim on **admin-app** tokens only
@@ -929,7 +931,10 @@ makes the claim mean something and revives that gate.
   BeekeepingIT-branded now (§8.19): the chart ships the template as a ConfigMap, the external
   HelmRelease mounts it at `/templates/email`, and Django finds it through
   `AUTHENTIK_EMAIL__TEMPLATE_DIR`.
-- **Seed users.** `test.beekeeper@…` is seeded **verified** (a dev/CI-provisioned trusted account;
+- **Seed users (dev/CI only, #899).** They exist only where `global.seedDevData` is on, which the
+  values schema allows only in dev; everywhere else the blueprint **deletes** them, with their
+  sessions and refresh tokens. A JWT already issued stays valid to the services until it expires
+  (15 minutes). `test.beekeeper@…` is seeded **verified** (a dev/CI-provisioned trusted account;
   the walking-skeleton e2e login stays linear) — also the documented escape hatch for
   ops-provisioned, out-of-band-verified accounts. A second seed user `unverified.beekeeper@…`
   stays unverified for the verification-flow e2e.

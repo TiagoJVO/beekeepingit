@@ -1,12 +1,17 @@
 {{/*
 `beekeepingit-authentik-blueprint` — the declarative blueprint (OAuth2 provider +
-application + `platform-operator` group + seed user), the analogue of Keycloak's realm
+application + `platform-operator` group), the analogue of Keycloak's realm
 import. Delivered to the Authentik worker via the Flux HelmRelease's
 `blueprints.configMaps: [beekeepingit-authentik-blueprint]`, which mounts every key of
 this ConfigMap into the worker's blueprint file-discovery dir; the worker then applies
 `beekeepingit.yaml` idempotently. See files/beekeepingit.blueprint.yaml and
 docs/architecture/oidc-integration.md §8. The key is `beekeepingit.yaml` (the mounted
 filename) regardless of the source file's name.
+
+The dev/CI seed users are appended to it when `global.seedDevData` is on; everywhere else
+entries that delete them are appended instead (#899). `entries:` is the blueprint's last
+key, so an appended list item is one more entry, and `!KeyOf` still resolves because it is
+the same file.
 
 Rendered through `tpl` (not a plain `.Files.Get`, which never processes `{{ }}`)
 so the file's `{{ .Values.global.appOrigin }}` / `{{ .Values.global.adminOrigin }}`
@@ -27,6 +32,7 @@ metadata:
 data:
   beekeepingit.yaml: |
     {{- tpl (.Files.Get (printf "files/%s" .Values.blueprintFile)) . | nindent 4 }}
+    {{- .Files.Get (printf "files/seed-users.%s.yaml" (ternary "dev" "absent" (eq (toString .Values.global.seedDevData) "true"))) | nindent 6 }}
     {{- /*
       Credential fingerprint — the line below is why a rotated or newly-created
       out-of-band credential actually takes effect.
