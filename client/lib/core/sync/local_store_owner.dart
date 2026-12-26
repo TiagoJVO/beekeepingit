@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:developer' as developer;
 
+import '../diagnostics/log.dart';
 import '../storage/local_prefs.dart';
 
 /// **Who the on-device local store belongs to** (#664, D-38, FR-TEN-1,
@@ -34,9 +34,9 @@ sealed class StoreOwner {
 /// No session at all: signed out, or a boot that resolved logged-out (an
 /// expired refresh token, a first run).
 ///
-/// **Defers, does not purge.** Nobody is being shown anything yet — the
-/// router keeps an unauthenticated user on `/login` — so there is no leak to
-/// close here, and the next open that *does* carry a subject decides. Purging
+/// **Defers, does not purge.** `powerSyncProvider` does not even open the
+/// store then (#842), so there is no leak to close here, and the next open that
+/// *does* carry a subject decides. Purging
 /// on this case instead would destroy the returning user's own unsynced field
 /// work every time their refresh token expired, which is exactly what #664's
 /// second acceptance criterion forbids.
@@ -152,11 +152,18 @@ String? oidcSubject(String? idToken) {
 /// the marker first would hand the next user a store that merely *claims* to
 /// be theirs. A throwing [purge] propagates for the same reason: the caller
 /// must not hand out a store it failed to clean.
+///
+/// [stillCurrent] says whether [owner] is still the user. It is asked before
+/// anything is touched and again after [purge]: a session that ended meanwhile
+/// must not purge, or claim, the next user's store. The caller must not hand out
+/// the store when it says no.
 Future<bool> ensureLocalStoreBelongsTo({
   required StoreOwner owner,
   required LocalPrefs prefs,
   required Future<void> Function() purge,
+  bool Function()? stillCurrent,
 }) async {
+  if (stillCurrent?.call() == false) return false;
   switch (owner) {
     case SignedOutOwner():
       return false;
@@ -168,6 +175,7 @@ Future<bool> ensureLocalStoreBelongsTo({
       if (_readMarker(prefs) == subject) return false;
       _removeMarker(prefs);
       await purge();
+      if (stillCurrent?.call() == false) return true;
       _writeMarker(prefs, subject);
       return true;
   }
@@ -194,7 +202,7 @@ String? _readMarker(LocalPrefs prefs) {
   } on Object catch (e, st) {
     if (e is Error) rethrow;
     // Unreadable marker == unproven owner: purge. Same answer as absent.
-    developer.log(
+    appLog(
       'store-owner marker unreadable — treating the store as unproven',
       name: 'sync',
       error: e,
@@ -212,7 +220,7 @@ void _removeMarker(LocalPrefs prefs) {
     // Non-fatal: a marker that could not be cleared is about to be overwritten
     // on success, and on failure the caller's next open re-reads whatever is
     // actually there and re-decides.
-    developer.log(
+    appLog(
       'store-owner marker could not be cleared',
       name: 'sync',
       error: e,
@@ -231,10 +239,11 @@ void _writeMarker(LocalPrefs prefs, String owner) {
     // storage backend that cannot keep this marker (a quota-full origin, or a
     // platform whose `LocalPrefs` is the no-op stub) means the device wipes its
     // offline work on every sign-in, which is a bug report, not a mystery.
-    developer.log(
+    appLog(
       'store-owner marker could not be persisted — the next sign-in will '
       'purge, losing unsynced offline work (D-38, #664)',
       name: 'sync',
+      level: LogLevel.error,
       error: e,
       stackTrace: st,
     );

@@ -173,6 +173,8 @@ test.describe("field app", () => {
     });
 
     await signInToPwa(page);
+    // The browser's own address, which the callback's `?` has left (#912).
+    await expect.poll(() => page.evaluate(() => location.href)).toBe(`${APP_ORIGIN}/#/home`);
     expect(gateway.hits).toContain(`POST ${AUTH_ORIGIN}/token`);
     // Sent by PowerSync's worker once its wasm database is open, so the worker,
     // the wasm and the connection all survived the policy.
@@ -189,6 +191,92 @@ test.describe("field app", () => {
     // Decoding comes after the download and can be refused on its own: outside
     // Chromium it goes through a blob: image. Give a violation time to surface.
     await page.waitForTimeout(2_000);
+  });
+
+  // Both tabs redeem the stored token as they boot; the provider accepts it once.
+  test("two tabs restored at once both stay signed in (#916)", async ({ page, context }) => {
+    await signInToPwa(page);
+    const second = await context.newPage();
+    const before = gateway.grants.length;
+
+    await Promise.all([page.reload(), second.goto(APP_ORIGIN)]);
+
+    await expect
+      .poll(() => gateway.grants.slice(before), { timeout: 30_000 })
+      .toEqual(["beekeepingit-pwa refresh_token", "beekeepingit-pwa refresh_token"]);
+    for (const tab of [page, second]) {
+      await expect(async () => {
+        await enableSemantics(tab);
+        await expect(tab.getByRole("heading", { name: "Home" })).toBeVisible({ timeout: 1_000 });
+      }).toPass({ timeout: 30_000 });
+    }
+
+    // Neither tab may have revoked the token they now share.
+    await page.reload();
+    await expect.poll(() => gateway.grants.length - before, { timeout: 30_000 }).toBe(3);
+    await expect(async () => {
+      await enableSemantics(page);
+      await expect(page.getByRole("heading", { name: "Home" })).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 30_000 });
+  });
+
+  // The released app printed nothing at all before (#849).
+  test("a failed sign-in leaves one warning in the console", async ({ page }) => {
+    const lines: string[] = [];
+    page.on("console", (message) => {
+      if (message.text().startsWith("WARNING ")) lines.push(message.text());
+    });
+    await page.route(`${AUTH_ORIGIN}/**/openid-configuration`, (route) => route.abort());
+    await gotoAppRoot(page);
+    await enableSemantics(page);
+    await page.getByRole("button", { name: /sign in/i }).click();
+
+    await expect.poll(() => lines).toHaveLength(1);
+    expect(lines[0]).toContain("WARNING [auth] login() failed");
+  });
+
+  // The web engine never calls PlatformDispatcher.onError (#849).
+  test("signs in, then logs an error nobody caught without its text", async ({ page }) => {
+    const lines: string[] = [];
+    page.on("console", (message) => lines.push(message.text()));
+    page.on("pageerror", (error) => lines.push(`${error.message}\n${error.stack}`));
+    await signInToPwa(page);
+
+    // Another tab's write is handled by a listener with nothing to catch it.
+    await page.evaluate(() => {
+      const read = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (key: string) {
+        // A thrown string reaches Dart as that string, so it is the error's text.
+        if (key === "bk.refresh_token") throw "Colmeia do Ze";
+        return read.call(this, key);
+      };
+      window.dispatchEvent(new StorageEvent("storage"));
+    });
+
+    await expect
+      .poll(() => lines.filter((line) => line.includes("Uncaught async error")))
+      .toHaveLength(1);
+    expect(lines.join("\n")).not.toContain("Colmeia");
+  });
+
+  // So that an app revoking the wrong token would sign these tests out.
+  test("the stub revokes a refresh token for real", async ({ page }) => {
+    await signInToPwa(page);
+    const status = await page.evaluate(async (auth) => {
+      const token = localStorage.getItem("bk.refresh_token")!;
+      const answer = await fetch(`${auth}/revoke`, {
+        method: "POST",
+        body: new URLSearchParams({ token }),
+      });
+      return answer.status;
+    }, AUTH_ORIGIN);
+    expect(status).toBe(200);
+
+    await page.reload();
+    await expect(async () => {
+      await enableSemantics(page);
+      await expect(page.getByRole("button", { name: /sign in/i })).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 30_000 });
   });
 
   test("blocks injected scripts and connections", async ({ page, csp }) => {
