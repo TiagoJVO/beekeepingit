@@ -3,12 +3,20 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/TiagoJVO/beekeepingit/services/organizations/api"
+	sqlcgen "github.com/TiagoJVO/beekeepingit/services/organizations/store/sqlc/gen"
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/contracttest"
 )
 
@@ -447,6 +455,10 @@ func TestMemberLifecycle_RoleChangeConformsToOpenAPIContract(t *testing.T) {
 // last-admin guard). The deterministic 409 path is covered by
 // TestMemberLifecycle_LastAdminGuard; what this test pins is the invariant that
 // the race can never drop the admin count to zero.
+//
+// The loser is also refused when the lock makes it read its own membership
+// again, so this does not show that the admin count is taken under the lock;
+// TestMemberLifecycle_ConcurrentSelfRemoval_KeepsOneAdmin does.
 func TestMemberLifecycle_ConcurrentLastAdminRemoval_Serializes(t *testing.T) {
 	adminSub := "a000000e-eeee-4eee-8eee-eeeeeeeeeeee"
 	adminUserID := "a0000000-0000-7000-8000-000000000a0e"
@@ -524,5 +536,411 @@ func TestMemberLifecycle_ConcurrentLastAdminRemoval_Serializes(t *testing.T) {
 	}
 	if activeAdmins != 1 {
 		t.Fatalf("active admins after concurrent removals = %d, want exactly 1", activeAdmins)
+	}
+}
+
+// Two admins each removing themselves both pass every check on the caller, so
+// only the admin count taken under the organization lock keeps one of them.
+// Holding the lock until both are waiting makes the two overlap every time.
+func TestMemberLifecycle_ConcurrentSelfRemoval_KeepsOneAdmin(t *testing.T) {
+	cf := newCallerFixture(t)
+	creatorID := "a0000000-0000-7000-8000-000000145901"
+	ctx := context.Background()
+
+	tx := cf.lockOrganization(t)
+	remove := func(bearer, userID string) <-chan int {
+		return cf.serve(http.MethodDelete, "/v1/organizations/"+cf.orgID+"/members/"+userID, bearer)
+	}
+	first := remove(cf.adminBearer, creatorID)
+	second := remove(cf.callerBearer, cf.callerUserID)
+	cf.waitForBlockedRequests(t, 2)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+
+	codes := []int{<-first, <-second}
+	slices.Sort(codes)
+	if !slices.Equal(codes, []int{http.StatusNoContent, http.StatusConflict}) {
+		t.Errorf("self-removals = %v, want one 204 and one 409", codes)
+	}
+	var admins int
+	if err := cf.f.pool.QueryRow(ctx,
+		`SELECT count(*) FROM organizations.memberships WHERE organization_id = $1 AND role = 'admin' AND status = 'active'`,
+		cf.orgID).Scan(&admins); err != nil || admins != 1 {
+		t.Errorf("active admins = %d (err %v), want 1", admins, err)
+	}
+}
+
+// reinviteFixture is one organization with its creator admin, a second user who
+// can be invited and removed, and the admin of an unrelated organization (#459).
+type reinviteFixture struct {
+	f *orgFixture
+
+	orgID, adminUserID, memberUserID, memberEmail string
+	adminBearer, memberBearer, otherBearer        string
+}
+
+func newReinviteFixture(t *testing.T) *reinviteFixture {
+	t.Helper()
+	adminSub := "a0000459-0001-4459-8459-000000000001"
+	adminUserID := "a0000000-0000-7000-8000-000000045901"
+	memberSub := "a0000459-0002-4459-8459-000000000002"
+	memberUserID := "a0000000-0000-7000-8000-000000045902"
+	otherSub := "a0000459-0003-4459-8459-000000000003"
+	otherUserID := "a0000000-0000-7000-8000-000000045903"
+	memberEmail := "returning@example.com"
+
+	f := newOrgFixtureWithEmailClaims(t,
+		map[string]stubUser{
+			adminSub:  {UserID: adminUserID},
+			memberSub: {UserID: memberUserID, Email: memberEmail},
+			otherSub:  {UserID: otherUserID},
+		},
+		map[string]tokenClaim{memberSub: {Email: memberEmail, EmailVerified: true}},
+	)
+	rf := &reinviteFixture{
+		f:            f,
+		orgID:        "b0000000-0000-7000-8000-000000045901",
+		adminUserID:  adminUserID,
+		memberUserID: memberUserID,
+		memberEmail:  memberEmail,
+		adminBearer:  f.token(t, adminSub),
+		memberBearer: f.token(t, memberSub),
+		otherBearer:  f.token(t, otherSub),
+	}
+	if rec := f.do(t, http.MethodPost, "/v1/organizations", rf.adminBearer, map[string]string{"id": rf.orgID, "name": "Return Co."}); rec.Code != http.StatusCreated {
+		t.Fatalf("create org status = %d, want 201, body = %s", rec.Code, rec.Body.String())
+	}
+	return rf
+}
+
+func (rf *reinviteFixture) memberPath() string {
+	return "/v1/organizations/" + rf.orgID + "/members/" + rf.memberUserID
+}
+
+func (rf *reinviteFixture) invite(t *testing.T, role string) api.InvitationResponse {
+	t.Helper()
+	rec := rf.f.do(t, http.MethodPost, "/v1/organizations/"+rf.orgID+"/invitations", rf.adminBearer,
+		map[string]string{"email": rf.memberEmail, "role": role})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("invite status = %d, want 201, body = %s", rec.Code, rec.Body.String())
+	}
+	var inv api.InvitationResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &inv); err != nil {
+		t.Fatalf("decode invitation: %v", err)
+	}
+	return inv
+}
+
+func (rf *reinviteFixture) remove(t *testing.T) {
+	t.Helper()
+	if rec := rf.f.do(t, http.MethodDelete, rf.memberPath(), rf.adminBearer, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("remove status = %d, want 204, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// membership reads the (org, user) row, failing unless there is exactly one.
+func (rf *reinviteFixture) membership(t *testing.T) (id, role, status string) {
+	t.Helper()
+	var count int
+	if err := rf.f.pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM organizations.memberships WHERE organization_id = $1 AND user_id = $2`,
+		rf.orgID, rf.memberUserID).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("membership rows = %d (err %v), want exactly 1", count, err)
+	}
+	if err := rf.f.pool.QueryRow(context.Background(),
+		`SELECT id, role, status FROM organizations.memberships WHERE organization_id = $1 AND user_id = $2`,
+		rf.orgID, rf.memberUserID).Scan(&id, &role, &status); err != nil {
+		t.Fatalf("read membership: %v", err)
+	}
+	return id, role, status
+}
+
+func (rf *reinviteFixture) invitationStatus(t *testing.T, id string) string {
+	t.Helper()
+	var status string
+	if err := rf.f.pool.QueryRow(context.Background(),
+		`SELECT status FROM organizations.invitations WHERE id = $1`, id).Scan(&status); err != nil {
+		t.Fatalf("read invitation status: %v", err)
+	}
+	return status
+}
+
+// serve is orgFixture.do without the *testing.T, safe to call off the test
+// goroutine.
+func (rf *reinviteFixture) serve(method, path, bearer string) <-chan int {
+	done := make(chan int, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, nil)
+		req.Header.Set("Authorization", bearer)
+		rf.f.srv.Router().ServeHTTP(rec, req)
+		done <- rec.Code
+	}()
+	return done
+}
+
+// lockOrganization takes the row lock every lifecycle transaction starts with,
+// so a test can change data while a request is waiting for it.
+func (rf *reinviteFixture) lockOrganization(t *testing.T) pgx.Tx {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := rf.f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(ctx) })
+	if _, err := tx.Exec(ctx, `SELECT id FROM organizations.organizations WHERE id = $1 FOR UPDATE`, rf.orgID); err != nil {
+		t.Fatalf("lock organization: %v", err)
+	}
+	return tx
+}
+
+func (rf *reinviteFixture) waitForBlockedRequest(t *testing.T) {
+	t.Helper()
+	rf.waitForBlockedRequests(t, 1)
+}
+
+func (rf *reinviteFixture) waitForBlockedRequests(t *testing.T, n int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		var waiting int
+		if err := rf.f.pool.QueryRow(context.Background(),
+			`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+		).Scan(&waiting); err != nil {
+			t.Fatalf("read pg_stat_activity: %v", err)
+		}
+		if waiting >= n {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("fewer than %d requests blocked on the organization lock", n)
+}
+
+// TestReinviteRemovedMember_ReactivatesMembership is #459: an invitation made
+// after a removal brings the person back on their old membership row, at the
+// invitation's role.
+func TestReinviteRemovedMember_ReactivatesMembership(t *testing.T) {
+	rf := newReinviteFixture(t)
+	addAcceptedMember(t, rf.f, rf.adminBearer, rf.memberBearer, rf.orgID, rf.memberEmail, "user")
+	before := membershipID(t, rf.f, rf.orgID, rf.memberUserID)
+	rf.remove(t)
+	inv := rf.invite(t, "admin")
+
+	rec := rf.f.do(t, http.MethodGet, "/v1/organizations/me", rf.memberBearer, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("re-invited member GET /me status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
+	var me api.OrganizationResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if me.ID != rf.orgID || me.Role != "admin" {
+		t.Errorf("organization = %s role %q, want %s role admin", me.ID, me.Role, rf.orgID)
+	}
+	id, role, status := rf.membership(t)
+	if id != before || role != "admin" || status != "active" {
+		t.Errorf("membership = (%s, %s, %s), want (%s, admin, active)", id, role, status, before)
+	}
+
+	// History (FR-HIS-1): create, the removal, then the reactivation.
+	rows := rf.f.auditLogFor(t, "membership", before)
+	if len(rows) != 3 {
+		t.Fatalf("membership audit rows = %d, want 3: %+v", len(rows), rows)
+	}
+	last := rows[2]
+	if last.ChangeType != "update" || last.ActorUserID != rf.memberUserID || last.ActorScope != "member" {
+		t.Errorf("reactivation row = %+v, want an update by the member with scope member", last)
+	}
+	if len(last.ChangedFields) != 2 {
+		t.Errorf("changed_fields = %v, want role and status", last.ChangedFields)
+	}
+	var change map[string]map[string]string
+	if err := json.Unmarshal(last.Change, &change); err != nil {
+		t.Fatalf("unmarshal change: %v", err)
+	}
+	if got := change["status"]; got["from"] != "removed" || got["to"] != "active" {
+		t.Errorf("status delta = %v, want removed to active", got)
+	}
+	if got := change["role"]; got["from"] != "user" || got["to"] != "admin" {
+		t.Errorf("role delta = %v, want user to admin", got)
+	}
+
+	invRows := rf.f.auditLogFor(t, "invitation", inv.ID)
+	if len(invRows) != 2 {
+		t.Fatalf("invitation audit rows = %d, want 2 (create, accepted): %+v", len(invRows), invRows)
+	}
+	assertFieldChange(t, invRows[1], "status", "pending", "accepted")
+}
+
+// The security half of #459: an invitation made before the removal, here one
+// sent to someone who was already a member, must never bring them back.
+func TestStaleInvitation_NeverReactivatesRemovedMember(t *testing.T) {
+	rf := newReinviteFixture(t)
+	addAcceptedMember(t, rf.f, rf.adminBearer, rf.memberBearer, rf.orgID, rf.memberEmail, "user")
+	stale := rf.invite(t, "admin")
+	rf.remove(t)
+
+	for range 2 {
+		if rec := rf.f.do(t, http.MethodGet, "/v1/organizations/me", rf.memberBearer, nil); rec.Code != http.StatusNotFound {
+			t.Fatalf("removed member GET /me status = %d, want 404, body = %s", rec.Code, rec.Body.String())
+		}
+	}
+	if _, role, status := rf.membership(t); role != "user" || status != "removed" {
+		t.Errorf("membership = (%s, %s), want (user, removed)", role, status)
+	}
+	if got := rf.invitationStatus(t, stale.ID); got != "pending" {
+		t.Errorf("stale invitation status = %q, want pending", got)
+	}
+
+	// The stale invitation blocks a new one until an admin withdraws it.
+	invitations := "/v1/organizations/" + rf.orgID + "/invitations"
+	if rec := rf.f.do(t, http.MethodPost, invitations, rf.adminBearer, map[string]string{"email": rf.memberEmail}); rec.Code != http.StatusConflict {
+		t.Fatalf("invite over a stale invitation status = %d, want 409, body = %s", rec.Code, rec.Body.String())
+	}
+	if rec := rf.f.do(t, http.MethodDelete, invitations+"/"+stale.ID, rf.adminBearer, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("revoke status = %d, want 204, body = %s", rec.Code, rec.Body.String())
+	}
+	rf.invite(t, "user")
+	if rec := rf.f.do(t, http.MethodGet, "/v1/organizations/me", rf.memberBearer, nil); rec.Code != http.StatusOK {
+		t.Fatalf("freshly re-invited member GET /me status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// The oldest pending invitation wins, so a stale one has to be skipped by the
+// lookup or it would hide a valid invitation from another organization.
+func TestStaleInvitation_DoesNotHideAnotherOrganizationsInvitation(t *testing.T) {
+	rf := newReinviteFixture(t)
+	addAcceptedMember(t, rf.f, rf.adminBearer, rf.memberBearer, rf.orgID, rf.memberEmail, "user")
+	stale := rf.invite(t, "admin")
+	rf.remove(t)
+
+	otherOrg := "b0000000-0000-7000-8000-000000045902"
+	if rec := rf.f.do(t, http.MethodPost, "/v1/organizations", rf.otherBearer, map[string]string{"id": otherOrg, "name": "Elsewhere Co."}); rec.Code != http.StatusCreated {
+		t.Fatalf("create other org status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	addAcceptedMember(t, rf.f, rf.otherBearer, rf.memberBearer, otherOrg, rf.memberEmail, "user")
+
+	rec := rf.f.do(t, http.MethodGet, "/v1/organizations/me", rf.memberBearer, nil)
+	var me api.OrganizationResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if me.ID != otherOrg {
+		t.Errorf("organization = %s, want the other one %s", me.ID, otherOrg)
+	}
+	if _, _, status := rf.membership(t); status != "removed" {
+		t.Errorf("membership in the first organization = %q, want removed", status)
+	}
+	if got := rf.invitationStatus(t, stale.ID); got != "pending" {
+		t.Errorf("stale invitation status = %q, want pending", got)
+	}
+}
+
+// A removal that commits between the invitation lookup and the accept
+// transaction is caught by the second check, under the organization lock.
+func TestStaleInvitation_RemovalDuringAcceptIsRefused(t *testing.T) {
+	rf := newReinviteFixture(t)
+	inv := rf.invite(t, "admin")
+	ctx := context.Background()
+
+	tx := rf.lockOrganization(t)
+	done := rf.serve(http.MethodGet, "/v1/organizations/me", rf.memberBearer)
+	rf.waitForBlockedRequest(t)
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO organizations.memberships (id, organization_id, user_id, role, status, updated_at)
+		 VALUES (gen_random_uuid(), $1, $2, 'user', 'removed', clock_timestamp())`,
+		rf.orgID, rf.memberUserID); err != nil {
+		t.Fatalf("insert removed membership: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+
+	if code := <-done; code != http.StatusNotFound {
+		t.Fatalf("GET /me status = %d, want 404", code)
+	}
+	if _, _, status := rf.membership(t); status != "removed" {
+		t.Errorf("membership status = %q, want removed", status)
+	}
+	if got := rf.invitationStatus(t, inv.ID); got != "pending" {
+		t.Errorf("invitation status = %q, want pending", got)
+	}
+}
+
+// A removal that waited for the lock is dated when it happens, not when its
+// transaction began, so an invitation committed meanwhile stays older.
+func TestRemoveMember_IsDatedAfterAnInvitationItWaitedFor(t *testing.T) {
+	rf := newReinviteFixture(t)
+	addAcceptedMember(t, rf.f, rf.adminBearer, rf.memberBearer, rf.orgID, rf.memberEmail, "user")
+	ctx := context.Background()
+
+	tx := rf.lockOrganization(t)
+	done := rf.serve(http.MethodDelete, rf.memberPath(), rf.adminBearer)
+	rf.waitForBlockedRequest(t)
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO organizations.invitations (id, organization_id, email, role, invited_by, created_at)
+		 VALUES (gen_random_uuid(), $1, $2, 'admin', $3, clock_timestamp())`,
+		rf.orgID, rf.memberEmail, rf.adminUserID); err != nil {
+		t.Fatalf("insert invitation: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+	if code := <-done; code != http.StatusNoContent {
+		t.Fatalf("remove status = %d, want 204", code)
+	}
+
+	if rec := rf.f.do(t, http.MethodGet, "/v1/organizations/me", rf.memberBearer, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("GET /me status = %d, want 404, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// Only a removed or an active row may be acted on; any other status aborts the
+// accept and leaves both rows as they were.
+func TestReinvite_UnexpectedMembershipStatusRollsBack(t *testing.T) {
+	rf := newReinviteFixture(t)
+	inv := rf.invite(t, "admin")
+	if _, err := rf.f.pool.Exec(context.Background(),
+		`INSERT INTO organizations.memberships (id, organization_id, user_id, role, status)
+		 VALUES (gen_random_uuid(), $1, $2, 'user', 'invited')`,
+		rf.orgID, rf.memberUserID); err != nil {
+		t.Fatalf("insert invited membership: %v", err)
+	}
+
+	if rec := rf.f.do(t, http.MethodGet, "/v1/organizations/me", rf.memberBearer, nil); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("GET /me status = %d, want 500, body = %s", rec.Code, rec.Body.String())
+	}
+	if _, role, status := rf.membership(t); role != "user" || status != "invited" {
+		t.Errorf("membership = (%s, %s), want (user, invited)", role, status)
+	}
+	if got := rf.invitationStatus(t, inv.ID); got != "pending" {
+		t.Errorf("invitation status = %q, want pending", got)
+	}
+}
+
+func TestReactivateMembership_ActiveRowIsNeverChanged(t *testing.T) {
+	rf := newReinviteFixture(t)
+	addAcceptedMember(t, rf.f, rf.adminBearer, rf.memberBearer, rf.orgID, rf.memberEmail, "user")
+	ctx := context.Background()
+
+	_, err := sqlcgen.New(rf.f.pool).ReactivateMembership(ctx, sqlcgen.ReactivateMembershipParams{
+		OrganizationID: pgtype.UUID{Bytes: uuid.MustParse(rf.orgID), Valid: true},
+		UserID:         pgtype.UUID{Bytes: uuid.MustParse(rf.memberUserID), Valid: true},
+		Role:           "admin",
+	})
+	if !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("reactivate an active row error = %v, want pgx.ErrNoRows", err)
+	}
+	var unchanged bool
+	if err := rf.f.pool.QueryRow(ctx,
+		`SELECT role = 'user' AND updated_at = created_at FROM organizations.memberships WHERE organization_id = $1 AND user_id = $2`,
+		rf.orgID, rf.memberUserID).Scan(&unchanged); err != nil {
+		t.Fatalf("read membership: %v", err)
+	}
+	if !unchanged {
+		t.Error("the active membership was changed")
 	}
 }

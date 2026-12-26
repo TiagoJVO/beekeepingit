@@ -98,12 +98,21 @@ bool _isInvisible(int rune) =>
     (rune >= 0x2066 && rune <= 0x2069) || // bidi isolates
     (rune >= 0x206A && rune <= 0x206F) || // deprecated format controls
     (rune >= 0xFE00 && rune <= 0xFE0F) || // variation selectors 1..16
-    (rune >= 0xFFF9 && rune <= 0xFFFB) || // interlinear annotation
+    (rune >= 0xFFF0 && rune <= 0xFFFB) || // reserved + interlinear annotation
     rune == 0xFEFF || // zero-width no-break space / BOM
     (rune >= 0x1D173 && rune <= 0x1D17A) || // musical format controls
     (rune >= 0x1BCA0 && rune <= 0x1BCA3) || // shorthand format controls
-    (rune >= 0xE0000 && rune <= 0xE007F) || // tag block (see above)
-    (rune >= 0xE0100 && rune <= 0xE01EF); // variation selectors 17..256
+    // tag block (see above), variation selectors 17..256 and the reserved
+    // default-ignorables around them
+    (rune >= 0xE0000 && rune <= 0xE0FFF);
+
+/// A run of more than four non-spacing or enclosing marks on one base. Four
+/// covers pointed Hebrew, Vietnamese, Arabic and Thai; spacing marks sit beside
+/// the base and do not stack.
+final _excessMarks = RegExp(
+  r'([\p{Mn}\p{Me}]{4})[\p{Mn}\p{Me}]+',
+  unicode: true,
+);
 
 /// Makes an upstream-authored display name safe to render as a person's
 /// IDENTITY, returning `null` when nothing readable survives (#582,
@@ -111,10 +120,10 @@ bool _isInvisible(int rune) =>
 ///
 /// Every name shown by this app originates outside it — seeded from the IdP's
 /// `name` claim (FR-ONB-1's amendment, #572) and thereafter writable by the
-/// account's owner through `PATCH /v1/profile`. The IdP's own enrollment
-/// resolver strips non-printable codepoints (auth.md §8.15), but that guards
-/// only the SEED; the self-service writer is a second, unfiltered path. So the
-/// client does not trust the string it is handed:
+/// account's owner through `PATCH /v1/profile`. The identity service applies
+/// these same rules (#824, display_name.go; the shared cases are in
+/// contracts/validation/display-name.corpus.json), but a name can also reach
+/// this app from a cache or an older row, so it does not trust the string:
 ///
 /// * **Invisible codepoints are dropped** ([_isInvisible]) — a right-to-left
 ///   OVERRIDE (U+202E) reorders the glyphs of the row it lands in, and a
@@ -123,6 +132,8 @@ bool _isInvisible(int rune) =>
 ///   newline in a name would otherwise paint a second line under it, forging
 ///   the row's own role/status subtitle; leading/trailing padding would make
 ///   two rows look like the same person.
+/// * **Stacked combining marks are capped** at four per base ([_excessMarks],
+///   #844): more would paint over the rows around the name.
 ///
 /// What it deliberately does NOT attempt, and why each is left alone:
 ///
@@ -138,20 +149,11 @@ bool _isInvisible(int rune) =>
 ///   name claiming "(Admin)" sits against the authoritative answer. Same
 ///   consequence for the fallback label — the id fragment it is *derived
 ///   from* cannot be forged, but the rendered string can be imitated.
-/// * **Combining marks.** Stacked marks overflow their glyph box and can
-///   paint over the row beneath — the same outcome as the forged second line
-///   above, reached differently. Not fixed by dropping them: legitimate
-///   scripts need marks, so the fix is a stacking cap, and that is a
-///   rendering concern for every name in the app rather than something this
-///   filter can decide. Tracked in #844.
 /// * **Implicit bidi.** Dropping the explicit controls does not stop
 ///   reordering: strongly-RTL letters — a genuine Arabic or Hebrew name, the
 ///   input this app must render — reorder the NEUTRAL characters that follow
-///   them, with no control codepoint involved. No filter can fix that, and it
-///   only bites where a name is interpolated into a larger string instead of
-///   being its own `Text` (the members list, the activity list and the todo
-///   picker are all the latter). The fix is FSI/PDI isolation at those
-///   composition sites, tracked in #845.
+///   them, with no control codepoint involved. No filter can fix that; where a
+///   name is put inside a larger string, wrap it in [isolatedName].
 ///
 /// Returns `null` for a null input, for a blank one, and for a name that was
 /// nothing but invisible codepoints — so every caller's existing "no name
@@ -171,8 +173,20 @@ String? sanitizedMemberName(String? raw) {
       .split(' ')
       .where((part) => part.isNotEmpty)
       .join(' ');
-  return collapsed.isEmpty ? null : collapsed;
+  // After the drop, so an invisible character cannot split a run in two.
+  final capped = collapsed.replaceAllMapped(_excessMarks, (m) => m[1]!);
+  return capped.isEmpty ? null : capped;
 }
+
+/// Wraps [name] in first-strong-isolate marks, for a name composed into a
+/// longer string: a right-to-left name then cannot reorder what follows it
+/// (#845). [sanitizedMemberName] drops these characters from input; this adds
+/// them to the app's own string afterwards.
+///
+/// Needed only where something follows the name. Rows that end with it
+/// (the activity list's "performed by" label, the detail screens'
+/// `label: value` rows) and a name in its own `Text` have nothing to reorder.
+String isolatedName(String name) => '\u2068$name\u2069';
 
 /// The display text for one member in the ORG ROSTER sense — the members
 /// list's own row title (#582, FR-TEN-2, FR-ONB-1), resolved with the same

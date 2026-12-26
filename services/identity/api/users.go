@@ -189,7 +189,9 @@ func getUsersByNames(q *sqlcgen.Queries) http.HandlerFunc {
 		for _, row := range rows {
 			data = append(data, UserNameResponse{
 				UserID: uuid.UUID(row.ID.Bytes).String(),
-				Name:   row.Name,
+				// Cleaned here too: rows stored before #824 are raw, and this
+				// feeds the invitation email as well as both apps.
+				Name: sanitizeDisplayName(row.Name),
 			})
 		}
 		writeJSON(w, http.StatusOK, userNameListResponse{Data: data})

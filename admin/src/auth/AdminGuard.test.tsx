@@ -112,7 +112,7 @@ describe("AdminGuard", () => {
     await renderGuard();
 
     expect(
-      await screen.findByText(/signed in as ana admin · apiário central/i),
+      await screen.findByText(/signed in as \u2068ana admin\u2069 · apiário central/i),
     ).toBeInTheDocument();
     expect(screen.getByText(/signed in as admin/i)).toBeInTheDocument();
     // The shell's first administrative screen is organization management (#73).
@@ -395,13 +395,15 @@ describe("AdminGuard", () => {
 
       const { container } = await renderGuard();
 
-      expect(screen.getByText("Signed in as ana@hive.example · Org")).toBeInTheDocument();
+      expect(
+        screen.getByText("Signed in as \u2068ana@hive.example\u2069 · Org"),
+      ).toBeInTheDocument();
       expect(container).not.toHaveTextContent(/federated-/);
     });
 
     it.each([
-      ["en-GB", "Signed in as unnamed account · Org"],
-      ["pt-PT", "Sessão iniciada como conta sem nome · Org"],
+      ["en-GB", "Signed in as \u2068unnamed account\u2069 · Org"],
+      ["pt-PT", "Sessão iniciada como \u2068conta sem nome\u2069 · Org"],
     ])("has a localized text when there is no email either (%s)", async (locale, expected) => {
       useAuthMock.mockReturnValue(authenticatedWith({ preferred_username }));
       await i18n.changeLanguage(locale);

@@ -36,7 +36,7 @@ GET    /v1/organizations/me                       → getMyOrganization   api/or
 GET    /v1/organizations/{orgId}                  → getOrganization     api/organizations.go
 PATCH  /v1/organizations/{orgId}                  → updateOrganization  api/organizations.go (admin; If-Match ETag; #289)
 GET    /v1/organizations/{orgId}/members          → listMembers         api/invitations.go (admin)
-GET    /v1/organizations/{orgId}/members/names    → listMemberNames     api/invitations.go (any member, #44)
+GET    /v1/organizations/{orgId}/members/names    → listMemberNames     api/invitations.go (any member or platform operator, #44/#922)
 GET    /v1/organizations/{orgId}/invitations      → listInvitations     api/invitations.go
 POST   /v1/organizations/{orgId}/invitations      → createInvitation    api/invitations.go (admin)
 POST   /v1/organizations/{orgId}/invitations/{id}/resend → resendInvitation api/invitations.go (admin, #641)

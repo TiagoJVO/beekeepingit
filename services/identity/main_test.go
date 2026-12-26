@@ -162,6 +162,19 @@ func TestIdentityService_ResolveBySub(t *testing.T) {
 		t.Errorf("names[0] = %+v, want {user_id:%s name:%s}", namesResp.Data[0], devseed.UserID, devseed.UserName)
 	}
 
+	// A name stored before writes were cleaned (#824) is cleaned on the way
+	// out: this feeds the invitation email as well as both apps.
+	if _, err := pool.Exec(ctx, `UPDATE identity.users SET name = $1 WHERE id = $2`, "Ana\u202e Silva", devseed.UserID); err != nil {
+		t.Fatalf("store a raw name: %v", err)
+	}
+	raw := get("/internal/users/names?ids="+devseed.UserID, "Bearer "+token)
+	if err := json.Unmarshal(raw.Body.Bytes(), &namesResp); err != nil {
+		t.Fatalf("decode names: %v", err)
+	}
+	if len(namesResp.Data) != 1 || namesResp.Data[0].Name != "Ana Silva" {
+		t.Errorf("names = %+q, want the stored override character dropped", namesResp.Data)
+	}
+
 	// Missing ids → 422; a non-UUID id → 422; unauthenticated → 401.
 	if rec := get("/internal/users/names", "Bearer "+token); rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("missing ids status = %d, want %d", rec.Code, http.StatusUnprocessableEntity)

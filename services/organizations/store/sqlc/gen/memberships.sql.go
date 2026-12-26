@@ -157,6 +157,34 @@ func (q *Queries) GetActiveMembershipByUser(ctx context.Context, userID pgtype.U
 	return i, err
 }
 
+const getMembership = `-- name: GetMembership :one
+SELECT id, organization_id, user_id, role, status, created_at, updated_at
+FROM organizations.memberships
+WHERE organization_id = $1 AND user_id = $2
+`
+
+type GetMembershipParams struct {
+	OrganizationID pgtype.UUID `json:"organization_id"`
+	UserID         pgtype.UUID `json:"user_id"`
+}
+
+// One org's membership for a user in any status: accept-on-login must see a
+// removed row, which UNIQUE(organization_id, user_id) keeps (#459).
+func (q *Queries) GetMembership(ctx context.Context, arg GetMembershipParams) (OrganizationsMembership, error) {
+	row := q.db.QueryRow(ctx, getMembership, arg.OrganizationID, arg.UserID)
+	var i OrganizationsMembership
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.UserID,
+		&i.Role,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getOrganization = `-- name: GetOrganization :one
 SELECT id, name, address, registration_number, locale, created_by, created_at, updated_at
 FROM organizations.organizations
@@ -200,9 +228,7 @@ type ListMembersParams struct {
 
 // Keyset-paginated by id — the admin-facing member list (NFR-ROL-1, #27 AC:
 // "membership is enforced for data access" / management surface). Excludes
-// 'removed' memberships (not built yet — #27 explicitly defers member
-// removal — but the CHECK constraint already allows the value and the
-// Member.status schema enum lists it, so this filter is future-proofed).
+// 'removed' memberships (#290).
 func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]OrganizationsMembership, error) {
 	rows, err := q.db.Query(ctx, listMembers, arg.OrganizationID, arg.Limit, arg.Cursor)
 	if err != nil {
@@ -321,9 +347,39 @@ func (q *Queries) LockOrganizationForUpdate(ctx context.Context, id pgtype.UUID)
 	return id_2, err
 }
 
+const reactivateMembership = `-- name: ReactivateMembership :one
+UPDATE organizations.memberships
+SET role = $3, status = 'active', updated_at = now()
+WHERE organization_id = $1 AND user_id = $2 AND status = 'removed'
+RETURNING id, organization_id, user_id, role, status, created_at, updated_at
+`
+
+type ReactivateMembershipParams struct {
+	OrganizationID pgtype.UUID `json:"organization_id"`
+	UserID         pgtype.UUID `json:"user_id"`
+	Role           string      `json:"role"`
+}
+
+// Brings a removed member back on their old row, at the new invitation's role
+// (#459). Only a removed row matches, so an active one is never changed.
+func (q *Queries) ReactivateMembership(ctx context.Context, arg ReactivateMembershipParams) (OrganizationsMembership, error) {
+	row := q.db.QueryRow(ctx, reactivateMembership, arg.OrganizationID, arg.UserID, arg.Role)
+	var i OrganizationsMembership
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.UserID,
+		&i.Role,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const removeMembership = `-- name: RemoveMembership :one
 UPDATE organizations.memberships
-SET status = 'removed', updated_at = now()
+SET status = 'removed', updated_at = clock_timestamp()
 WHERE organization_id = $1 AND user_id = $2 AND status = 'active'
 RETURNING id, organization_id, user_id, role, status, created_at, updated_at
 `
@@ -340,6 +396,10 @@ type RemoveMembershipParams struct {
 // 00004). The row is kept (not hard-deleted) so its history/audit trail and
 // UNIQUE(organization_id, user_id) identity survive. Org-scoped; updated_at
 // bumped explicitly. Same-transaction #165 audit row as the other writes.
+// updated_at is the removal time that older invitations are judged against
+// (#459). clock_timestamp(), not now(): now() is when the transaction began, so
+// a removal that waited for the organization lock could be dated before an
+// invitation committed in the meantime.
 func (q *Queries) RemoveMembership(ctx context.Context, arg RemoveMembershipParams) (OrganizationsMembership, error) {
 	row := q.db.QueryRow(ctx, removeMembership, arg.OrganizationID, arg.UserID)
 	var i OrganizationsMembership

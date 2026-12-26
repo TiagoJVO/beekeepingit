@@ -6,6 +6,7 @@ import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
+import '../members/member_display.dart';
 import '../members/members_repository.dart';
 import '../profile/profile_repository.dart';
 import 'history_display.dart';
@@ -247,7 +248,11 @@ class _HistoryEntryTile extends StatelessWidget {
     final detail = historyDetailText(l10n, entry);
 
     return Semantics(
-      label: l10n.historyEntrySemanticLabel(event, actor, timestamp),
+      label: l10n.historyEntrySemanticLabel(
+        event,
+        isolatedName(actor),
+        timestamp,
+      ),
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -280,7 +285,7 @@ class _HistoryEntryTile extends StatelessWidget {
                       ),
                     ),
                   Text(
-                    '$actor · $timestamp',
+                    '${isolatedName(actor)} · $timestamp',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),

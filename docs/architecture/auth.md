@@ -150,8 +150,8 @@ app, where a client secret cannot be kept confidential.
     by a client; it is **never** emitted for `beekeepingit-pwa`.
   - **Built (#466, [ADR-0021](../adr/0021-platform-operator-tenancy-carve-out.md)):** the
     `organizations` service's authorization path that **reads** the claim and carves out the
-    tenancy rule for five existing routes (get/update organization, list/remove members, change
-    role) — `requirePlatformOperatorOrOrgAdmin`/`requirePlatformOperatorOrOrgMember`, additive to
+    tenancy rule for six existing routes (get/update organization, list/remove members, change
+    role, member names) — `requirePlatformOperatorOrOrgAdmin`/`requirePlatformOperatorOrOrgMember`, additive to
     the pre-existing `requireOrgMember`/`requireOrgAdmin` chokepoint. A caller without the claim is
     unaffected (same 404-not-403, proven by regression tests run unmodified).
   - The group **never** participates in the org-scoped `admin`/`user` decision below, and the
@@ -326,10 +326,10 @@ graph TD
 Administration is **two-tier** ([D-32](../../requirements/decisions.md)). The tiers are distinct in
 _who_ grants the authority and _how far_ it reaches:
 
-| Tier                      | Authority comes from                                                            | Reaches                   | Status                                                                                                                                                                                                                                                                                              |
-| ------------------------- | ------------------------------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Organization** (§5.3.1) | the caller's **membership role** `admin` in `organizations.memberships` (D-3)   | that **one** organization | **Built** (EPIC-10)                                                                                                                                                                                                                                                                                 |
-| **Platform** (§5.3.2)     | membership of the IdP **`platform-operator`** group, as a verified claim (§3.3) | **every** organization    | **Built:** the five existing organization-scoped routes (#466, [ADR-0021](../adr/0021-platform-operator-tenancy-carve-out.md)), `GET /organizations` (list organizations, #467), and the cross-org membership lookup (#468) — EPIC-18 ([#463](https://github.com/TiagoJVO/beekeepingit/issues/463)) |
+| Tier                      | Authority comes from                                                            | Reaches                   | Status                                                                                                                                                                                                                                                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Organization** (§5.3.1) | the caller's **membership role** `admin` in `organizations.memberships` (D-3)   | that **one** organization | **Built** (EPIC-10)                                                                                                                                                                                                                                                                                      |
+| **Platform** (§5.3.2)     | membership of the IdP **`platform-operator`** group, as a verified claim (§3.3) | **every** organization    | **Built:** the six existing organization-scoped routes (#466, #922, [ADR-0021](../adr/0021-platform-operator-tenancy-carve-out.md)), `GET /organizations` (list organizations, #467), and the cross-org membership lookup (#468) — EPIC-18 ([#463](https://github.com/TiagoJVO/beekeepingit/issues/463)) |
 
 They are independent: a platform operator is **not** a member of the organizations it administers,
 and an organization admin gains nothing outside its own org.
@@ -357,7 +357,8 @@ exception:** `GET .../members/names` — a least-privilege roster (`user_id` + d
 role/status/email) — is readable by **any active member**, not just admins, because per-user
 attribution (FR-TEN-2, [#44](https://github.com/TiagoJVO/beekeepingit/issues/44)) must resolve another
 member's id to a real name and org data is shared across all members anyway; a non-member still gets
-`404` (ADR-0002, never `403`).
+`404` (ADR-0002, never `403`), except a verified platform operator (§5.3.2,
+[#922](https://github.com/TiagoJVO/beekeepingit/issues/922)).
 
 #### 5.3.2 Platform tier (EPIC-18 #463 — authority minted, existing routes carved out, both new endpoints built)
 
@@ -370,7 +371,9 @@ member's id to a real name and org data is shared across all members anyway; a n
 > ([#466](https://github.com/TiagoJVO/beekeepingit/issues/466),
 > [ADR-0021](../adr/0021-platform-operator-tenancy-carve-out.md)): a verified operator can reach
 > `GET`/`PATCH /organizations/{orgId}`, `GET /organizations/{orgId}/members`, and
-> `PATCH`/`DELETE /organizations/{orgId}/members/{userId}` for an organization it does not belong
+> `PATCH`/`DELETE /organizations/{orgId}/members/{userId}`, and
+> `GET /organizations/{orgId}/members/names`
+> ([#922](https://github.com/TiagoJVO/beekeepingit/issues/922)) for an organization it does not belong
 > to, additive to the pre-existing membership-derived path (unchanged for everyone else — proven by
 > regression tests run unmodified). **Also built:** `GET /organizations`
 > ([#467](https://github.com/TiagoJVO/beekeepingit/issues/467)) — a NEW endpoint with no `{orgId}`
@@ -392,14 +395,14 @@ a member of any organization** — administers the platform **across** organizat
 organizations, look up their members, and manage membership roles, expanding to further
 administration features later. The intended shape:
 
-| Property            | Platform tier                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Source of authority | IdP group membership, surfaced as the **verified `platform_operator` boolean** on **admin-app** tokens only (**built**, [#465](https://github.com/TiagoJVO/beekeepingit/issues/465); shape in [oidc-integration.md §3.2](oidc-integration.md#32-platform-operator-claim-platform_operator-465--epic-18-463)) — never client-asserted, never derived from org membership. **Authorize on that claim, never on the `groups` array** (§3.4): `groups` is emitted on the PWA client too                                                                                                                                                                                                                   |
-| Scope               | **Built:** the five existing organization-scoped routes (get/update organization, list/remove members, change role) — carved out per endpoint, [#466](https://github.com/TiagoJVO/beekeepingit/issues/466)/[ADR-0021](../adr/0021-platform-operator-tenancy-carve-out.md) — `GET /organizations`, the list-all-organizations endpoint ([#467](https://github.com/TiagoJVO/beekeepingit/issues/467)) — and the cross-org membership lookup, `GET /organizations/platform/memberships` ([#468](https://github.com/TiagoJVO/beekeepingit/issues/468)) — all reusing the same `isPlatformOperator(r)` claim check and rejecting a non-operator with `403` (no `{orgId}` to hide) on the two new endpoints |
-| May do              | Administer organizations, their members and their **membership roles** (the same `admin`/`user` model, applied on behalf of an org)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| May **not** do      | Touch **accounts or credentials** — create/disable, password reset, MFA all stay at the IdP ([D-7](../../requirements/decisions.md#d-7--identity--auth-authentik-self-hosted-behind-a-provider-agnostic-oidc-boundary), unchanged)                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Accountability      | Platform actions are recorded in history, attributed to the operator's own identity (not the target org's admin — proven by test); a persisted, **distinguishable** marker on the history row itself is [#470](https://github.com/TiagoJVO/beekeepingit/issues/470) (FR-HIS-1), **done** — `organizations.audit_log.actor_scope`, derived from `AuthorizedVia` (ADR-0021's Follow-ups)                                                                                                                                                                                                                                                                                                                |
-| Tenancy risk        | ADR-0002 returns **`404`, never `403`**, across org boundaries. The operator carve-out is deliberate, **narrow, per-endpoint and test-proven** — a **non**-operator still gets `404` on every carved-out route (regression-tested, #466). Its ADR is [ADR-0021](../adr/0021-platform-operator-tenancy-carve-out.md)                                                                                                                                                                                                                                                                                                                                                                                   |
+| Property            | Platform tier                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Source of authority | IdP group membership, surfaced as the **verified `platform_operator` boolean** on **admin-app** tokens only (**built**, [#465](https://github.com/TiagoJVO/beekeepingit/issues/465); shape in [oidc-integration.md §3.2](oidc-integration.md#32-platform-operator-claim-platform_operator-465--epic-18-463)) — never client-asserted, never derived from org membership. **Authorize on that claim, never on the `groups` array** (§3.4): `groups` is emitted on the PWA client too                                                                                                                                                                                                                                |
+| Scope               | **Built:** the six existing organization-scoped routes (get/update organization, list/remove members, change role, member names) — carved out per endpoint, [#466](https://github.com/TiagoJVO/beekeepingit/issues/466)/[ADR-0021](../adr/0021-platform-operator-tenancy-carve-out.md) — `GET /organizations`, the list-all-organizations endpoint ([#467](https://github.com/TiagoJVO/beekeepingit/issues/467)) — and the cross-org membership lookup, `GET /organizations/platform/memberships` ([#468](https://github.com/TiagoJVO/beekeepingit/issues/468)) — all reusing the same `isPlatformOperator(r)` claim check and rejecting a non-operator with `403` (no `{orgId}` to hide) on the two new endpoints |
+| May do              | Administer organizations, their members and their **membership roles** (the same `admin`/`user` model, applied on behalf of an org)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| May **not** do      | Touch **accounts or credentials** — create/disable, password reset, MFA all stay at the IdP ([D-7](../../requirements/decisions.md#d-7--identity--auth-authentik-self-hosted-behind-a-provider-agnostic-oidc-boundary), unchanged)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Accountability      | Platform actions are recorded in history, attributed to the operator's own identity (not the target org's admin — proven by test); a persisted, **distinguishable** marker on the history row itself is [#470](https://github.com/TiagoJVO/beekeepingit/issues/470) (FR-HIS-1), **done** — `organizations.audit_log.actor_scope`, derived from `AuthorizedVia` (ADR-0021's Follow-ups)                                                                                                                                                                                                                                                                                                                             |
+| Tenancy risk        | ADR-0002 returns **`404`, never `403`**, across org boundaries. The operator carve-out is deliberate, **narrow, per-endpoint and test-proven** — a **non**-operator still gets `404` on every carved-out route (regression-tested, #466). Its ADR is [ADR-0021](../adr/0021-platform-operator-tenancy-carve-out.md)                                                                                                                                                                                                                                                                                                                                                                                                |
 
 **The organization tier is unaffected** — customers keep self-service member management exactly as
 EPIC-10 shipped. The platform tier sits **above** it.
@@ -669,10 +672,28 @@ admin-only routes and one accept-on-login step:
   from re-reaching org creation, but that's not a server-side guarantee by itself). The
   accept-on-login path only ever runs from the "caller has **no** active membership" branch,
   so it can't create a second membership for an already-a-member caller either.
-- Member **removal**, invitation **expiry/re-invite**, and admin **transfer** are explicitly
-  **not** built — D-3 and FR-ONB-3 both flag these as open detail beyond "implement the core
-  invite/join now." `DELETE .../invitations/{id}` only revokes a still-**pending** invitation
-  (not a way to remove an active member).
+- Member **removal**, invitation **expiry**, and admin **transfer** were **not** built here
+  (removal landed with #290, re-invite with #459, below). `DELETE .../invitations/{id}` only
+  revokes a still-**pending** invitation (not a way to remove an active member).
+- **Re-inviting a removed member (#459).** Removal keeps the membership row
+  (`status = 'removed'`), so accepting a later invitation **reactivates** that row at the
+  invitation's role, with an `update` history row, instead of inserting a second one. Only a
+  `removed` row is reactivated; an `active` one is returned unchanged.
+  - **An invitation older than the removal never brings the same account back.** An active member can
+    hold a pending invitation (creating one does not check membership, and removal does not
+    touch invitations), and accepting it would undo the removal. Both the pending-invitation
+    lookup and the accept transaction, under the organization lock, ignore an invitation
+    created at or before the removal (`memberships.updated_at`, stamped with
+    `clock_timestamp()`). Such an invitation stays `pending`, so inviting the address again
+    answers **409** until an admin revokes it; a resend does not refresh it. The check is by
+    account (`user_id`): a **new account** with the same address is not covered
+    ([#970](https://github.com/TiagoJVO/beekeepingit/issues/970)). An invitation's `created_at`
+    is also `clock_timestamp()`, so one that waited behind a removal counts as newer than it.
+  - **The caller is checked again under the organization lock.** Creating, resending and
+    revoking an invitation, changing a role, removing a member and editing the organization all
+    re-read the caller's membership inside the transaction: an admin removed or demoted while
+    the request was in flight gets the same 404 or 403 as any later request. A platform operator
+    has no membership and is exempt on the routes that admit one.
 - History recording (FR-HIS-1) for invite/accept/revoke landed with #165 (closed) — audit
   rows are written for these events; the deferral this bullet originally recorded is done.
 
@@ -729,15 +750,16 @@ awaiting response_ (FR-ONB-3 says the admin "can invite members by email"; #641)
   status line, never a free attempt after mail has already gone out (the claim also resets
   `delivery_status` to `pending`, so a row whose outcome never landed reads _unknown_, not
   the previous attempt's result).
-- **The budget counts messages, not invitations.** `CountInvitationDeliveryBudgetSince`
-  sums `delivery_attempts` over the rows created or last attempted inside the window. A
-  per-row count — the first shape of the #854 fix, caught in its security review — charged
-  an invitation once however much mail it emitted, so a handful of invitations resent on a
-  loop ran about ten times past the stated ceiling. The sum's one approximation is in the
-  safe direction: resending an invitation created _before_ the window drags its whole
-  attempt history into the sum, so it can cost several slots for one message. An exact
-  per-attempt ledger needs a table, and a new table in this schema joins the PowerSync
-  publication, so it is deliberately left as follow-up.
+- **The budget counts messages, not invitations (#864).** Migration 00009 adds
+  `invitations.delivery_attempt_times`, one timestamp per claimed attempt (at most ten), and
+  `CountInvitationDeliveryBudgetSince` counts the ones inside the window, so resending an old
+  invitation costs one slot. The budget 429's `Retry-After` is the time until the oldest
+  counted message leaves the window, rounded up to five minutes. The send path reads its
+  clock from the database, after the organization lock. `invitations` is already in the
+  PowerSync publication, so the column enters it too, but no sync rule selects the table and
+  it reaches no device. During a rollout (ADR-0023) new pods cannot create or resend an
+  invitation until the migration has run, and sends made by old pods after it are not counted,
+  for at most an hour; the per-invitation attempt cap and cooldown still hold.
 - **Language (FR-ONB-3 AC 3, NFR-I18N-1).** The recipient's `identity.users.locale` when
   identity knows the address, otherwise `organizations.organizations.locale` — a new column
   seeded at org-creation time from the creating admin's own locale (D-3: the creator is the
@@ -1570,7 +1592,7 @@ cannot express").
   enrollment) and `attributes.email_verified: true` carried from the upstream's **strict boolean**.
   Both upstream-derived strings are sanitized before they become account data: the address must be
   structurally sound (exactly one `@`, non-empty local and domain parts, printable, no whitespace,
-  ≤ 320 octets) and the display name is bounded to 128 characters with every non-printable
+  ≤ 320 octets) and the display name is bounded to 200 characters with every non-printable
   codepoint dropped — control, bidi-override and zero-width characters are all
   `not isprintable()`, so an upstream profile name cannot enter the account as control or bidi
   text. That is cosmetic-impersonation defense in depth; it confers no authority either way, since
@@ -1582,13 +1604,16 @@ cannot express").
     filter guards **one writer at one moment** — enrollment. It is **not** where a member list's
     guarantee comes from, and reading it that way is the mistake #582's review caught.
     `PATCH /v1/profile` is a second, self-service writer over the same `identity.users.name`
-    column, and it validates only "non-empty after `TrimSpace`, at most 200 runes" — so the
-    sanitized seed can be overwritten with anything the account's owner likes. What guarantees the
-    member list today is client-side: `sanitizedMemberName` in
-    `client/lib/features/members/member_display.dart`, applied to every roster name the app
-    renders. Closing the server-side half is
-    [#824](https://github.com/TiagoJVO/beekeepingit/issues/824), which also reconciles this
-    section's 128-character bound with the API's 200.
+    column. The guarantee for every writer is in the identity service
+    ([#824](https://github.com/TiagoJVO/beekeepingit/issues/824),
+    `services/identity/api/display_name.go`): the first-seen seed and `PATCH` store the name with
+    blank characters folded to one space and invisible ones dropped, keeps at most four stacked
+    combining marks per letter ([#844](https://github.com/TiagoJVO/beekeepingit/issues/844)), and
+    the profile and name lookups clean rows stored earlier. A name is **at most 200 characters** everywhere, the same
+    number the blueprint's `MAX_NAME_LENGTH` uses. The field app (`member_display.dart`) and the
+    admin app (`memberIdentity.ts`) apply the same rules when drawing a name, and
+    `contracts/validation/display-name.corpus.json` runs against all three; they can still differ
+    on the mark cap for recently added marks, because of each runtime's Unicode version.
 - **`email_verified` gains a second writer — deliberately, and user-confirmed.** §8.10's
   restored-token stamp policy was the single writer; the enroll branch is now the second. The
   justification: §8.14 already trusts the upstream's strict boolean for the **stronger** operation

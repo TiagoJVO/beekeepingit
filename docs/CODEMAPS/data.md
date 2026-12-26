@@ -48,7 +48,7 @@ memberships   (id PK, organization_id FK→organizations, user_id, role[admin|us
 invitations   (id PK, organization_id FK→organizations, email, role,
                status[pending|accepted|expired|revoked], invited_by, timestamps,
                delivery_status[pending|sent|failed], delivery_error, delivery_attempts,
-               last_delivery_at — the outbound-email axis, #641)
+               last_delivery_at — the outbound-email axis, #641; delivery_attempt_times, #864)
 audit_log     (… entity_type[organization|membership|invitation], change JSONB)
 ```
 
