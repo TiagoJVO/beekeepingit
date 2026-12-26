@@ -289,6 +289,123 @@ jobs:
             done
           done
 
+      # The internal resolve endpoints trust their caller (#280, auth.md §5.1), so no route may
+      # reach a service's /internal and only the listed pods may reach a service. Every ingress
+      # policy that selects a pod counts. The check also breaks three renders, to see it fail.
+      - name: Internal endpoints are not exposed
+        if: steps.changes.outputs.helm == 'true'
+        run: |
+          python3 - <<'PY'
+          import copy, subprocess, yaml
+
+          # service -> who may reach its pods. A new Go service or caller is added here on purpose.
+          callers = {
+              "identity": {"gateway", "organizations", "apiaries", "sync", "activities", "journeys", "todos"},
+              "organizations": {"gateway", "apiaries", "sync", "activities", "journeys", "todos"},
+              "apiaries": {"gateway", "sync", "activities", "journeys", "todos"},
+              "activities": {"gateway", "sync"},
+              "journeys": {"gateway", "sync", "activities"},
+              "todos": {"sync"},
+              "sync": {"gateway", "powersync"},
+          }
+          other_backends = {"pwa", "admin", "powersync", "authentik-server"}
+
+          def selects(selector, labels):
+              ops = {"In": lambda v, vs: v in vs, "NotIn": lambda v, vs: v not in vs,
+                     "Exists": lambda v, vs: v is not None, "DoesNotExist": lambda v, vs: v is None}
+              return (all(labels.get(k) == v for k, v in selector.get("matchLabels", {}).items())
+                      and all(ops[e["operator"]](labels.get(e["key"]), e.get("values", []))
+                              for e in selector.get("matchExpressions", [])))
+
+          def peer(p):
+              if set(p) == {"namespaceSelector"}:
+                  ns = p["namespaceSelector"].get("matchLabels", {}).get("kubernetes.io/metadata.name")
+                  if ns in ("kube-system", "traefik"):
+                      return "gateway"
+              if set(p) == {"podSelector"}:
+                  labels = p["podSelector"].get("matchLabels", {})
+                  if set(labels) == {"app.kubernetes.io/name"}:
+                      return labels["app.kubernetes.io/name"]
+              return str(p)
+
+          def problems(docs):
+              found, pods, policies, seen = [], {}, [], set()
+              for d in docs:
+                  kind, name = d["kind"], d["metadata"]["name"]
+                  if kind == "Deployment" and name in callers:
+                      pods[name] = d["spec"]["template"]["metadata"]["labels"]
+                  elif kind == "NetworkPolicy" and "Ingress" in d["spec"]["policyTypes"]:
+                      policies.append(d)
+                  elif kind == "Service" and name in callers:
+                      if d["spec"].get("type", "ClusterIP") != "ClusterIP":
+                          found.append(f"Service {name} is not ClusterIP")
+                  elif kind.startswith("IngressRoute"):
+                      found.append(f"{kind} {name}: this check reads Ingress objects only")
+                  elif kind == "Ingress":
+                      rewrites = d["metadata"].get("annotations", {}).get(
+                          "traefik.ingress.kubernetes.io/router.middlewares")
+                      if "defaultBackend" in d["spec"]:
+                          found.append(f"Ingress {name} has a default backend")
+                      for rule in d["spec"].get("rules", []):
+                          for path in rule["http"]["paths"]:
+                              to = path["backend"]["service"]["name"]
+                              seen.add(to)
+                              if to in callers:
+                                  if not path["path"].startswith("/v1/"):
+                                      found.append(f"route {path['path']} reaches {to} outside /v1/")
+                                  if rewrites:
+                                      found.append(f"route {path['path']} to {to} has a middleware")
+                              elif to not in other_backends:
+                                  found.append(f"route {path['path']} goes to an unlisted service, {to}")
+              if not seen:
+                  found.append("no ingress route was rendered")
+              deny = [p for p in policies if p["metadata"]["name"] == "default-deny-all"
+                      and not p["spec"].get("ingress")]
+              for service, allowed in callers.items():
+                  if service not in pods:
+                      found.append(f"no Deployment for {service}")
+                      continue
+                  if not any(selects(p["spec"]["podSelector"], pods[service]) for p in deny):
+                      found.append(f"{service} is not under default-deny")
+                  got = set()
+                  for p in policies:
+                      if selects(p["spec"]["podSelector"], pods[service]):
+                          for rule in p["spec"].get("ingress", []):
+                              got |= {peer(f) for f in rule.get("from", [])} or {"anyone"}
+                  if got != allowed:
+                      found.append(f"{service}: reachable from {sorted(got)}, expected {sorted(allowed)}")
+              return found
+
+          def route(docs, path):
+              for d in docs:
+                  if d["kind"] == "Ingress":
+                      for rule in d["spec"]["rules"]:
+                          for p in rule["http"]["paths"]:
+                              if p["backend"]["service"]["name"] == "identity":
+                                  p["path"] = path
+
+          def extra_caller(docs):
+              docs.append({"kind": "NetworkPolicy", "metadata": {"name": "extra"}, "spec": {
+                  "podSelector": {}, "policyTypes": ["Ingress"],
+                  "ingress": [{"from": [{"podSelector": {"matchLabels": {"app.kubernetes.io/name": "pwa"}}}]}]}})
+
+          for env in ("dev", "staging", "prod"):
+              out = subprocess.check_output(
+                  ["helm", "template", "beekeepingit", ".", "-f", f"environments/{env}.yaml",
+                   "--api-versions", "traefik.io/v1alpha1/Middleware"], text=True)
+              docs = [d for d in yaml.safe_load_all(out) if d]
+              if found := problems(docs):
+                  raise SystemExit("\n".join(f"::error::{env}: {p}" for p in found))
+              for what, breaker in (("an /internal route", lambda d: route(d, "/internal")),
+                                    ("a / route to identity", lambda d: route(d, "/")),
+                                    ("an extra caller", extra_caller)):
+                  broken = copy.deepcopy(docs)
+                  breaker(broken)
+                  if not problems(broken):
+                      raise SystemExit(f"::error::{env}: the check passes with {what}")
+              print(f"{env}: internal endpoints are not exposed")
+          PY
+
       # Every overlay, plus the gated Jobs that no overlay turns on (#865, NFR-SEC-1).
       - name: No pod mounts a ServiceAccount token
         if: steps.changes.outputs.helm == 'true'
