@@ -1,10 +1,9 @@
-import 'dart:developer' as developer;
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/auth/auth_controller.dart';
+import '../core/diagnostics/log.dart';
 import '../core/sync/powersync_schema.dart';
 import '../core/widgets/unsaved_changes.dart';
 import '../features/account/account_screen.dart';
@@ -200,9 +199,10 @@ final routerProvider = Provider<GoRouter>((ref) {
     // for why the hop replaces the browser's current history entry rather
     // than pushing over it (#841).
     onException: (context, state, router) {
-      developer.log(
+      appLog(
         'router exception at ${state.uri.path} — showing the not-found screen',
         name: 'routing',
+        level: LogLevel.info,
         error: state.error,
       );
       // Every GoException lands here, not just "no routes for location":

@@ -1,17 +1,19 @@
 import 'dart:async';
-import 'dart:developer' as developer;
 
+import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:http/http.dart' as http;
 import 'package:openid_client/openid_client.dart';
 
 import '../config/app_config.dart';
+import '../diagnostics/log.dart';
 import '../storage/local_prefs.dart';
 import '../sync/connectivity_signal.dart';
 import '../sync/local_store.dart';
 import '../sync/local_store_owner.dart';
 import '../sync/powersync_service.dart';
+import 'abort_after_client.dart';
 import 'auth_platform.dart';
 import 'pkce.dart';
 import 'token_revocation.dart';
@@ -73,6 +75,16 @@ const _kAuthNetworkTimeout = Duration(seconds: 5);
 /// How long after a refresh sent the token callers still join it rather than
 /// start their own (#889).
 const _kRefreshSharedFor = Duration(seconds: 30);
+
+/// Held by the one tab that is redeeming the stored refresh token (#916).
+const _kRefreshLock = 'bk.refresh';
+
+/// How long to wait for it before treating the refresh as a network failure,
+/// so a frozen tab cannot hang the others.
+const _kRefreshLockWait = Duration(seconds: 10);
+
+/// The holder's own limit: a token request still unanswered is aborted.
+const _kTokenRequestLimit = Duration(seconds: 60);
 
 /// Cached OIDC discovery: fetches the provider's `.well-known` document once
 /// (its endpoints — authorize, token, end-session, JWKS — are read from here,
@@ -216,7 +228,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   /// token to the provider (#889). Not running while discovery is pending: that
   /// is one shared request anyway, so a second refresh would gain nothing.
   Future<AuthSession?>? _refreshInFlight;
-  final Stopwatch _sinceTokenSent = Stopwatch();
+  final Stopwatch _sinceTokenSent = clock.stopwatch();
 
   /// Test-only seam (defaults to [_kAuthNetworkTimeout]) so the boot
   /// discovery/refresh timeout path (#390) can be exercised with a short
@@ -245,8 +257,8 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     return ref.read(oidcIssuerProvider.future);
   }
 
-  Client _client(Issuer issuer) =>
-      Client(issuer, AppConfig.oidcClientId, httpClient: _http);
+  Client _client(Issuer issuer, {http.Client? httpClient}) =>
+      Client(issuer, AppConfig.oidcClientId, httpClient: httpClient ?? _http);
 
   TokenRevocationQueue? _revocationQueue;
 
@@ -282,6 +294,10 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     try {
       final platform = _platform = _injectedPlatform ?? createAuthPlatform();
       final uri = platform.currentUri;
+      final otherTabs = platform.storageChanges.listen(
+        (_) => _endIfReplaced(platform),
+      );
+      ref.onDispose(() => unawaited(otherTabs.cancel()));
       // Finish any sign-out that could not reach the provider: now, and
       // whenever the device comes back online (#830). Never awaited — it must
       // not delay boot.
@@ -294,7 +310,9 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       final code = uri.queryParameters['code'];
       if (code != null) {
         final session = await _exchangeCallback(platform, uri.queryParameters);
-        platform.replaceLocation(uri.replace(queryParameters: {}));
+        // The current address, not the one read at boot: the router may have
+        // added its route since (#912).
+        platform.replaceLocation(withoutCallbackParams(platform.currentUri));
         return session;
       }
       // Durable storage (localStorage, #390) is the primary source; a
@@ -311,6 +329,10 @@ class AuthController extends AsyncNotifier<AuthSession?> {
             timeout: _authNetworkTimeout,
           );
         } on Exception catch (e, st) {
+          // The token may have been rejected, or signed out in another tab,
+          // while boot waited. A stale session would then have no id token, and
+          // its store, unproven, would be purged with the unsynced work.
+          if (platform.readLocal(_kRefresh) == null) return null;
           // _refresh() already handles a genuine provider rejection
           // (OpenIdException) internally — wiping the stored tokens and
           // returning null — so anything that reaches here is a network/
@@ -320,7 +342,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
           // expired by construction so the next accessToken() call retries
           // the refresh) rather than bouncing an offline beekeeper to
           // /login just because they lack signal right now (#390).
-          developer.log(
+          appLog(
             'build(): session restore failed (offline?) — falling back to '
             'a stale local session so the shell stays reachable',
             name: 'auth',
@@ -336,7 +358,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       // Error, not an Exception — by design (auth_platform_stub.dart), and
       // that must resolve to logged-out here just like a real transient
       // failure would.
-      developer.log(
+      appLog(
         'AuthController.build() failed (non-web target, or a transient '
         'failure) — resolving logged-out',
         name: 'auth',
@@ -464,7 +486,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       // in" with no signal) — surface it through state so LoginScreen can
       // show an error/retry affordance instead of this throwing into an
       // unhandled zone error with no user feedback.
-      developer.log(
+      appLog(
         '${forRegistration ? 'register' : 'login'}() failed '
         '(network/discovery failure while offline?)',
         name: 'auth',
@@ -522,7 +544,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     final entryPoint = ref.read(registrationUrlProvider);
     if (entryPoint.isEmpty) return authorize.toString();
 
-    void fallBackReason(String why) => developer.log(
+    void fallBackReason(String why) => appLog(
       '"Create account" falls back to the plain authorize request: $why',
       name: 'auth',
     );
@@ -601,6 +623,16 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   Future<void> logout() async {
     final session = state.value;
     final platform = _platform;
+    // Another person's session may have taken over this browser: the store and
+    // the stored tokens are then theirs, and so is the provider's session.
+    bool replaced() =>
+        session != null &&
+        platform != null &&
+        _namesAnother(platform.readLocal(_kIdToken), session);
+    if (replaced()) {
+      _endIfReplaced(platform!);
+      return;
+    }
     _signingOut = true;
     _sessionEpoch++;
 
@@ -620,11 +652,14 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     // followed by 60s of ZERO network activity and no navigation. A timeout
     // here degrades to exactly the failure this catch block already accepts.
     try {
+      // The store providers depend on this one (#842), so they are reached
+      // through the container: `ref` would report a circular dependency.
       final store =
           await (_injectedLocalStore ??
-                  () => ref.read(localStoreProvider.future))()
+                  () => ref.container.read(localStoreProvider.future))()
               .timeout(_authNetworkTimeout);
-      await store.clear().timeout(_authNetworkTimeout);
+      // Asked again: opening the store can take a while.
+      if (!replaced()) await store.clear().timeout(_authNetworkTimeout);
     } catch (e, st) {
       // Deliberately catch-all (not narrowed to Exception): a test double's
       // wipe failure (or a real PowerSync failure) can surface as a
@@ -632,9 +667,10 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       // best-effort either way: PowerSync was never opened this session, or
       // the wipe failed — local session-token clearing below still logs the
       // user out.
-      developer.log(
+      appLog(
         'logout(): local-store wipe failed (best-effort, continuing)',
         name: 'auth',
+        level: LogLevel.error,
         error: e,
         stackTrace: st,
       );
@@ -655,8 +691,14 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     // KnownOwner cached from the session that is going away — re-stamping
     // `bk.local_store_subject` with a subject whose session just ended, which
     // is exactly the identifier `clearPerUserPrefs` is there to drop.
-    if (ref.mounted) ref.invalidate(storeOwnerProvider);
-    if (ref.mounted) ref.invalidate(powerSyncProvider);
+    if (ref.mounted) ref.container.invalidate(storeOwnerProvider);
+    if (ref.mounted) ref.container.invalidate(powerSyncProvider);
+
+    if (replaced()) {
+      _signingOut = false;
+      _endIfReplaced(platform!);
+      return;
+    }
 
     // Clear local session state — the redirect below may never complete
     // offline, but the user must still end up locally logged out.
@@ -719,7 +761,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
         // token across a refresh, so a session normally always has one) but it
         // is silent, and silence is what made #237 take as long as it did. Log
         // it so the one case that quietly breaks the guarantee is observable.
-        developer.log(
+        appLog(
           'logout(): no front-channel end-session issued — '
           'endSessionEndpoint=${endSession != null}, '
           'idToken=${session.idToken.isNotEmpty}. The local session is cleared '
@@ -731,7 +773,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       // Offline / discovery failure: local state is already cleared above, so
       // the user is logged out locally. The provider SSO session/cookie will
       // outlive this device until it expires naturally.
-      developer.log(
+      appLog(
         'logout(): discovery/front-channel end-session failed — already '
         'logged out locally',
         name: 'auth',
@@ -797,6 +839,8 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     final session = state.value;
     final platform = _platform;
     if (session == null || platform == null || _signingOut) return null;
+    // Also before discovery, so it works offline.
+    if (_endIfReplaced(platform)) return null;
     if (!session.isExpired) return session.accessToken;
 
     final epoch = _sessionEpoch;
@@ -816,7 +860,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       // access token is handed back so an offline-tolerant caller (e.g. a
       // request that will itself queue/fail gracefully) can still proceed;
       // the next accessToken() call retries the refresh.
-      developer.log(
+      appLog(
         'accessToken(): refresh failed (offline?) — keeping stale session',
         name: 'auth',
         error: e,
@@ -829,6 +873,39 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       // real token is still worth retrying the request with.
       return session.accessToken.isEmpty ? null : session.accessToken;
     }
+  }
+
+  /// Ends this tab's session once another tab has signed out, or signed in as
+  /// someone else (#982, D-38): the tabs share the local store, so whatever
+  /// this one sent from it would go as the wrong user. The store is closed, not
+  /// emptied (`powerSyncProvider`), and the stored tokens are the other tab's.
+  bool _endIfReplaced(AuthPlatform platform) {
+    final session = state.value;
+    if (session == null || _signingOut) return false;
+    // A session that never had a refresh token has none to miss.
+    final signedOut =
+        session.refreshToken.isNotEmpty &&
+        platform.readLocal(_kRefresh) == null;
+    final replaced = _namesAnother(platform.readLocal(_kIdToken), session);
+    if (!signedOut && !replaced) return false;
+    // Nothing else may remember this tab's token, so revoke it (#889).
+    _revocations(platform).add([session.refreshToken]);
+    unawaited(_flushRevocations(platform));
+    _sessionEpoch++;
+    state = const AsyncData(null);
+    return true;
+  }
+
+  /// Whether [idToken] names somebody other than [session]'s user.
+  static bool _namesAnother(String? idToken, AuthSession session) {
+    final owner = oidcSubject(idToken);
+    return owner != null && owner != oidcSubject(session.idToken);
+  }
+
+  /// Whether the id token stored now names somebody other than [subject].
+  bool isStoredForAnother(String? subject) {
+    final owner = oidcSubject(_platform?.readLocal(_kIdToken));
+    return owner != null && owner != subject;
   }
 
   /// Completes the redirect callback: reconstructs the [Flow] with the persisted
@@ -859,6 +936,15 @@ class AuthController extends AsyncNotifier<AuthSession?> {
 
     platform.removeSession(_kVerifier);
     platform.removeSession(_kState);
+    // Without an id token nobody can say whose session this is, and a stored
+    // one may be another user's (#843, D-38): a failed login.
+    final idToken = token['id_token'] as String?;
+    if (idToken == null || idToken.isEmpty) {
+      appLog('login failed: the response has no id token', name: 'auth');
+      _revocations(platform).add([?token.refreshToken]);
+      unawaited(_flushRevocations(platform));
+      return null;
+    }
     // Another tab may be signed in already. Its token is about to be
     // overwritten, so revoke it rather than leave it live and forgotten (#889).
     _revocations(platform).add([?platform.readLocal(_kRefresh)]);
@@ -900,13 +986,30 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   }
 
   /// Redeems [refreshToken], or the newer one another tab has stored for the
-  /// same user, and stores the result.
+  /// same user, and stores the result. One tab at a time does this (#916).
   Future<AuthSession?> _redeem(
     AuthPlatform platform,
     String refreshToken,
     String idToken,
   ) async {
     final epoch = _sessionEpoch;
+    // Before discovery, so a sign-out in another tab is seen offline too.
+    final current = _tokenToRedeem(platform, refreshToken, idToken);
+    if (current == null) return null;
+    final issuer = await _issuer();
+    return platform.withLock(_kRefreshLock, _kRefreshLockWait, () async {
+      if (epoch != _sessionEpoch) return null;
+      return _redeemLocked(platform, issuer, current, idToken, epoch);
+    });
+  }
+
+  /// The stored token this tab may redeem in place of [refreshToken], or null
+  /// when its session is over.
+  String? _tokenToRedeem(
+    AuthPlatform platform,
+    String refreshToken,
+    String idToken,
+  ) {
     // Tabs share storage but not memory, so another tab's sign-out shows only
     // there: its token gone, or already awaiting revocation (#830).
     final revocations = _revocations(platform);
@@ -919,25 +1022,37 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       revocations.add([refreshToken]);
       unawaited(_flushRevocations(platform));
       if (!_isSameUser(idToken, platform.readLocal(_kIdToken))) return null;
-      refreshToken = current;
     }
-    if (revocations.contains(refreshToken)) return null;
+    return revocations.contains(current) ? null : current;
+  }
+
+  /// [_redeem] once it holds the lock: storage is read again, because the tab
+  /// that held it before may have rotated the token.
+  Future<AuthSession?> _redeemLocked(
+    AuthPlatform platform,
+    Issuer issuer,
+    String refreshToken,
+    String idToken,
+    int epoch,
+  ) async {
+    final current = _tokenToRedeem(platform, refreshToken, idToken);
+    if (current == null) return null;
+    refreshToken = current;
+    final revocations = _revocations(platform);
     try {
-      final issuer = await _issuer();
-      // Discovery can be slow: check again that this is still the token to use.
-      if (epoch != _sessionEpoch) return null;
-      if (platform.readLocal(_kRefresh) != refreshToken) {
-        return await _redeem(platform, refreshToken, idToken);
-      }
       _sinceTokenSent
         ..reset()
         ..start();
-      final token = await _client(issuer)
-          .createCredential(
-            refreshToken: refreshToken,
-            idToken: platform.readLocal(_kIdToken),
-          )
-          .getTokenResponse(true);
+      final token =
+          await _client(
+                issuer,
+                httpClient: AbortAfterClient(_kTokenRequestLimit, inner: _http),
+              )
+              .createCredential(
+                refreshToken: refreshToken,
+                idToken: platform.readLocal(_kIdToken),
+              )
+              .getTokenResponse(true);
 
       final stored = platform.readLocal(_kRefresh);
       if (epoch != _sessionEpoch || stored != refreshToken) {
@@ -966,7 +1081,13 @@ class AuthController extends AsyncNotifier<AuthSession?> {
           expiresAt: _expiryOf(token),
         );
       }
-      return _persist(platform, token);
+      // A renewal may omit either token; the stored ones then still hold.
+      return _persist(
+        platform,
+        token,
+        keptRefresh: refreshToken,
+        keptIdToken: platform.readLocal(_kIdToken),
+      );
     } on OpenIdException {
       // A genuine rejection (invalid_grant/expired) from the provider.
       if (epoch != _sessionEpoch) return null;
@@ -981,7 +1102,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       }
       // Another tab got there first and stored a newer one: that one was not
       // rejected, so keep it (#889) and use it if it is this user's.
-      return _redeem(platform, refreshToken, idToken);
+      return _redeemLocked(platform, issuer, refreshToken, idToken, epoch);
     }
     // Any other failure (network/discovery timeout, DNS failure, etc. while
     // offline) intentionally propagates rather than being swallowed here: the
@@ -996,30 +1117,35 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     return subject != null && subject == oidcSubject(b);
   }
 
-  AuthSession? _persist(AuthPlatform platform, TokenResponse token) {
+  /// Only a renewal passes [keptRefresh] and [keptIdToken] (#843): a login
+  /// must never inherit what an earlier user left in storage.
+  AuthSession? _persist(
+    AuthPlatform platform,
+    TokenResponse token, {
+    String? keptRefresh,
+    String? keptIdToken,
+  }) {
     final access = token.accessToken;
     if (access == null) return null;
     final refresh = token.refreshToken ?? '';
-    // openid_client keeps the prior refresh token across a refresh when the
-    // provider omits it, so read it back off the token, falling back to the
-    // stored one so a refresh that doesn't re-issue it keeps the session alive.
-    final effectiveRefresh = refresh.isNotEmpty
-        ? refresh
-        : (platform.readLocal(_kRefresh) ?? '');
+    final effectiveRefresh = refresh.isNotEmpty ? refresh : keptRefresh ?? '';
     // Read `id_token` off the raw response (not the typed `.idToken` getter,
-    // which throws when absent): a refresh often omits it, so fall back to the
-    // previously-stored value to keep it available for RP-initiated logout.
+    // which throws when absent): a refresh often omits it.
     final rawIdToken = token['id_token'] as String?;
     final idToken = (rawIdToken != null && rawIdToken.isNotEmpty)
         ? rawIdToken
-        : (platform.readLocal(_kIdToken) ?? '');
+        : keptIdToken ?? '';
 
     // Durable storage (localStorage, #390) so the session survives a
     // browser restart — see AuthPlatform.readLocal/writeLocal's own doc.
+    // The id token first: other tabs compare users on every write (#982), and
+    // must never see the new refresh token under the old user.
+    if (idToken.isNotEmpty) platform.writeLocal(_kIdToken, idToken);
     if (effectiveRefresh.isNotEmpty) {
       platform.writeLocal(_kRefresh, effectiveRefresh);
+    } else {
+      platform.removeLocal(_kRefresh);
     }
-    if (idToken.isNotEmpty) platform.writeLocal(_kIdToken, idToken);
     return AuthSession(
       accessToken: access,
       refreshToken: effectiveRefresh,

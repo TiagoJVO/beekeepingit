@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:beekeepingit_client/core/config/app_config.dart';
+import 'package:beekeepingit_client/core/diagnostics/log.dart';
 import 'package:beekeepingit_client/core/sync/local_store.dart';
 import 'package:beekeepingit_client/core/sync/powersync_connector.dart';
 import 'package:beekeepingit_client/core/sync/powersync_schema.dart';
@@ -451,6 +453,33 @@ void main() {
       expect(surfaced, hasLength(1));
       expect(surfaced.single.entityId, 'apiary-1');
       expect(surfaced.single.errorCode, 'validation.failed');
+    });
+
+    test('the release log names the entity and the code, never the server\'s '
+        'detail, which can hold a record (#849)', () async {
+      debugLogReleaseMode = true;
+      addTearDown(() => debugLogReleaseMode = null);
+      final lines = <String>[];
+
+      await runZoned(
+        () => connector.handleUploadResponse(
+          status: 422,
+          body: jsonEncode({
+            'code': 'validation.failed',
+            'detail': 'name Colmeia do Zé is taken',
+          }),
+          ops: [counterOp()],
+          store: store,
+          complete: () async {},
+        ),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => lines.add(line),
+        ),
+      );
+
+      expect(lines.single, contains('code=validation.failed'));
+      expect(lines.single, isNot(contains('Colmeia')));
+      expect(store.rejected.single['error_detail'], contains('Colmeia'));
     });
 
     test(

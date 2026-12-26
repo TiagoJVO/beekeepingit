@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:developer' as developer;
 
 import 'package:http/http.dart' as http;
 import 'package:openid_client/openid_client.dart';
 
+import '../diagnostics/log.dart';
 import 'auth_platform.dart';
 
 /// Where refresh tokens of signed-out sessions wait until the provider has
@@ -90,7 +90,7 @@ class TokenRevocationQueue {
         if (httpClient == null) client.close();
       }
     } on Exception catch (e, st) {
-      developer.log(
+      appLog(
         'refresh-token revocation deferred — provider unreachable',
         name: 'auth',
         error: e,
@@ -124,12 +124,12 @@ class TokenRevocationQueue {
         _remove([token]);
         return;
       }
-      developer.log(
+      appLog(
         'refresh-token revocation not confirmed: HTTP ${response.statusCode}',
         name: 'auth',
       );
     } on Exception catch (e, st) {
-      developer.log(
+      appLog(
         'refresh-token revocation failed — will retry',
         name: 'auth',
         error: e,
@@ -182,7 +182,7 @@ class TokenRevocationQueue {
     } on Object catch (e, st) {
       if (e is Error) rethrow;
       _unstored.addAll(pending);
-      developer.log(
+      appLog(
         'pending revocations could not be stored — kept in memory only',
         name: 'auth',
         error: e,

@@ -241,6 +241,14 @@ active-org switching are **out of v1 scope** for this purge. v1 is single-active
 the purge above fires on "the org disappeared," not "switched to another org." Org-switch
 purge/repartitioning is deferred to when multi-org lands.
 
+**The store follows the session (#842, #694).** Signed out, the local database is not opened,
+so nothing can read it. When the session ends, for example because a renewal is rejected, the
+database is closed and **not** cleared: the rows and the upload queue wait for the same person.
+It opens again, after the ownership check above, when someone signs in. A renewed token changes
+nothing. A store disposed while it is still opening is closed once it is open. The ownership
+check is skipped, and the store not handed out, when the session ended meanwhile or the stored
+id token names another user: the store on disk may already be theirs.
+
 ---
 
 ## 4. Conflict-resolution policy
