@@ -154,6 +154,26 @@ jobs:
             fi
           done
 
+      # Sign-out needs the revoke route (#830) in every environment, rate limits on or off. Its
+      # only middleware must be the CORS one: a throttled revocation leaves a live refresh token.
+      - name: helm template (token revocation readable and unlimited in every environment)
+        if: steps.changes.outputs.helm == 'true'
+        run: |
+          set -euo pipefail
+          for env in dev staging prod default; do
+            overlay=()
+            if [ "$env" != default ]; then overlay=(-f "environments/$env.yaml"); fi
+            out="$(helm template beekeepingit . "${overlay[@]}" \
+              --api-versions traefik.io/v1alpha1/Middleware)"
+            cors="$(grep -c '^    accessControlAllowOriginList:' <<<"$out" || true)"
+            path="$(grep -cE '^ +- path: /application/o/revoke$' <<<"$out" || true)"
+            only="$(grep -cE 'router\.middlewares: [^, ]+-revoke-cors@kubernetescrd$' <<<"$out" || true)"
+            if [ "$cors/$path/$only" != 1/1/1 ]; then
+              echo "::error::$env: expected one revoke CORS middleware, path and sole reference, got $cors/$path/$only"
+              exit 1
+            fi
+          done
+
       # Unlike the umbrella above, this chart's four vendored dependencies are
       # remote (prometheus-community / grafana / open-telemetry chart repos), so
       # this step DOES need network access — same as any local `helm dependency

@@ -256,7 +256,8 @@ optional.
   behind the existing `AuthPlatform` seam. **Not** `openid_client_browser` (implicit flow).
 - **Logout** — persist the **`id_token`**; front-channel **GET** to `end_session_endpoint` with
   `id_token_hint` + `post_logout_redirect_uri` (clear local state **first** for offline-degrade);
-  optional `revocation_endpoint`. Replaces the Keycloak refresh-token POST. Both parameters are
+  the refresh token is revoked separately at the discovered `revocation_endpoint`, retried until the
+  provider confirms (auth.md §8.18, #830). Replaces the Keycloak refresh-token POST. Both parameters are
   load-bearing on the provider side: the hint is **required** once a logout allow-list exists, and
   the redirect URI must be an **exact** member of it (§8, #237) — send the app's own origin, never a
   computed or user-supplied destination.
