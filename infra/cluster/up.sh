@@ -77,7 +77,10 @@ kubectl cluster-info
 # that path depends on neither the redirect nor the broken domain. OCI charts
 # are referenced directly — there is no repo to add or update.
 echo "installing/upgrading the CloudNativePG operator"
+# Pinned below 0.30 (operator 1.31), which revokes CONNECT from PUBLIC on new databases and
+# so breaks every service here until the postgres chart grants it (#890).
 helm upgrade --install cnpg-operator oci://ghcr.io/cloudnative-pg/charts/cloudnative-pg \
+  --version 0.29.2 \
   --namespace cnpg-system --create-namespace --wait
 
 cat <<'EOF'
