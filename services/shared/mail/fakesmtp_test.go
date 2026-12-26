@@ -77,6 +77,8 @@ type fakeSMTPServer struct {
 	tlsConfig *tls.Config
 	silent    bool // accept the connection but never write anything (dial/read timeout fixture)
 
+	dropAtQuit bool // close the connection at QUIT instead of answering
+
 	rejectStep string // "MAIL", "RCPT", or "DATA"; "" = accept everything
 	rejectCode int
 	rejectMsg  string // deliberately may contain data that must NOT leak into client errors
@@ -225,6 +227,9 @@ func (s *fakeSMTPServer) handle(conn net.Conn) {
 			writeLine(w, "250 OK message accepted")
 
 		case upper == "QUIT":
+			if s.dropAtQuit {
+				return
+			}
 			writeLine(w, "221 Bye")
 			return
 

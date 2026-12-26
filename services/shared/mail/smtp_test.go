@@ -207,6 +207,24 @@ func TestSend_ServerRejection_NamesStepAndStatusNotUserData(t *testing.T) {
 	}
 }
 
+// Once the relay has accepted DATA the email is on its way. Reporting a failure after that
+// would make a resend deliver it twice.
+func TestSend_ConnectionDroppedAtQuit_IsASentEmail(t *testing.T) {
+	srv := newFakeSMTPServer(t)
+	srv.dropAtQuit = true
+	srv.start()
+
+	sender, err := New(configFor(t, srv))
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := sender.Send(ctx, Message{To: "someone@example.test", Subject: "hi", TextBody: "hi"}); err != nil {
+		t.Fatalf("Send() error = %v, want nil: the relay had accepted the message", err)
+	}
+}
+
 func TestSend_ContextCancelled_ReturnsPromptly(t *testing.T) {
 	srv := newFakeSMTPServer(t)
 	srv.start()
