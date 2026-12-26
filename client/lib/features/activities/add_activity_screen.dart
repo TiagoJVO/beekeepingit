@@ -775,6 +775,9 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
       if (confirmed != true) return;
     }
 
+    final wasDirty = hasUnsavedChanges;
+    // Leaving mid-write must not ask to discard what is being written.
+    clearUnsavedChanges();
     setState(() => _busy = true);
     try {
       // #440/D-31: when attaching to a journey chosen from the "didn't plan
@@ -809,11 +812,11 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
         );
       }
       if (!mounted) return;
-      clearUnsavedChanges();
       context.go(widget.effectiveReturnLocation);
       showAppToast(messenger, l10n.activitySaveSuccess);
     } catch (e) {
       if (!mounted) return;
+      if (wasDirty) markUnsavedChanges();
       setState(() => _busy = false);
       showAppToast(messenger, l10n.activitySaveError('$e'));
     }
@@ -836,16 +839,19 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
   Future<void> _delete() async {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
+    final wasDirty = hasUnsavedChanges;
+    // Leaving mid-write must not ask to discard what is being written.
+    clearUnsavedChanges();
     setState(() => _busy = true);
     try {
       final repo = await ref.read(activitiesRepositoryProvider.future);
       await repo.delete(widget.activityId!);
       if (!mounted) return;
-      clearUnsavedChanges();
       context.go(widget.effectiveReturnLocation);
       showAppToast(messenger, l10n.activityDeleteSuccess);
     } catch (e) {
       if (!mounted) return;
+      if (wasDirty) markUnsavedChanges();
       setState(() => _busy = false);
       showAppToast(messenger, l10n.activityDeleteError('$e'));
     }

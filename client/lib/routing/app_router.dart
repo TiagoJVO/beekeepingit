@@ -148,12 +148,31 @@ ExitCallback _confirmDiscardOnExit(Ref ref) {
     if (!ref.read(unsavedChangesProvider)) return true;
     return prompt = showDiscardChangesDialog(context)
         .then((discard) {
-          if (discard) ref.read(unsavedChangesProvider.notifier).markClean();
+          if (discard) {
+            ref.read(unsavedChangesProvider.notifier).markClean();
+            ref.read(discardCountProvider.notifier).increment();
+          }
           return discard;
         })
         .whenComplete(() => prompt = null);
   };
 }
+
+/// A form inside the shell. Its tab keeps it alive, and go_router reuses it for
+/// any location of the same route (the page key is the path template), while a
+/// form loads its record only once. So the location and the discards key it.
+/// Watched, because a tab returning to where it was is not rebuilt (#968).
+Widget _shellForm(GoRouterState state, Widget form) => Consumer(
+  builder: (context, ref, child) => KeyedSubtree(
+    key: ValueKey((
+      state.matchedLocation,
+      state.uri.query,
+      ref.watch(discardCountProvider),
+    )),
+    child: child!,
+  ),
+  child: form,
+);
 
 final routerProvider = Provider<GoRouter>((ref) {
   // Re-evaluate redirects whenever auth, the profile fetch, or the
@@ -368,7 +387,8 @@ final routerProvider = Provider<GoRouter>((ref) {
                     path: 'new',
                     name: 'apiaryNew',
                     onExit: confirmDiscard,
-                    builder: (context, state) => const ApiaryFormScreen(),
+                    builder: (context, state) =>
+                        _shellForm(state, const ApiaryFormScreen()),
                   ),
                   GoRoute(
                     path: ':id',
@@ -381,8 +401,11 @@ final routerProvider = Provider<GoRouter>((ref) {
                         path: 'edit',
                         name: 'apiaryEdit',
                         onExit: confirmDiscard,
-                        builder: (context, state) => ApiaryFormScreen(
-                          apiaryId: state.pathParameters['id'],
+                        builder: (context, state) => _shellForm(
+                          state,
+                          ApiaryFormScreen(
+                            apiaryId: state.pathParameters['id'],
+                          ),
                         ),
                       ),
                       // Full per-apiary activities list (#42, FR-AC-5):
@@ -403,8 +426,11 @@ final routerProvider = Provider<GoRouter>((ref) {
                         path: 'activities/new',
                         name: 'activityNew',
                         onExit: confirmDiscard,
-                        builder: (context, state) => AddActivityScreen(
-                          apiaryId: state.pathParameters['id']!,
+                        builder: (context, state) => _shellForm(
+                          state,
+                          AddActivityScreen(
+                            apiaryId: state.pathParameters['id']!,
+                          ),
                         ),
                       ),
                       // Activity detail (#310, FR-AC-3/5/6, FR-TEN-2): the
@@ -441,9 +467,12 @@ final routerProvider = Provider<GoRouter>((ref) {
                             path: 'edit',
                             name: 'activityEdit',
                             onExit: confirmDiscard,
-                            builder: (context, state) => AddActivityScreen(
-                              apiaryId: state.pathParameters['id']!,
-                              activityId: state.pathParameters['activityId']!,
+                            builder: (context, state) => _shellForm(
+                              state,
+                              AddActivityScreen(
+                                apiaryId: state.pathParameters['id']!,
+                                activityId: state.pathParameters['activityId']!,
+                              ),
                             ),
                           ),
                           // Per-activity change history (#60, FR-HIS-1) —
@@ -494,14 +523,18 @@ final routerProvider = Provider<GoRouter>((ref) {
                     path: 'new',
                     name: 'activityNewChooseApiary',
                     onExit: confirmDiscard,
-                    builder: (context, state) => const NewActivityFlowScreen(),
+                    builder: (context, state) =>
+                        _shellForm(state, const NewActivityFlowScreen()),
                     routes: [
                       GoRoute(
                         path: ':apiaryId',
                         name: 'activityNewForApiary',
                         onExit: confirmDiscard,
-                        builder: (context, state) => NewActivityFlowScreen(
-                          apiaryId: state.pathParameters['apiaryId'],
+                        builder: (context, state) => _shellForm(
+                          state,
+                          NewActivityFlowScreen(
+                            apiaryId: state.pathParameters['apiaryId'],
+                          ),
                         ),
                       ),
                     ],
@@ -655,7 +688,8 @@ final routerProvider = Provider<GoRouter>((ref) {
                     path: 'new',
                     name: 'journeyNew',
                     onExit: confirmDiscard,
-                    builder: (context, state) => const JourneyFormScreen(),
+                    builder: (context, state) =>
+                        _shellForm(state, const JourneyFormScreen()),
                   ),
                   // Journey detail (#48, FR-JO-3, D-21): apiaries visited,
                   // per-apiary activities (attributed via stored journey_id),
@@ -676,8 +710,11 @@ final routerProvider = Provider<GoRouter>((ref) {
                         path: 'edit',
                         name: 'journeyEdit',
                         onExit: confirmDiscard,
-                        builder: (context, state) => JourneyFormScreen(
-                          journeyId: state.pathParameters['id']!,
+                        builder: (context, state) => _shellForm(
+                          state,
+                          JourneyFormScreen(
+                            journeyId: state.pathParameters['id']!,
+                          ),
                         ),
                       ),
                       // Full per-journey change history (#315, FR-HIS-1): the
@@ -777,8 +814,11 @@ final routerProvider = Provider<GoRouter>((ref) {
                     // sheet — see apiary_detail_screen.dart's own "New
                     // todo" action, which now routes here instead of
                     // opening that sheet.
-                    builder: (context, state) => TodoFormScreen(
-                      initialApiaryId: state.uri.queryParameters['apiaryId'],
+                    builder: (context, state) => _shellForm(
+                      state,
+                      TodoFormScreen(
+                        initialApiaryId: state.uri.queryParameters['apiaryId'],
+                      ),
                     ),
                   ),
                   // Todo detail (#293, FR-TD-1, FR-HIS-1): every field,
@@ -798,8 +838,10 @@ final routerProvider = Provider<GoRouter>((ref) {
                         path: 'edit',
                         name: 'todoEdit',
                         onExit: confirmDiscard,
-                        builder: (context, state) =>
-                            TodoFormScreen(todoId: state.pathParameters['id']),
+                        builder: (context, state) => _shellForm(
+                          state,
+                          TodoFormScreen(todoId: state.pathParameters['id']),
+                        ),
                       ),
                     ],
                   ),

@@ -303,7 +303,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                                 ),
                               ],
                               onChanged: (v) {
-                                if (v == null) return;
+                                if (v == null || v == _locale) return;
                                 setState(() => _locale = v);
                                 markUnsavedChanges();
                               },

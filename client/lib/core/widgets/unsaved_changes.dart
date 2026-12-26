@@ -33,6 +33,19 @@ final unsavedChangesProvider = NotifierProvider<UnsavedChangesController, bool>(
   UnsavedChangesController.new,
 );
 
+/// How often edits have been discarded. A form route keys its screen on it, so
+/// that a discarded form a tab kept alive is not shown again (#968).
+class DiscardCount extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void increment() => state++;
+}
+
+final discardCountProvider = NotifierProvider<DiscardCount, int>(
+  DiscardCount.new,
+);
+
 /// The confirm-discard dialog (#345). Field-first (D-18): 44x44 tap targets,
 /// localized EN/PT, `Keep editing` reads as the safe default and `Discard` is
 /// tinted with the theme error color so a gloved user isn't nudged into losing
@@ -127,12 +140,9 @@ mixin UnsavedChangesMixin<T extends ConsumerStatefulWidget>
   }
 
   void markUnsavedChanges() {
-    if (_suppressDirty) return;
-    // Every time: a tab keeps a discarded form alive, so the shared flag may
-    // be clean while this one is still dirty.
-    _guardController?.markDirty();
-    if (_dirty) return;
+    if (_suppressDirty || _dirty) return;
     _dirty = true;
+    _guardController?.markDirty();
     if (mounted) setState(() {});
   }
 
