@@ -2,14 +2,14 @@
 CORS on the IdP's token-revocation endpoint (#830, NFR-SEC-1).
 
 The PWA must KNOW its refresh token was revoked at sign-out: until it does it
-keeps the token and retries. It is on another origin than the IdP, and
+keeps the token and retries. The admin app revokes its own too (#891), once,
+without retrying. Both are on another origin than the IdP, and
 authentik (2026.5.4) sends CORS headers from its discovery, token and userinfo
 views but not from `TokenRevokeView`
 (authentik/providers/oauth2/views/token_revoke.py) — so without this the
 browser hides the answer and every sign-out looks unconfirmed.
 
-Only the PWA's origin: the admin app requests no `offline_access`, so it holds
-no refresh token to revoke. The endpoint's whole reply is `{}`, so nothing is
+Only the two apps' origins. The endpoint's whole reply is `{}`, so nothing is
 disclosed by making it readable.
 
 Traefik-specific and gated on its CRD for the same reasons as
@@ -29,6 +29,9 @@ spec:
   headers:
     accessControlAllowOriginList:
       - {{ .Values.global.appOrigin | quote }}
+      {{- with .Values.global.adminOrigin }}
+      - {{ . | quote }}
+      {{- end }}
     accessControlAllowMethods:
       - POST
     addVaryHeader: true

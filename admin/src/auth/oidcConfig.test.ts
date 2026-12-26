@@ -29,6 +29,10 @@ describe("buildOidcConfig", () => {
     expect(c.scope).toContain("openid");
   });
 
+  it("asks for a refresh token, the only way this app can renew a session (#891)", () => {
+    expect(settings().scope).toBe("openid profile email offline_access");
+  });
+
   it("uses the redirect URI for post-logout too", () => {
     expect(settings().post_logout_redirect_uri).toBe("http://localhost:5174");
   });

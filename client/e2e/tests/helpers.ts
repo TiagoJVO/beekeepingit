@@ -715,3 +715,28 @@ export async function loginAndCaptureToken(
   await expect.poll(() => token, { timeout: 30_000 }).not.toBe("");
   return { context, page, token };
 }
+
+export interface RefreshCredential {
+  token: string;
+  tokenEndpoint: string;
+  clientId: string;
+}
+
+/**
+ * What the provider answers to the stored refresh token. Runs the request inside the page, which
+ * uses the browser's host-resolver rule, unlike Playwright's Node-side request context.
+ */
+export async function redeemRefreshToken(page: Page, credential: RefreshCredential) {
+  return page.evaluate(async ({ token, tokenEndpoint, clientId }) => {
+    const res = await fetch(tokenEndpoint, {
+      method: "POST",
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: token,
+        client_id: clientId,
+      }),
+    });
+    const body = await res.json();
+    return { status: res.status, error: body.error as string | undefined };
+  }, credential);
+}

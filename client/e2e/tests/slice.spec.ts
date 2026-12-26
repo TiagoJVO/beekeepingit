@@ -9,6 +9,8 @@ import {
   scrollFlutterViewTo,
   submitIdpCredentials,
   waitForUrlCommitted,
+  redeemRefreshToken,
+  type RefreshCredential,
 } from "./helpers";
 
 /**
@@ -540,12 +542,6 @@ test("signing out offline revokes the refresh token once back online (#830, NFR-
   });
 });
 
-interface RefreshCredential {
-  token: string;
-  tokenEndpoint: string;
-  clientId: string;
-}
-
 async function readRefreshCredential(page: Page): Promise<RefreshCredential> {
   const claims = await readIdTokenClaims(page);
   const token = await page.evaluate(() => window.localStorage.getItem("bk.refresh_token"));
@@ -565,22 +561,6 @@ async function expectNoPendingRevocation(page: Page) {
       message: "the app never got the provider's confirmation that the refresh token was revoked",
     })
     .toBeNull();
-}
-
-// Runs in the page for the same reasons as `serverApiary` below.
-async function redeemRefreshToken(page: Page, credential: RefreshCredential) {
-  return page.evaluate(async ({ token, tokenEndpoint, clientId }) => {
-    const res = await fetch(tokenEndpoint, {
-      method: "POST",
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: token,
-        client_id: clientId,
-      }),
-    });
-    const body = await res.json();
-    return { status: res.status, error: body.error as string | undefined };
-  }, credential);
 }
 
 // The server's view of the (uniquely-named) apiary, via the same list

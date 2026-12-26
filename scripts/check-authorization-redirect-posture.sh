@@ -98,6 +98,10 @@
 # `redirect_uris:` key it never parsed — is an ERROR, not a pass. A guard that
 # quietly stops looking is worse than no guard.
 #
+# It also holds the admin provider to the lifetimes that end an admin session 8
+# hours after sign-in (#891): each is one quiet edit away from a session that
+# renews for ever.
+#
 # Deterministic and offline: no cluster. Same engine style as
 # scripts/check-federation-source-posture.sh. Exercised by
 # scripts/test-authorization-redirect-posture.sh, which runs the tampering this
@@ -195,6 +199,20 @@ awk -v PWA="${pwa_provider_id}" -v ADMIN="${admin_provider_id}" '
 
   /^    id:[[:space:]]*/ {
     if (entry_id == "") { entry_id = $0; sub(/^    id:[[:space:]]*/, "", entry_id) }
+  }
+
+  # ---- the admin session limit ------------------------------------------------
+  /^      (access_token_validity|refresh_token_validity|refresh_token_threshold):/ && entry_id == ADMIN {
+    key = $1; sub(/:$/, "", key)
+    lifetime[key] = $2
+    lifetime_keys[key]++
+  }
+
+  function check_lifetime(key, want) {
+    if (lifetime_keys[key] != 1 || lifetime[key] != want)
+      fail("provider `" ADMIN "` must set `" key ": " want "` exactly once. The admin session ends " \
+           "8 hours after sign-in: a 7h45 refresh token that is never rotated, plus a last access " \
+           "token of 15 minutes (#891, NFR-SEC-1).")
   }
 
   # ---- the redirect_uris list of the current entry ---------------------------
@@ -307,6 +325,9 @@ awk -v PWA="${pwa_provider_id}" -v ADMIN="${admin_provider_id}" '
 
   END {
     flush()
+    check_lifetime("access_token_validity", "minutes=15")
+    check_lifetime("refresh_token_validity", "hours=7;minutes=45")
+    check_lifetime("refresh_token_threshold", "seconds=-60")
     if (!(PWA in seen))   fail("provider entry `" PWA "` not found — this guard has drifted from the blueprint.")
     if (!(ADMIN in seen)) fail("provider entry `" ADMIN "` not found — this guard has drifted from the blueprint.")
     if (keys_in_file != lists_parsed)

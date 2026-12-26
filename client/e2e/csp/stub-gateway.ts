@@ -46,6 +46,8 @@ const PROFILE = {
 export interface StubGateway {
   /** `METHOD origin/path` of every request the stubs (not the images) answered. */
   readonly hits: string[];
+  /** `client_id grant_type` of every token request. */
+  readonly grants: string[];
   close(): Promise<void>;
 }
 
@@ -92,8 +94,9 @@ export async function startStubGateway(upstreams: {
   admin: string;
 }): Promise<StubGateway> {
   const hits: string[] = [];
-  // Authorization codes, so the ID token carries the client and nonce asked for.
-  const codes = new Map<string, { clientId: string; nonce: string | null }>();
+  const grants: string[] = [];
+  // Authorization codes, so the answer carries the client, nonce and scope asked for.
+  const codes = new Map<string, { clientId: string; nonce: string | null; scope: string }>();
 
   const proxy = (upstream: string, request: IncomingMessage, response: ServerResponse) => {
     const forwarded = httpRequest(
@@ -137,6 +140,7 @@ export async function startStubGateway(upstreams: {
         codes.set(code, {
           clientId: url.searchParams.get("client_id") ?? "",
           nonce: url.searchParams.get("nonce"),
+          scope: url.searchParams.get("scope") ?? "",
         });
         const back = new URL(url.searchParams.get("redirect_uri") ?? APP_ORIGIN);
         back.searchParams.set("code", code);
@@ -147,12 +151,16 @@ export async function startStubGateway(upstreams: {
         const form = new URLSearchParams(await readBody(request));
         const grant = codes.get(form.get("code") ?? "");
         const issued = Math.floor(Date.now() / 1000);
+        const clientId = grant?.clientId ?? form.get("client_id") ?? "";
+        grants.push(`${clientId} ${form.get("grant_type")}`);
+        // Short for the admin app, which renews 60 s ahead, so a test sees it happen.
+        const lifetime = clientId === "beekeepingit-admin" ? 65 : 3600;
         const claims = {
           iss: ISSUER,
           sub: PROFILE.id,
-          aud: grant?.clientId ?? form.get("client_id") ?? "",
+          aud: clientId,
           iat: issued,
-          exp: issued + 3600,
+          exp: issued + lifetime,
           email: EMAIL,
           email_verified: true,
           name: PROFILE.name,
@@ -161,9 +169,12 @@ export async function startStubGateway(upstreams: {
         return json(response, 200, {
           access_token: jwt(claims),
           id_token: jwt(claims),
-          refresh_token: "stub-refresh-token",
+          // As the provider does: only for `offline_access`, and none on a renewal.
+          ...(grant?.scope.split(" ").includes("offline_access")
+            ? { refresh_token: "stub-refresh-token" }
+            : {}),
           token_type: "Bearer",
-          expires_in: 3600,
+          expires_in: lifetime,
         });
       }
       case "/jwks":
@@ -229,6 +240,7 @@ export async function startStubGateway(upstreams: {
 
   return {
     hits,
+    grants,
     close: () =>
       new Promise((resolve) => {
         server.close(() => resolve());

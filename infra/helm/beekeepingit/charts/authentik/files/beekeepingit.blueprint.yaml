@@ -616,13 +616,16 @@ entries:
       include_claims_in_id_token: true
       access_code_validity: minutes=1
       access_token_validity: minutes=15
-      # Shorter than the PWA's 30d: the admin app is ONLINE-ONLY (NFR-ROL-2) and renews via a
-      # silent iframe (it doesn't request offline_access, so no refresh token is issued today),
-      # but a privileged admin session shouldn't carry a 30-day offline credential if that ever
-      # changes — keep the refresh window tight (security review, #456).
-      refresh_token_validity: hours=8
+      # The admin session ends 8 hours after sign-in (NFR-ROL-2, #891): the app is ONLINE-ONLY
+      # and privileged, so it gets no 30-day credential like the PWA's. The refresh token lives
+      # 7h45 and the last access token it buys 15 minutes more. It renews the access token and is
+      # not rotated, because each rotated token would start a new 7h45: authentik rotates when the
+      # threshold is zero (its default) or the token has less than that left, which a negative
+      # value never matches. Held by scripts/check-authorization-redirect-posture.sh.
+      refresh_token_validity: hours=7;minutes=45
+      refresh_token_threshold: seconds=-60
       # Explicit grant types — Authentik 2026.5.x defaults to [] (no grants). Admin app uses
-      # auth-code + PKCE; refresh_token kept for parity (admin app renews via silent iframe).
+      # auth-code + PKCE and renews with the refresh token.
       grant_types: [authorization_code, refresh_token]
       # Admin host by convention mirrors the PWA's app host: admin.beekeepingit.local:8443 in
       # dev, {{ .Values.global.adminOrigin }} per environment. Same three-entry shape as the

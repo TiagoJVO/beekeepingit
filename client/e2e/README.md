@@ -90,6 +90,11 @@ It needs port 8443 free (no local cluster running) and `openssl` on the `PATH`.
 then signs out, in both apps, and expects the password to be asked for again. The admin half needs
 `E2E_ADMIN_ORIGIN`.
 
+**`tests/admin-session.spec.ts`** (#891, NFR-ROL-2/NFR-SEC-1) logs into the admin app once, makes its
+access token look expired, and expects a reload to renew it with the **same** refresh token (no
+rotation, so the 8-hour session is not extended), then signs out and requires the provider to refuse
+that token. It needs `E2E_ADMIN_ORIGIN`. The stub suite under `csp/` covers the renewal timer.
+
 **`tests/cache-headers.spec.ts`** (#621, FR-PL-1) is the cheap one — no login,
 and it deliberately does **not** wait for the Flutter app to boot (it only needs
 a same-origin document to fetch from, so it retries `/` just while a cold gateway

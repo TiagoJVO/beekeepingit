@@ -78,6 +78,10 @@ build+lint+test+image step in `build-publish.yml`).
 3. **Token on every call** — the API client attaches `Authorization: Bearer <access_token>`
    to every request; the server rejects missing/expired tokens with `401` (`NFR-SEC-1`).
 
+The session lasts 8 hours from sign-in. The access token is renewed with a refresh token
+(`src/auth/adminUserManager.ts`), never in an iframe, and sign-out revokes that token
+(`docs/architecture/admin-app.md` §2).
+
 The guard's decision logic (`src/auth/access.ts`) is a pure function, unit-tested for every
 branch; the wired `AdminGuard` is integration-tested (admin allowed, non-admin denied) with
 React Testing Library (`NFR-TST-1`).
