@@ -154,7 +154,7 @@ StatefulShellRoute (AppShell, 5-tab bottom nav below BrandDimens.breakpointExpan
   │       │                #49's apiaries visited/hives harvested/honey collected/média
   │       │                alças/colmeia; edit reachable via its own FAB)
   │       ├ edit                        JourneyFormScreen features/journeys (#45; edit/close/
-  │       │                              delete, isEdit)
+  │       │                              reopen/delete, isEdit; close confirms, #752)
   │       ├ history                     HistoryScreen     features/history (#315, FR-HIS-1;
   │       │                              full per-journey change timeline)
   │       ├ stats                       JourneyStatsDetailScreen features/journeys (#391; the

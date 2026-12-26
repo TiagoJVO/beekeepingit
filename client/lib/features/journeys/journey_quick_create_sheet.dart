@@ -11,7 +11,6 @@ import '../activities/activity_types.dart';
 import '../sync/save_time_validation.dart';
 import 'apiary_multi_select_field.dart';
 import 'journey_default_attributes_section.dart';
-import 'journey_status.dart';
 import 'journeys_repository.dart';
 
 /// The #46 activity-form picker's inline "create a new journey" shortcut
@@ -137,7 +136,6 @@ class _JourneyQuickCreateSheetState
         JourneysRepository.draftForSave(
           name: name,
           mainActivityType: widget.mainActivityType,
-          status: journeyStatusOpen,
           defaultAttributes: defaultAttributes,
         ),
         columns: _syncCheckedColumns,

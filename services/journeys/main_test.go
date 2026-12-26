@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1225,6 +1226,54 @@ func TestJourneysSync_Apply_StatusOnlyPatchClosesWithoutTouchingName(t *testing.
 	}
 	if row.MainActivityType != "treatment" {
 		t.Fatalf("main_activity_type after status-only patch = %q, want unchanged %q", row.MainActivityType, "treatment")
+	}
+}
+
+// TestJourneysSync_StatusOnlyPatchesCloseThenReopen pins the wire shape of
+// closing and then reopening a journey (D-21, #752): each patch passes
+// validate and apply, leaves the rest of the row alone and is recorded in
+// history.
+func TestJourneysSync_StatusOnlyPatchesCloseThenReopen(t *testing.T) {
+	f := newJourneysFixture(t)
+	journeyID := uuid.NewString()
+	create := map[string]any{"ops": []any{journeyPutOp(journeyID, "cenad", "treatment")}}
+	if rec := f.do(t, http.MethodPost, "/internal/sync/apply", create); rec.Code != http.StatusOK {
+		t.Fatalf("create apply status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
+
+	reopen := journeyStatusPatchOp(journeyID, "open")
+	reopen["updated_at"] = "2026-07-16T12:00:00Z" // later than the close, or it is superseded
+	for _, op := range []map[string]any{journeyStatusPatchOp(journeyID, "closed"), reopen} {
+		batch := map[string]any{"ops": []any{op}}
+		if rec := f.do(t, http.MethodPost, "/internal/sync/validate", batch); rec.Code != http.StatusOK {
+			t.Fatalf("validate status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+		}
+		if rec := f.do(t, http.MethodPost, "/internal/sync/apply", batch); rec.Code != http.StatusOK {
+			t.Fatalf("apply status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+		}
+	}
+
+	q := sqlcgen.New(f.pool)
+	id := pgtype.UUID{Bytes: uuid.MustParse(journeyID), Valid: true}
+	row, err := q.GetJourney(context.Background(), sqlcgen.GetJourneyParams{OrganizationID: devseedOrg(), ID: id})
+	if err != nil {
+		t.Fatalf("GetJourney: %v", err)
+	}
+	if row.Status != "open" || row.Name != "cenad" {
+		t.Fatalf("after close and reopen: status = %q, name = %q, want open and cenad", row.Status, row.Name)
+	}
+
+	audit, err := q.ListAuditLog(context.Background(), sqlcgen.ListAuditLogParams{OrganizationID: devseedOrg(), EntityType: "journey", EntityID: id})
+	if err != nil {
+		t.Fatalf("ListAuditLog: %v", err)
+	}
+	if len(audit) != 3 {
+		t.Fatalf("audit rows = %d, want 3 (create, close, reopen)", len(audit))
+	}
+	for _, entry := range audit[1:] {
+		if entry.ChangeType != "update" || !slices.Equal(entry.ChangedFields, []string{"status"}) {
+			t.Fatalf("audit row = %q %v, want an update of status", entry.ChangeType, entry.ChangedFields)
+		}
 	}
 }
 
