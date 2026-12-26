@@ -29,6 +29,7 @@ import (
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/logging"
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/problem"
 	"github.com/TiagoJVO/beekeepingit/services/shared/history"
+	"github.com/TiagoJVO/beekeepingit/services/shared/synctime"
 	sqlcgen "github.com/TiagoJVO/beekeepingit/services/todos/store/sqlc/gen"
 )
 
@@ -49,6 +50,7 @@ type Op struct {
 	ID         string          `json:"id"`
 	Data       json.RawMessage `json:"data"`
 	UpdatedAt  time.Time       `json:"updated_at"` // device time; LWW comparator
+	capped     bool            // the server pulled a date back (capOp)
 }
 
 // Batch is one client transaction — the body of validate/apply.
@@ -379,6 +381,29 @@ func validateTodoOp(i int, op Op, owned, ownedApiaries map[string]bool) []proble
 // cross-service HTTP call ever runs while a pooled Postgres connection is
 // held), de-duplicated to one upstream call per distinct assignee_id/
 // apiary_id; applyTodoOp then consults those maps in-memory.
+// capOp caps the op's dates, updated_at and completed_at, with the same instant
+// (#894, sync.md Â§4.3). The clock is read per op, so two edits to one record in
+// one batch keep their order.
+func capOp(op *Op, now time.Time) bool {
+	at := synctime.Cap(op.UpdatedAt, now)
+	op.capped = !at.Equal(op.UpdatedAt)
+	op.UpdatedAt = at
+
+	var data map[string]json.RawMessage
+	var value string
+	if json.Unmarshal(op.Data, &data) != nil || json.Unmarshal(data["completed_at"], &value) != nil {
+		return op.capped
+	}
+	completed, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil || !completed.After(synctime.Cap(completed, now)) {
+		return op.capped
+	}
+	data["completed_at"], _ = json.Marshal(synctime.Cap(completed, now).Format(time.RFC3339Nano))
+	op.Data, _ = json.Marshal(data)
+	op.capped = true
+	return true
+}
+
 func applyTodoBatch(pool *pgxpool.Pool, verifier *MemberVerifier, apiaryVerifier *ApiaryVerifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		org, userID, ok := requireOrg(w, r)
@@ -410,9 +435,13 @@ func applyTodoBatch(pool *pgxpool.Pool, verifier *MemberVerifier, apiaryVerifier
 		}
 
 		var results []OpResult
+		capped := 0
 		err = withTx(r.Context(), pool, func(q *sqlcgen.Queries) error {
 			results = make([]OpResult, 0, len(batch.Ops))
 			for _, op := range batch.Ops {
+				if capOp(&op, time.Now().UTC()) {
+					capped++
+				}
 				res, err := applyTodoOp(r.Context(), q, owned, ownedApiaries, org, userID, op)
 				if err != nil {
 					return err
@@ -425,6 +454,10 @@ func applyTodoBatch(pool *pgxpool.Pool, verifier *MemberVerifier, apiaryVerifier
 			logging.FromContext(r.Context()).ErrorContext(r.Context(), "apply todo sync batch failed", slog.Any("error", err))
 			problem.Write(w, r, problem.Internal())
 			return
+		}
+		if capped > 0 {
+			logging.FromContext(r.Context()).WarnContext(r.Context(), "sync changes dated in the future were capped",
+				slog.String("service", "todos"), slog.Int("count", capped))
 		}
 		writeJSON(w, r, http.StatusOK, ApplyResponse{Results: results})
 	}
@@ -524,7 +557,9 @@ func applyTodoOp(ctx context.Context, q *sqlcgen.Queries, owned, ownedApiaries m
 	want := mergeTodoOp(current, op, data)
 
 	// Strictly-newer incoming wins (sync.md §4.1).
-	if op.UpdatedAt.After(existing.UpdatedAt.Time) {
+	// A capped re-send carries a later date each time, so one that changes
+	// nothing is not newer (#894).
+	if op.UpdatedAt.After(existing.UpdatedAt.Time) && !(op.capped && want.sameAs(current)) {
 		dueDateParam, err := dateParam(want.dueDate)
 		if err != nil {
 			return OpResult{}, err

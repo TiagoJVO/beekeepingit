@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/logging"
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/problem"
 	"github.com/TiagoJVO/beekeepingit/services/shared/history"
+	"github.com/TiagoJVO/beekeepingit/services/shared/synctime"
 )
 
 // maxBatchOps caps the number of ops a single sync batch (validate or apply)
@@ -62,6 +64,7 @@ type Op struct {
 	ID         string          `json:"id"`
 	Data       json.RawMessage `json:"data"`
 	UpdatedAt  time.Time       `json:"updated_at"` // device time; LWW comparator (§4.3)
+	capped     bool            // the server pulled a date back (capOp)
 }
 
 // Batch is one client transaction — the body of validate/apply.
@@ -340,6 +343,15 @@ func validateCounterOp(i int, op Op) []problem.FieldError {
 	return errs
 }
 
+// capOp caps the op's date (#894, sync.md Â§4.3). The clock is read per op, so
+// two edits to one record in one batch keep their order.
+func capOp(op *Op, now time.Time) bool {
+	at := synctime.Cap(op.UpdatedAt, now)
+	op.capped = !at.Equal(op.UpdatedAt)
+	op.UpdatedAt = at
+	return op.capped
+}
+
 // applyBatch applies the batch in one local transaction: record-level LWW +
 // conflict log + tombstones + idempotency on the client UUID PK (§4, §5.2).
 func applyBatch(pool *pgxpool.Pool) http.HandlerFunc {
@@ -359,9 +371,13 @@ func applyBatch(pool *pgxpool.Pool) http.HandlerFunc {
 		}
 
 		var results []OpResult
+		capped := 0
 		err := withTx(r.Context(), pool, func(q *sqlcgen.Queries) error {
 			results = make([]OpResult, 0, len(batch.Ops))
 			for _, op := range batch.Ops {
+				if capOp(&op, time.Now().UTC()) {
+					capped++
+				}
 				var (
 					res OpResult
 					err error
@@ -385,6 +401,10 @@ func applyBatch(pool *pgxpool.Pool) http.HandlerFunc {
 			logging.FromContext(r.Context()).ErrorContext(r.Context(), "apply sync batch failed", slog.Any("error", err))
 			problem.Write(w, r, problem.Internal())
 			return
+		}
+		if capped > 0 {
+			logging.FromContext(r.Context()).WarnContext(r.Context(), "sync changes dated in the future were capped",
+				slog.String("service", "apiaries"), slog.Int("count", capped))
 		}
 		writeJSON(w, r, http.StatusOK, ApplyResponse{Results: results})
 	}
@@ -423,7 +443,8 @@ func floatPtrEqual(a, b *float64) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return *a == *b
+	// 9 decimals is what the stored point reads back with (ST_AsGeoJSON).
+	return math.Round(*a*1e9) == math.Round(*b*1e9)
 }
 
 // fields projects a rowState to the plain field map history.ComputeChange
@@ -514,7 +535,9 @@ func applyOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, userID st
 	want := mergeOp(current, op, data)
 
 	// Strictly-newer incoming wins (§4.1).
-	if op.UpdatedAt.After(stored.UpdatedAt.Time) {
+	// A capped re-send carries a later date each time, so one that changes
+	// nothing is not newer (#894).
+	if op.UpdatedAt.After(stored.UpdatedAt.Time) && !(op.capped && want.sameAs(current)) {
 		if err := q.UpdateApiary(ctx, sqlcgen.UpdateApiaryParams{
 			OrganizationID: org, ID: pgID, Name: want.name,
 			Notes:              notesParamFromState(want.notes),
@@ -644,7 +667,7 @@ func applyCounterOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, us
 	}
 
 	// Strictly-newer incoming wins (§4.1).
-	if op.UpdatedAt.After(stored.UpdatedAt.Time) {
+	if op.UpdatedAt.After(stored.UpdatedAt.Time) && !(op.capped && incomingValue == stored.Value) {
 		if err := upsertCounter(ctx, q, org, pgApiaryID, counterType, incomingValue, incomingTS); err != nil {
 			return OpResult{}, err
 		}

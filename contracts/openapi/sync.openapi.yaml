@@ -137,7 +137,9 @@ components:
         updated_at:
           type: string
           format: date-time
-          description: Device edit time; the LWW comparator (sync.md §4.3).
+          description: >-
+            Device edit time; the LWW comparator (sync.md §4.3). A value more than 5 minutes ahead
+            of the server is not refused: the change is applied with server time plus 5 minutes.
       required: [op, entity_type, id, updated_at]
 
     SyncBatch:

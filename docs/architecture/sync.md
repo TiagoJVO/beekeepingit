@@ -293,6 +293,14 @@ there (§4.4) — we measure before we build.
 - **Documented upgrade path:** replace the comparator with a **hybrid logical clock (HLC)** if
   the conflict log shows skew-driven mis-ordering hurts. HLC is a comparator swap **inside the
   owning service** — no client, slice, or contract change (§6's seam property).
+- **A date too far in the future is capped, never refused** (#894). In each of the four apply
+  paths, a change dated more than **5 minutes** ahead of the server is dated **server time + 5
+  minutes** before anything uses it (row, delete date, history, conflict log); a to-do's
+  `completed_at` gets the same cap and the same instant. The clock is read per change, so two
+  edits to one record in one batch keep their order. A re-sent push gets a later capped date, so
+  a capped change that changes nothing writes nothing. Phones need no update. Two things are left
+  over: a person's own newer edit can lose for up to 5 minutes after their clock corrects itself,
+  and "a re-send adds no history" holds for one change per record.
 
 ### 4.4 Field-level merge — deferred, noted where it would help
 
