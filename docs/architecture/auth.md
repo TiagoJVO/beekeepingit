@@ -2493,6 +2493,42 @@ code against in-memory data. In `helm-e2e.yml`, `infra/ci/authentik-abuse-probe.
 server from several client addresses (and checks the password rule of §8.11), and a last step checks the gateway's `429` after the browser
 specs have passed under the same limits.
 
+## 8.22 As built — the web session on a shared browser
+
+Tabs and users of one browser share `localStorage` and the local database. These rules are
+in [`auth_controller.dart`](../../client/lib/core/auth/auth_controller.dart).
+
+**Stored tokens are inherited by a renewal only (#843).** A refresh response may omit the
+`refresh_token` or `id_token`, and the stored one then still holds. A sign-in inherits
+neither, because what is stored may be another user's: without an `id_token` it is a failed
+login (the new refresh token is revoked and nothing is stored), and without a
+`refresh_token` it signs in and removes the stored one.
+
+**One tab redeems the stored token at a time (#916).** The provider rotates the token on use,
+so two tabs sending the same one could both be signed out. A refresh checks storage, runs
+discovery, takes the `bk.refresh` [Web Lock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API)
+and reads storage again before it sends anything. A lock that is not free within 10 s is
+treated as a network failure: the session is kept and the refresh is tried again later.
+This also covers a second refresh in one tab while an earlier one hangs. The holder aborts a
+token request with no answer after 60 s, which frees the lock; the abort itself signs nobody
+out. If the provider had already rotated the token by then, the next try is rejected and the
+person signs in again, with their local data kept. A browser
+without the API refreshes as before. A start that gives up on a refresh resolves signed out,
+not stale, when the stored refresh token is gone by then.
+
+**A tab ends when another takes over (#982).** When another tab signs out, or signs in as
+someone else, this tab ends its own session: on the browser's `storage` event, and again in
+`accessToken()` before anything else, so sync gets no token even offline. It happens when the
+stored refresh token is gone (ignored for a session that never had one) or the stored id token
+names another user, which is why the id token is written first. The tab revokes its own token,
+leaves the stored ones alone, and closes the local store without emptying it. A sign-out in a
+tab whose user has been replaced does only that: no wipe, no token removal, no redirect
+([sync.md §3.5](sync.md#35-local-data-lifecycle--purge-on-logout-membership-loss--subject-change-125-664)).
+
+**The callback parameters leave the address alone otherwise (#912).** After the code
+exchange the app removes `code`, `state`, `session_state` and `iss` from the address as it
+is then, keeping the `#` route and the history entry's state.
+
 ## 9. Acceptance-criteria traceability (#109)
 
 - [x] **OIDC provider application + client + roles (`admin`/`user`)** documented (NFR-ROL) — §3

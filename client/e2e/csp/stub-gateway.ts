@@ -97,6 +97,14 @@ export async function startStubGateway(upstreams: {
   const grants: string[] = [];
   // Authorization codes, so the answer carries the client, nonce and scope asked for.
   const codes = new Map<string, { clientId: string; nonce: string | null; scope: string }>();
+  // The field app's refresh tokens work once, as the provider's do (#916).
+  const unused = new Set<string>();
+  let minted = 0;
+  const mint = () => {
+    const token = `stub-refresh-token-${++minted}`;
+    unused.add(token);
+    return token;
+  };
 
   const proxy = (upstream: string, request: IncomingMessage, response: ServerResponse) => {
     const forwarded = httpRequest(
@@ -129,6 +137,8 @@ export async function startStubGateway(upstreams: {
           userinfo_endpoint: `${AUTH_ORIGIN}/userinfo`,
           revocation_endpoint: `${AUTH_ORIGIN}/revoke`,
           end_session_endpoint: `${AUTH_ORIGIN}/end-session`,
+          // Without it the field app drops `offline_access` and gets no refresh token.
+          scopes_supported: ["openid", "profile", "email", "offline_access"],
           response_types_supported: ["code"],
           subject_types_supported: ["public"],
           id_token_signing_alg_values_supported: ["RS256"],
@@ -153,6 +163,15 @@ export async function startStubGateway(upstreams: {
         const issued = Math.floor(Date.now() / 1000);
         const clientId = grant?.clientId ?? form.get("client_id") ?? "";
         grants.push(`${clientId} ${form.get("grant_type")}`);
+        const rotating =
+          clientId === "beekeepingit-pwa" && form.get("grant_type") === "refresh_token";
+        if (rotating && !unused.delete(form.get("refresh_token") ?? "")) {
+          return json(response, 400, { error: "invalid_grant" });
+        }
+        const refreshToken =
+          rotating || grant?.scope.split(" ").includes("offline_access") ? mint() : undefined;
+        // Slow, so that two tabs refreshing together really do overlap.
+        if (rotating) await new Promise((resolve) => setTimeout(resolve, 1_000));
         // Short for the admin app, which renews 60 s ahead, so a test sees it happen.
         const lifetime = clientId === "beekeepingit-admin" ? 65 : 3600;
         const claims = {
@@ -169,13 +188,17 @@ export async function startStubGateway(upstreams: {
         return json(response, 200, {
           access_token: jwt(claims),
           id_token: jwt(claims),
-          // As the provider does: only for `offline_access`, and none on a renewal.
-          ...(grant?.scope.split(" ").includes("offline_access")
-            ? { refresh_token: "stub-refresh-token" }
-            : {}),
+          // As the provider does: only for `offline_access`, and for the admin app
+          // none on a renewal.
+          ...(refreshToken ? { refresh_token: refreshToken } : {}),
           token_type: "Bearer",
           expires_in: lifetime,
         });
+      }
+      case "/revoke": {
+        // For real, so that revoking the wrong token signs a test out.
+        unused.delete(new URLSearchParams(await readBody(request)).get("token") ?? "");
+        return json(response, 200, {});
       }
       case "/jwks":
         return json(response, 200, {

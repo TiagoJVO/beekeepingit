@@ -90,18 +90,10 @@ const _target = HistoryTarget(entityType: apiaryEntityType, entityId: 'a1');
   return (container: container, emissions: emissions);
 }
 
-/// Lets the provider's async generator run to quiescence.
-Future<void> _settle() async {
-  for (var i = 0; i < 8; i++) {
-    await Future<void>.delayed(Duration.zero);
-  }
-}
-
-/// [_settle]'s fake-time twin: drains the same zero-duration hops **without
-/// advancing the clock**, so a test inside `fakeAsync` can still say "let the
-/// generator finish what it can do right now" and then assert on a deadline
-/// it moves by hand.
-void _settleFake(FakeAsync async) {
+/// Lets the provider's async generator run as far as it can, without
+/// advancing the clock. No real timers, which a starved isolate can miss
+/// (#714).
+void _settle(FakeAsync async) {
   for (var i = 0; i < 8; i++) {
     async.elapse(Duration.zero);
   }
@@ -109,67 +101,73 @@ void _settleFake(FakeAsync async) {
 
 void main() {
   group('entityHistoryProvider local-first/remote-fallback (#60)', () {
-    test('an empty local slice triggers exactly one remote fetch', () async {
-      final controller = StreamController<List<HistoryEntry>>();
-      addTearDown(controller.close);
-      final repo = _FakeHistoryRepository(
-        localController: controller,
-        remote: [_entry('r1')],
-      );
-      final h = _listen(repo);
-
-      controller.add(const []);
-      await _settle();
-
-      expect(repo.remoteCalls, 1);
-      expect(h.emissions.last.map((e) => e.id), ['r1']);
-    });
-
-    test('a second empty local emission does NOT re-fetch', () async {
-      // The cache-once guard: without it, every local change notification on
-      // an entity with no synced history would hit the network again.
-      final controller = StreamController<List<HistoryEntry>>();
-      addTearDown(controller.close);
-      final repo = _FakeHistoryRepository(
-        localController: controller,
-        remote: [_entry('r1')],
-      );
-      final h = _listen(repo);
-
-      controller.add(const []);
-      await _settle();
-      controller.add(const []);
-      await _settle();
-
-      expect(repo.remoteCalls, 1, reason: 'remote should be fetched once');
-      // The cached remote result is re-yielded rather than dropped to empty.
-      expect(h.emissions.last.map((e) => e.id), ['r1']);
-    });
-
-    test(
-      'local wins as soon as it has rows, and stops using the remote cache',
-      () async {
+    test('an empty local slice triggers exactly one remote fetch', () {
+      fakeAsync((async) {
         final controller = StreamController<List<HistoryEntry>>();
         addTearDown(controller.close);
         final repo = _FakeHistoryRepository(
           localController: controller,
-          remote: [_entry('remote')],
+          remote: [_entry('r1')],
         );
         final h = _listen(repo);
 
         controller.add(const []);
-        await _settle();
-        expect(h.emissions.last.map((e) => e.id), ['remote']);
+        _settle(async);
 
-        controller.add([_entry('local')]);
-        await _settle();
+        expect(repo.remoteCalls, 1);
+        expect(h.emissions.last.map((e) => e.id), ['r1']);
+      });
+    });
 
-        expect(h.emissions.last.map((e) => e.id), ['local']);
-        expect(
-          repo.remoteCalls,
-          1,
-          reason: 'a non-empty local never re-fetches',
+    test('a second empty local emission does NOT re-fetch', () {
+      fakeAsync((async) {
+        // The cache-once guard: without it, every local change notification on
+        // an entity with no synced history would hit the network again.
+        final controller = StreamController<List<HistoryEntry>>();
+        addTearDown(controller.close);
+        final repo = _FakeHistoryRepository(
+          localController: controller,
+          remote: [_entry('r1')],
         );
+        final h = _listen(repo);
+
+        controller.add(const []);
+        _settle(async);
+        controller.add(const []);
+        _settle(async);
+
+        expect(repo.remoteCalls, 1, reason: 'remote should be fetched once');
+        // The cached remote result is re-yielded rather than dropped to empty.
+        expect(h.emissions.last.map((e) => e.id), ['r1']);
+      });
+    });
+
+    test(
+      'local wins as soon as it has rows, and stops using the remote cache',
+      () {
+        fakeAsync((async) {
+          final controller = StreamController<List<HistoryEntry>>();
+          addTearDown(controller.close);
+          final repo = _FakeHistoryRepository(
+            localController: controller,
+            remote: [_entry('remote')],
+          );
+          final h = _listen(repo);
+
+          controller.add(const []);
+          _settle(async);
+          expect(h.emissions.last.map((e) => e.id), ['remote']);
+
+          controller.add([_entry('local')]);
+          _settle(async);
+
+          expect(h.emissions.last.map((e) => e.id), ['local']);
+          expect(
+            repo.remoteCalls,
+            1,
+            reason: 'a non-empty local never re-fetches',
+          );
+        });
       },
     );
 
@@ -197,7 +195,7 @@ void main() {
         final h = _listen(repo);
 
         controller.add(const []);
-        _settleFake(async);
+        _settle(async);
 
         expect(
           repo.remoteCalls,
@@ -219,7 +217,7 @@ void main() {
         );
 
         async.elapse(const Duration(milliseconds: 1));
-        _settleFake(async);
+        _settle(async);
 
         expect(
           repo.localReReads,
@@ -235,9 +233,8 @@ void main() {
       });
     });
 
-    test(
-      'a failed fetch with no local data yields empty, not an error',
-      () async {
+    test('a failed fetch with no local data yields empty, not an error', () {
+      fakeAsync((async) {
         // fetchRemoteTimeline swallows API/network errors by design, so an
         // offline device with no slice sees an empty history rather than an
         // error screen.
@@ -247,14 +244,14 @@ void main() {
         final h = _listen(repo);
 
         controller.add(const []);
-        await _settle();
+        _settle(async);
 
         expect(h.emissions.last, isEmpty);
         expect(
           h.container.read(entityHistoryProvider(_target)).hasError,
           isFalse,
         );
-      },
-    );
+      });
+    });
   });
 }

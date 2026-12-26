@@ -1,4 +1,4 @@
-<!-- Generated: 2026-07-18 | Files scanned: 120 | Token estimate: ~1070 -->
+<!-- Generated: 2026-12-26 | Files scanned: 120 | Token estimate: ~1070 -->
 
 # Frontend Codemap
 
@@ -231,7 +231,7 @@ from the list it sits in.
 
 | Provider                                   | Where                                | Yields                                                                                                                                                                                                                                                                                                                                                                                         |
 | ------------------------------------------ | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `authControllerProvider`                   | core/auth/auth_controller            | auth state, access token (OIDC)                                                                                                                                                                                                                                                                                                                                                                |
+| `authControllerProvider`                   | core/auth/auth_controller            | auth state, access token (OIDC). One tab refreshes at a time (Web Lock, #916); a tab ends its session when another signs out or switches user (#982)                                                                                                                                                                                                                                           |
 | `isAuthenticatedProvider`                  | core/auth                            | bool (gates router)                                                                                                                                                                                                                                                                                                                                                                            |
 | `revocationPendingProvider`                | core/auth/auth_controller            | bool — a signed-out refresh token still awaits revocation (core/auth/token_revocation, #830)                                                                                                                                                                                                                                                                                                   |
 | `profileProvider` / `organizationProvider` | features/profile, /organization      | onboarding gates                                                                                                                                                                                                                                                                                                                                                                               |
@@ -260,18 +260,21 @@ from the list it sits in.
 | `localPrefsProvider`                       | core/sync/powersync_service          | durable `LocalPrefs` seam for the local-store owner marker (#664, D-38)                                                                                                                                                                                                                                                                                                                        |
 | `storeOwnerProvider`                       | core/sync/powersync_service          | `StoreOwner` — awaits the auth session, classifies it signed-out / unproven / known `sub` (#664, D-38)                                                                                                                                                                                                                                                                                         |
 
+Logging: `core/diagnostics/log.dart`'s `appLog` is the only way out (#849, platform.md "Client
+logs"); release builds print warnings and errors without error text.
+
 ## Sync flow (client) — core/sync/
 
 ```text
 powerSyncProvider: open PowerSyncDatabase(appSchema) → ownership check → BeekeepingitConnector,
-  gated by SyncGate
+  gated by SyncGate. Signed out it stays pending and opens nothing; signing in or out rebuilds
+  it, closing the store without clearing it (#842). A disposal during the open still closes (#694)
 local_store_owner.dart: ensureLocalStoreBelongsTo() runs between the open and the wiring —
   compares the signed-in OIDC sub against the bk.local_store_subject marker and, on a
   mismatch, purges the store AND the per-user localStorage keys (kPerUserPrefsKeys, the
   same list logout uses) — so a shared device never hands user B user A's rows, including
   the unsynced (NULL organization_id) ones, nor A's cached profile/organization snapshots
-  (#664, D-38, sync.md §3.5). Same sub → no purge; a boot that resolves signed out defers
-  instead of purging. ensureStoreOwnershipOrTeardown() wraps it in powersync_service so a
+  (#664, D-38, sync.md §3.5). Same sub → no purge; signed out neither opens nor purges. ensureStoreOwnershipOrTeardown() wraps it in powersync_service so a
   failed purge still closes the db handle before the error propagates.
 BeekeepingitConnector (powersync_connector.dart):
   fetchCredentials → GET /v1/sync/token   (OIDC access token → short-TTL PowerSync token)

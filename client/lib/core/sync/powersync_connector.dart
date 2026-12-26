@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:developer' as developer;
 
 import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
@@ -8,6 +7,7 @@ import 'package:powersync/powersync.dart';
 import 'package:uuid/uuid.dart';
 
 import '../config/app_config.dart';
+import '../diagnostics/log.dart';
 import '../validation/sync_op_validator.dart';
 import 'local_store.dart';
 import 'lww_delete.dart';
@@ -275,12 +275,10 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
             {'field': e.field, 'code': e.code, 'message': e.message},
         ],
       });
-      // Keep the server's raw (English, possibly column-name-bearing) validation
-      // text in the log only — the needs-fix UI shows a localized, non-technical
-      // message instead of surfacing this verbatim (#426).
-      developer.log(
-        'offline write rejected: entity=$entityType code=${problem.code} '
-        'detail=$detail',
+      // The server's raw validation text stays in the row only: the needs-fix
+      // UI shows a localized message (#426), and the text can hold a record.
+      appLog(
+        'offline write rejected: entity=$entityType code=${problem.code}',
         name: 'sync',
       );
       await store.execute(
