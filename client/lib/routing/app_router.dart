@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/auth/auth_controller.dart';
 import '../core/sync/powersync_schema.dart';
+import '../core/widgets/unsaved_changes.dart';
 import '../features/account/account_screen.dart';
 import '../features/activities/activities_list_screen.dart';
 import '../features/activities/activity_detail_screen.dart';
@@ -124,6 +125,32 @@ void _goToNotFound(GoRouter router) {
     return;
   }
   Router.neglect(navigatorContext, () => router.go(_notFoundLocation));
+}
+
+/// `onExit` for an edit form outside the shell (#829): asks before unsaved
+/// edits are dropped. It covers what a `PopScope` cannot see, notably the
+/// browser's back button on web.
+ExitCallback _confirmDiscardOnExit(Ref ref) {
+  Future<bool>? prompt;
+  return (context, state) {
+    // Sign-out is never held up. The flag is cleared here because the screen's
+    // dispose, during the rebuild that removes it, is too late to change a
+    // provider.
+    if (!ref.read(isAuthenticatedProvider)) {
+      ref.read(unsavedChangesProvider.notifier).markClean();
+      return true;
+    }
+    // go_router calls this again for every navigation attempted while the
+    // dialog is open; they all wait for the one answer.
+    if (prompt != null) return prompt!;
+    if (!ref.read(unsavedChangesProvider)) return true;
+    return prompt = showDiscardChangesDialog(context)
+        .then((discard) {
+          if (discard) ref.read(unsavedChangesProvider.notifier).markClean();
+          return discard;
+        })
+        .whenComplete(() => prompt = null);
+  };
 }
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -263,6 +290,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/organization/details',
         name: 'organizationDetails',
+        onExit: _confirmDiscardOnExit(ref),
         builder: (context, state) => const OrganizationDetailsScreen(),
       ),
       // The stock-declaration log (#298, FR-AP-10). A normal authenticated
