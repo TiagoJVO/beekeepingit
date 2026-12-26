@@ -3,6 +3,51 @@ metadata:
   name: beekeepingit
   labels: { blueprints.goauthentik.io/instantiate: "true" }
 entries:
+  # === Authentik's own files that this one builds on (#953, NFR-TST-1) ===
+  #
+  # Authentik applies its files and ours as independent tasks, two at a time, in no fixed order.
+  # So whatever we need and is not there yet is applied here first, inside our own transaction.
+  # `path` finds the row that discovery gives each file; without that row the entry is an error,
+  # and the file is retried like any other failure (auth.md §8.17).
+  #
+  # Only when it is missing, never always: applying a file writes to its rows and keeps them
+  # locked until we finish, which can deadlock with Authentik's own tasks. For the same reason
+  # nothing in this file may update a row of `default-password-change` (see the end of the file).
+  # Tested by infra/ci/authentik-blueprint-order-test.sh.
+  - model: authentik_blueprints.metaapplyblueprint
+    conditions:
+      - !Condition [
+          NOR,
+          !Find [
+            authentik_providers_oauth2.scopemapping,
+            [managed, goauthentik.io/providers/oauth2/scope-openid],
+          ],
+        ]
+    attrs:
+      identifiers: { path: system/providers-oauth2.yaml }
+  - model: authentik_blueprints.metaapplyblueprint
+    conditions:
+      - !Condition [
+          NOR,
+          !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]],
+        ]
+    attrs:
+      identifiers: { path: default/flow-default-provider-authorization-implicit-consent.yaml }
+  - model: authentik_blueprints.metaapplyblueprint
+    conditions:
+      - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]]
+    attrs:
+      identifiers: { path: default/flow-default-provider-invalidation.yaml }
+  - model: authentik_blueprints.metaapplyblueprint
+    conditions:
+      - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-password-change]]]
+    attrs:
+      identifiers: { path: default/flow-password-change.yaml }
+  - model: authentik_blueprints.metaapplyblueprint
+    conditions:
+      - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-authentication-flow]]]
+    attrs:
+      identifiers: { path: default/flow-default-authentication-flow.yaml }
   - model: authentik_core.group
     id: group-platform-operator
     identifiers: { name: platform-operator }
@@ -2492,8 +2537,7 @@ entries:
   # that rule, and writes them back whenever it is applied (first install, upgrades), so changing
   # them here would not last. Instead the prompt is always skipped and ours takes its place, with
   # the fields and the rule of registration. Nothing in upstream's file touches these entries, so
-  # applying it again cannot undo them. If it was never applied, `!Find` below finds nothing: this
-  # whole file fails and is retried.
+  # applying it again cannot undo them.
   #
   # The current password is not asked for: docs/architecture/auth.md §8.11 says why.
   - model: authentik_policies_expression.expressionpolicy
@@ -2503,17 +2547,17 @@ entries:
       name: beekeepingit-never-run
       expression: |
         return False
-  # Authentik's own binding, claimed without `order` like the two above. If a version bump gives it
+  # Authentik's own binding, claimed without `order` like the two above, but `created`: it is looked
+  # up and never written. Authentik's brand file locks this row and then the login flow; we hold the
+  # login flow by now, so an update here would deadlock with it (#953). If a version bump gives it
   # another order, an upgraded database holds two of them and only one is skipped: that is on the
   # watch-list in docs/architecture/oidc-integration.md §8.
   - model: authentik_flows.flowstagebinding
     id: binding-password-change-stock-prompt
+    state: created
     identifiers:
       target: !Find [authentik_flows.flow, [slug, default-password-change]]
       stage: !Find [authentik_stages_prompt.promptstage, [name, default-password-change-prompt]]
-    attrs:
-      evaluate_on_plan: false
-      re_evaluate_policies: true
   - model: authentik_policies.policybinding
     identifiers:
       policy: !KeyOf policy-never-run

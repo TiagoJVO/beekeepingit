@@ -1839,6 +1839,20 @@ and its two guards changed — no Go service, no client, no token, no requiremen
   comes from a `reconcile_tenant` hook that runs in-process at app-ready, ahead of the startup
   discovery task the worker picks up.
 
+- **The order no longer decides (#953).** Two things could still leave a fresh cluster without a login
+  for up to an hour. Both are gone:
+  - _A file applied too early._ The blueprint starts by applying those of authentik's own files that
+    it builds on, when what they create is missing (`authentik_blueprints.metaapplyblueprint` under a
+    `!Condition`). Only when missing: applying a file locks its rows until ours has finished.
+  - _A deadlock._ Since #941 our file updated the login flow first and a binding of
+    `default-password-change` last; authentik's brand file updates the same two in the opposite order.
+    PostgreSQL then cancelled ours. That binding is now `state: created`, so it is looked up and never
+    written.
+
+  What remains is a retry: if authentik starts our file before discovery has given its own files a row,
+  ours fails and is retried as described above. `infra/ci/authentik-blueprint-order-test.sh` (Helm CI)
+  forces these cases with the real image, including the one that must fail.
+
 - **A second-order benefit, now structural.** Both providers reference **one** pin entry for the
   signing key. [oidc-integration.md §8](oidc-integration.md) records that the shared key is
   load-bearing — the admin app overrides `iss` to the beekeepingit issuer, so its tokens only

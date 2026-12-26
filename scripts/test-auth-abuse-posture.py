@@ -116,7 +116,14 @@ def problems(text):
     require(ALWAYS, "binding-source-authentication-login")
     # Changing a password (#941): authentik's own prompt, with its weaker rule, never shows; ours
     # takes its place, with the registration rule.
-    require(NEVER, "binding-password-change-stock-prompt")
+    if (NEVER, "binding-password-change-stock-prompt") not in bound or not live(
+        bound[NEVER, "binding-password-change-stock-prompt"]
+    ):
+        found.append(f"{NEVER} is not bound to authentik's own password-change prompt")
+    # Writing to that row deadlocks with authentik's own files (#953).
+    stock = by_id.get("binding-password-change-stock-prompt", "")
+    if field(stock, "state") != "created" or "attrs:" in stock:
+        found.append("authentik's own password-change binding must be `state: created`, no attrs")
     if NEVER not in by_id or expression(text, NEVER).strip() != "return False":
         found.append(f"{NEVER} must be exactly `return False`")
     ours = by_id.get("binding-password-change-prompt", "")
@@ -410,6 +417,7 @@ class Posture(unittest.TestCase):
         for old, new in (
             ("        return False\n  # Authentik's own", "        return True\n  # Authentik's own"),
             ("      length_min: 12\n", "      length_min: 8\n"),
+            ("stock-prompt\n    state: created\n", "stock-prompt\n"),
             ("      check_static_rules: true\n", "      check_static_rules: false\n"),
             ("      stage: !KeyOf stage-password-change-prompt\n", "      stage: !KeyOf other\n"),
             (
