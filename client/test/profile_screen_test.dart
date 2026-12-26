@@ -312,6 +312,23 @@ void main() {
     expect(find.text('Enter your name.'), findsOneWidget);
   });
 
+  // #824: a name of characters that render as nothing is as empty as a blank one.
+  testWidgets('rejects a name made only of invisible characters', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildScreen(_FakeProfileController(_profile())));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('profile-name-field')),
+      '\u200B\u202E',
+    );
+    await tester.tap(find.byKey(const Key('profile-save-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Enter your name.'), findsOneWidget);
+  });
+
   // #649 (FR-ONB-1, FR-UX-1): a blocked save raises the required-name error,
   // and that error has to disappear the moment the field holds a valid name
   // — not survive until the next save attempt, contradicting the value the
