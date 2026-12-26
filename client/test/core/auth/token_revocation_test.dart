@@ -61,10 +61,14 @@ class _FakeProvider {
   /// When set, token responses wait for it (to hold a refresh in flight).
   Completer<void>? tokenGate;
 
+  /// When set, discovery waits for it.
+  Completer<void>? discoveryGate;
+
   late final http.Client client = MockClient(_handle);
 
   Future<Issuer> discover() async {
     if (!online) throw http.ClientException('offline');
+    await discoveryGate?.future;
     return _issuer();
   }
 
@@ -87,6 +91,7 @@ class _FakeProvider {
     if (fields['grant_type'] == 'refresh_token' &&
         !redeemable.remove(fields['refresh_token']) &&
         !allowsDoubleRedemption) {
+      await tokenGate?.future;
       return http.Response(
         '{"error":"invalid_grant"}',
         400,
@@ -196,6 +201,40 @@ void main() {
       expect(provider.redeemable, {platform.readLocal('bk.refresh_token')});
     });
 
+    test('a refresh that failed offline does not block the retry', () async {
+      final provider = _FakeProvider()..expiresIn = 1;
+      final (container, _) = await _signedIn(provider);
+      final notifier = container.read(authControllerProvider.notifier);
+
+      provider.online = false;
+      expect(await notifier.accessToken(), 'access-1', reason: 'stale token');
+      provider.online = true;
+
+      expect(await notifier.accessToken(), 'access-2');
+    });
+
+    test('a token another tab rotates during discovery is not redeemed '
+        'stale', () async {
+      final provider = _FakeProvider()
+        ..expiresIn = 1
+        ..subject = 'user-a';
+      final (tabA, platform) = await _signedIn(provider);
+      final notifier = tabA.read(authControllerProvider.notifier);
+      provider.discoveryGate = Completer<void>();
+      tabA.invalidate(oidcIssuerProvider);
+      final refreshing = notifier.accessToken();
+      await pumpEventQueue();
+
+      provider.redeemable
+        ..remove('refresh-1')
+        ..add('from-other-tab');
+      platform.writeLocal('bk.refresh_token', 'from-other-tab');
+      provider.discoveryGate!.complete();
+
+      expect(await refreshing, isNotNull);
+      expect(provider.redeemed, ['from-other-tab']);
+    });
+
     test('a tab behind another one uses the newer stored token', () async {
       final provider = _FakeProvider()
         ..expiresIn = 1
@@ -226,10 +265,13 @@ void main() {
       provider.redeemable
         ..remove('refresh-1')
         ..add('from-other-tab');
+      provider.tokenGate = Completer<void>();
       final refreshing = container
           .read(authControllerProvider.notifier)
           .accessToken();
+      await pumpEventQueue();
       platform.writeLocal('bk.refresh_token', 'from-other-tab');
+      provider.tokenGate!.complete();
 
       expect(await refreshing, isNotNull);
       expect(provider.redeemed, ['refresh-1', 'from-other-tab']);
@@ -293,13 +335,14 @@ void main() {
         final session = await container.read(authControllerProvider.future);
         expect(session?.accessToken, isEmpty, reason: 'boot gave up waiting');
 
-        provider.tokenGate!.complete();
-        await pumpEventQueue();
-
-        expect(platform.readLocal('bk.refresh_token'), 'refresh-1');
         final notifier = container.read(authControllerProvider.notifier);
-        expect(await notifier.accessToken(), isNotNull);
-        expect(provider.redeemed, ['old', 'refresh-1']);
+        final joined = notifier.accessToken();
+        await pumpEventQueue();
+        provider.tokenGate!.complete();
+
+        expect(await joined, 'access-1');
+        expect(provider.redeemed, ['old'], reason: 'joined the boot refresh');
+        expect(platform.readLocal('bk.refresh_token'), 'refresh-1');
       },
     );
   });

@@ -66,8 +66,8 @@ const _kIdToken = 'bk.id_token';
 /// applied to the other end of the session.
 const _kAuthNetworkTimeout = Duration(seconds: 5);
 
-/// How long callers join a refresh that is already running rather than start
-/// their own (#889).
+/// How long after a refresh sent the token callers still join it rather than
+/// start their own (#889).
 const _kRefreshSharedFor = Duration(seconds: 30);
 
 /// Cached OIDC discovery: fetches the provider's `.well-known` document once
@@ -208,9 +208,11 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   bool _signingOut = false;
   int _sessionEpoch = 0;
 
-  /// The refresh every caller currently shares, and when it started (#889).
+  /// The refresh every caller currently shares, and how long ago it sent the
+  /// token to the provider (#889). Not running while discovery is pending: that
+  /// is one shared request anyway, so a second refresh would gain nothing.
   Future<AuthSession?>? _refreshInFlight;
-  DateTime _refreshStarted = DateTime.fromMillisecondsSinceEpoch(0);
+  final Stopwatch _sinceTokenSent = Stopwatch();
 
   /// Test-only seam (defaults to [_kAuthNetworkTimeout]) so the boot
   /// discovery/refresh timeout path (#390) can be exercised with a short
@@ -846,12 +848,12 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     return _persist(platform, token);
   }
 
-  /// [timeout], when given, bounds discovery + the token fetch together (only
-  /// passed by [build]'s boot-time restore path, #390 — see
-  /// `_kAuthNetworkTimeout`'s own doc comment). `accessToken()`'s lazy
-  /// mid-session refresh calls this unbounded, matching its pre-#390
-  /// behavior — a stale access token is already being handed back to the
-  /// caller in that path regardless of how long the retry takes.
+  /// Refreshes the session, joining a refresh that is already running (#889).
+  ///
+  /// [timeout], when given, bounds how long the caller waits for discovery + the
+  /// token fetch together (only passed by [build]'s boot-time restore path, #390
+  /// — see `_kAuthNetworkTimeout`'s own doc comment). `accessToken()` waits
+  /// unbounded, possibly for the refresh boot started.
   Future<AuthSession?> _refresh(
     AuthPlatform platform,
     String refreshToken, {
@@ -859,21 +861,20 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     Duration? timeout,
   }) async {
     // One refresh at a time (#889): the provider rotates the token on use, so a
-    // second request with the same one is rejected. A request that seems hung is
-    // not shared for ever, or a dead link at boot would block every later try.
+    // second request with the same one is rejected. A token request that seems
+    // hung is not shared for ever, or a dead link would block every later try.
     final running = _refreshInFlight;
     final Future<AuthSession?> refresh;
-    if (running != null &&
-        DateTime.now().difference(_refreshStarted) < _kRefreshSharedFor) {
+    if (running != null && _sinceTokenSent.elapsed < _kRefreshSharedFor) {
       refresh = running;
     } else {
+      _sinceTokenSent
+        ..stop()
+        ..reset();
       refresh = _refreshInFlight = _redeem(platform, refreshToken, idToken);
-      _refreshStarted = DateTime.now();
-      void clear() {
+      refresh.whenComplete(() {
         if (identical(_refreshInFlight, refresh)) _refreshInFlight = null;
-      }
-
-      unawaited(refresh.then((_) => clear(), onError: (_) => clear()));
+      }).ignore();
     }
     // A timeout only stops the waiting. The request goes on, and a late answer
     // is still stored, so the token it carries is not lost (#889).
@@ -905,6 +906,14 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     if (revocations.contains(refreshToken)) return null;
     try {
       final issuer = await _issuer();
+      // Discovery can be slow: check again that this is still the token to use.
+      if (epoch != _sessionEpoch) return null;
+      if (platform.readLocal(_kRefresh) != refreshToken) {
+        return await _redeem(platform, refreshToken, idToken);
+      }
+      _sinceTokenSent
+        ..reset()
+        ..start();
       final token = await _client(issuer)
           .createCredential(
             refreshToken: refreshToken,
