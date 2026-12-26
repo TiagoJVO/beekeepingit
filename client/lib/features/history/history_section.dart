@@ -236,7 +236,8 @@ class _HistoryEntryTile extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
 
-    final event = historyEventLabel(l10n, entry.kind);
+    final kind = historyDisplayKind(entry);
+    final event = historyEventLabel(l10n, kind);
     final actor = historyActorText(
       l10n,
       entry.actorUserId,
@@ -260,7 +261,7 @@ class _HistoryEntryTile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Icon(
-              _iconFor(entry.kind),
+              _iconFor(kind),
               size: 20,
               color: theme.colorScheme.onSurfaceVariant,
             ),

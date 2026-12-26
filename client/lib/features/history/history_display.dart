@@ -1,4 +1,6 @@
+import '../../core/sync/powersync_schema.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../apiaries/counter_types.dart';
 import '../members/member_display.dart';
 import 'history_repository.dart';
 
@@ -21,6 +23,26 @@ String historyEventLabel(AppLocalizations l10n, HistoryEventKind kind) =>
       HistoryEventKind.superseded => l10n.historyEventSuperseded,
       HistoryEventKind.unknown => l10n.historyEventUnknown,
     };
+
+/// The kind to show. A counter's first value is an update of its apiary, not
+/// a creation (#642).
+HistoryEventKind historyDisplayKind(HistoryEntry entry) =>
+    entry.entityType == apiaryCounterEntityType &&
+        entry.kind == HistoryEventKind.created
+    ? HistoryEventKind.updated
+    : entry.kind;
+
+/// The counter an `apiary_counter` entry is about: the key of the audit delta,
+/// or the losing change's own `counter_type` for a conflict.
+String? _counterType(HistoryEntry entry) {
+  if (entry.kind == HistoryEventKind.superseded) {
+    final losing = entry.change['losing_payload'];
+    final data = losing is Map ? losing['data'] : null;
+    final type = data is Map ? data['counter_type'] : null;
+    return type is String ? type : null;
+  }
+  return entry.changedFields.firstOrNull ?? entry.change.keys.firstOrNull;
+}
 
 /// The actor display text for one history entry, resolved with the same
 /// four-step precedence activity attribution already uses
@@ -101,10 +123,16 @@ String historyFieldLabel(AppLocalizations l10n, String column) =>
 /// Returning null rather than an empty string lets the caller omit the
 /// widget entirely instead of rendering a stray label.
 String? historyChangedFieldsText(AppLocalizations l10n, HistoryEntry entry) {
-  if (entry.changedFields.isEmpty) return null;
-  final labels = entry.changedFields
-      .map((column) => historyFieldLabel(l10n, column))
-      .toList();
+  final List<String> labels;
+  if (entry.entityType == apiaryCounterEntityType) {
+    final type = _counterType(entry);
+    labels = [if (type != null) counterTypeLabel(l10n, type) ?? type];
+  } else {
+    labels = [
+      for (final column in entry.changedFields) historyFieldLabel(l10n, column),
+    ];
+  }
+  if (labels.isEmpty) return null;
   return l10n.historyChangedFieldsValue(labels.join(', '));
 }
 

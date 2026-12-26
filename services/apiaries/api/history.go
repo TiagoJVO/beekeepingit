@@ -107,7 +107,7 @@ func getApiaryHistory(q *sqlcgen.Queries) http.HandlerFunc {
 
 		rows, err := q.ListEntityTimeline(r.Context(), sqlcgen.ListEntityTimelineParams{
 			OrganizationID: org,
-			EntityType:     entityTypeApiary,
+			EntityTypes:    []string{entityTypeApiary, entityTypeApiaryCounter},
 			EntityID:       pgID,
 		})
 		if err != nil {

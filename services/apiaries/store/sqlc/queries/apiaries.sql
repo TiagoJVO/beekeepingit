@@ -293,6 +293,8 @@ ORDER BY recorded_at, id;
 -- (history.md §8) reads when a device has no local slice to render from.
 -- It was typed groundwork with no HTTP surface between #61 and #60;
 -- ListAuditLog still is.
+-- An apiary's timeline asks for its counters' rows too (#642): they are stored
+-- under entity_type 'apiary_counter' with the apiary's id.
 SELECT timeline.id, timeline.organization_id, timeline.entity_type, timeline.entity_id,
        timeline.event_kind, timeline.actor_user_id, timeline.occurred_at, timeline.recorded_at,
        timeline.changed_fields, timeline.change
@@ -300,7 +302,7 @@ FROM (
     SELECT al.id, al.organization_id, al.entity_type, al.entity_id, al.change_type AS event_kind,
            al.actor_user_id, al.occurred_at, al.recorded_at, al.changed_fields, al.change
     FROM apiaries.audit_log al
-    WHERE al.organization_id = $1 AND al.entity_type = $2 AND al.entity_id = $3
+    WHERE al.organization_id = sqlc.arg(organization_id) AND al.entity_type = ANY(sqlc.arg(entity_types)::text[]) AND al.entity_id = sqlc.arg(entity_id)
 
     UNION ALL
 
@@ -308,6 +310,6 @@ FROM (
            scl.actor_user_id, scl.occurred_at, scl.recorded_at, NULL::text[] AS changed_fields,
            jsonb_build_object('winning_payload', scl.winning_payload, 'losing_payload', scl.losing_payload, 'winner', scl.winner) AS change
     FROM apiaries.sync_conflict_log scl
-    WHERE scl.organization_id = $1 AND scl.entity_type = $2 AND scl.entity_id = $3
+    WHERE scl.organization_id = sqlc.arg(organization_id) AND scl.entity_type = ANY(sqlc.arg(entity_types)::text[]) AND scl.entity_id = sqlc.arg(entity_id)
 ) timeline
 ORDER BY timeline.recorded_at, timeline.id;

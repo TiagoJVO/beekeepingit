@@ -648,6 +648,11 @@ func applyCounterOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, us
 		if err := upsertCounter(ctx, q, org, pgApiaryID, counterType, incomingValue, incomingTS); err != nil {
 			return OpResult{}, err
 		}
+		// The same value only moves the stored date: a history row would read
+		// as an empty update (#642).
+		if incomingValue == stored.Value {
+			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
+		}
 		if err := writeCounterAuditLog(ctx, q, org, userID, op, history.ChangeUpdate, apiaryID, counterType, &stored.Value, incomingValue); err != nil {
 			return OpResult{}, err
 		}

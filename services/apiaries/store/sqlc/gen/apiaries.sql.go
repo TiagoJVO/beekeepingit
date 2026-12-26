@@ -631,7 +631,7 @@ FROM (
     SELECT al.id, al.organization_id, al.entity_type, al.entity_id, al.change_type AS event_kind,
            al.actor_user_id, al.occurred_at, al.recorded_at, al.changed_fields, al.change
     FROM apiaries.audit_log al
-    WHERE al.organization_id = $1 AND al.entity_type = $2 AND al.entity_id = $3
+    WHERE al.organization_id = $1 AND al.entity_type = ANY($2::text[]) AND al.entity_id = $3
 
     UNION ALL
 
@@ -639,14 +639,14 @@ FROM (
            scl.actor_user_id, scl.occurred_at, scl.recorded_at, NULL::text[] AS changed_fields,
            jsonb_build_object('winning_payload', scl.winning_payload, 'losing_payload', scl.losing_payload, 'winner', scl.winner) AS change
     FROM apiaries.sync_conflict_log scl
-    WHERE scl.organization_id = $1 AND scl.entity_type = $2 AND scl.entity_id = $3
+    WHERE scl.organization_id = $1 AND scl.entity_type = ANY($2::text[]) AND scl.entity_id = $3
 ) timeline
 ORDER BY timeline.recorded_at, timeline.id
 `
 
 type ListEntityTimelineParams struct {
 	OrganizationID pgtype.UUID `json:"organization_id"`
-	EntityType     string      `json:"entity_type"`
+	EntityTypes    []string    `json:"entity_types"`
 	EntityID       pgtype.UUID `json:"entity_id"`
 }
 
@@ -677,8 +677,10 @@ type ListEntityTimelineRow struct {
 // (history.md §8) reads when a device has no local slice to render from.
 // It was typed groundwork with no HTTP surface between #61 and #60;
 // ListAuditLog still is.
+// An apiary's timeline asks for its counters' rows too (#642): they are stored
+// under entity_type 'apiary_counter' with the apiary's id.
 func (q *Queries) ListEntityTimeline(ctx context.Context, arg ListEntityTimelineParams) ([]ListEntityTimelineRow, error) {
-	rows, err := q.db.Query(ctx, listEntityTimeline, arg.OrganizationID, arg.EntityType, arg.EntityID)
+	rows, err := q.db.Query(ctx, listEntityTimeline, arg.OrganizationID, arg.EntityTypes, arg.EntityID)
 	if err != nil {
 		return nil, err
 	}

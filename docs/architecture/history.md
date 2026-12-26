@@ -198,6 +198,10 @@ History is designed against the [sync.md](sync.md) reconciliation flow, not bolt
   the **same way** as `audit_log` — per-service, in the apply transaction. The entity timeline can
   therefore surface a **`superseded`** event ("your offline change to _Serra Norte_ was superseded
   by a newer value") alongside the applied changes, so no edit silently vanishes from the record.
+- **An apiary's timeline includes its counters.** Counter rows are stored as
+  `entity_type = 'apiary_counter'` with the apiary's id, and both reads (the REST route and the
+  phone's own query) ask for the two types. A newer change to the same value moves the counter's
+  date but writes no row (#642).
 - **Deletes are tombstones.** A soft-delete (`deleted_at`) is a `change_type = delete` audit row and
   participates in LWW like any update ([sync.md](sync.md) §4.5). Physical purge of tombstones is a
   retention concern (§7.2).

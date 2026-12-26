@@ -150,8 +150,14 @@ class HistoryRepository {
     required String entityType,
     required String entityId,
   }) {
+    final types = _timelineTypes(entityType);
     return _store
-        .watch(_timelineSql, [entityType, entityId, entityType, entityId])
+        .watch(_timelineSql(types.length), [
+          ...types,
+          entityId,
+          ...types,
+          entityId,
+        ])
         .map((rows) => rows.map(_fromRow).toList());
   }
 
@@ -166,26 +172,38 @@ class HistoryRepository {
     required String entityType,
     required String entityId,
   }) async {
-    final rows = await _store.getAll(_timelineSql, [
-      entityType,
+    final types = _timelineTypes(entityType);
+    final rows = await _store.getAll(_timelineSql(types.length), [
+      ...types,
       entityId,
-      entityType,
+      ...types,
       entityId,
     ]);
     return rows.map(_fromRow).toList();
   }
 
-  static const _timelineSql =
-      'SELECT id, entity_type, entity_id, change_type AS event_kind, '
-      'actor_user_id, occurred_at, recorded_at, changed_fields, change, '
-      'NULL AS winning_payload, NULL AS losing_payload, NULL AS winner '
-      'FROM $auditLogTable WHERE entity_type = ? AND entity_id = ? '
-      'UNION ALL '
-      "SELECT id, entity_type, entity_id, '$supersededEventKind' AS event_kind, "
-      'actor_user_id, occurred_at, recorded_at, NULL AS changed_fields, '
-      'NULL AS change, winning_payload, losing_payload, winner '
-      'FROM $syncConflictLogTable WHERE entity_type = ? AND entity_id = ? '
-      'ORDER BY recorded_at DESC, id DESC';
+  /// An apiary's timeline includes its counters' rows, which carry the
+  /// apiary's id (#642).
+  static List<String> _timelineTypes(String entityType) => [
+    entityType,
+    if (entityType == apiaryEntityType) apiaryCounterEntityType,
+  ];
+
+  static String _timelineSql(int typeCount) {
+    final types = List.filled(typeCount, '?').join(', ');
+    return 'SELECT id, entity_type, entity_id, change_type AS event_kind, '
+        'actor_user_id, occurred_at, recorded_at, changed_fields, change, '
+        'NULL AS winning_payload, NULL AS losing_payload, NULL AS winner '
+        'FROM $auditLogTable '
+        'WHERE entity_type IN ($types) AND entity_id = ? '
+        'UNION ALL '
+        "SELECT id, entity_type, entity_id, '$supersededEventKind' AS event_kind, "
+        'actor_user_id, occurred_at, recorded_at, NULL AS changed_fields, '
+        'NULL AS change, winning_payload, losing_payload, winner '
+        'FROM $syncConflictLogTable '
+        'WHERE entity_type IN ($types) AND entity_id = ? '
+        'ORDER BY recorded_at DESC, id DESC';
+  }
 
   /// One-shot online read of the deep timeline (history.md §6 "deep history
   /// is an online query"), newest first to match [watchLocalTimeline].
