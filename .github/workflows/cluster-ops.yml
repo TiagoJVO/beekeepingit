@@ -78,6 +78,16 @@ on:
 permissions:
   contents: read
 
+# One run at a time per environment (#903): a `scale-up` overlapping a
+# `scale-down` could push the A records again after the teardown removed them,
+# just before it releases the IP they point at. Never cancel a run in progress —
+# that would abandon a real cluster halfway. GitHub keeps only ONE run waiting
+# per group: dispatching a third replaces the second. A prod run waiting for its
+# `production-gate` approval holds the slot too — reject or cancel it to free it.
+concurrency:
+  group: cluster-ops-${{ inputs.environment }}
+  cancel-in-progress: false
+
 jobs:
   route:
     name: validate & route
