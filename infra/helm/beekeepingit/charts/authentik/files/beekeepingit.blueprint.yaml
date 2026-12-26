@@ -16,13 +16,24 @@ entries:
   # Tested by infra/ci/authentik-blueprint-order-test.sh.
   #
   # The brand file comes first because it applies the login and password-change files itself, and so
-  # takes its locks in the order that authentik's own task does. If our brand entry created the row
-  # instead, it would not be the default brand and authentik could never add its own.
+  # takes its locks in the order that authentik's own task does.
   - model: authentik_blueprints.metaapplyblueprint
     conditions:
       - !Condition [NOR, !Find [authentik_brands.brand, [default, true]]]
     attrs:
       identifiers: { path: default/default-brand.yaml }
+  # That file does nothing when our brand row is there but is not the default (#957), so the two
+  # flows our brand entry needs from it are applied here too.
+  - model: authentik_blueprints.metaapplyblueprint
+    conditions:
+      - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-invalidation-flow]]]
+    attrs:
+      identifiers: { path: default/flow-default-invalidation-flow.yaml }
+  - model: authentik_blueprints.metaapplyblueprint
+    conditions:
+      - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-user-settings-flow]]]
+    attrs:
+      identifiers: { path: default/flow-default-user-settings-flow.yaml }
   - model: authentik_blueprints.metaapplyblueprint
     conditions:
       - !Condition [
@@ -731,6 +742,16 @@ entries:
     identifiers: { slug: default-authentication-flow }
     attrs: { title: "Sign in" }
 
+  # Authentik's own, looked up for the brand and never written.
+  - model: authentik_flows.flow
+    id: flow-default-invalidation
+    state: created
+    identifiers: { slug: default-invalidation-flow }
+  - model: authentik_flows.flow
+    id: flow-default-user-settings
+    state: created
+    identifiers: { slug: default-user-settings-flow }
+
   # --- White-label the login as BeekeepingIT (not authentik) so end users never see the
   # IdP's branding. Applied live via the API during #193 login re-validation; recorded here
   # so a fresh deploy matches. ---
@@ -753,6 +774,16 @@ entries:
       # dependency outright. `!KeyOf` (not `!Find`) so a missing flow raises instead of
       # writing a null — the whole point of #594.
       flow_authentication: !KeyOf flow-default-authentication
+      flow_invalidation: !KeyOf flow-default-invalidation
+      flow_user_settings: !KeyOf flow-default-user-settings
+      # The default brand, unless an operator chose another one. Without this line a row that
+      # already exists and is not the default stays that way (#957).
+      default:
+        !Condition [
+          OR,
+          !Condition [NOR, !Find [authentik_brands.brand, [default, true]]],
+          !Find [authentik_brands.brand, [domain, authentik-default], [default, true]],
+        ]
       branding_title: BeekeepingIT
       # --- The whole user-visible skin of the IdP (#648, FR-ONB-1, FR-UX-1, NFR-SEC-1,
       # D-18). ONE brand row skins EVERY page authentik renders under this domain, which
@@ -824,7 +855,8 @@ entries:
       # text is the product name "BeekeepingIT", a proper noun in both en-GB and pt-PT.
       # Authentik renders the surrounding flow copy from its own catalogs per the request's
       # negotiated language (pt-PT -> pt -> the pt_PT catalog — verified in the container on
-      # #412), so branding these pages does not take a locale away from them.
+      # #412), so branding these pages does not take a locale away from them. Flow titles are
+      # the exception: nothing translates them (#860, auth.md §8.19).
       #
       # ACCESSIBILITY (D-18). The stock PatternFly controls are ~36px high and the flow
       # footer links have no hit box at all, so the min-height/inline-flex rules below are
@@ -2231,6 +2263,28 @@ entries:
       policy: !KeyOf policy-idp-hint-redirect
       target: !KeyOf binding-auth-idp-hint-redirect
       order: 0
+
+  # Authentik's login file writes its own title each time it is applied (#955). This sets ours
+  # back on every sign-in page, so only the first view afterwards shows the other one. It never
+  # decides (always False), and shares the binding above so that an error changes nothing.
+  # `.update()`, not `.save()`: no signals, no cache invalidation from inside a sign-in.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-login-title
+    identifiers: { name: beekeepingit-login-title }
+    attrs:
+      name: beekeepingit-login-title
+      expression: |
+        from authentik.flows.models import Flow
+
+        Flow.objects.filter(slug="default-authentication-flow").exclude(title="Sign in").update(
+            title="Sign in"
+        )
+        return False
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-login-title
+      target: !KeyOf binding-auth-idp-hint-redirect
+      order: 10
 
   # --- Bind the enabled sources onto the login card (#363) --------------------
   # One conditional update entry PER COMBINATION of enabled sources, because
