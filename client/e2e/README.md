@@ -220,6 +220,11 @@ PowerSync sync-rules column list
 it (as `notes` once was, FR-AP-8/#196) silently stays `NULL` on fresh devices —
 no other layer surfaces that.
 
+The same Sync Rules carry tenancy (FR-TEN-2). `tests/registration.spec.ts` guards
+that (#897): once its new user has founded a second organization, it reads the
+PowerSync stream each organization's device receives and fails on any row owned by
+the other one.
+
 ## Live regions break a bare `getByText` — scope to `span`
 
 Flutter web mirrors any `Semantics(liveRegion: true)` node's text into a

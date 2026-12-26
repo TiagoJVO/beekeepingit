@@ -594,6 +594,74 @@ export async function apiJson(
   );
 }
 
+/** One row PowerSync sent to a device: its table, primary key and columns. */
+export interface SyncedRow {
+  table: string;
+  id: string;
+  columns: Record<string, unknown>;
+}
+
+/**
+ * Downloads everything PowerSync sends a brand-new device of `token`'s user: a
+ * real sync token, then a sync stream with no local buckets, read up to its
+ * first complete checkpoint. It reads the stream itself rather than the app's
+ * screens, because a row that reaches the device but is never shown is still a
+ * leak. `page` must be on the app origin (see apiJson).
+ */
+export async function downloadSyncedRows(page: Page, token: string): Promise<SyncedRow[]> {
+  const minted = await apiJson(page, token, "GET", "/sync/token");
+  expect(minted.status).toBe(200);
+  return page.evaluate(
+    async ({ apiURL, syncToken }) => {
+      const abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), 30_000);
+      try {
+        const res = await fetch(`${apiURL}/sync-stream/sync/stream`, {
+          method: "POST",
+          headers: {
+            Authorization: `Token ${syncToken}`,
+            "Content-Type": "application/json",
+            Accept: "application/x-ndjson",
+          },
+          body: JSON.stringify({
+            buckets: [],
+            include_checksum: true,
+            raw_data: true,
+            client_id: crypto.randomUUID(),
+          }),
+          signal: abort.signal,
+        });
+        if (!res.ok || !res.body) throw new Error(`sync stream answered ${res.status}`);
+
+        const rows: Array<{ table: string; id: string; columns: Record<string, unknown> }> = [];
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffered = "";
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) throw new Error("sync stream ended before a complete checkpoint");
+          buffered += value;
+          const lines = buffered.split("\n");
+          buffered = lines.pop() ?? "";
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            const message = JSON.parse(line);
+            if (message.checkpoint_complete) return rows;
+            for (const op of message.data?.data ?? []) {
+              if (op.op !== "PUT") continue;
+              const columns = typeof op.data === "string" ? JSON.parse(op.data) : op.data;
+              rows.push({ table: op.object_type, id: op.object_id, columns });
+            }
+          }
+        }
+      } finally {
+        clearTimeout(timer);
+        abort.abort();
+      }
+    },
+    { apiURL: API_URL, syncToken: minted.json.token as string },
+  );
+}
+
 /** The status of the org's invitation for `email`, via the admin's session. */
 export async function invitationStatus(
   adminPage: Page,

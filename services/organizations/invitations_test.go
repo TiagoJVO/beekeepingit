@@ -11,6 +11,7 @@ import (
 
 	"github.com/TiagoJVO/beekeepingit/services/organizations/api"
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/contracttest"
+	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/problem"
 )
 
 // TestInvitations_AdminInvitesAndMemberAccepts is the end-to-end #27 AC path:
@@ -903,4 +904,109 @@ func TestListInvitations_InvalidLimit_Returns422(t *testing.T) {
 			t.Errorf("limit=%q status = %d, want 422, body = %s", limit, rec.Code, rec.Body.String())
 		}
 	}
+}
+
+// invitationRoutes lists every invitation route on orgID, for the access-rule
+// tests below. A new route belongs here.
+func invitationRoutes(orgID, invitationID string) []struct {
+	name, method, path string
+	body               any
+} {
+	base := "/v1/organizations/" + orgID + "/invitations"
+	return []struct {
+		name, method, path string
+		body               any
+	}{
+		{name: "list", method: http.MethodGet, path: base},
+		{name: "create", method: http.MethodPost, path: base, body: map[string]string{"email": "someone-new@example.com"}},
+		{name: "resend", method: http.MethodPost, path: base + "/" + invitationID + "/resend"},
+		{name: "revoke", method: http.MethodDelete, path: base + "/" + invitationID},
+	}
+}
+
+// pendingInvitation creates an invitation as adminBearer and returns its id.
+func pendingInvitation(t *testing.T, f *orgFixture, adminBearer, orgID, email string) string {
+	t.Helper()
+	rec := f.do(t, http.MethodPost, "/v1/organizations/"+orgID+"/invitations", adminBearer, map[string]string{"email": email})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("invite status = %d, want 201, body = %s", rec.Code, rec.Body.String())
+	}
+	var invitation api.InvitationResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &invitation); err != nil {
+		t.Fatalf("decode invitation: %v", err)
+	}
+	return invitation.ID
+}
+
+// assertOnlyInvitationPending checks that the organization's invitations with
+// status pending are exactly the one given: nothing was revoked or added.
+func assertOnlyInvitationPending(t *testing.T, f *orgFixture, orgID, invitationID string) {
+	t.Helper()
+	var pending []string
+	if err := f.pool.QueryRow(context.Background(),
+		`SELECT array_agg(id::text) FROM organizations.invitations WHERE organization_id = $1 AND status = 'pending'`,
+		orgID).Scan(&pending); err != nil {
+		t.Fatalf("query pending invitations: %v", err)
+	}
+	if len(pending) != 1 || pending[0] != invitationID {
+		t.Errorf("pending invitations = %v, want only %s", pending, invitationID)
+	}
+}
+
+// TestInvitations_PlainMember_Returns403 pins the admin-only rule on every
+// invitation route (#897, FR-TEN-2, auth.md section 5.3): a plain member of the
+// same organization is refused, and the invitation is left as it was.
+func TestInvitations_PlainMember_Returns403(t *testing.T) {
+	pf := newPlatformOrgFixture(t)
+	invitationID := pendingInvitation(t, pf.f, pf.orgAAdminTok, pf.orgA, "pending@example.com")
+
+	for _, route := range invitationRoutes(pf.orgA, invitationID) {
+		t.Run(route.name, func(t *testing.T) {
+			rec := pf.f.do(t, route.method, route.path, pf.orgAMemberTok, route.body)
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("status = %d, want 403, body = %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+	assertOnlyInvitationPending(t, pf.f, pf.orgA, invitationID)
+}
+
+// TestInvitations_AdminOfAnotherOrg_Returns404 pins tenant isolation on every
+// invitation route (#897, FR-TEN-2, ADR-0002). There are two ways in, and each
+// is refused by a different check, so the problem's detail is asserted too:
+// naming the other organization in the path, and naming its invitation under
+// one's own organization.
+func TestInvitations_AdminOfAnotherOrg_Returns404(t *testing.T) {
+	pf := newPlatformOrgFixture(t)
+	invitationID := pendingInvitation(t, pf.f, pf.orgAAdminTok, pf.orgA, "pending@example.com")
+
+	assert404 := func(t *testing.T, method, path string, body any, wantDetail string) {
+		t.Helper()
+		rec := pf.f.do(t, method, path, pf.orgBAdminTok, body)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404, body = %s", rec.Code, rec.Body.String())
+		}
+		var p problem.Problem
+		if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+			t.Fatalf("decode problem: %v", err)
+		}
+		if p.Detail != wantDetail {
+			t.Errorf("detail = %q, want %q", p.Detail, wantDetail)
+		}
+	}
+
+	for _, route := range invitationRoutes(pf.orgA, invitationID) {
+		t.Run(route.name+" on the other organization", func(t *testing.T) {
+			assert404(t, route.method, route.path, route.body, "organization not found")
+		})
+	}
+	for _, route := range invitationRoutes(pf.orgB, invitationID) {
+		if !strings.Contains(route.path, invitationID) {
+			continue // list and create name no invitation
+		}
+		t.Run(route.name+" the other organization's invitation under one's own", func(t *testing.T) {
+			assert404(t, route.method, route.path, route.body, "invitation not found")
+		})
+	}
+	assertOnlyInvitationPending(t, pf.f, pf.orgA, invitationID)
 }

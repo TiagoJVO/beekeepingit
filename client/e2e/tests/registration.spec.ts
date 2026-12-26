@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { test, expect, Page } from "@playwright/test";
 import {
   apiJson,
   countMessagesTo,
+  downloadSyncedRows,
   enableSemantics,
   expectLoginCompleted,
   gotoAppRoot,
@@ -40,7 +42,9 @@ const AUTH_ORIGIN_RE = /^https:\/\/auth\.beekeepingit\.local/;
  *      authorize, and the app's ordinary first-sign-in onboarding takes over
  *      (FR-ONB-1 profile → invitation auto-claim / org creation, AC 4),
  *   5. onboarding to a NEW organization works for a registered user, and the
- *      creator lands as `admin` (FR-ONB-2, D-3),
+ *      creator lands as `admin` (FR-ONB-2, D-3) — and, that being the one
+ *      place this suite has two organizations, PowerSync sends neither of
+ *      them the other's rows (FR-TEN-2, #897),
  *   6. registering with an EXISTING account's email address grants nothing:
  *      it creates a distinct, unlinked account (different `sub`) with no
  *      memberships, and the original account is untouched (AC 2's
@@ -330,11 +334,13 @@ test.describe("self-service registration (#366)", () => {
     }
   });
 
-  test("register → verify → full onboarding to a new organization; the creator is admin (D-3)", async ({
+  test("register → verify → full onboarding to a new organization; the creator is admin (D-3), and neither org syncs the other's rows (FR-TEN-2)", async ({
     page,
     request,
+    browser,
   }) => {
-    test.setTimeout(420_000);
+    // One extra admin login over the plain registration journey.
+    test.setTimeout(480_000);
 
     let userToken = "";
     page.on("request", (req) => {
@@ -373,6 +379,57 @@ test.describe("self-service registration (#366)", () => {
     const mine = await apiJson(page, userToken, "GET", "/organizations/me");
     expect(mine.status).toBe(200);
     expect(mine.json.role).toBe("admin");
+
+    // ── FR-TEN-2: PowerSync keeps the two organizations apart (#897) ──────
+    const admin = await loginAndCaptureToken(browser, ADMIN_USER, ADMIN_PASS);
+    try {
+      const seedOrg = await apiJson(admin.page, admin.token, "GET", "/organizations/me");
+      expect(seedOrg.status).toBe(200);
+      const devices = [
+        { page: admin.page, token: () => admin.token, orgId: seedOrg.json.id as string },
+        { page, token: () => userToken, orgId: mine.json.id as string },
+      ].map((device) => ({ ...device, apiaryId: randomUUID() }));
+      expect(devices[0].orgId).not.toBe(devices[1].orgId);
+
+      for (const device of devices) {
+        const created = await apiJson(device.page, device.token(), "POST", "/apiaries", {
+          id: device.apiaryId,
+          name: `Isolation ${RUN}`,
+          location: { type: "Point", coordinates: [-8.0, 39.5] },
+        });
+        expect(created.status).toBe(201);
+      }
+
+      // Both apiaries must have reached PowerSync before anything is asserted
+      // absent, or a leaked row could simply not have been replicated yet.
+      for (const device of devices) {
+        await expect
+          .poll(
+            async () =>
+              (await downloadSyncedRows(device.page, device.token())).map((row) => row.id),
+            { timeout: 90_000 },
+          )
+          .toContain(device.apiaryId);
+      }
+
+      for (const device of devices) {
+        const rows = await downloadSyncedRows(device.page, device.token());
+        expect(rows.map((row) => row.id)).toContain(device.apiaryId);
+        const foreign = rows
+          .filter((row) => {
+            const owner = row.table === "organizations" ? row.id : row.columns.organization_id;
+            return owner !== device.orgId;
+          })
+          .map((row) => `${row.table}/${row.id}`);
+        expect(foreign, `rows of another organization sent to ${device.orgId}`).toEqual([]);
+      }
+
+      for (const device of devices) {
+        await apiJson(device.page, device.token(), "DELETE", `/apiaries/${device.apiaryId}`);
+      }
+    } finally {
+      await admin.context.close();
+    }
   });
 
   test("registering with an existing account's email creates a distinct account and grants nothing (AC 2)", async ({
