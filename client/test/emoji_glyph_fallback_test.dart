@@ -300,10 +300,10 @@ void main() {
         return;
       }
 
-      // `NotoFont('<name>', '<url>')` pairs, of which only the emoji families
-      // matter here — the rest are the scripts D-37 deliberately leaves as
-      // boxes.
-      final entries = RegExp(r"""NotoFont\(\s*'([^']*)',\s*'([^']*)',?\s*\)""")
+      // `NotoFont('<name>', '<url>', index: <n>)` entries, of which only the
+      // emoji families matter here — the rest are the scripts D-37
+      // deliberately leaves as boxes.
+      final entries = RegExp(r"""NotoFont\(\s*'([^']*)',\s*'([^']*)'""")
           .allMatches(manifest);
       expect(
         entries,

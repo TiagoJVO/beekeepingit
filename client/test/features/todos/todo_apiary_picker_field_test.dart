@@ -3,9 +3,9 @@ import 'package:beekeepingit_client/features/apiaries/apiaries_repository.dart';
 import 'package:beekeepingit_client/features/todos/todo_apiary_picker_field.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:beekeepingit_client/theming/app_theme.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 const _apiaryA = Apiary(id: 'a1', name: 'Monte Alto', hiveCount: 4);
 const _apiaryB = Apiary(id: 'a2', name: 'Serra Norte', hiveCount: 2);

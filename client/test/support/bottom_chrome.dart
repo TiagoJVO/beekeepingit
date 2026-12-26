@@ -15,8 +15,8 @@ library;
 
 import 'package:beekeepingit_client/core/widgets/app_toast.dart';
 import 'package:beekeepingit_client/theming/brand_dimens.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A field phone with an iOS-style home-indicator inset (375x812 + 34).
 ///

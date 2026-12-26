@@ -1,7 +1,7 @@
 import 'package:beekeepingit_client/core/widgets/content_column.dart';
 import 'package:beekeepingit_client/theming/brand_dimens.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Unit coverage for the shared list/content width cap (#650).
 ///

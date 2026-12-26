@@ -20,11 +20,22 @@
 /// non-apiary map ever appears, moving this file up is a rename.
 library;
 
-import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/widgets/tap_target.dart';
 import 'map_tile_sources.dart';
+
+/// How every map surface responds to input: flutter_map's defaults, except that
+/// the mouse wheel still zooms in steps. flutter_map 8.4 made it glide by
+/// default, and the update was not meant to change how the maps feel (#909).
+const mapInteractionOptions = InteractionOptions(
+  scrollZoomOptions: ScrollZoomOptions.snap(),
+);
+
+/// What shows behind tiles that have not loaded: the plain background only.
+/// flutter_map 8.4 draws a grid there by default (#909).
+const PlaceholderGridOptions? mapBackgroundGridOptions = null;
 
 /// The [TileLayer] every map surface mounts, with the tile-request wiring
 /// ([mapTileUserAgentPackageName]) applied once instead of per screen.
