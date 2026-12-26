@@ -271,6 +271,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'organizationWaiting',
         builder: (context, state) => const OrganizationWaitingScreen(),
       ),
+      // The leaves outside the shell have no navigation chrome, so each has its
+      // own Back, under one rule (#820): Back goes to the leaf's parent.
+      // Account's parent is `/home`; every screen listed in Account has
+      // `/account`. A second entry point may name itself in the URL, and Back
+      // then returns there (`/stock-declarations?from=needs-fix`).
       GoRoute(
         path: '/organization/members',
         name: 'organizationMembers',

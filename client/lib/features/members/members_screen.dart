@@ -211,9 +211,8 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
           key: const Key('members-back-button'),
           icon: const Icon(Icons.arrow_back),
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          // Back to the app home, which is the Home tab now (#658, D-35,
-          // amending D-29's Tasks landing).
-          onPressed: () => context.go('/home'),
+          // Back to Account, which lists this screen (#820).
+          onPressed: () => context.go('/account'),
         ),
         title: Text(l10n.membersTitle),
       ),

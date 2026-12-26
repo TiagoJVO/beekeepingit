@@ -154,11 +154,9 @@ Widget _buildApp() {
 /// saying so with only a "location changed" assertion behind it would let the
 /// destination drift silently — the shape of failure #639 itself is.
 ///
-/// The destinations below record what the app does TODAY; they are not one
-/// rule. The two reached from the shell header (`/account`,
-/// `/organization/members`) go to `/home`; the three reached from Account go
-/// back to `/account`. Settling on a single convention is #820 — until then
-/// this table is the record, not the derivation.
+/// The destinations follow one rule (#820, written above the routes in
+/// `app_router.dart`): Back goes to the leaf's parent. Account's parent is
+/// `/home`; every screen listed in Account has `/account`.
 typedef _PushedScreen = ({
   String route,
   Key backButton,
@@ -176,7 +174,7 @@ const _pushedScreens = <_PushedScreen>[
   (
     route: '/organization/members',
     backButton: Key('members-back-button'),
-    destination: '/home',
+    destination: '/account',
     description: 'the members screen',
   ),
   (
