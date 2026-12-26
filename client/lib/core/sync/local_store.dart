@@ -60,8 +60,16 @@ abstract interface class LocalStoreEngine {
 /// A write inside [AtomicLocalStore.transaction].
 typedef LocalWrite = Future<void> Function(String sql, [List<Object?> args]);
 
+/// A read inside [AtomicLocalStore.transaction].
+typedef LocalRead = Future<List<Map<String, Object?>>> Function(
+  String sql, [
+  List<Object?> args,
+]);
+
 /// A store that can make several writes one.
 abstract interface class AtomicLocalStore implements LocalStoreEngine {
   /// The writes of [body] land together or not at all, and upload as one batch.
-  Future<void> transaction(Future<void> Function(LocalWrite write) body);
+  Future<void> transaction(
+    Future<void> Function(LocalWrite write, LocalRead read) body,
+  );
 }

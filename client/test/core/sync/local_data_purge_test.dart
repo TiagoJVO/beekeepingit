@@ -102,12 +102,16 @@ class _FakePrefs implements LocalPrefs {
 }
 
 class _FakeOrganizationController extends OrganizationController {
-  _FakeOrganizationController(this._initial);
+  _FakeOrganizationController(this._initial) : _fails = false;
+  _FakeOrganizationController.failing() : _initial = null, _fails = true;
+
+  final bool _fails;
 
   final Organization? _initial;
 
   @override
-  Future<Organization?> build() async => _initial;
+  Future<Organization?> build() async =>
+      _fails ? throw StateError('server error') : _initial;
 
   /// Drives a re-fetch the way the real controller's `ref.invalidateSelf()`
   /// callers do, so tests can simulate "the next fetch comes back
@@ -115,9 +119,15 @@ class _FakeOrganizationController extends OrganizationController {
   void resolveTo(Organization? org) {
     state = AsyncData(org);
   }
+
+  /// A re-fetch that failed: Riverpod keeps no organization to go by.
+  void fail() {
+    state = AsyncError(StateError('server error'), StackTrace.empty);
+  }
 }
 
-Organization _org(String id) => Organization(
+Organization _org(String id, {bool fromCache = false}) => Organization(
+  fromCache: fromCache,
   id: id,
   name: 'Apiary Co.',
   address: '',
@@ -220,5 +230,90 @@ void main() {
         expect(prefs.values[kLocalStoreOrgKey], second);
       });
     }
+
+    group('only a fresh, successful answer purges (#990)', () {
+      late _FakePrefs prefs;
+      late _FakeSessionPlatform platform;
+      late _FakeLocalStoreEngine store;
+      late _FakeOrganizationController controller;
+
+      Future<void> start(Organization? org) async {
+        controller = _FakeOrganizationController(org);
+        platform = _FakeSessionPlatform();
+        final container = ProviderContainer(
+          overrides: [
+            organizationProvider.overrideWith(() => controller),
+            authPlatformProvider.overrideWithValue(platform),
+            localPrefsProvider.overrideWithValue(prefs),
+            localStoreProvider.overrideWith((ref) async => store),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(membershipLossPurgeProvider, (_, _) {});
+        await container.read(organizationProvider.future);
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      Future<void> settle() => Future<void>.delayed(Duration.zero);
+
+      setUp(() {
+        prefs = _FakePrefs()..write(kLocalStoreOrgKey, 'org-2');
+        store = _FakeLocalStoreEngine();
+      });
+
+      test('a cached answer for another organization does not', () async {
+        await start(_org('org-1', fromCache: true));
+
+        expect(store.clearCalls, 0);
+        expect(prefs.values[kLocalStoreOrgKey], 'org-2');
+      });
+
+      test('an error after an organization does not', () async {
+        await start(_org('org-2'));
+
+        controller.fail();
+        await settle();
+
+        expect(store.clearCalls, 0);
+      });
+
+      test('a first load that fails does not', () async {
+        controller = _FakeOrganizationController.failing();
+        platform = _FakeSessionPlatform()
+          ..writeSession('bk.last_org_id', 'org-2');
+        final container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [
+            organizationProvider.overrideWith(() => controller),
+            authPlatformProvider.overrideWithValue(platform),
+            localPrefsProvider.overrideWithValue(prefs),
+            localStoreProvider.overrideWith((ref) async => store),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(membershipLossPurgeProvider, (_, _) {});
+        await expectLater(
+          container.read(organizationProvider.future),
+          throwsStateError,
+        );
+        await settle();
+
+        expect(store.clearCalls, 0);
+        expect(prefs.values[kLocalStoreOrgKey], 'org-2');
+      });
+
+      test(
+        'a fresh "no organization" does, after a cached start too',
+        () async {
+          await start(_org('org-2', fromCache: true));
+
+          controller.resolveTo(null);
+          await settle();
+
+          expect(store.clearCalls, 1);
+          expect(prefs.values[kLocalStoreOrgKey], isNull);
+        },
+      );
+    });
   });
 }

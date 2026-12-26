@@ -315,7 +315,7 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
     if (record != null && entityType == apiaryEntityType) {
       // Newest last, so it wins where two rows of one type coexist.
       final rows = await store.getAll(
-        'SELECT id, counter_type, value FROM $apiaryCountersTable '
+        'SELECT id, counter_type, value, updated_at FROM $apiaryCountersTable '
         'WHERE apiary_id = ? ORDER BY updated_at',
         [op['id']],
       );

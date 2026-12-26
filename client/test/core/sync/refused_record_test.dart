@@ -312,6 +312,35 @@ void main() {
       expect((await entry()).recordId, _id);
     });
 
+    test('a newer hive count held in its own entry is the one sent', () async {
+      await goneApiaryWithHives('not_found');
+      await db.execute(
+        'UPDATE $apiaryCountersTable SET value = ?, updated_at = ? '
+        'WHERE id = ?',
+        [20, '2026-07-14T11:00:00.000Z', _counterId],
+      );
+      answers.add(refused('data.apiary_id', 'not_found'));
+      await uploadAll();
+
+      final apiary = (await repo.watchAll().first).singleWhere(
+        (o) => o.entityType == apiaryEntityType,
+      );
+      await repo.createAgain(apiary);
+
+      final puts = (await db.getNextCrudTransaction())!.crud;
+      expect(puts.last.opData, containsPair('value', 20));
+      expect(await repo.watchAll().first, isEmpty);
+    });
+
+    test('a second tap makes no second record', () async {
+      await goneApiaryWithHives('deleted');
+      final op = await entry();
+
+      await Future.wait([repo.createAgain(op), repo.createAgain(op)]);
+
+      expect(await apiaries(), hasLength(1));
+    });
+
     test('a record of another organization is never created again', () async {
       await syncedApiary();
       await db.execute('UPDATE $apiariesTable SET organization_id = ?', ['A']);
@@ -390,12 +419,13 @@ class _ClosedHalfWay extends PowerSyncLocalStore {
   final PowerSyncLocalStore _inner;
 
   @override
-  Future<void> transaction(Future<void> Function(LocalWrite write) body) =>
-      _inner.transaction((write) {
-        var writes = 0;
-        return body((sql, [args = const []]) async {
-          if (++writes > 1) throw StateError('closed');
-          await write(sql, args);
-        });
-      });
+  Future<void> transaction(
+    Future<void> Function(LocalWrite write, LocalRead read) body,
+  ) => _inner.transaction((write, read) {
+    var writes = 0;
+    return body((sql, [args = const []]) async {
+      if (++writes > 1) throw StateError('closed');
+      await write(sql, args);
+    }, read);
+  });
 }

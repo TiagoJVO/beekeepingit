@@ -1361,8 +1361,15 @@ class _FakeRejectedStore implements AtomicLocalStore {
   }
 
   @override
-  Future<void> transaction(Future<void> Function(LocalWrite write) body) =>
-      body(execute);
+  Future<void> transaction(
+    Future<void> Function(LocalWrite write, LocalRead read) body,
+  ) => body(
+    execute,
+    (sql, [args = const []]) async => [
+      for (final row in rows)
+        if (args.contains(row['id'])) row,
+    ],
+  );
 
   @override
   Future<void> execute(String sql, [List<Object?> args = const []]) async {

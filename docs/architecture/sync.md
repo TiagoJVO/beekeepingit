@@ -174,10 +174,11 @@ PowerSync types directly.
   returns **404 for both** "never onboarded" and "was a member, removed" (by design, so a
   brand-new signup reaches onboarding — services/organizations/api), so the client can't tell
   these apart from the status code alone. It tracks its own marker instead: the last-resolved org
-  id is written to session storage whenever `organizationProvider` resolves an org; a **subsequent**
-  resolution in the same session that comes back with no org while that marker is still set is
-  unambiguous — the caller had access and now doesn't — and triggers the same `clear()`. A
-  first-time "no org yet" (no prior marker) never purges. Firing from `organizationProvider`
+  id is written to session storage, and to a durable marker (below), whenever `organizationProvider`
+  resolves an org; a **subsequent** resolution with no org while either is still set means the
+  caller had access and now doesn't, and triggers the same `clear()`. A first-time "no org yet"
+  (no prior marker) never purges. **Only a fresh, successful answer counts** (#990): not an error,
+  not the offline cache, and "no org" only as the service's own `404` `resource.not_found`. Firing from `organizationProvider`
   itself means this runs both **at next app start** (the router's onboarding gate reads that
   provider immediately on every authenticated load) and **at next connectivity** (any later
   re-fetch), matching the AC.
@@ -403,9 +404,9 @@ leave a device editing a record that is not there. `validate` refuses it with a 
 - A `patch` after a `put` of the same record in the batch passes, as does one on a deleted record
   that a later op of the batch deletes (a person's own edit and delete, sent again).
 - A delete of a missing or deleted row and a `put` stay accepted as before.
-- `apply` never reports such a missing row as `applied` and never inserts it from a `patch`: it
-  fails, and the retry is refused by `validate`. A delete that lands between `validate` and
-  `apply` is still resolved by LWW (§4.5).
+- `apply` checks the same again inside its transaction, with the rows locked, and also the
+  references held by another service. A delete, or a reference that goes away, between `validate`
+  and `apply` fails the apply instead of reporting `applied`; the retry is refused by `validate`.
 
 **The `ai` service is not exempt from ownership** — it never has a sync-apply endpoint for
 another schema. A confirmed AI action executes through the _owning_ service's normal API and then

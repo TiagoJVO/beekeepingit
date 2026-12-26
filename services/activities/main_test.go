@@ -2388,7 +2388,7 @@ func TestActivitiesSync_Apply_Patch_JourneyIdSetRelinks(t *testing.T) {
 }
 
 // TestActivitiesSync_Apply_Patch_RelinkToForeignJourneyFails proves a
-// re-link to an unowned/unknown journey no-ops the WHOLE op (mirrors
+// re-link to an unowned/unknown journey fails the WHOLE apply (mirrors
 // TestActivitiesSync_Apply_CrossOrgJourneyIdFails's create-time
 // counterpart) — not just journey_id silently dropped while the rest of
 // the patch (type/occurred_at) still lands.

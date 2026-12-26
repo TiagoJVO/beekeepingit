@@ -72,17 +72,20 @@ final membershipLossPurgeProvider = Provider<void>((ref) {
     // Don't act on a loading transition — wait for the fetch to actually
     // resolve one way or the other (matches app_router.dart's own
     // "don't gate on loading" rule for this same provider).
-    if (next.isLoading) return;
+    // Wiping unsent work takes a fresh, successful answer that says so: not an
+    // error, and not the offline cache (#990).
+    if (next.isLoading || next.hasError) return;
 
     try {
       final platform = ref.read(authPlatformProvider);
       final org = next.value;
+      if (org != null && org.fromCache) return;
+      final prefs = ref.read(localPrefsProvider);
       if (org != null) {
         platform.writeSession(_kLastOrgId, org.id);
         // Another organization than the store was filled for: its rows and
         // kept records must not show here (#990). The marker moves only once
         // the store is clean, so an interrupted purge runs again.
-        final prefs = ref.read(localPrefsProvider);
         void remember() => prefs.write(kLocalStoreOrgKey, org.id);
         final filledFor = prefs.read(kLocalStoreOrgKey);
         if (filledFor == null || filledFor == org.id) {
@@ -94,9 +97,12 @@ final membershipLossPurgeProvider = Provider<void>((ref) {
       }
       // org == null: only a purge-worthy transition if we previously
       // recorded one — otherwise this is first-time onboarding, not a loss.
-      if (platform.readSession(_kLastOrgId) != null) {
+      // The durable marker counts too: the session one is gone after the
+      // browser closes, and a cached start writes neither.
+      if (platform.readSession(_kLastOrgId) != null ||
+          prefs.read(kLocalStoreOrgKey) != null) {
         platform.removeSession(_kLastOrgId);
-        _purge(ref);
+        _purge(ref, onCleared: () => prefs.remove(kLocalStoreOrgKey));
       }
     } on UnsupportedError {
       // Non-web target (VM tests that don't override authPlatformProvider):

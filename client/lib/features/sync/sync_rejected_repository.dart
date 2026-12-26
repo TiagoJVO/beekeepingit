@@ -237,7 +237,15 @@ class SyncRejectedRepository {
     final table = keptRecordTables[op.entityType]!;
     final now = DateTime.now().toUtc().toIso8601String();
     final id = op.isDeleted ? const Uuid().v4() : op.recordId;
-    await (_store as AtomicLocalStore).transaction((write) async {
+    await (_store as AtomicLocalStore).transaction((write, read) async {
+      // A second tap: the first one already took the entry.
+      final held = await read('SELECT id FROM $rejectedOpsTable WHERE id = ?', [
+        op.id,
+      ]);
+      if (held.isEmpty) return;
+      final counters = op.entityType == apiaryEntityType
+          ? await _newestCounters(read, op)
+          : op.counters;
       if (op.isDeleted) {
         // lww_delete.dart's shape: a delete that carries its own time.
         await write(
@@ -246,11 +254,13 @@ class SyncRejectedRepository {
         );
       }
       await _insert(write, table, id, {...op.record, 'updated_at': now});
-      for (final counter in op.counters) {
+      for (final counter in counters) {
         await _insert(
           write,
           apiaryCountersTable,
-          op.isDeleted ? const Uuid().v4() : counter['id'] as String,
+          op.isDeleted || counter['id'] == null
+              ? const Uuid().v4()
+              : counter['id'] as String,
           {
             'apiary_id': id,
             'counter_type': counter['counter_type'],
@@ -269,6 +279,38 @@ class SyncRejectedRepository {
         );
       }
     });
+  }
+
+  /// The kept counters, or what a refused counter edit holds where that is
+  /// newer.
+  Future<List<Map<String, dynamic>>> _newestCounters(
+    LocalRead read,
+    RejectedOp op,
+  ) async {
+    final byType = {for (final c in op.counters) c['counter_type']: c};
+    final rows = await read(
+      'SELECT payload FROM $rejectedOpsTable WHERE $dedupKeyColumn LIKE ?',
+      ['${op.recordId}:%'],
+    );
+    DateTime at(Object? value) =>
+        DateTime.tryParse('${value ?? ''}') ?? DateTime(0);
+    for (final row in rows) {
+      final payload = _parsePayload(row['payload'] as String?);
+      final data = payload?['data'];
+      if (data is! Map<String, dynamic> || data['value'] == null) continue;
+      final current = byType[data['counter_type']];
+      final edited = data['updated_at'] ?? payload?['updated_at'];
+      if (current != null && !at(edited).isAfter(at(current['updated_at']))) {
+        continue;
+      }
+      byType[data['counter_type']] = {
+        ...?current,
+        'counter_type': data['counter_type'],
+        'value': data['value'],
+        'updated_at': edited,
+      };
+    }
+    return byType.values.toList();
   }
 
   /// REPLACE: the refused row may still be there until the next checkpoint.

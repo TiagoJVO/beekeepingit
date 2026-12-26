@@ -15,11 +15,17 @@ class PowerSyncLocalStore implements AtomicLocalStore {
   ps.PowerSyncDatabase get database => _db;
 
   @override
-  Future<void> transaction(Future<void> Function(LocalWrite write) body) {
+  Future<void> transaction(
+    Future<void> Function(LocalWrite write, LocalRead read) body,
+  ) {
     return _db.writeTransaction(
-      (tx) => body((sql, [args = const []]) async {
-        await tx.execute(sql, args);
-      }),
+      (tx) => body(
+        (sql, [args = const []]) async {
+          await tx.execute(sql, args);
+        },
+        (sql, [args = const []]) async =>
+            _rowsToMaps(await tx.getAll(sql, args)),
+      ),
     );
   }
 
