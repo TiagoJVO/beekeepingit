@@ -132,9 +132,13 @@ async function signInToPwa(page: Page) {
   await gotoAppRoot(page);
   await enableSemantics(page);
   await page.getByRole("button", { name: /sign in/i }).click();
-  await page.waitForURL(/\/home/);
-  await enableSemantics(page);
-  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  // Wait for the screen, not the address: in Firefox the address has been seen
+  // to stay at `/?` with Home on screen. The redirect loads a new document, so
+  // semantics have to be switched on again whenever that lands.
+  await expect(async () => {
+    await enableSemantics(page);
+    await expect(page.getByRole("heading", { name: "Home" })).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 60_000 });
 }
 
 test("each image sends one enforcing policy naming its own environment", async ({ page }) => {
@@ -180,7 +184,6 @@ test.describe("field app", () => {
       .getByRole("button", { name: /^Apiaries/ })
       .first()
       .click();
-    await page.waitForURL(/\/apiaries/);
     await page.getByRole("button", { name: "Actions" }).click();
     await page.getByRole("button", { name: "Add apiary" }).click();
     await enableSemantics(page);
