@@ -23,6 +23,10 @@ const _authorizeUrl = 'https://idp.example/authorize';
 const _tokenUrl = 'https://idp.example/token';
 const _endSessionUrl = 'https://idp.example/end-session';
 
+/// The production 5s deadline is wall clock, which a starved test isolate can
+/// miss (#714). Tests about a deadline inject their own and run on fake time.
+const _noDeadline = Duration(hours: 1);
+
 Issuer fakeIssuer() => Issuer(
   OpenIdProviderMetadata.fromJson(const {
     'issuer': 'https://idp.example/',
@@ -227,7 +231,7 @@ ProviderContainer _container(
           httpClient: client,
           clearLocalStore: localStore == null ? null : () async => localStore,
           localPrefs: localPrefs,
-          authNetworkTimeout: authNetworkTimeout,
+          authNetworkTimeout: authNetworkTimeout ?? _noDeadline,
         ),
       ),
     ],
@@ -471,7 +475,11 @@ void main() {
           ),
           registrationUrlProvider.overrideWithValue(registrationUrl),
           authControllerProvider.overrideWith(
-            () => AuthController(platform: platform, httpClient: client),
+            () => AuthController(
+              platform: platform,
+              httpClient: client,
+              authNetworkTimeout: _noDeadline,
+            ),
           ),
         ],
       );
@@ -567,7 +575,11 @@ void main() {
           ),
           registrationUrlProvider.overrideWithValue(registrationUrl),
           authControllerProvider.overrideWith(
-            () => AuthController(platform: platform, httpClient: client),
+            () => AuthController(
+              platform: platform,
+              httpClient: client,
+              authNetworkTimeout: _noDeadline,
+            ),
           ),
         ],
       );
@@ -893,6 +905,7 @@ void main() {
               platform: platform,
               httpClient: client,
               clearLocalStore: () async => localStore,
+              authNetworkTimeout: _noDeadline,
             ),
           ),
         ],
@@ -1066,32 +1079,44 @@ void main() {
     // walking-skeleton e2e caught it as a confirmed "Sign out" click followed
     // by 60s of zero network activity. Every such step is now bounded, so the
     // redirect always happens.
-    test('a local-store wipe that HANGS still reaches the end-session redirect (#237)', () async {
-      final localStore = HangingLocalStoreEngine();
-      final (_, platform, notifier) = await buildLoggedInContainer(
-        client: MockClient((req) async => _tokenResponse(req)),
-        localStore: localStore,
-        authNetworkTimeout: const Duration(milliseconds: 20),
-      );
+    test('a local-store wipe that HANGS still reaches the end-session redirect (#237)', () {
+      fakeAsync((async) {
+        final localStore = HangingLocalStoreEngine();
+        late FakeAuthPlatform platform;
+        late AuthController notifier;
+        unawaited(
+          buildLoggedInContainer(
+            client: MockClient((req) async => _tokenResponse(req)),
+            localStore: localStore,
+            authNetworkTimeout: const Duration(milliseconds: 20),
+          ).then((built) => (_, platform, notifier) = built),
+        );
+        async.flushMicrotasks();
 
-      // Must not hang: bounded by the injected timeout, not by the wipe.
-      await notifier.logout().timeout(const Duration(seconds: 5));
+        var done = false;
+        unawaited(notifier.logout().then((_) => done = true));
+        async.elapse(const Duration(milliseconds: 19));
 
-      expect(
-        localStore.clearCalls,
-        1,
-        reason: 'the wipe is still attempted first, it just cannot block',
-      );
-      expect(
-        platform.assignedLocation,
-        isNotNull,
-        reason:
-            'the front-channel end-session redirect must still be issued — '
-            'that is the only thing that ends the provider SSO session',
-      );
-      expect(platform.assignedLocation, contains('end-session'));
-      expect(notifier.state.value, isNull);
-      expect(platform.hasAnySession, isFalse);
+        expect(
+          localStore.clearCalls,
+          1,
+          reason: 'the wipe is still attempted first, it just cannot block',
+        );
+        expect(platform.assignedLocation, isNull);
+
+        async.elapse(const Duration(milliseconds: 1));
+
+        expect(done, isTrue);
+        expect(
+          platform.assignedLocation,
+          contains('end-session'),
+          reason:
+              'the front-channel end-session redirect must still be issued — '
+              'that is the only thing that ends the provider SSO session',
+        );
+        expect(notifier.state.value, isNull);
+        expect(platform.hasAnySession, isFalse);
+      });
     });
 
     // #390: onboarding gate cache clearing — a second user on the same
@@ -1236,6 +1261,7 @@ void main() {
                 httpClient: client,
                 clearLocalStore: () async =>
                     throw StateError('store unavailable'),
+                authNetworkTimeout: _noDeadline,
               ),
             ),
           ],
