@@ -114,7 +114,9 @@ void main() {
       final headers = nginxConf
           .readAsLinesSync()
           .map((line) => line.trim())
-          .where((line) => line.startsWith('add_header Content-Security-Policy'))
+          .where(
+            (line) => line.startsWith('add_header Content-Security-Policy'),
+          )
           .toList();
       expect(headers, hasLength(1));
       expect(
