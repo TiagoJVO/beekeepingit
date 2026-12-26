@@ -2935,7 +2935,7 @@ abstract class AppLocalizations {
   /// The #391 breakdown screen's per-apiary card metric label for the apiary's current hive count
   ///
   /// In en, this message translates to:
-  /// **'Hives'**
+  /// **'Current hives'**
   String get journeyStatsDetailHiveCountLabel;
 
   /// The #391 breakdown screen's per-apiary card metric label for the apiary's Σ honey_kg (harvest journeys)
@@ -2968,7 +2968,7 @@ abstract class AppLocalizations {
   /// **'Feed amount'**
   String get journeyStatsDetailFeedAmountLabel;
 
-  /// The #391 breakdown screen's per-apiary card metric label for the apiary's Σ hives_involved across treatment activities (treatment journeys)
+  /// The #391 breakdown screen's per-apiary card metric label for the apiary's Σ hives_involved across its harvest or treatment activities
   ///
   /// In en, this message translates to:
   /// **'Hives involved'**

@@ -575,7 +575,7 @@
   "journeyStatsDetailSortFeedAmount": "Quantidade de alimento",
   "journeyStatsDetailSortHivesInvolved": "Colmeias envolvidas",
   "journeyStatsDetailEmpty": "Nenhum apiário corresponde ao filtro atual.",
-  "journeyStatsDetailHiveCountLabel": "Colmeias",
+  "journeyStatsDetailHiveCountLabel": "Colmeias atuais",
   "journeyStatsDetailHoneyKgLabel": "Mel (kg)",
   "journeyStatsDetailSupersLabel": "Alças",
   "journeyStatsDetailKgPerHiveLabel": "Kg/colmeia",

@@ -2265,7 +2265,7 @@
   "@journeyStatsDetailEmpty": {
     "description": "The #391 breakdown screen's empty state when the visited/not-visited filter matches nothing"
   },
-  "journeyStatsDetailHiveCountLabel": "Hives",
+  "journeyStatsDetailHiveCountLabel": "Current hives",
   "@journeyStatsDetailHiveCountLabel": {
     "description": "The #391 breakdown screen's per-apiary card metric label for the apiary's current hive count"
   },
@@ -2291,7 +2291,7 @@
   },
   "journeyStatsDetailHivesInvolvedLabel": "Hives involved",
   "@journeyStatsDetailHivesInvolvedLabel": {
-    "description": "The #391 breakdown screen's per-apiary card metric label for the apiary's Σ hives_involved across treatment activities (treatment journeys)"
+    "description": "The #391 breakdown screen's per-apiary card metric label for the apiary's Σ hives_involved across its harvest or treatment activities"
   },
   "journeyStatsDetailNoDataValue": "—",
   "@journeyStatsDetailNoDataValue": {

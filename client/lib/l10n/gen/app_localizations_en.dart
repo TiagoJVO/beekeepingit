@@ -1762,7 +1762,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get journeyStatsDetailEmpty => 'No apiaries match the current filter.';
 
   @override
-  String get journeyStatsDetailHiveCountLabel => 'Hives';
+  String get journeyStatsDetailHiveCountLabel => 'Current hives';
 
   @override
   String get journeyStatsDetailHoneyKgLabel => 'Honey (kg)';

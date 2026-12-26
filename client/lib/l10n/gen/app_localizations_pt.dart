@@ -1775,7 +1775,7 @@ class AppLocalizationsPt extends AppLocalizations {
       'Nenhum apiário corresponde ao filtro atual.';
 
   @override
-  String get journeyStatsDetailHiveCountLabel => 'Colmeias';
+  String get journeyStatsDetailHiveCountLabel => 'Colmeias atuais';
 
   @override
   String get journeyStatsDetailHoneyKgLabel => 'Mel (kg)';
