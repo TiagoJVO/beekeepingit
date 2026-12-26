@@ -307,15 +307,16 @@ credentials, #361), which `scaleway-up.sh` creates when the variables below are 
   local run cannot read them back — which is why the `.env` file exists at all. Treat GitHub as
   the canonical store; the `.env` file is a local working copy.
 
-| Name                                                            | Kind                     | Used for                                                                                                                                       |
-| --------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SCW_ACCESS_KEY` / `SCW_SECRET_KEY`                             | environment secret       | Scaleway API auth (`scaleway-up.sh`/`scaleway-down.sh`)                                                                                        |
-| `SCW_DEFAULT_PROJECT_ID` / `SCW_DEFAULT_ORGANIZATION_ID`        | environment secret       | Scaleway project/org scoping                                                                                                                   |
-| `CF_API_TOKEN` / `CF_ZONE_ID`                                   | environment secret       | Cloudflare dynamic DNS: A records pushed on bring-up, removed on pause/destroy (optional)                                                      |
-| `AUTHENTIK_EMAIL_USERNAME` / `AUTHENTIK_EMAIL_PASSWORD`         | environment secret       | out-of-band SMTP relay Secret (optional, #361)                                                                                                 |
-| `AUTHENTIK_GOOGLE_CLIENT_ID` / `AUTHENTIK_GOOGLE_CLIENT_SECRET` | environment secret       | out-of-band Google federation Secret (optional, #363/#364)                                                                                     |
-| `PLATFORM_OPERATOR_EMAIL` / `PLATFORM_OPERATOR_PASSWORD`        | environment secret       | first credentials of the platform operator (optional, #899; generated when unset)                                                              |
-| `APP_HOST` / `AUTH_HOST` / `ADMIN_HOST`                         | environment **variable** | per-environment public hostnames, scoped to each gate environment — `ADMIN_HOST` is **optional** (unset skips the admin host's A record; #556) |
+| Name                                                            | Kind                     | Used for                                                                                                                                                                        |
+| --------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SCW_ACCESS_KEY` / `SCW_SECRET_KEY`                             | environment secret       | Scaleway API auth (`scaleway-up.sh`/`scaleway-down.sh`)                                                                                                                         |
+| `SCW_DEFAULT_PROJECT_ID` / `SCW_DEFAULT_ORGANIZATION_ID`        | environment secret       | Scaleway project/org scoping                                                                                                                                                    |
+| `CF_API_TOKEN` / `CF_ZONE_ID`                                   | environment secret       | Cloudflare dynamic DNS: A records pushed on bring-up, removed on pause/destroy (optional)                                                                                       |
+| `AUTHENTIK_EMAIL_USERNAME` / `AUTHENTIK_EMAIL_PASSWORD`         | environment secret       | out-of-band SMTP relay Secret (optional, #361)                                                                                                                                  |
+| `AUTHENTIK_GOOGLE_CLIENT_ID` / `AUTHENTIK_GOOGLE_CLIENT_SECRET` | environment secret       | out-of-band Google federation Secret (optional, #363/#364)                                                                                                                      |
+| `PLATFORM_OPERATOR_EMAIL` / `PLATFORM_OPERATOR_PASSWORD`        | environment secret       | first credentials of the platform operator (optional, #899; generated when unset)                                                                                               |
+| `APP_HOST` / `AUTH_HOST` / `ADMIN_HOST`                         | environment **variable** | per-environment public hostnames, scoped to each gate environment — `ADMIN_HOST` is **optional** (unset skips the admin host's A record; #556)                                  |
+| `TRAEFIK_PROXY_PROTOCOL`                                        | environment **variable** | optional; the Load Balancer passes real client addresses to Traefik unless this is `false`; `gateway.authRateLimits` needs them (#416, #882, `docs/architecture/auth.md` §8.21) |
 
 Store the secrets **scoped to the gate environments** (`staging-gate`/`production-gate`), not
 repo-wide: the workflow's `run` job carries the gate environment, so environment secrets resolve
@@ -485,6 +486,19 @@ _Settings → Change password_. Later deploys keep it, and the Secret above goes
 `beekeepingit-authentik-config` Secret, key `AUTHENTIK_BOOTSTRAP_PASSWORD`) and reset it under
 _Directory → Users_. The Secret above holds only the first password: if it was changed since, or if
 the Secret was deleted and a deploy made a new one, it does not open the account.
+
+**Locked out.** Too many wrong passwords lock this account like any other
+([auth.md §8.21](../docs/architecture/auth.md)): wait 15 minutes, or try another connection. Its
+username is public, so somebody can keep it locked on purpose for addresses it never signed in from,
+and it has no Google sign-in to fall back on. This link, valid for 10 minutes, signs in without a
+password and without that check:
+
+```sh
+kubectl -n <namespace> exec deploy/authentik-worker -- ak create_recovery_key 10 platform-operator
+```
+
+Open the printed path on `https://<AUTH_HOST>`, then the admin app in the same browser. From then on
+only wrong passwords from your own address can lock you out.
 
 **Stop using it.** To work under a personal account, add that account to the `platform-operator`
 group in Authentik, then **deactivate** `platform-operator`. Do not delete or

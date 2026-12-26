@@ -1,0 +1,163 @@
+# Live probe for the auth abuse controls (#416, NFR-SEC-1): the login lockout and the
+# verification-mail throttle in the authentik blueprint.
+#
+# Runs INSIDE the authentik-server pod (`python - < this file`) against the pod's own HTTP
+# port, so it exercises the real server, flow executor, policy engine and database. Coming
+# from loopback, a trusted proxy range, it may set X-Forwarded-For and so play several client
+# addresses, which the gateway (rightly) does not allow from outside. The gateway's own
+# per-IP limit is tested separately, by the workflow.
+#
+# Everything is asserted in pairs, blocked AND not blocked: a policy that errors is skipped by
+# design, and one that denies everybody would pass a blocked-only test.
+import re
+import subprocess
+import sys
+import time
+
+import requests
+
+BASE = "http://localhost:9000/api/v3/flows/executor/"
+LOGIN = "default-authentication-flow"
+ENROLL = "beekeepingit-enrollment"
+PASSWORD = "probe-password-123456"
+RUN = str(int(time.time()))
+
+failed = []
+
+
+def check(label, ok, detail=""):
+    print(("ok   " if ok else "FAIL ") + label + ("" if ok else f" -- got: {detail}"))
+    if not ok:
+        failed.append(label)
+
+
+class Browser:
+    """One visitor: own cookies, own client address."""
+
+    def __init__(self, ip, flow):
+        self.http = requests.Session()
+        self.http.headers.update({"X-Forwarded-For": ip, "Accept": "application/json"})
+        self.url = f"{BASE}{flow}/?query="
+        self.state = self.http.get(self.url, timeout=60).json()
+
+    def post(self, **answer):
+        body = {"component": self.state.get("component"), **answer}
+        self.state = self.http.post(self.url, json=body, timeout=60).json()
+        return self.state
+
+
+def denied(state, text):
+    return state.get("component") == "ak-stage-access-denied" and text in str(
+        state.get("error_message")
+    )
+
+
+def at_password(ip, username):
+    browser = Browser(ip, LOGIN)
+    browser.post(uid_field=username)
+    return browser
+
+
+def guess(ip, username, password="wrong-password"):
+    browser = at_password(ip, username)
+    if browser.state.get("component") == "ak-stage-password":
+        browser.post(password=password)
+    return browser.state
+
+
+def register(ip, username, email):
+    return Browser(ip, ENROLL).post(
+        username=username, email=email, password=PASSWORD, password_repeat=PASSWORD
+    )
+
+
+LOCKED = "Too many failed sign-in attempts"
+MAILED_OUT = "Too many verification emails"
+
+
+def lockout():
+    owner, other = f"probe.owner.{RUN}", f"probe.other.{RUN}"
+    for name in (owner, other):
+        state = register("203.0.113.10", name, f"{name}@beekeepingit.local")
+        check(f"{name} registers", state.get("component") == "ak-stage-email", state)
+
+    # Opened before the lock and answered after it: the check must run on every attempt.
+    parked = at_password("203.0.113.1", owner)
+    states = [guess("203.0.113.1", owner) for _ in range(10)]
+    check(
+        "the first 10 wrong passwords are answered as wrong, not as locked",
+        not any(denied(s, LOCKED) for s in states),
+        states[-1],
+    )
+    state = guess("203.0.113.1", owner)
+    check("the 11th attempt is locked", denied(state, LOCKED), state)
+    state = guess("203.0.113.1", owner, PASSWORD)
+    check("even the correct password is refused while locked", denied(state, LOCKED), state)
+    state = parked.post(password=PASSWORD)
+    check("a password prompt opened before the lock is locked too", denied(state, LOCKED), state)
+    state = guess("203.0.113.1", other, PASSWORD)
+    check("another account from the same address signs in", state.get("component") == "ak-stage-email", state)
+    state = guess("203.0.113.2", owner, PASSWORD)
+    check("the owner signs in from another address", state.get("component") == "ak-stage-email", state)
+
+    for ip in ("198.51.100.1", "198.51.100.2"):
+        for _ in range(10):
+            guess(ip, owner)
+    state = guess("198.51.100.3", owner, PASSWORD)
+    check("30 failures across addresses lock a new address", denied(state, LOCKED), state)
+
+
+def mail():
+    ip, name = "203.0.113.20", f"probe.mail.{RUN}"
+    states = [
+        register(ip, f"{name}.{i}", f"{name}+{i}@beekeepingit.local") for i in range(5)
+    ]
+    check(
+        "5 registrations for one mailbox are accepted",
+        all(s.get("component") == "ak-stage-email" for s in states),
+        states,
+    )
+    state = register(ip, f"{name}.last", f"{name}@beekeepingit.local")
+    check("the 6th is refused, +tags notwithstanding", denied(state, MAILED_OUT), state)
+    state = guess(ip, f"{name}.0", PASSWORD)
+    check("signing in cannot be used to send more", denied(state, MAILED_OUT), state)
+    state = register(ip, f"{name}.last", f"{name}.free@beekeepingit.local")
+    check(
+        "another mailbox is unaffected, and the refused username was not burned",
+        state.get("component") == "ak-stage-email",
+        state,
+    )
+
+
+def operator():
+    """The platform operator (#899) locks like everyone else; the documented link gets it back in.
+
+    One address only: the browser specs sign in as the operator from another one afterwards.
+    """
+    ip, name = "203.0.113.30", "platform-operator"
+    for _ in range(10):
+        guess(ip, name)
+    state = guess(ip, name)
+    check("the platform operator is locked after 10 failures", denied(state, LOCKED), state)
+
+    out = subprocess.run(
+        ["ak", "create_recovery_key", "10", name], capture_output=True, text=True, check=False
+    ).stdout
+    link = re.search(r"/recovery/use-token/[^\s\"]+", out)
+    check("a recovery link is created", link is not None, "no link in the output")
+    if link is None:
+        return
+    http = requests.Session()
+    http.headers.update({"X-Forwarded-For": ip, "Accept": "application/json"})
+    http.get("http://localhost:9000" + link.group(), timeout=60)
+    me = http.get("http://localhost:9000/api/v3/core/users/me/", timeout=60)
+    who = me.json().get("user", {}).get("username") if me.ok else me.status_code
+    check("the link signs the locked operator in", who == name, who)
+
+
+lockout()
+operator()
+mail()
+if failed:
+    sys.exit(f"{len(failed)} abuse-control assertion(s) failed")
+print("abuse controls: all assertions passed")

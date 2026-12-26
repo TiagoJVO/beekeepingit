@@ -1,0 +1,64 @@
+{{/*
+Per-client-IP rate limits for authentik's flow executor (#416, NFR-SEC-1). See
+`authRateLimits` in values.yaml for the limits and for when this may be enabled.
+
+Same shape as powersync-route.yaml, for the same reasons: a separate Ingress per path so the
+main one stays controller-agnostic (NFR-ARC-2), and gated on the Traefik CRD so a cluster
+without it still installs. Traefik ranks routers by rule length, so these longer paths win
+over the auth host's `/` catch-all, and the enrollment path wins over the executor prefix
+(its requests draw on its own bucket only). They carry no cert-manager annotation: the main
+Ingress owns the shared TLS Secret.
+
+No `sourceCriterion`: Traefik then keys on the connection's peer address, which a client
+cannot forge. X-Forwarded-For must not be used here.
+*/}}
+{{- if and .Values.enabled .Values.authRateLimits.enabled (.Capabilities.APIVersions.Has "traefik.io/v1alpha1/Middleware") }}
+{{- $name := include "gateway.fullname" . }}
+{{- range .Values.authRateLimits.limits }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ $name }}-{{ .name }}
+  namespace: {{ $.Values.global.namespace }}
+  labels:
+    {{- include "beekeepingit.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: gateway
+spec:
+  rateLimit:
+    average: {{ .average }}
+    period: {{ .period }}
+    burst: {{ .burst }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}-{{ .name }}
+  namespace: {{ $.Values.global.namespace }}
+  labels:
+    {{- include "beekeepingit.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: gateway
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: {{ $.Values.global.namespace }}-{{ $name }}-{{ .name }}@kubernetescrd
+spec:
+  ingressClassName: {{ $.Values.ingressClassName }}
+  tls:
+    - hosts:
+        - {{ $.Values.authHost }}
+      secretName: {{ $name }}-tls
+  rules:
+    - host: {{ $.Values.authHost }}
+      http:
+        paths:
+          {{- $path := .path }}
+          {{- range $.Values.authRoutes }}
+          - path: {{ $path }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .service }}
+                port:
+                  number: {{ .port }}
+          {{- end }}
+{{- end }}
+{{- end }}
