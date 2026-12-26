@@ -367,4 +367,28 @@ void main() {
       });
     });
   }
+
+  // #819: the needs-fix list's "Fix" names itself in the URL, so Back returns
+  // there. Only that one value counts; the query is never used as a path.
+  group('/stock-declarations returns to where it was opened from', () {
+    for (final (location, destination) in const [
+      ('/stock-declarations?from=needs-fix', '/sync-needs-fix'),
+      ('/stock-declarations', '/account'),
+      ('/stock-declarations?from=%2Fprofile', '/account'),
+    ]) {
+      testWidgets('$location goes back to $destination', (tester) async {
+        await tester.pumpWidget(_buildApp());
+        await tester.pumpAndSettle();
+        _routerOf(tester).go(location);
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const Key('stock-declarations-back-button')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(_locationOf(_routerOf(tester)), destination);
+      });
+    }
+  });
 }

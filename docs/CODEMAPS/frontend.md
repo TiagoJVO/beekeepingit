@@ -39,7 +39,9 @@ onException:    any unmatched location → /home/not-found (#638; logs the attem
   /sync-needs-fix, /organization/details, /stock-declarations) therefore each owe their OWN
   AppBar `leading` back control with a tooltip. Where it lands is NOT one rule today: the
   two reached from the shell header go to /home (/organization/members, /account), the
-  three reached from Account go to /account — picking one convention is #820. The four
+  three reached from Account go to /account — picking one convention is #820. One exception:
+  /stock-declarations?from=needs-fix (the needs-fix list's "Fix") goes back to
+  /sync-needs-fix (#819). The four
   redirect gates (/login,
   /profile, /organization/new, /organization/waiting) are exempt: the redirect above bounces
   the user straight back, so there is no exit to offer. Swept by

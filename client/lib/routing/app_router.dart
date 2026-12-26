@@ -301,7 +301,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/stock-declarations',
         name: 'stockDeclarations',
-        builder: (context, state) => const StockDeclarationsScreen(),
+        // `?from=needs-fix` sends Back to that list (#819). A query, not
+        // `extra`, so it survives a reload; only the known value counts, the
+        // query text is never used as a location.
+        builder: (context, state) =>
+            state.uri.queryParameters['from'] == 'needs-fix'
+            ? const StockDeclarationsScreen(backLocation: '/sync-needs-fix')
+            : const StockDeclarationsScreen(),
       ),
       // The needs-fix list (EPIC-06 #7, D-12 notify-and-fix): offline writes
       // the server permanently rejected, retained in the local dead-letter so

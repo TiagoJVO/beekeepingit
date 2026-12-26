@@ -267,6 +267,11 @@ class _RejectedTileState extends ConsumerState<_RejectedTile> {
 /// see [SyncNeedsFixScreen]'s own class doc for the full rationale). Extracted
 /// as a top-level function (not a method) so the routing decision itself is
 /// easy to reason about independent of the tile's widget state.
+///
+/// The stock-declaration log is told it was opened from here (`from=needs-fix`),
+/// so its Back returns to this list (#819). The other targets do not return
+/// here: they open inside the shell, which has navigation and the needs-fix
+/// badge, and their forms go to their own tab after saving.
 void _navigateToFix(BuildContext context, RejectedOp op) {
   switch (op.entityType) {
     case journeyEntityType:
@@ -288,7 +293,7 @@ void _navigateToFix(BuildContext context, RejectedOp op) {
       // log IS its editor, so "Fix" lands there and the beekeeper re-records
       // or deletes it. fixApiaryId is meaningless for this entity type (a
       // declaration is scoped to a registration number, not to an apiary).
-      context.go('/stock-declarations');
+      context.go('/stock-declarations?from=needs-fix');
     case todoEntityType:
       // fixApiaryId doubles as the todo's own id for this entity type too.
       context.goNamed('todoEdit', pathParameters: {'id': op.fixApiaryId});
