@@ -11,8 +11,8 @@
 # service AND the PWA (compiled with the *target* environment's OIDC/gateway URLs,
 # which are Dart compile-time constants — client/lib/core/config/app_config.dart)
 # — then opens a promotion PR against the beekeepingit-gitops repo with
-# GITOPS_PR_TOKEN (a fine-grained PAT scoped to that repo only). A human merges the
-# PR and Flux reconciles. No standing git-write credential lives in Flux, and the
+# GITOPS_PR_TOKEN (a fine-grained PAT scoped to that repo only). Once the PR is
+# merged (who merges it: D-27), Flux reconciles. No standing git-write credential lives in Flux, and the
 # PAT can only open a PR against the GitOps repo — it can't push to that repo's
 # branch-protected `main`, nor touch this repo.
 #
