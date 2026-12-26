@@ -31,6 +31,9 @@ BLUEPRINT = ROOT / "infra/helm/beekeepingit/charts/authentik/files/beekeepingit.
 LOCKOUT = "policy-login-lockout"
 THROTTLE = "policy-email-send-throttle"
 ALWAYS = "policy-always-run"
+USER_TYPE = "policy-internal-user-type"
+NEVER = "policy-never-run"
+PASSWORD_RULE = "policy-enrollment-password"
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
 
 
@@ -106,10 +109,30 @@ def problems(text):
     require(ALWAYS, "binding-enrollment-email")
     if ALWAYS in by_id and expression(text, ALWAYS).strip() != "return True":
         found.append(f"{ALWAYS} must be exactly `return True`")
-    # And neither policy may ever decide that a stage runs.
+    # The user-type policy (#895) never votes either, so on the login stage of a returning Google
+    # user it needs the same companion, or that person ends up without a session.
+    require(USER_TYPE, "binding-auth-email-verification-write")
+    require(USER_TYPE, "binding-source-authentication-login")
+    require(ALWAYS, "binding-source-authentication-login")
+    # Changing a password (#941): authentik's own prompt, with its weaker rule, never shows; ours
+    # takes its place, with the registration rule.
+    require(NEVER, "binding-password-change-stock-prompt")
+    if NEVER not in by_id or expression(text, NEVER).strip() != "return False":
+        found.append(f"{NEVER} must be exactly `return False`")
+    ours = by_id.get("binding-password-change-prompt", "")
+    if field(ours, "stage") != "!KeyOf stage-password-change-prompt" or not live(ours):
+        found.append("our password-change prompt is not bound to the password-change flow")
+    if f"- !KeyOf {PASSWORD_RULE}" not in by_id.get("stage-password-change-prompt", ""):
+        found.append(f"the password-change prompt does not apply {PASSWORD_RULE}")
+    rule = by_id.get(PASSWORD_RULE, "")
+    if field(rule, "check_static_rules") != "true" or field(rule, "password_field") != "password":
+        found.append(f"{PASSWORD_RULE} must check the length of the `password` field")
+    if int(field(rule, "length_min") or 0) < 12:
+        found.append(f"{PASSWORD_RULE} must require at least 12 characters")
+    # And none of these policies may ever decide that a stage runs.
     for (policy, target), entry in bound.items():
         for flag in ("negate", "failure_result"):
-            if policy in (LOCKOUT, THROTTLE, ALWAYS) and field(entry, flag) == "true":
+            if policy in (LOCKOUT, THROTTLE, ALWAYS, USER_TYPE, NEVER) and field(entry, flag) == "true":
                 found.append(f"{policy} -> {target} must not set {flag}: true")
     return found
 
@@ -376,6 +399,28 @@ class Posture(unittest.TestCase):
     def test_guard_rejects_the_verification_bypass(self):
         self.assertTrue(problems(self.drop(ALWAYS, "binding-enrollment-email")))
         self.assertTrue(problems(self.text.replace("        return True\n", "        return False\n")))
+
+    def test_guard_rejects_a_google_sign_in_without_a_login_stage(self):
+        self.assertTrue(problems(self.drop(ALWAYS, "binding-source-authentication-login")))
+        self.assertTrue(problems(self.drop(USER_TYPE, "binding-source-authentication-login")))
+        self.assertTrue(problems(self.drop(USER_TYPE, "binding-auth-email-verification-write")))
+
+    def test_guard_rejects_a_weaker_rule_for_changing_a_password(self):
+        self.assertTrue(problems(self.drop(NEVER, "binding-password-change-stock-prompt")))
+        for old, new in (
+            ("        return False\n  # Authentik's own", "        return True\n  # Authentik's own"),
+            ("      length_min: 12\n", "      length_min: 8\n"),
+            ("      check_static_rules: true\n", "      check_static_rules: false\n"),
+            ("      stage: !KeyOf stage-password-change-prompt\n", "      stage: !KeyOf other\n"),
+            (
+                "        - !KeyOf prompt-enrollment-password-repeat\n      validation_policies:\n"
+                "        - !KeyOf policy-enrollment-password\n  # Order 0",
+                "        - !KeyOf prompt-enrollment-password-repeat\n  # Order 0",
+            ),
+        ):
+            with self.subTest(old=old):
+                self.assertEqual(self.text.count(old), 1)
+                self.assertTrue(problems(self.text.replace(old, new)))
 
     def test_guard_rejects_an_unthrottled_new_email_flow(self):
         recovery = (
