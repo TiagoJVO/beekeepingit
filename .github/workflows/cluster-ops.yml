@@ -8,10 +8,13 @@
 #   - up          create the cluster (or reconcile an existing one) — the
 #                 original, unchanged bring-up
 #   - down        PERMANENTLY destroy the cluster, its volumes, and its Load
-#                 Balancers — the original, unchanged full teardown
+#                 Balancers — the original full teardown
 #   - scale-down  the routine "stop paying for compute between sessions" op:
 #                 scales the node pool to 0, keeps the cluster (and every
 #                 PersistentVolumeClaim) alive — nothing is destroyed
+#                 (`down` and `scale-down` both delete the environment's
+#                 Cloudflare A records first, #614, so they need the same
+#                 CF_*/*_HOST values bring-up does)
 #   - scale-up    resumes a scale-down'd cluster; fails clearly if the
 #                 cluster doesn't exist rather than silently creating one
 #
@@ -130,7 +133,7 @@ jobs:
       APP_HOST: ${{ vars.APP_HOST }}
       AUTH_HOST: ${{ vars.AUTH_HOST }}
       # Optional (#556): unset resolves to "", and the scripts then skip the
-      # admin host's A record rather than failing the bring-up.
+      # admin host's A record rather than failing the run.
       ADMIN_HOST: ${{ vars.ADMIN_HOST }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

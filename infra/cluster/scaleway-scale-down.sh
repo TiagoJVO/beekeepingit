@@ -16,6 +16,14 @@
 # between sessions" case and is safe to run often.
 #
 # What it does, in order:
+#   0. Delete the Cloudflare A records bring-up pushed (#614), while the IP they
+#      point at is still ours — step 1 releases it. If Cloudflare can't be
+#      reached the script stops HERE, with nothing paused: a few more hours of
+#      compute is cheap, a hostname pointing at someone else's IP is not.
+#      Re-run once it is back, or pause without the DNS step by running with an
+#      empty CF_API_TOKEN and removing the records by hand (infra/README.md).
+#      Skipped when CF_API_TOKEN is unset. On an already paused cluster this is
+#      the only step that runs.
 #   1. Delete every LoadBalancer-type Service (there's normally just one,
 #      Traefik's) so Scaleway's cloud-controller-manager cleanly deprovisions
 #      the billed Load Balancer(s) behind them through its own reconciliation
@@ -38,23 +46,42 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=infra/cluster/scw-common.sh
 . "$script_dir/scw-common.sh"
+# shellcheck source=infra/cluster/scw-cloudflare-dns.sh
+. "$script_dir/scw-cloudflare-dns.sh"
 
 if ! command -v kubectl >/dev/null 2>&1; then
   echo "error: 'kubectl' not found on PATH" >&2
   exit 1
 fi
 
-cluster_id="$(scw k8s cluster list name="$cluster_name" region="$region" -o template='{{ .ID }}' 2>/dev/null || true)"
+# No `2>/dev/null || true`: a failed lookup must not pass for "does not exist".
+cluster_id="$(scw k8s cluster list name="$cluster_name" region="$region" -o template='{{ .ID }}')"
 if [ -z "$cluster_id" ]; then
   echo "cluster '$cluster_name' does not exist in $region — nothing to scale down"
+  remove_dns_records ""
   exit 0
 fi
 
-# The control plane answers regardless of node count, so kubectl works here
-# even if a previous scale-down already left this cluster at 0 nodes
-# (idempotent — re-running this script is safe).
+# Already paused? At 0 pools the Kubernetes API endpoint does not resolve
+# (#554), so every kubectl call below would fail. DNS records are the one thing
+# an earlier run (or one from before #614) can have left behind.
+pool_ids="$(scw k8s pool list cluster-id="$cluster_id" region="$region" -o template='{{ .ID }}')"
+if [ -z "$pool_ids" ]; then
+  echo "cluster '$cluster_name' has no node pools — already scaled down, only checking DNS"
+  remove_dns_records ""
+  echo "DNS: $dns_summary"
+  exit 0
+fi
+
 scw k8s kubeconfig install "$cluster_id" region="$region"
 echo "active kubectl context: $(kubectl config current-context)"
+
+# 0. DNS first, while the LoadBalancer IP is still ours (see the header).
+lb_ips="$(cluster_lb_ips)"
+if ! remove_dns_records "$lb_ips"; then
+  echo "error: DNS cleanup failed — nothing was paused, '$cluster_name' is still running (and billed). Re-run this script; see infra/README.md to pause without it" >&2
+  exit 1
+fi
 
 # 1. Delete LoadBalancer-type Services first, while nodes still exist to run
 # the CCM's controller pod that actually talks to the Scaleway LB API.
@@ -125,16 +152,11 @@ fi
 # cluster needing a pool to schedule workloads onto, not about a pool
 # object needing to persist while genuinely empty — scaleway-scale-up.sh
 # creates a fresh one on resume.
-pool_ids="$(scw k8s pool list cluster-id="$cluster_id" region="$region" -o template='{{ .ID }}')"
-if [ -z "$pool_ids" ]; then
-  echo "cluster '$cluster_name' has no node pools — nothing to scale"
-else
-  while IFS= read -r pool_id; do
-    [ -n "$pool_id" ] || continue
-    echo "deleting pool $pool_id"
-    scw k8s pool delete "$pool_id" region="$region" -w
-  done <<<"$pool_ids"
-fi
+while IFS= read -r pool_id; do
+  [ -n "$pool_id" ] || continue
+  echo "deleting pool $pool_id"
+  scw k8s pool delete "$pool_id" region="$region" -w
+done <<<"$pool_ids"
 
 # The API endpoint may already be GONE by this point, and that is expected:
 # observed live (#554, 2026-08-31), once the last pool is deleted the cluster
@@ -156,6 +178,8 @@ but its API endpoint stops resolving until a pool exists again (status: pool_req
 
 - PersistentVolumeClaims still Bound in the cluster: $pvc_count (none were touched)
 - Load Balancers: deleted (recreated automatically on scaleway-scale-up.sh)
+- DNS: $dns_summary
 - Resume with: BK_CLUSTER_ENV=$env_name infra/cluster/scaleway-scale-up.sh
 
 EOF
+fail_if_dns_kept
