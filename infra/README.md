@@ -494,11 +494,13 @@ If somebody had already registered the username `platform-operator`, the deploy 
 as it is and it is **not** an operator. Rename it in Authentik; the next release that changes
 the blueprint then creates the operator.
 
-**Check it.** This prints `True True` when the account is active and an operator:
+**Check it.** This prints `True True 1` when the account is active, an operator, and the only one with
+that username. More than `1` means an older account differs from it only in case and can block its
+sign-in: rename that one in Authentik.
 
 ```sh
 kubectl -n <namespace> exec deploy/authentik-worker -- ak shell -c \
-  "from authentik.core.models import User; u = User.objects.get(username='platform-operator'); print(u.is_active, u.groups.filter(name='platform-operator').exists())"
+  "from authentik.core.models import User; u = User.objects.get(username='platform-operator'); print(u.is_active, u.groups.filter(name='platform-operator').exists(), User.objects.filter(username__iexact='platform-operator').count())"
 ```
 
 ### Turning seed accounts off on an existing environment (#899)
