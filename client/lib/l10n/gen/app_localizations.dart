@@ -1735,6 +1735,24 @@ abstract class AppLocalizations {
   /// **'Record declaration'**
   String get stockDeclarationRecordDialogTitle;
 
+  /// Title of one stock declaration's detail screen (#643)
+  ///
+  /// In en, this message translates to:
+  /// **'Declaration'**
+  String get stockDeclarationDetailTitle;
+
+  /// Detail screen of a declaration id that does not exist (#643)
+  ///
+  /// In en, this message translates to:
+  /// **'This declaration is not on this device.'**
+  String get stockDeclarationNotFound;
+
+  /// Name of a declaration's per-apiary breakdown, on its detail and in its history (#643)
+  ///
+  /// In en, this message translates to:
+  /// **'Breakdown by apiary'**
+  String get historyFieldBreakdown;
+
   /// Label of the date field in the record-declaration dialog — the day the declaration was filed with the authority, which may be earlier than today (#298)
   ///
   /// In en, this message translates to:

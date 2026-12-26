@@ -140,6 +140,10 @@ class StockDeclarationsScreen extends ConsumerWidget {
           ),
           number: number,
           apiaries: byNumber[number]!,
+          // The detail keeps where this log was opened from (#643, #819).
+          detailQuery: backLocation == '/sync-needs-fix'
+              ? '?from=needs-fix'
+              : '',
           declarations: declarations
               .where((d) => d.registrationNumber == number)
               .toList(),
@@ -156,8 +160,10 @@ class _NumberGroup extends ConsumerWidget {
     required this.number,
     required this.apiaries,
     required this.declarations,
+    required this.detailQuery,
   });
 
+  final String detailQuery;
   final String number;
   final List<Apiary> apiaries;
   final List<StockDeclaration> declarations;
@@ -201,7 +207,7 @@ class _NumberGroup extends ConsumerWidget {
               Text(l10n.stockDeclarationsEmpty)
             else
               for (final declaration in declarations)
-                _DeclarationRow(declaration: declaration),
+                _DeclarationRow(declaration: declaration, query: detailQuery),
           ],
         ),
       ),
@@ -261,9 +267,10 @@ class _NumberGroup extends ConsumerWidget {
 
 /// One recorded declaration, with the action to remove a mis-entered one.
 class _DeclarationRow extends ConsumerWidget {
-  const _DeclarationRow({required this.declaration});
+  const _DeclarationRow({required this.declaration, required this.query});
 
   final StockDeclaration declaration;
+  final String query;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -271,6 +278,7 @@ class _DeclarationRow extends ConsumerWidget {
     return ListTile(
       key: Key('stock-declaration-${declaration.id}'),
       contentPadding: EdgeInsets.zero,
+      onTap: () => context.go('/stock-declarations/${declaration.id}$query'),
       title: Text(
         l10n.stockDeclarationSummary(
           // Localized (LocaleFormatting → intl DateFormat.yMMMd), matching every

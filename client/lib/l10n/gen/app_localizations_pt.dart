@@ -1045,6 +1045,16 @@ class AppLocalizationsPt extends AppLocalizations {
   String get stockDeclarationRecordDialogTitle => 'Registar declaração';
 
   @override
+  String get stockDeclarationDetailTitle => 'Declaração';
+
+  @override
+  String get stockDeclarationNotFound =>
+      'Esta declaração não está neste dispositivo.';
+
+  @override
+  String get historyFieldBreakdown => 'Detalhe por apiário';
+
+  @override
   String get stockDeclarationDateLabel => 'Data da declaração';
 
   @override

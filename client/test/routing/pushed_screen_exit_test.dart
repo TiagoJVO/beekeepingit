@@ -389,4 +389,32 @@ void main() {
       });
     }
   });
+
+  // #643: a declaration's detail goes back to the log, which keeps its origin.
+  group('a declaration detail returns to the log it was opened from', () {
+    for (final (from, origin) in const [
+      ('', '/account'),
+      ('?from=needs-fix', '/sync-needs-fix'),
+    ]) {
+      testWidgets('then to $origin', (tester) async {
+        await tester.pumpWidget(_buildApp());
+        await tester.pumpAndSettle();
+        final router = _routerOf(tester);
+        router.go('/stock-declarations/unknown$from');
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const Key('stock-declaration-detail-back-button')),
+        );
+        await tester.pumpAndSettle();
+        expect(_locationOf(router), '/stock-declarations$from');
+
+        await tester.tap(
+          find.byKey(const Key('stock-declarations-back-button')),
+        );
+        await tester.pumpAndSettle();
+        expect(_locationOf(router), origin);
+      });
+    }
+  });
 }

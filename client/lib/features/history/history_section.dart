@@ -37,7 +37,7 @@ class HistorySection extends ConsumerWidget {
     super.key,
     required this.entityType,
     required this.entityId,
-    required this.onViewAll,
+    this.onViewAll,
   });
 
   /// How many entries the embedded preview renders before deferring to the
@@ -46,7 +46,9 @@ class HistorySection extends ConsumerWidget {
 
   final String entityType;
   final String entityId;
-  final VoidCallback onViewAll;
+
+  /// Null shows every entry, for a record with no full history screen.
+  final VoidCallback? onViewAll;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -91,7 +93,7 @@ class HistorySection extends ConsumerWidget {
             data: (entries) => HistoryTimelineList(
               entries: entries,
               shrinkWrap: true,
-              maxItems: _previewLimit,
+              maxItems: onViewAll == null ? null : _previewLimit,
               onViewAll: onViewAll,
             ),
           ),

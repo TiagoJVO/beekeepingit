@@ -1038,6 +1038,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stockDeclarationRecordDialogTitle => 'Record declaration';
 
   @override
+  String get stockDeclarationDetailTitle => 'Declaration';
+
+  @override
+  String get stockDeclarationNotFound =>
+      'This declaration is not on this device.';
+
+  @override
+  String get historyFieldBreakdown => 'Breakdown by apiary';
+
+  @override
   String get stockDeclarationDateLabel => 'Declaration date';
 
   @override

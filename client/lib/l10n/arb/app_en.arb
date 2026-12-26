@@ -1281,6 +1281,18 @@
   "@stockDeclarationRecordDialogTitle": {
     "description": "Title of the dialog that records a stock declaration (#298)"
   },
+  "stockDeclarationDetailTitle": "Declaration",
+  "@stockDeclarationDetailTitle": {
+    "description": "Title of one stock declaration's detail screen (#643)"
+  },
+  "stockDeclarationNotFound": "This declaration is not on this device.",
+  "@stockDeclarationNotFound": {
+    "description": "Detail screen of a declaration id that does not exist (#643)"
+  },
+  "historyFieldBreakdown": "Breakdown by apiary",
+  "@historyFieldBreakdown": {
+    "description": "Name of a declaration's per-apiary breakdown, on its detail and in its history (#643)"
+  },
   "stockDeclarationDateLabel": "Declaration date",
   "@stockDeclarationDateLabel": {
     "description": "Label of the date field in the record-declaration dialog — the day the declaration was filed with the authority, which may be earlier than today (#298)"

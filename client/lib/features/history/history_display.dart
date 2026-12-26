@@ -111,6 +111,10 @@ String historyFieldLabel(AppLocalizations l10n, String column) =>
       'main_activity_type' => l10n.journeyMainActivityTypeLabel,
       'status' => l10n.historyFieldStatus,
       'apiary_ids' => l10n.journeyApiariesLabel,
+      // Stock declarations (#643).
+      'declared_on' => l10n.stockDeclarationDateLabel,
+      'total_hive_count' => l10n.syncNeedsFixFieldTotalHiveCount,
+      'breakdown' => l10n.historyFieldBreakdown,
       'default_attributes' => l10n.historyFieldAttributes,
       _ => column,
     };
