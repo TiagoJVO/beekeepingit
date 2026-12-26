@@ -144,7 +144,7 @@ def cluster_state(env, name, gh):
     for run in sorted(runs["workflow_runs"], key=lambda r: r["run_started_at"], reverse=True):
         for job in gh("GET", f"{repo}/runs/{run['id']}/jobs")["jobs"]:
             found = re.fullmatch(rf"(up|down|scale-up|scale-down) {name} cluster", job["name"])
-            if found and job["conclusion"] != "skipped":
+            if found and job["conclusion"] not in ("skipped", "cancelled"):
                 off = found[1] in ("down", "scale-down") and job["conclusion"] == "success"
                 return "paused" if off else "running"
     return "running"
@@ -247,6 +247,7 @@ def run(tasks, hosts, env, today, gh, probe=probe):
             print(f"{name}: paused, not checked")
         else:
             wrong = [(host, probe(host, today)) for host in names]
+            wrong += [(h, "no host in gitops") for h in HOSTS if not gateway.get(h)]
             return condition(env, today, gh, issues, f"site-{name}",
                              f"The {name} site or its certificate needs attention",
                              "\n".join(f"- `{host}`: {why}" for host, why in wrong if why),

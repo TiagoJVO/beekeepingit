@@ -186,7 +186,8 @@ class Due(Base):
 
 
 class Sites(Base):
-    HOSTS = {"staging": {"appHost": "app.test", "authHost": "auth.test"}}
+    HOSTS = {"staging": {"appHost": "app.test", "authHost": "auth.test",
+                         "adminHost": "admin.test"}}
 
     def check(self):
         return self.run_maintenance(hosts=self.HOSTS)
@@ -213,6 +214,19 @@ class Sites(Base):
         self.check()
         self.assertEqual(self.github.issues[1]["body"], "x")
         self.assertEqual(len(self.github.issues), 2)
+
+    def test_a_missing_host_is_a_fault(self):
+        for missing in m.HOSTS:
+            self.github = GitHub()
+            hosts = {"staging": {h: v for h, v in self.HOSTS["staging"].items() if h != missing}}
+            self.assertEqual(self.run_maintenance(hosts=hosts), 1, missing)
+            self.assertIn(f"`{missing}`", self.github.open[0]["body"])
+
+    def test_a_cancelled_run_does_not_count(self):
+        self.sites = {"app.test": "no DNS record"}
+        self.github.runs = [("scale-up staging cluster", "cancelled"),
+                            ("scale-down staging cluster", "success")]
+        self.assertEqual(self.check(), 0)
 
     def test_paused_is_not_checked_and_not_a_fault(self):
         self.sites = {"app.test": "no DNS record"}
