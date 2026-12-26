@@ -145,8 +145,8 @@ func (q *Queries) InsertActivity(ctx context.Context, arg InsertActivityParams) 
 
 const insertAuditLog = `-- name: InsertAuditLog :exec
 INSERT INTO activities.audit_log
-    (id, organization_id, entity_type, entity_id, change_type, actor_user_id, occurred_at, changed_fields, change)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    (id, organization_id, entity_type, entity_id, change_type, actor_user_id, occurred_at, changed_fields, change, recorded_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, clock_timestamp())
 `
 
 type InsertAuditLogParams struct {
@@ -164,6 +164,8 @@ type InsertAuditLogParams struct {
 // Append-only history row (history.md §3-§4, FR-HIS-1) — kept as typed
 // groundwork for #39's create path, mirroring apiaries.audit_log's own
 // InsertAuditLog query. changed_fields is null for create/delete.
+// clock_timestamp(), not the column's now(): a change that waited for a row lock
+// is dated after the one it waited for (#979).
 func (q *Queries) InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error {
 	_, err := q.db.Exec(ctx, insertAuditLog,
 		arg.ID,
@@ -181,8 +183,8 @@ func (q *Queries) InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) 
 
 const insertConflict = `-- name: InsertConflict :exec
 INSERT INTO activities.sync_conflict_log
-    (id, organization_id, entity_type, entity_id, winning_payload, losing_payload, winner, actor_user_id, occurred_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    (id, organization_id, entity_type, entity_id, winning_payload, losing_payload, winner, actor_user_id, occurred_at, recorded_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, clock_timestamp())
 `
 
 type InsertConflictParams struct {
@@ -582,10 +584,13 @@ type UpdateActivitySyncParams struct {
 // sets every mutable column, INCLUDING deleted_at (a tombstone is just
 // another LWW-compared field, sync.md §4.5) and, as of #387, journey_id —
 // the caller (applyActivityOp's mergeActivityOp) computes the full desired
-// row first, including journey_id's tri-state resolution. performed_by is
-// NEVER written here (FR-TEN-2 attribution stays immutable) — journey_id is
-// the one asymmetry between this query and REST UpdateActivity (still
-// untouched there, #387's own design doc).
+// row first, including journey_id's tri-state absent-keeps/null-clears/
+// uuid-relinks resolution (mergeActivityOp's own doc comment). performed_by
+// is NEVER written here (FR-TEN-2 attribution stays immutable, same
+// rationale as UpdateActivity above) — journey_id is the one asymmetry
+// between this query and the REST UpdateActivity above: mutable HERE
+// (sync-only, #387), still untouched there (REST re-linking is out of this
+// issue's scope; #387's own design doc).
 func (q *Queries) UpdateActivitySync(ctx context.Context, arg UpdateActivitySyncParams) error {
 	_, err := q.db.Exec(ctx, updateActivitySync,
 		arg.OrganizationID,

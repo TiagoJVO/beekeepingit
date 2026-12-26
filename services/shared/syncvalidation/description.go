@@ -145,7 +145,7 @@ func (e Entity) FieldNames() []string {
 }
 
 // Limit returns the numeric limit the named field's check of kind carries
-// (maxLength, maxBytes, min), and whether the description has that check at
+// (maxLength, maxBytes, min, max), and whether the description has that check at
 // all. This is the drift-prone half of the mirror — the caps and bounds — so a
 // service asserts its own constants against it.
 func (e Entity) Limit(field, kind string) (float64, bool) {

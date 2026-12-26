@@ -22,6 +22,7 @@ import (
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/authn"
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/logging"
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/problem"
+	"github.com/TiagoJVO/beekeepingit/services/shared/ownership"
 )
 
 // entityTypeJourney/entityTypeJourneyPlanItem are this service's two sync
@@ -120,6 +121,10 @@ func constraintName(err error) string {
 	return ""
 }
 
+// lookupTimeout is the deadline of one request's ownership lookups; a variable
+// so tests can shorten it.
+var lookupTimeout = ownership.Timeout
+
 // verifyApiaryIDs verifies every DISTINCT apiary id in ids against the
 // apiaries service (ApiaryVerifier.BelongsToOrg), de-duplicated to ONE
 // upstream call per distinct id — the same HIGH-severity fix
@@ -133,19 +138,15 @@ func constraintName(err error) string {
 // anything on an upstream outage it can't distinguish from a real
 // rejection.
 func verifyApiaryIDs(ctx context.Context, verifier *ApiaryVerifier, bearer string, ids []uuid.UUID) (map[string]bool, error) {
-	owned := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		key := id.String()
-		if _, done := owned[key]; done {
-			continue
-		}
-		belongs, err := verifier.BelongsToOrg(ctx, bearer, key)
-		if err != nil {
-			return nil, err
-		}
-		owned[key] = belongs
+	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
+	keys := make([]string, len(ids))
+	for i, id := range ids {
+		keys[i] = id.String()
 	}
-	return owned, nil
+	return ownership.Check(ctx, keys, func(ctx context.Context, id string) (bool, error) {
+		return verifier.BelongsToOrg(ctx, bearer, id)
+	})
 }
 
 func parseActor(ctx context.Context, userID string) pgtype.UUID {

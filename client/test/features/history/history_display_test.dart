@@ -39,6 +39,63 @@ void main() {
     });
   });
 
+  group('counter entries in an apiary\'s timeline (#642)', () {
+    HistoryEntry counter({
+      required HistoryEventKind kind,
+      List<String> changedFields = const [],
+      Map<String, dynamic> change = const {},
+    }) => HistoryEntry(
+      id: 'h1',
+      entityType: 'apiary_counter',
+      entityId: 'a1',
+      kind: kind,
+      recordedAt: DateTime.utc(2026, 7, 18, 10),
+      changedFields: changedFields,
+      change: change,
+    );
+
+    test('a first value reads as an update that names the counter', () {
+      final entry = counter(
+        kind: HistoryEventKind.created,
+        change: const {'super': 7},
+      );
+      expect(historyDisplayKind(entry), HistoryEventKind.updated);
+      expect(historyChangedFieldsText(_l10n, entry), 'Changed: Supers');
+      expect(
+        historyChangedFieldsText(AppLocalizationsPt(), entry),
+        contains('Alças'),
+      );
+    });
+
+    test('an update names the counter', () {
+      final entry = counter(
+        kind: HistoryEventKind.updated,
+        changedFields: const ['hive'],
+      );
+      expect(historyChangedFieldsText(_l10n, entry), 'Changed: Hives');
+    });
+
+    test('a conflict names the counter from the losing change', () {
+      final entry = counter(
+        kind: HistoryEventKind.superseded,
+        change: const {
+          'losing_payload': {
+            'data': {'counter_type': 'swarm', 'value': 2},
+          },
+        },
+      );
+      expect(historyDisplayKind(entry), HistoryEventKind.superseded);
+      expect(historyChangedFieldsText(_l10n, entry), 'Changed: Swarms');
+    });
+
+    test('an apiary creation is still a creation', () {
+      expect(
+        historyDisplayKind(_entry(kind: HistoryEventKind.created)),
+        HistoryEventKind.created,
+      );
+    });
+  });
+
   group('historyActorText (#60, FR-HIS-1, history.md §7.3)', () {
     test('"Unknown" when the row carries no actor', () {
       expect(historyActorText(_l10n, null, 'me'), 'Unknown');

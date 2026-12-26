@@ -287,7 +287,7 @@ func (f *apiariesFixture) timelineFor(t *testing.T, entityID string) []timelineR
 	q := sqlcgen.New(f.pool)
 	rows, err := q.ListEntityTimeline(context.Background(), sqlcgen.ListEntityTimelineParams{
 		OrganizationID: pgtype.UUID{Bytes: uuid.MustParse(devseed.OrganizationID), Valid: true},
-		EntityType:     "apiary",
+		EntityTypes:    []string{"apiary"},
 		EntityID:       pgtype.UUID{Bytes: id, Valid: true},
 	})
 	if err != nil {

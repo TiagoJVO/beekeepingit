@@ -481,6 +481,86 @@ void main() {
 
   // --- Counter management: edit + add (#346, FR-AP-7, D-20) ---
 
+  group('counter limit of 1000 (#644)', () {
+    const tooHigh = 'Count: the highest value is 1000.';
+    final field = find.byKey(const Key('apiary-counter-edit-field'));
+    final save = find.byKey(const Key('apiary-counter-save'));
+
+    Future<_FakeApiariesRepository> openEditor(
+      WidgetTester tester,
+      int hives,
+    ) async {
+      final repo = _FakeApiariesRepository();
+      await tester.pumpWidget(
+        _buildApp(
+          apiaries: [Apiary(id: 'a1', name: 'Serra Norte', hiveCount: hives)],
+          apiariesRepository: repo,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('shell-tab-apiaries')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('apiary-a1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('apiary-detail-hive-count')));
+      await tester.pumpAndSettle();
+      return repo;
+    }
+
+    testWidgets('the stepper stops at 1000', (tester) async {
+      final repo = await openEditor(tester, 999);
+      final plus = find.byKey(const Key('apiary-counter-increment'));
+
+      await tester.tap(plus);
+      await tester.pumpAndSettle();
+      await tester.tap(plus);
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<TextField>(field).controller!.text, '1000');
+      expect(find.text(tooHigh), findsNothing);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(repo.counterWrites.single.value, 1000);
+    });
+
+    testWidgets('a stored value above 1000 can be opened and lowered', (
+      tester,
+    ) async {
+      final repo = await openEditor(tester, 5000);
+
+      expect(find.text(tooHigh), findsOneWidget);
+      await tester.tap(find.byKey(const Key('apiary-counter-decrement')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller!.text, '4999');
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(repo.counterWrites, isEmpty);
+
+      await tester.enterText(field, '900');
+      await tester.pumpAndSettle();
+      expect(find.text(tooHigh), findsNothing);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(repo.counterWrites.single.value, 900);
+    });
+
+    for (final typed in ['1001', '99999999999999999999']) {
+      testWidgets('typing $typed shows why and cannot be saved', (
+        tester,
+      ) async {
+        final repo = await openEditor(tester, 3);
+
+        await tester.enterText(field, typed);
+        await tester.pumpAndSettle();
+
+        expect(find.text(tooHigh), findsOneWidget);
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+        expect(repo.counterWrites, isEmpty);
+      });
+    }
+  });
+
   group('counter editing + add (#346)', () {
     testWidgets(
       'tapping the hive card opens the inline editor and saving writes the '

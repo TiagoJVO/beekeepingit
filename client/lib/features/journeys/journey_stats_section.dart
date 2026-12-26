@@ -225,13 +225,19 @@ class _StatTile extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                value,
-                style: TextStyle(
-                  fontFamily: AppTheme.displayFontFamily,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 24,
-                  color: theme.colorScheme.onSurface,
+              // One line, scaled down if needed: a number never wraps (#644).
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontFamily: AppTheme.displayFontFamily,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 24,
+                    color: theme.colorScheme.onSurface,
+                  ),
                 ),
               ),
               const SizedBox(height: 4),

@@ -175,6 +175,18 @@ void main() {
       expect(e.occurredAt, isNull);
     });
 
+    test('an apiary\'s timeline includes its counters\' rows (#642)', () async {
+      final h = _buildRepo(rows: [_auditRow()]);
+
+      await h.repo
+          .watchLocalTimeline(entityType: apiaryEntityType, entityId: 'a1')
+          .first;
+
+      const leg = [apiaryEntityType, apiaryCounterEntityType, 'a1'];
+      expect(h.store.lastArgs, [...leg, ...leg]);
+      expect(h.store.lastSql, contains('entity_type IN (?, ?)'));
+    });
+
     test('filters both UNION legs by the same entity type and id', () async {
       final h = _buildRepo(rows: [_auditRow()]);
 

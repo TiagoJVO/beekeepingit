@@ -492,6 +492,11 @@ class _ApiaryStatsCard extends StatelessWidget {
                 value: locale.number(stats.hiveCount),
               ),
               if (mainActivityType == activityTypeHarvest) ...[
+                // The number both ratios divide by (#645).
+                _MiniStat(
+                  label: l10n.journeyStatsDetailHivesInvolvedLabel,
+                  value: locale.number(stats.harvestHivesInvolved),
+                ),
                 _MiniStat(
                   label: l10n.journeyStatsDetailHoneyKgLabel,
                   value: locale.decimal(stats.harvestHoneyKg),

@@ -37,7 +37,7 @@ class HistorySection extends ConsumerWidget {
     super.key,
     required this.entityType,
     required this.entityId,
-    required this.onViewAll,
+    this.onViewAll,
   });
 
   /// How many entries the embedded preview renders before deferring to the
@@ -46,7 +46,9 @@ class HistorySection extends ConsumerWidget {
 
   final String entityType;
   final String entityId;
-  final VoidCallback onViewAll;
+
+  /// Null shows every entry, for a record with no full history screen.
+  final VoidCallback? onViewAll;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -91,7 +93,7 @@ class HistorySection extends ConsumerWidget {
             data: (entries) => HistoryTimelineList(
               entries: entries,
               shrinkWrap: true,
-              maxItems: _previewLimit,
+              maxItems: onViewAll == null ? null : _previewLimit,
               onViewAll: onViewAll,
             ),
           ),
@@ -236,7 +238,8 @@ class _HistoryEntryTile extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
 
-    final event = historyEventLabel(l10n, entry.kind);
+    final kind = historyDisplayKind(entry);
+    final event = historyEventLabel(l10n, kind);
     final actor = historyActorText(
       l10n,
       entry.actorUserId,
@@ -248,11 +251,12 @@ class _HistoryEntryTile extends StatelessWidget {
     final detail = historyDetailText(l10n, entry);
 
     return Semantics(
-      label: l10n.historyEntrySemanticLabel(
-        event,
-        isolatedName(actor),
-        timestamp,
-      ),
+      // What changed is part of the sentence, or a screen reader never hears it.
+      label: [
+        l10n.historyEntrySemanticLabel(event, isolatedName(actor), timestamp),
+        ?changed,
+        ?detail,
+      ].join(', '),
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -260,7 +264,7 @@ class _HistoryEntryTile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Icon(
-              _iconFor(entry.kind),
+              _iconFor(kind),
               size: 20,
               color: theme.colorScheme.onSurfaceVariant,
             ),

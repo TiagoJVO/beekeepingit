@@ -33,6 +33,8 @@ onException:    any unmatched location → /home/not-found (#638; logs the attem
                                                   the declaration log, keyed by registration
                                                   number; reached from Account; a record only,
                                                   no deadlines or thresholds derived — D-19)
+  :id                      StockDeclarationDetailScreen (#643: note, saved breakdown, history;
+                                                  keeps ?from=needs-fix)
   NOTE (#639, FR-UX-2/FR-AX-1): the routes above sit OUTSIDE the shell, so they have neither
   bottom navigation nor the rail, and the installed PWA (D-10, display: standalone) has no
   browser back button. The five NON-GATE ones (/organization/members, /account,
