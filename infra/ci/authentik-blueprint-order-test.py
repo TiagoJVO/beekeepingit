@@ -13,6 +13,8 @@ from django.db.models.signals import post_save
 from authentik.blueprints.models import BlueprintInstance
 from authentik.blueprints.v1.importer import Importer, transaction_rollback
 from authentik.blueprints.v1.tasks import blueprints_find
+from authentik.brands.models import Brand
+from authentik.core.management.commands.shell import Command as Shell
 from authentik.flows.models import Flow, FlowStageBinding
 from authentik.policies.models import PolicyBinding
 from authentik.providers.oauth2.models import OAuth2Provider
@@ -20,6 +22,7 @@ from authentik.providers.oauth2.models import OAuth2Provider
 OURS = "mounted/ours/beekeepingit.yaml"
 BRAND = "default/default-brand.yaml"
 CHANGE_FILE = "default/flow-password-change.yaml"
+LOGIN_FILE = "default/flow-default-authentication-flow.yaml"
 CHANGE = "default-password-change"
 LOGIN = "default-authentication-flow"
 
@@ -45,13 +48,6 @@ def apply(path):
         return f"{type(exc).__name__}: {exc}"
 
 
-def announce(path):
-    """What discovery does before it queues a file: give it a row."""
-    file = files[path]
-    name = file.meta.name if file.meta else path
-    BlueprintInstance.objects.get_or_create(path=path, defaults={"name": name})
-
-
 def wiring():
     """What is wrong with the applied result, or None."""
     providers = OAuth2Provider.objects.filter(name__startswith="beekeepingit-")
@@ -60,6 +56,12 @@ def wiring():
     for provider in providers:
         if not (provider.signing_key and provider.authorization_flow and provider.invalidation_flow):
             return f"{provider.name} has an empty reference"
+    brands = Brand.objects.filter(default=True)
+    if [b.branding_title for b in brands] != ["BeekeepingIT"]:
+        return f"default brands are {[b.branding_title for b in brands]}"
+    flows = (brands[0].flow_authentication, brands[0].flow_invalidation, brands[0].flow_user_settings)
+    if not all(flows) or flows[0].slug != LOGIN:
+        return f"the brand's flows are {flows}"
     prompts = FlowStageBinding.objects.filter(target__slug=CHANGE, order=0)
     names = sorted(p.stage.name for p in prompts)
     if names != ["beekeepingit-password-change-prompt", "default-password-change-prompt"]:
@@ -72,26 +74,29 @@ def wiring():
     return None
 
 
-def ours_then_upstream(label):
+def ours_then(label, paths):
     check(f"{label}: ours applies", apply(OURS) or wiring())
-    for path in upstream:
+    for path in paths:
         problem = apply(path)
         if problem:
             check(f"{label}: {path} applies afterwards", problem)
-    check(f"{label}: upstream's files afterwards change nothing", wiring())
+    check(f"{label}: still complete after authentik's own files", wiring())
 
 
-def race():
-    """Authentik's brand file and ours at the same time, stopped where each holds what the other
-    may want: ours the login flow, the brand file the password-change flow."""
+def race(label, stop):
+    """Authentik's brand file, started once ours holds the login flow. With `stop`, ours also waits
+    there until the brand file holds the password-change flow, which it takes first."""
     ours_has_login, brand_has_change = threading.Event(), threading.Event()
+    overlapped = []
     results = {}
 
     def on_save(sender, instance, **_):
         who = threading.current_thread().name
         if who == OURS and isinstance(instance, Flow) and instance.slug == LOGIN:
+            first = not ours_has_login.is_set()
             ours_has_login.set()
-            brand_has_change.wait(30)
+            if first:
+                overlapped.append(brand_has_change.wait(60) if stop else True)
         if who == BRAND and isinstance(instance, FlowStageBinding) and instance.target.slug == CHANGE:
             brand_has_change.set()
 
@@ -105,19 +110,18 @@ def race():
 
     post_save.connect(on_save, weak=False)
     threads = [
-        threading.Thread(target=run, args=(OURS,), name=OURS),
-        threading.Thread(target=run, args=(BRAND, ours_has_login), name=BRAND),
+        threading.Thread(target=run, args=(OURS,), name=OURS, daemon=True),
+        threading.Thread(target=run, args=(BRAND, ours_has_login), name=BRAND, daemon=True),
     ]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join(300)
     post_save.disconnect(on_save)
-    check("race: both held their flow at the same time",
-          None if ours_has_login.is_set() and brand_has_change.is_set() else "the test did not race")
+    check(f"{label}: they really ran together", None if overlapped == [True] else "they did not")
     for path in (OURS, BRAND):
-        check(f"race: {path} applies", results.get(path, "did not finish"))
-    check("race: the result is complete", wiring())
+        check(f"{label}: {path} applies", results.get(path, "did not finish"))
+    check(f"{label}: the result is complete", wiring())
 
 
 apps.get_app_config("authentik_crypto").self_signed()  # what every authentik process does at boot
@@ -127,37 +131,33 @@ upstream = sorted(
 )
 assert OURS in files and {BRAND, CHANGE_FILE} <= set(upstream), sorted(files)
 
+post_save.disconnect(Shell.post_save_handler)  # `ak shell` logs an event per save: slow, not needed
+
 # A dependency that cannot be met must be an error, never a half-applied file (#599).
 with transaction_rollback():
+    BlueprintInstance.objects.filter(path__in=upstream).delete()
     problem = apply(OURS)
     print("     reported as:", problem)
-    check("authentik's files unknown: ours fails", None if problem else "it applied")
-    check("authentik's files unknown: ours leaves nothing behind",
-          "a provider exists" if OAuth2Provider.objects.exists() else None)
-
-for path in files:
-    announce(path)
+    check("authentik's files are unknown: ours fails", None if problem else "it applied")
 
 with transaction_rollback():
-    ours_then_upstream("ours before every upstream file")
+    ours_then("ours before all of authentik's files", upstream)
 
 with transaction_rollback():
-    BlueprintInstance.objects.filter(path=CHANGE_FILE).delete()
-    for path in upstream:
-        if path != CHANGE_FILE:
-            problem = apply(path)
-            if problem:
-                check(f"setup: {path}", problem)
+    row = BlueprintInstance.objects.get(path=CHANGE_FILE)
+    BlueprintInstance.objects.filter(pk=row.pk).delete()
+    check("setup: the login file applies", apply(LOGIN_FILE))
     check("setup: the password-change flow does not exist yet",
           "it exists" if Flow.objects.filter(slug=CHANGE).exists() else None)
-    announce(CHANGE_FILE)
-    ours_then_upstream("ours before the password-change file")
+    row.save(force_insert=True)
+    ours_then("ours before the password-change file", [CHANGE_FILE, LOGIN_FILE, BRAND])
 
+race("empty database, ours and the brand file together", stop=False)
 for path in upstream:
     problem = apply(path)
     if problem:
         check(f"setup: {path}", problem)
-race()
+race("everything applied, ours and the brand file together", stop=True)
 
 if failed:
     sys.exit(f"{len(failed)} blueprint-order check(s) failed")

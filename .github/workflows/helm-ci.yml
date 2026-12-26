@@ -44,9 +44,12 @@ jobs:
               - 'scripts/check-seed-accounts-posture.py'
               - 'scripts/check-pod-token-mount.sh'
               - 'mise.toml'
+              - 'infra/ci/authentik-blueprint-order-test.*'
             blueprint:
               - 'infra/helm/beekeepingit/charts/authentik/**'
               - 'infra/helm/beekeepingit/environments/dev.yaml'
+              - 'infra/helm/beekeepingit/values.yaml'
+              - 'infra/helm/beekeepingit/templates/_helpers.tpl'
               - 'infra/ci/authentik-blueprint-order-test.*'
               - '.github/workflows/helm-ci.yml'
 
@@ -111,6 +114,7 @@ jobs:
       # without a login, so every order is tried here instead of left to chance in helm-e2e.
       - name: The authentik blueprint applies in any order
         if: steps.changes.outputs.blueprint == 'true'
+        timeout-minutes: 15
         working-directory: .
         run: infra/ci/authentik-blueprint-order-test.sh
 

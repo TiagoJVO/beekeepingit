@@ -966,7 +966,7 @@ jobs:
             # Only the event text: `attributes` can hold a whole entry, password hash included.
             kubectl -n beekeepingit-dev exec "$AK_WORKER" -- ak shell -c \
               "from authentik.tasks.models import TaskLog; [print('blueprint task:', l.task.uid, l.timestamp, l.log_level, l.event[:1500]) for l in TaskLog.objects.filter(task__actor_name__endswith='.apply_blueprint').select_related('task').order_by('timestamp')]" || true
-            kubectl -n beekeepingit-dev logs -l app.kubernetes.io/name=postgresql --tail=-1 --prefix | grep -iE 'deadlock|waits for' || true
+            kubectl -n beekeepingit-dev logs -l app.kubernetes.io/name=postgresql --tail=-1 --prefix | grep -iE 'deadlock|waits for|CONTEXT:' || true
           fi
           # Crashlooping containers keep their crash output on the PREVIOUS instance;
           # plain `logs` on a just-restarted container is usually empty.

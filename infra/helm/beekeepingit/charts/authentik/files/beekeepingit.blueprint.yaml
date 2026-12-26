@@ -7,13 +7,22 @@ entries:
   #
   # Authentik applies its files and ours as independent tasks, two at a time, in no fixed order.
   # So whatever we need and is not there yet is applied here first, inside our own transaction.
-  # `path` finds the row that discovery gives each file; without that row the entry is an error,
-  # and the file is retried like any other failure (auth.md §8.17).
+  # `path` finds the row that authentik's migrations give each of its files; without that row the
+  # entry is an error, and the file is retried like any other failure (auth.md §8.17).
   #
   # Only when it is missing, never always: applying a file writes to its rows and keeps them
   # locked until we finish, which can deadlock with Authentik's own tasks. For the same reason
   # nothing in this file may update a row of `default-password-change` (see the end of the file).
   # Tested by infra/ci/authentik-blueprint-order-test.sh.
+  #
+  # The brand file comes first because it applies the login and password-change files itself, and so
+  # takes its locks in the order that authentik's own task does. If our brand entry created the row
+  # instead, it would not be the default brand and authentik could never add its own.
+  - model: authentik_blueprints.metaapplyblueprint
+    conditions:
+      - !Condition [NOR, !Find [authentik_brands.brand, [default, true]]]
+    attrs:
+      identifiers: { path: default/default-brand.yaml }
   - model: authentik_blueprints.metaapplyblueprint
     conditions:
       - !Condition [
