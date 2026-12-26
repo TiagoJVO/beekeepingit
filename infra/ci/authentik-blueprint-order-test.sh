@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Runs authentik-blueprint-order-test.py inside the authentik image we deploy, against a
+# throwaway Postgres. Needs docker, helm and python3 with PyYAML. No cluster.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+chart="$here/../helm/beekeepingit"
+version="$(sed -n 's/^appVersion: "\(.*\)"/\1/p' "$chart/charts/authentik/Chart.yaml")"
+: "${version:?no appVersion in the authentik chart}"
+name="authentik-order-$$"
+work="$(mktemp -d)"
+
+cleanup() {
+  docker rm -f "$name-db" "$name" >/dev/null 2>&1 || true
+  docker network rm "$name" >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+helm template beekeepingit "$chart" -f "$chart/environments/dev.yaml" \
+  --show-only charts/authentik/templates/blueprint-configmap.yaml |
+  python3 -c 'import sys, yaml; print(yaml.safe_load(sys.stdin)["data"]["beekeepingit.yaml"])' \
+    >"$work/beekeepingit.yaml"
+chmod -R a+rX "$work"
+
+docker network create "$name" >/dev/null
+docker run -d --name "$name-db" --network "$name" \
+  -e POSTGRES_USER=authentik -e POSTGRES_PASSWORD=throwaway -e POSTGRES_DB=authentik \
+  postgres:16-alpine >/dev/null
+
+docker run --rm -i --name "$name" --network "$name" \
+  -v "$work:/blueprints/mounted/ours:ro" \
+  -e AUTHENTIK_POSTGRESQL__HOST="$name-db" -e AUTHENTIK_POSTGRESQL__PASSWORD=throwaway \
+  -e AUTHENTIK_SECRET_KEY=throwaway -e AUTHENTIK_LOG_LEVEL=error \
+  -e AUTHENTIK_DISABLE_UPDATE_CHECK=true -e AUTHENTIK_ERROR_REPORTING__ENABLED=false \
+  -e BEEKEEPINGIT_FEDERATION_STUB_ENABLED=true \
+  --entrypoint bash "ghcr.io/goauthentik/server:$version" -c '
+    set -e
+    python -m lifecycle.wait_for_db >/dev/null
+    python -m lifecycle.migrate >/tmp/migrate.log 2>&1 || { tail -50 /tmp/migrate.log; exit 1; }
+    ak shell -c "$(cat)"
+  ' <"$here/authentik-blueprint-order-test.py"

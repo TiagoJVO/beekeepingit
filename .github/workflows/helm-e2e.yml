@@ -954,8 +954,8 @@ jobs:
           # logs) — the apply task finishes with exc:null and the sole outward
           # symptom is OIDC discovery 404ing forever (exactly how PR #414's
           # missing-user_fields regression presented). Dump every instance's
-          # path/status so an invalid blueprint names itself here; second
-          # query best-effort surfaces the stored per-task messages.
+          # path/status so an invalid blueprint names itself here; the second
+          # query prints why, from the task's own log, with start and end times.
           AK_WORKER=$(kubectl -n beekeepingit-dev get pod \
             -l app.kubernetes.io/name=authentik,app.kubernetes.io/component=worker \
             --field-selector=status.phase=Running \
@@ -963,8 +963,10 @@ jobs:
           if [ -n "$AK_WORKER" ]; then
             kubectl -n beekeepingit-dev exec "$AK_WORKER" -- ak shell -c \
               "from authentik.blueprints.models import BlueprintInstance; [print('blueprint:', i.path, '| status:', i.status, '| last_applied:', i.last_applied) for i in BlueprintInstance.objects.all().order_by('path')]" || true
+            # Only the event text: `attributes` can hold a whole entry, password hash included.
             kubectl -n beekeepingit-dev exec "$AK_WORKER" -- ak shell -c \
-              "from authentik.tasks.models import Task; [print('task:', t.actor_name, '|', str(getattr(t, '_messages', ''))[:1500]) for t in Task.objects.filter(actor_name__icontains='blueprint').order_by('-mtime')[:10]]" || true
+              "from authentik.tasks.models import TaskLog; [print('blueprint task:', l.task.uid, l.timestamp, l.log_level, l.event[:1500]) for l in TaskLog.objects.filter(task__actor_name__endswith='.apply_blueprint').select_related('task').order_by('timestamp')]" || true
+            kubectl -n beekeepingit-dev logs -l app.kubernetes.io/name=postgresql --tail=-1 --prefix | grep -iE 'deadlock|waits for' || true
           fi
           # Crashlooping containers keep their crash output on the PREVIOUS instance;
           # plain `logs` on a just-restarted container is usually empty.
