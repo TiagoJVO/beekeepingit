@@ -178,7 +178,7 @@ func requireOrgMember(w http.ResponseWriter, r *http.Request, q *sqlcgen.Queries
 	}
 	requested, err := uuid.Parse(chi.URLParam(r, "orgId"))
 	if err != nil || requested != uuid.UUID(member.OrgID.Bytes) {
-		problem.Write(w, r, problem.NotFound("organization not found"))
+		problem.Write(w, r, problem.NotFound("organisation not found"))
 		return callerMembership{}, false
 	}
 	return member, true
@@ -194,7 +194,7 @@ func requireOrgAdmin(w http.ResponseWriter, r *http.Request, q *sqlcgen.Queries,
 		return callerMembership{}, false
 	}
 	if member.Role != "admin" {
-		problem.Write(w, r, problem.Forbidden("only an organization admin may perform this action"))
+		problem.Write(w, r, problem.Forbidden("only an organisation admin may perform this action"))
 		return callerMembership{}, false
 	}
 	return member, true
@@ -467,7 +467,7 @@ func createInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 				return
 			}
 			if isUniqueViolation(txErr) {
-				problem.Write(w, r, problem.Conflict("this email already has a pending invitation to this organization"))
+				problem.Write(w, r, problem.Conflict("this email already has a pending invitation to this organisation"))
 				return
 			}
 			logging.FromContext(r.Context()).ErrorContext(r.Context(), "create invitation failed", slog.Any("error", txErr))
@@ -537,7 +537,7 @@ var (
 // (rounded to five minutes) does not already give them.
 func writeInvitationBudgetExceeded(w http.ResponseWriter, r *http.Request, retryAfter time.Duration) {
 	problem.Write(w, r, problem.TooManyRequests(
-		fmt.Sprintf("an organization may send at most %d invitation emails per hour", maxInvitationsPerWindow),
+		fmt.Sprintf("an organisation may send at most %d invitation emails per hour", maxInvitationsPerWindow),
 		int(retryAfter.Seconds())))
 }
 

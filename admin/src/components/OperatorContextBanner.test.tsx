@@ -26,7 +26,7 @@ describe("OperatorContextBanner (#469, D-32 — safety-critical operator-context
     const onSwitch = vi.fn();
     render(<OperatorContextBanner orgName="Apiário Beta" onSwitchOrganization={onSwitch} />);
 
-    await userEvent.click(screen.getByRole("button", { name: /switch organization/i }));
+    await userEvent.click(screen.getByRole("button", { name: /switch organisation/i }));
 
     expect(onSwitch).toHaveBeenCalledOnce();
   });

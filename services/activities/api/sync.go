@@ -400,12 +400,12 @@ func validateActivityOp(i int, op Op, owned, ownedJourneys map[string]bool) []pr
 	// row's own organization_id, already enforced elsewhere, is what matters
 	// for an edit that doesn't move the activity).
 	if apiaryID != "" && !owned[apiaryID] {
-		errs = append(errs, problem.FieldError{Field: prefix + ".data.apiary_id", Code: "not_found", Message: "apiary_id does not refer to an apiary in this organization"})
+		errs = append(errs, problem.FieldError{Field: prefix + ".data.apiary_id", Code: "not_found", Message: "apiary_id does not refer to an apiary in this organisation"})
 	}
 	// Same ownership guard for journey_id (#46 — closes the IDOR gap where
 	// this field was previously accepted with no verification at all).
 	if journeyID != "" && !ownedJourneys[journeyID] {
-		errs = append(errs, problem.FieldError{Field: prefix + ".data.journey_id", Code: "not_found", Message: "journey_id does not refer to a journey in this organization"})
+		errs = append(errs, problem.FieldError{Field: prefix + ".data.journey_id", Code: "not_found", Message: "journey_id does not refer to a journey in this organisation"})
 	}
 
 	return errs

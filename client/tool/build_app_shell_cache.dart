@@ -100,8 +100,6 @@ const List<String> kExcludedSuffixes = ['.symbols', '.map'];
 ///   (NFR-PER-1). Storing whichever one the engine actually picked, on the first
 ///   online load, caches exactly the one an offline boot then needs.
 /// - `assets/NOTICES` (1.4 MB): only fetched when the licences page is opened.
-/// - `assets/AssetManifest.bin.json`: the JSON companion of the `.bin` the
-///   engine actually reads; tooling-only.
 /// - `font-fallback/` (#673, D-37): the monochrome emoji face the web engine's
 ///   glyph fallback is served from (865 KB on disk, 589 KB gzipped on the
 ///   wire) plus its licence.
@@ -120,11 +118,14 @@ const List<String> kExcludedSuffixes = ['.symbols', '.map'];
 ///
 /// They stay in the manifest, so their bytes still feed [BUILD_REVISION] and a
 /// new engine still invalidates the whole cache.
+///
+/// `assets/AssetManifest.bin.json` is NOT one of them (#948): the web build
+/// reads it, not `AssetManifest.bin`, before it shows any bundled image, so it
+/// is stored during `install`.
 bool isRuntimeCached(String path) =>
     path.startsWith('canvaskit/') ||
     path.startsWith('font-fallback/') ||
-    path == 'assets/NOTICES' ||
-    path == 'assets/AssetManifest.bin.json';
+    path == 'assets/NOTICES';
 
 /// Bundle-relative paths may only contain these characters.
 ///

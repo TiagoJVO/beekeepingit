@@ -226,42 +226,42 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get organizationTitle => 'Your organization';
+  String get organizationTitle => 'Your organisation';
 
   @override
   String get organizationOnboardingIntro =>
-      'Create your organization to start managing apiaries.';
+      'Create your organisation to start managing apiaries.';
 
   @override
-  String get organizationNameLabel => 'Organization name';
+  String get organizationNameLabel => 'Organisation name';
 
   @override
-  String get organizationNameRequired => 'Enter an organization name.';
+  String get organizationNameRequired => 'Enter an organisation name.';
 
   @override
   String get organizationAddressLabel => 'Address (optional)';
 
   @override
-  String get organizationSaveButton => 'Create organization';
+  String get organizationSaveButton => 'Create organisation';
 
   @override
-  String get organizationSaveSuccess => 'Organization created.';
+  String get organizationSaveSuccess => 'Organisation created.';
 
   @override
   String organizationSaveError(String error) {
-    return 'Could not create your organization: $error';
+    return 'Could not create your organisation: $error';
   }
 
   @override
-  String get organizationWaitingTitle => 'Join an organization';
+  String get organizationWaitingTitle => 'Join an organisation';
 
   @override
   String get organizationWaitingIntro =>
-      'If someone is inviting you to their organization, you don\'t need to create one. Check again once the invitation has been sent.';
+      'If someone is inviting you to their organisation, you don\'t need to create one. Check again once the invitation has been sent.';
 
   @override
   String get organizationWaitingHint =>
-      'The invitation must be sent to the email you signed in with. Ask the organization\'s admin to invite that address.';
+      'The invitation must be sent to the email you signed in with. Ask the organisation\'s admin to invite that address.';
 
   @override
   String get organizationWaitingCheckButton => 'Check again';
@@ -271,7 +271,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get organizationWaitingStillNone =>
-      'No invitation yet. Try again in a moment, or create your own organization.';
+      'No invitation yet. Try again in a moment, or create your own organisation.';
 
   @override
   String get organizationWaitingCheckError =>
@@ -279,14 +279,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get organizationWaitingCreateInsteadButton =>
-      'Create an organization instead';
+      'Create an organisation instead';
 
   @override
   String get organizationJoinInsteadButton => 'I\'m waiting for an invitation';
 
   @override
   String get organizationCreateBlocksInvitationWarning =>
-      'Creating an organization means you can\'t accept an invitation to another one later. If you\'re expecting an invitation, wait for it instead.';
+      'Creating an organisation means you can\'t accept an invitation to another one later. If you\'re expecting an invitation, wait for it instead.';
 
   @override
   String get membersTitle => 'Members & invitations';
@@ -434,7 +434,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountChangePasswordButton => 'Change password';
 
   @override
-  String get accountOrganizationSectionTitle => 'Organization';
+  String get accountOrganizationSectionTitle => 'Organisation';
 
   @override
   String get activitiesTitle => 'Activities';
@@ -972,7 +972,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get apiaryMapMeasureFromMyLocation => 'Use my location';
 
   @override
-  String get apiaryMapRecenterAction => 'Center on my location';
+  String get apiaryMapRecenterAction => 'Centre on my location';
 
   @override
   String apiaryMapInfoOpenTodos(int count) {
@@ -1000,13 +1000,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get apiaryRegistrationNumberHint =>
-      'Only if different from the organization\'s';
+      'Only if different from the organisation\'s';
 
   @override
-  String get apiaryRegistrationNumberInherited => 'From the organization';
+  String get apiaryRegistrationNumberInherited => 'From the organisation';
 
   @override
-  String get organizationDetailsTitle => 'Organization details';
+  String get organizationDetailsTitle => 'Organisation details';
 
   @override
   String get organizationRegistrationNumberLabel => 'Registration number';
@@ -1016,14 +1016,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'The beekeeper number shown at your apiaries';
 
   @override
-  String get organizationDetailsSaved => 'Organization details saved';
+  String get organizationDetailsSaved => 'Organisation details saved';
 
   @override
   String get organizationDetailsNoChanges => 'No changes to save';
 
   @override
   String get organizationDetailsSaveFailed =>
-      'Could not save the organization details';
+      'Could not save the organisation details';
 
   @override
   String get organizationDetailsSaveConflict =>
@@ -1031,7 +1031,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get organizationDetailsAdminOnly =>
-      'Only an organization admin can change these.';
+      'Only an organisation admin can change these.';
 
   @override
   String get stockDeclarationsTitle => 'Stock declarations';
@@ -1162,10 +1162,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get apiaryMapPickerLabel => 'Map: tap to place the apiary\'s pin';
 
   @override
-  String get apiaryMapPickerRecenterAction => 'Recenter on the pin';
+  String get apiaryMapPickerRecenterAction => 'Recentre on the pin';
 
   @override
-  String get apiaryMapPickerMaximizeAction => 'Maximize map';
+  String get apiaryMapPickerMaximizeAction => 'Maximise map';
 
   @override
   String get apiaryLocationPickerFullScreenTitle => 'Place the apiary\'s pin';

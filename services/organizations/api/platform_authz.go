@@ -166,14 +166,14 @@ func platformOperatorMembership(w http.ResponseWriter, r *http.Request, q *sqlcg
 
 	orgID, err := uuid.Parse(chi.URLParam(r, "orgId"))
 	if err != nil {
-		problem.Write(w, r, problem.NotFound("organization not found"))
+		problem.Write(w, r, problem.NotFound("organisation not found"))
 		return callerMembership{}, false
 	}
 	orgPk := pgtype.UUID{Bytes: orgID, Valid: true}
 
 	if _, err := q.GetOrganization(r.Context(), orgPk); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			problem.Write(w, r, problem.NotFound("organization not found"))
+			problem.Write(w, r, problem.NotFound("organisation not found"))
 			return callerMembership{}, false
 		}
 		logging.FromContext(r.Context()).ErrorContext(r.Context(), "platform operator: get organization failed", slog.Any("error", err))

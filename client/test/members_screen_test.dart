@@ -154,7 +154,7 @@ class _ThrowingMembersController extends MembersController {
     throw const ApiException(
       statusCode: 403,
       code: 'forbidden',
-      detail: 'only an organization admin may perform this action',
+      detail: 'only an organisation admin may perform this action',
     );
   }
 }
@@ -577,7 +577,7 @@ void main() {
         throw const ApiException(
           statusCode: 409,
           code: 'resource.conflict',
-          detail: 'this email already has a pending invitation to this organization',
+          detail: 'this email already has a pending invitation to this organisation',
         );
       },
     );

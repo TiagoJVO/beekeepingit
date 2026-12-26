@@ -341,7 +341,7 @@ func validateJourneyPlanItemOp(i int, op Op, owned map[string]bool) []problem.Fi
 		apiaryID = parsed.String() // canonical form — matches owned's key (resolveApiaryOwnership/verifyApiaryIDs)
 	}
 	if apiaryID != "" && !owned[apiaryID] {
-		errs = append(errs, problem.FieldError{Field: prefix + ".data.apiary_id", Code: "not_found", Message: "apiary_id does not refer to an apiary in this organization"})
+		errs = append(errs, problem.FieldError{Field: prefix + ".data.apiary_id", Code: "not_found", Message: "apiary_id does not refer to an apiary in this organisation"})
 	}
 	return errs
 }

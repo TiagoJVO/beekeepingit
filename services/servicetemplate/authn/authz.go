@@ -102,7 +102,7 @@ func RequireOrgPath(orgIDParam string, urlParam func(r *http.Request, key string
 					slog.String("organization_id", claims.OrganizationID),
 					slog.String("path", r.URL.Path),
 				)
-				problem.Write(w, r, problem.NotFound("organization not found"))
+				problem.Write(w, r, problem.NotFound("organisation not found"))
 				return
 			}
 			next.ServeHTTP(w, r)
