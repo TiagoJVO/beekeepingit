@@ -31,7 +31,7 @@ docker run -d --name "$name-db" --network "$name" \
 docker run --rm -i --name "$name" --network "$name" \
   -v "$work:/blueprints/mounted/ours:ro" \
   -e AUTHENTIK_POSTGRESQL__HOST="$name-db" -e AUTHENTIK_POSTGRESQL__PASSWORD=throwaway \
-  -e AUTHENTIK_SECRET_KEY=throwaway -e AUTHENTIK_LOG_LEVEL=error \
+  -e AUTHENTIK_SECRET_KEY=throwaway -e AUTHENTIK_LOG_LEVEL=warning \
   -e AUTHENTIK_DISABLE_UPDATE_CHECK=true -e AUTHENTIK_ERROR_REPORTING__ENABLED=false \
   -e BEEKEEPINGIT_FEDERATION_STUB_ENABLED=true \
   --entrypoint bash "ghcr.io/goauthentik/server:$version" -c '

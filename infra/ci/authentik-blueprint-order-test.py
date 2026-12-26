@@ -38,7 +38,8 @@ def apply(path):
         importer = Importer.from_string(BlueprintInstance(path=path).retrieve())
         valid, logs = importer.validate()
         if not valid:
-            return "; ".join(x.event for x in logs if x.log_level in ("warning", "error"))
+            why = "; ".join(x.event for x in logs if x.log_level in ("warning", "error"))
+            return why or "invalid, no reason logged"
         return None if importer.apply() else "importer.apply() returned False"
     except Exception as exc:  # noqa: BLE001 - reported as the result
         return f"{type(exc).__name__}: {exc}"
