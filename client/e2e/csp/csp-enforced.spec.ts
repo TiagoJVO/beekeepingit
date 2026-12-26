@@ -193,6 +193,34 @@ test.describe("field app", () => {
     await page.waitForTimeout(2_000);
   });
 
+  // Widget tests cannot see the address bar, which the browser moves before the app is asked.
+  test("browser Back over a changed form asks, and Keep restores the address (#968)", async ({
+    page,
+    context,
+  }) => {
+    await signInToPwa(page);
+    await apiariesTab(page).click();
+    await page.getByRole("button", { name: "Actions" }).click();
+    await page.getByRole("button", { name: "Add apiary" }).click();
+    await enableSemantics(page);
+    const form = `${APP_ORIGIN}/#/apiaries/new`;
+    await expect.poll(() => page.evaluate(() => location.href)).toBe(form);
+    const name = page.getByRole("textbox", { name: "Name" });
+    await name.click();
+    await name.pressSequentially("Serra Nova");
+    await context.setOffline(true);
+
+    await page.goBack();
+    await page.getByRole("button", { name: "Keep editing" }).click();
+
+    await expect.poll(() => page.evaluate(() => location.href)).toBe(form);
+    await expect(name).toHaveValue("Serra Nova");
+
+    await page.goBack();
+    await page.getByRole("button", { name: "Discard", exact: true }).click();
+    await expect(name).toBeHidden();
+  });
+
   // Both tabs redeem the stored token as they boot; the provider accepts it once.
   test("two tabs restored at once both stay signed in (#916)", async ({ page, context }) => {
     await signInToPwa(page);
