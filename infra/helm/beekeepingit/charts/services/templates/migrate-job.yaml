@@ -148,6 +148,7 @@ spec:
         # to remember to add.
         app.kubernetes.io/component: migrate
     spec:
+      automountServiceAccountToken: false
       # `Never`, not `OnFailure` (#551). With `OnFailure` Kubernetes restarts the
       # container IN PLACE, and when backoffLimit is exhausted the Job
       # controller deletes the pod — so by the time a CI diagnostics step runs,

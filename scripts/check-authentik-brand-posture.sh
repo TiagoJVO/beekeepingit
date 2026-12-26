@@ -123,7 +123,7 @@ brand_count="$(grep -cE '^  - model:[[:space:]]+authentik_brands\.brand[[:space:
   "enrolment, post-submit and post-logout pages all fall back to stock authentik chrome." \
   "A QUOTED model name is a different string to the importer and is not counted here."
 
-if printf '%s\n' "${brand_block}" | grep -qE '^[[:space:]]*(state|conditions):'; then
+if grep -qE '^[[:space:]]*(state|conditions):' <<<"${brand_block}"; then
   fail "the brand entry carries a \`state:\` or \`conditions:\` key." \
     "\`state: absent\` deletes the brand on apply and \`conditions:\` can gate it off —" \
     "either one un-brands every flow page while the entry still reads as present."
@@ -132,7 +132,7 @@ fi
 # Tolerant of both YAML spellings — the entry uses the inline-flow form
 # (`identifiers: { domain: authentik-default }`) today, but a reflow to block style must not
 # read as drift.
-printf '%s\n' "${brand_block}" | grep -qE '[{,[:space:]]domain:[[:space:]]*["'\'']?authentik-default["'\'']?[[:space:]]*[},]?[[:space:]]*$' || fail \
+grep -qE '[{,[:space:]]domain:[[:space:]]*["'\'']?authentik-default["'\'']?[[:space:]]*[},]?[[:space:]]*$' <<<"${brand_block}" || fail \
   "the brand entry no longer identifies \`domain: authentik-default\`." \
   "That is the row authentik resolves for every flow page; another domain skins nothing."
 
@@ -142,7 +142,7 @@ for key in branding_title branding_custom_css; do
     "Duplicate keys are last-wins in PyYAML and raise nothing."
 done
 
-printf '%s\n' "${brand_block}" | grep -qE '^[[:space:]]*branding_title:[[:space:]]*["'\'']?BeekeepingIT["'\'']?[[:space:]]*$' || fail \
+grep -qE '^[[:space:]]*branding_title:[[:space:]]*["'\'']?BeekeepingIT["'\'']?[[:space:]]*$' <<<"${brand_block}" || fail \
   "\`branding_title\` is not BeekeepingIT — the browser tab and page title name the IdP instead."
 
 # --- the CSS block scalar, isolated by indentation ----------------------------------------
@@ -216,7 +216,7 @@ fi
 # line (below) only rejects REPLACING the inlined mark; an `@import`, a webfont `src:`, or a
 # second `url(https://…)` next to it would sail through. So: no `@import` at all, and every
 # `url(` in the block must open with `data:`.
-if printf '%s\n' "${css}" | grep -qiF '@import'; then
+if grep -qiF '@import' <<<"${css}"; then
   fail "the brand CSS contains an \`@import\` — the sign-in page would fetch it at load." \
     "This is the password-entry page: it must pull nothing from a third party or from" \
     "another origin (NFR-SEC-1). Inline the content instead."
@@ -229,7 +229,7 @@ if [ -n "${offsite}" ]; then
 fi
 
 # --- (4) the mark is the app's mark, inlined through .Files.Get ---------------------------
-printf '%s\n' "${css}" | grep -qF 'url("data:image/png;base64,{{ .Files.Get "files/beekeepingit-mark.png" | b64enc }}")' || fail \
+grep -qF 'url("data:image/png;base64,{{ .Files.Get "files/beekeepingit-mark.png" | b64enc }}")' <<<"${css}" || fail \
   "the brand mark is no longer inlined from \`files/beekeepingit-mark.png\` via \`.Files.Get\`." \
   "A remote URL would make the password page fetch from another origin (NFR-SEC-1) and" \
   "depend on that origin being up; a changed path renders an EMPTY data URI, because" \
@@ -396,7 +396,7 @@ for key in branding_logo branding_favicon branding_default_flow_background; do
   # the validator does, so a themed name is not rejected for its parentheses.
   probe="$(printf '%s' "${value}" | sed 's/%(theme)s/theme/g')"
   bad=""
-  printf '%s' "${probe}" | grep -qE '^[A-Za-z0-9._/-]+$' \
+  grep -qE '^[A-Za-z0-9._/-]+$' <<<"${probe}" \
     || bad="only letters, digits, '.', '-', '_', '/' and the %(theme)s placeholder are allowed"
   case "${value}" in
     *//*) bad="a duplicate '/' is rejected" ;;

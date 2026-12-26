@@ -216,10 +216,13 @@ the decoys are what turn the eviction half into an observation), that cache hold
 PowerSync's worker) plus the CanvasKit variant this browser actually booted —
 that one is stored lazily, because the build ships six mutually exclusive
 variants and only the browser knows which it wants, and it is **polled** rather
-than read once because `sw_register.js` warms it asynchronously. Then **two
+than read once because `sw_register.js` warms it asynchronously. The poll waits
+for **every** lazily cached file the page loaded, so the worker has finished
+writing before the network is cut (#945). Then **two
 negative controls**: a same-origin path the worker never handles must answer 200
-online and **reject** offline (the page's own network is really off), and a path
-the worker _does_ handle but has not cached must reject too (the **worker's own**
+online and **reject** offline (the page's own network is really off), and an
+engine variant this browser never loaded, which the worker _does_ handle but has
+not cached, must reject too (the **worker's own**
 `fetch` is really off — otherwise a cache miss could be quietly served from the
 network and the offline half would prove much less than it claims). The offline
 reload goes to a **deep link**, since offline only the worker's navigation branch

@@ -14,7 +14,7 @@ case "$header" in
 esac
 
 pattern='^(feat|fix|docs|refactor|test|chore|perf|ci|build)(\([a-z0-9._/-]+\))?!?: .+'
-if ! printf '%s' "$header" | grep -qE "$pattern"; then
+if ! grep -qE "$pattern" <<<"$header"; then
   echo "✗ Commit message must follow Conventional Commits:"
   echo "      <type>(<scope>): <subject>"
   echo "  types: feat|fix|docs|refactor|test|chore|perf|ci|build"
