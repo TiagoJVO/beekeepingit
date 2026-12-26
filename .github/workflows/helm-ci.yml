@@ -207,6 +207,21 @@ jobs:
             fi
           done
 
+      # The localhost redirect URIs of the two OAuth2 providers exist in dev only (#835, NFR-SEC-1).
+      - name: helm template (localhost redirect URIs in dev only)
+        if: steps.changes.outputs.helm == 'true'
+        run: |
+          set -euo pipefail
+          for env in dev:6 staging:0 prod:0; do
+            out="$(helm template beekeepingit . -f "environments/${env%:*}.yaml" \
+              --show-only charts/authentik/templates/blueprint-configmap.yaml)"
+            got="$(grep -cE '^ +(- \{ matching_mode: .*)?url: "http://localhost' <<<"$out" || true)"
+            if [ "$got" != "${env#*:}" ]; then
+              echo "::error::${env%:*}: expected ${env#*:} localhost redirect URIs, got $got"
+              exit 1
+            fi
+          done
+
       # Email (#417). Both senders (Authentik, organizations) must agree on the relay, staging
       # must use a real one over TLS with a way out to it, and dev must stay on the Mailpit sink.
       - name: helm template (email relay settings)

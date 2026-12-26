@@ -34,6 +34,8 @@ ALWAYS = "policy-always-run"
 USER_TYPE = "policy-internal-user-type"
 NEVER = "policy-never-run"
 PASSWORD_RULE = "policy-enrollment-password"
+CONFIG_SECRET = ROOT / "infra/helm/beekeepingit/charts/authentik/templates/config-secret.yaml"
+THREADS = '  AUTHENTIK_WORKER__THREADS: "1"'
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
 
 
@@ -120,6 +122,11 @@ def problems(text):
         bound[NEVER, "binding-password-change-stock-prompt"]
     ):
         found.append(f"{NEVER} is not bound to authentik's own password-change prompt")
+    # Either one the wrong way round brings authentik's prompt back, or drops ours.
+    if (ALWAYS, "binding-password-change-stock-prompt") in bound:
+        found.append(f"{ALWAYS} must not be bound to authentik's own password-change prompt")
+    if (NEVER, "binding-password-change-prompt") in bound:
+        found.append(f"{NEVER} must not be bound to our password-change prompt")
     # Writing to that row deadlocks with authentik's own files (#953).
     stock = by_id.get("binding-password-change-stock-prompt", "")
     if field(stock, "state") != "created" or "attrs:" in stock:
@@ -475,12 +482,56 @@ class Posture(unittest.TestCase):
                 self.assertEqual(self.text.count(old), 1)
                 self.assertTrue(problems(self.text.replace(old, new)))
 
+    def test_guard_rejects_the_password_prompt_policies_swapped(self):
+        for policy, target in (
+            (ALWAYS, "binding-password-change-stock-prompt"),
+            (NEVER, "binding-password-change-prompt"),
+        ):
+            with self.subTest(policy=policy):
+                extra = (
+                    "\n  - model: authentik_policies.policybinding\n    identifiers:\n"
+                    f"      policy: !KeyOf {policy}\n      target: !KeyOf {target}\n      order: 5\n"
+                )
+                self.assertTrue(problems(self.text + extra))
+
     def test_guard_rejects_an_unthrottled_new_email_flow(self):
         recovery = (
             "\n  - model: authentik_flows.flowstagebinding\n    id: binding-recovery-email\n"
             "    identifiers:\n      stage: !KeyOf stage-email-verification\n      order: 20\n"
         )
         self.assertTrue(problems(self.text + recovery))
+
+
+def thread_problems(text):
+    """One worker thread in every environment, or Authentik's tasks can deadlock (#956)."""
+    # Above the first Helm block, so that no environment or condition can leave it out.
+    always = text.split("\nstringData:\n", 1)[-1].split("\n  {{", 1)[0].splitlines()
+    set_lines = [x for x in text.splitlines() if x.lstrip().startswith("AUTHENTIK_WORKER__")]
+    if set_lines == [THREADS] and THREADS in always:
+        return []
+    return [f"config-secret.yaml must set `{THREADS.strip()}` once, outside any Helm block"]
+
+
+class WorkerThreads(unittest.TestCase):
+    def setUp(self):
+        self.text = CONFIG_SECRET.read_text(encoding="utf-8")
+
+    def test_one_thread(self):
+        self.assertEqual(thread_problems(self.text), [])
+
+    def test_guard_rejects_any_other_setting(self):
+        line = THREADS + "\n"
+        for name, text in (
+            ("removed", self.text.replace(line, "")),
+            ("two", self.text.replace(line, '  AUTHENTIK_WORKER__THREADS: "2"\n')),
+            ("commented out", self.text.replace(line, "  # " + line.lstrip())),
+            ("conditional", self.text.replace(line, "  {{- if .Values.x }}\n" + line)),
+            ("set twice", self.text.replace(line, line + '  AUTHENTIK_WORKER__THREADS: "4"\n')),
+            ("more processes", self.text.replace(line, line + '  AUTHENTIK_WORKER__PROCESSES: "2"\n')),
+        ):
+            with self.subTest(name):
+                self.assertNotEqual(text, self.text)
+                self.assertTrue(thread_problems(text))
 
 
 class ClientAddresses(unittest.TestCase):

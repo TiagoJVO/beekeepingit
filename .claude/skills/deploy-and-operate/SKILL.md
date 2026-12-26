@@ -198,6 +198,10 @@ gh api repos/TiagoJVO/beekeepingit-gitops/contents/clusters/staging/flux-system.
    `successful` with `last_applied` after the merge = done. Anything else after ~15 minutes ⇒ the
    authentik runbook below, flagged to the user.
 
+   Then check that our brand is the one served (#957), on the sign-in host:
+   `curl -s https://<auth host>/api/v3/core/brands/current/` must answer `BeekeepingIT` as
+   `branding_title`, not `authentik`.
+
 ## Runbook — rollback
 
 Revert the promotion PR's merge in the gitops repo; chart and images roll back together:
@@ -232,6 +236,12 @@ kubectl -n beekeepingit-staging exec deploy/authentik-worker -- ak shell -c \
   "from authentik.blueprints.models import BlueprintInstance; [print(i.path, '|', i.status, '|', i.last_applied) for i in BlueprintInstance.objects.all()]"
 ```
 
+Authentik's own discovery applies a file again only when its hash differs from the last one that
+succeeded. New content that fails is tried again within the hour; a file stays in `error` only when
+the same content succeeded before. To apply it again by hand, use the command in
+[`infra/cluster/scw-blueprint-retry.sh`](../../../infra/cluster/scw-blueprint-retry.sh)
+(`apply_code`).
+
 Two silent failure shapes, both of which look like "the feature just isn't there":
 
 - **One invalid entry invalidates the whole file** — nothing applies, the task ends `exc:null`, and
@@ -240,6 +250,22 @@ Two silent failure shapes, both of which look like "the feature just isn't there
 - **`!Env [VAR]` (one element) raises `IndexError` at parse**, so no `BlueprintInstance` row is
   created at all. Always `!Env [VAR, ""]`; `scripts/check-federation-source-posture.sh` pins it
   offline — a YAML parse does not catch it.
+
+## Runbook — Authentik runs one worker thread (user runs the restart)
+
+The chart sets `AUTHENTIK_WORKER__THREADS: "1"` in `beekeepingit-authentik-config`, so that two
+blueprint tasks cannot deadlock each other (#956, `auth.md` §8.17).
+
+- **A running Authentik needs a restart to take it.** A new Secret value restarts nothing:
+
+  ```sh
+  kubectl -n beekeepingit-<env> rollout restart deploy/authentik-server deploy/authentik-worker
+  ```
+
+- **It costs time.** Background tasks wait for each other: during an upgrade a mail can wait up to
+  about 50 s.
+- **Look at it again** before setting up SCIM, Google Workspace or Entra sync, LDAP or the
+  enterprise account-lockdown stage: their tasks wait for other tasks and would stall.
 
 ## Runbook — cluster up / down / pause
 

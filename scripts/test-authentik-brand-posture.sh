@@ -112,6 +112,20 @@ expect_reject "branding_title back to authentik" \
 expect_reject "branding_custom_css emptied" \
   'sed -i "s/^      branding_custom_css: |\$/      branding_custom_css: \"\"/" "$BP"'
 
+# --- the brand is the default, with all three flows (#957) ----------------------------------------
+expect_reject "brand entry no longer says when it is the default" \
+  'sed -i "/^      default:\$/,/^        \]\$/d" "$BP"'
+expect_reject "brand entry takes the default from an operator's brand" \
+  'sed -i "/^      default:\$/,/^        \]\$/d; s/^      branding_title: BeekeepingIT\$/      default: true\n&/" "$BP"'
+expect_reject "invalidation flow no longer pinned on the brand" \
+  'sed -i "/^      flow_invalidation:/d" "$BP"'
+expect_reject "user-settings flow looked up with !Find (null when missing)" \
+  'sed -i "s/^      flow_user_settings:.*/      flow_user_settings: !Find [authentik_flows.flow, [slug, default-user-settings-flow]]/" "$BP"'
+expect_reject "sign-in flow no longer pinned on the brand" \
+  'sed -i "/^      flow_authentication:/d" "$BP"'
+expect_reject "the lookup of the invalidation flow writes to it" \
+  'sed -i "/^    id: flow-default-invalidation\$/,+1{/state: created/d}" "$BP"'
+
 # --- the honey primary action --------------------------------------------------------------
 expect_reject "primary button back to a Bootstrap blue" \
   'sed -i "s/\.pf-c-button\.pf-m-primary{background:#F0A81F/.pf-c-button.pf-m-primary{background:#0066CC/" "$BP"'

@@ -209,7 +209,7 @@ func createActivity(pool *pgxpool.Pool, verifier *ApiaryVerifier, journeyVerifie
 				// re-sent create with the same id and the same content
 				// returns the original result unchanged; a genuinely
 				// different payload reusing the same id is a real conflict.
-				respondIdempotentCreateOrConflict(r.Context(), w, r, sqlcgen.New(pool), org, id, apiaryID, body.Type, body.OccurredAt, attrs)
+				respondIdempotentCreateOrConflict(r.Context(), w, r, sqlcgen.New(pool), org, id, apiaryID, journeyID, body.Type, body.OccurredAt, attrs)
 				return errResponseWritten
 			}
 			if err != nil {
@@ -467,7 +467,7 @@ func deleteActivity(pool *pgxpool.Pool) http.HandlerFunc {
 // existing (unchanged) row; different content, or the id belongs to a
 // different org (existing row simply not found under org scope) ⇒ 409.
 // Mirrors apiaries' write.go helper of the same name/shape.
-func respondIdempotentCreateOrConflict(ctx context.Context, w http.ResponseWriter, r *http.Request, q *sqlcgen.Queries, org pgtype.UUID, id, apiaryID uuid.UUID, activityType, occurredAt string, attrs map[string]any) {
+func respondIdempotentCreateOrConflict(ctx context.Context, w http.ResponseWriter, r *http.Request, q *sqlcgen.Queries, org pgtype.UUID, id, apiaryID uuid.UUID, journeyID *uuid.UUID, activityType, occurredAt string, attrs map[string]any) {
 	existing, err := q.GetActivity(ctx, sqlcgen.GetActivityParams{OrganizationID: org, ID: pgtype.UUID{Bytes: id, Valid: true}})
 	if err != nil {
 		problem.Write(w, r, problem.Conflict("an activity with this id already exists"))
@@ -479,7 +479,8 @@ func respondIdempotentCreateOrConflict(ctx context.Context, w http.ResponseWrite
 	sameType := existing.Type == activityType
 	sameOccurredAt := existing.OccurredAt.Time.Format(dateLayout) == occurredAt
 	sameAttrs := attributesEqual(existingAttrs, attrs)
-	if !sameApiary || !sameType || !sameOccurredAt || !sameAttrs {
+	sameJourney := journeyIDString(existing.JourneyID) == journeyIDStringFromPtr(journeyID)
+	if !sameApiary || !sameType || !sameOccurredAt || !sameAttrs || !sameJourney {
 		problem.Write(w, r, problem.Conflict("an activity with this id already exists with different content"))
 		return
 	}

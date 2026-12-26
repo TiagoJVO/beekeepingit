@@ -1,0 +1,238 @@
+# Activities service — client-facing REST contract (FR-AC, D-12). Lists and reads are
+# served offline from the replicated slice, so there are no read routes but history.
+openapi: 3.1.0
+info:
+  title: BeekeepingIT — Activities API
+  version: 0.1.0
+  description: >-
+    What was done at an apiary. Org scope comes from the JWT (ADR-0002), never from the request.
+  license:
+    name: AGPL-3.0-only
+    identifier: AGPL-3.0-only
+
+servers:
+  - url: /v1
+    description: >-
+      Served through the API gateway; the gateway routes `/v1/activities/**` to this service.
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Activities
+    description: Activity records (FR-AC).
+
+paths:
+  /activities:
+    post:
+      operationId: createActivity
+      summary: Record an activity (FR-AC-2)
+      tags: [Activities]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActivityCreate'
+      responses:
+        '201':
+          description: >-
+            Recorded. A re-send with the same id and content, `journey_id` included, gets the
+            first result; with other content it gets 409.
+          headers:
+            Location:
+              $ref: './_shared/components.openapi.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Activity'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Conflict'
+        '422':
+          $ref: './_shared/components.openapi.yaml#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+
+  /activities/{activityId}:
+    parameters:
+      - $ref: '#/components/parameters/ActivityId'
+    patch:
+      operationId: updateActivity
+      summary: Edit an activity (FR-AC-3)
+      description: >-
+        The whole editable state is sent again. `journey_id` and `performed_by` never change.
+      tags: [Activities]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActivityUpdate'
+      responses:
+        '200':
+          description: The edited activity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Activity'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './_shared/components.openapi.yaml#/components/responses/NotFound'
+        '422':
+          $ref: './_shared/components.openapi.yaml#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+    delete:
+      operationId: deleteActivity
+      summary: Delete an activity (soft, FR-AC-4)
+      tags: [Activities]
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './_shared/components.openapi.yaml#/components/responses/NotFound'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+
+  /activities/{activityId}/history:
+    parameters:
+      - $ref: '#/components/parameters/ActivityId'
+    get:
+      operationId: getActivityHistory
+      summary: Change history of an activity (FR-HIS-1)
+      tags: [Activities]
+      responses:
+        '200':
+          $ref: './_shared/components.openapi.yaml#/components/responses/History'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './_shared/components.openapi.yaml#/components/responses/NotFound'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      $ref: './_shared/components.openapi.yaml#/components/securitySchemes/bearerAuth'
+
+  parameters:
+    ActivityId:
+      name: activityId
+      in: path
+      required: true
+      schema:
+        $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+
+  schemas:
+    Activity:
+      type: object
+      description: An activity (FR-AC-1).
+      allOf:
+        - $ref: './_shared/components.openapi.yaml#/components/schemas/Timestamps'
+        - type: object
+          properties:
+            id:
+              $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+            organization_id:
+              $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+            apiary_id:
+              $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+            performed_by:
+              $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+            journey_id:
+              $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+            type:
+              type: string
+              description: "`harvest`, `feeding`, `treatment` or `generic`."
+            occurred_at:
+              type: string
+              format: date
+            attributes:
+              type: object
+              description: >-
+                Keys depend on `type` (FR-AC-1); an unknown key or a wrong value is refused. Every
+                type takes `notes`; `harvest`, `feeding` and `treatment` take `hives_involved` (integer, 0
+                or more). `harvest`: `honey_supers` (required, integer, 0 or more), `honey_kg`, `lot_batch`
+                (at most 100 bytes). `feeding`: `feed_type` (required: `Xarope 1:1`, `Xarope 2:1`, `Candi`
+                or `Pólen`) and `feed_amount` (required, 0 or more). `treatment`: `treatment_context`
+                (required: `general_preventive`, `disease_specific` or `detection_only`); `treatment_type`
+                (`Apivar/amitraz`, `Ácido oxálico`, `Timol` or `Outro`), required unless the context is
+                `detection_only`; `disease`, required for `disease_specific` and `detection_only`
+                (`Varroose`, `Loque americana`, `Loque europeia`, `Nosemose`, `Acariose`,
+                `Aethina tumida (pequeno besouro da colmeia)`, `Tropilaelaps spp.` or `Outro`).
+          required: [id, organization_id, apiary_id, performed_by, type, occurred_at, attributes, created_at, updated_at]
+
+    ActivityCreate:
+      type: object
+      description: Create payload. The id is the client's own (offline UUID).
+      properties:
+        id:
+          $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+        apiary_id:
+          $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+        journey_id:
+          type: [string, 'null']
+          format: uuid
+        type:
+          type: string
+          enum: [harvest, feeding, treatment, generic]
+        occurred_at:
+          type: string
+          format: date
+        attributes:
+          type: object
+          description: >-
+            Keys depend on `type` (FR-AC-1); an unknown key or a wrong value is refused. Every
+            type takes `notes`; `harvest`, `feeding` and `treatment` take `hives_involved` (integer, 0
+            or more). `harvest`: `honey_supers` (required, integer, 0 or more), `honey_kg`, `lot_batch`
+            (at most 100 bytes). `feeding`: `feed_type` (required: `Xarope 1:1`, `Xarope 2:1`, `Candi`
+            or `Pólen`) and `feed_amount` (required, 0 or more). `treatment`: `treatment_context`
+            (required: `general_preventive`, `disease_specific` or `detection_only`); `treatment_type`
+            (`Apivar/amitraz`, `Ácido oxálico`, `Timol` or `Outro`), required unless the context is
+            `detection_only`; `disease`, required for `disease_specific` and `detection_only`
+            (`Varroose`, `Loque americana`, `Loque europeia`, `Nosemose`, `Acariose`,
+            `Aethina tumida (pequeno besouro da colmeia)`, `Tropilaelaps spp.` or `Outro`).
+      required: [id, apiary_id, type, occurred_at]
+
+    ActivityUpdate:
+      type: object
+      description: Edit payload.
+      properties:
+        apiary_id:
+          type: [string, 'null']
+          format: uuid
+          description: Omitted or null keeps the current apiary.
+        type:
+          type: string
+          enum: [harvest, feeding, treatment, generic]
+        occurred_at:
+          type: string
+          format: date
+        attributes:
+          type: object
+          description: >-
+            Keys depend on `type` (FR-AC-1); an unknown key or a wrong value is refused. Every
+            type takes `notes`; `harvest`, `feeding` and `treatment` take `hives_involved` (integer, 0
+            or more). `harvest`: `honey_supers` (required, integer, 0 or more), `honey_kg`, `lot_batch`
+            (at most 100 bytes). `feeding`: `feed_type` (required: `Xarope 1:1`, `Xarope 2:1`, `Candi`
+            or `Pólen`) and `feed_amount` (required, 0 or more). `treatment`: `treatment_context`
+            (required: `general_preventive`, `disease_specific` or `detection_only`); `treatment_type`
+            (`Apivar/amitraz`, `Ácido oxálico`, `Timol` or `Outro`), required unless the context is
+            `detection_only`; `disease`, required for `disease_specific` and `detection_only`
+            (`Varroose`, `Loque americana`, `Loque europeia`, `Nosemose`, `Acariose`,
+            `Aethina tumida (pequeno besouro da colmeia)`, `Tropilaelaps spp.` or `Outro`). Replaces the stored ones; omitted means none.
+      required: [type, occurred_at]

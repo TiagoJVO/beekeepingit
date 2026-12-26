@@ -274,6 +274,16 @@ awk -v LOGOUT_STAGE="${logout_stage_id}" -v INVAL_PIN="${inval_flow_pin_id}" \
   }
 
   # ---- entry boundaries -----------------------------------------------------
+  # The one Helm action allowed in the list: the dev-only gate around the localhost entries
+  # (#835). Written as a YAML comment so the file stays valid YAML; Helm runs it all the same.
+  in_uris && $0 == "        # {{- if eq .Values.global.environment \"dev\" }}" && !gated {
+    push_item(); gated = 1; next
+  }
+  in_uris && gated && $0 == "        # {{- end }}" { push_item(); gated = 0; next }
+  in_uris && /\{\{-?[[:space:]]*(if|else|end|range|with)([^A-Za-z]|$)/ {
+    fail("provider `" entry_id "` has a Helm action inside `redirect_uris` other than the " \
+         "dev-only gate: " $0)
+  }
   /^[[:space:]]*#/ { next }
 
   # Every `redirect_uris:` KEY in the file, reconciled in END against the number
@@ -350,6 +360,9 @@ awk -v LOGOUT_STAGE="${logout_stage_id}" -v INVAL_PIN="${inval_flow_pin_id}" \
   }
 
   function push_item() {
+    if (item != "" && gated && item !~ /url: "http:\/\/localhost:517[45]"/)
+      fail("provider `" entry_id "` has a redirect URI inside the dev-only gate that is not a " \
+           "localhost one: it would be missing outside dev.")
     if (item != "") { items[++n_items] = item; item = "" }
   }
 
@@ -357,6 +370,8 @@ awk -v LOGOUT_STAGE="${logout_stage_id}" -v INVAL_PIN="${inval_flow_pin_id}" \
   function flush(   i, it, url, mode, want, is_logout, n_logout, saw_app, saw_admin) {
     if (entry_model == "") return
     push_item()
+    if (gated) fail("provider `" entry_id "` opens the dev-only gate and never closes it.")
+    gated = 0
 
     # (1) the user_logout stage, and (2) its binding onto UPSTREAMS invalidation
     # flow — both reached by !KeyOf, never !Find (#599: !Find resolves to None

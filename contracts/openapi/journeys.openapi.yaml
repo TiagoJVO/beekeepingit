@@ -1,0 +1,237 @@
+# Journeys service — client-facing REST contract (FR-JO, D-21). Stamped from _shared/.
+openapi: 3.1.0
+info:
+  title: BeekeepingIT — Journeys API
+  version: 0.1.0
+  description: >-
+    Planned rounds of apiary visits. Org scope comes from the JWT (ADR-0002), never from the request.
+  license:
+    name: AGPL-3.0-only
+    identifier: AGPL-3.0-only
+
+servers:
+  - url: /v1
+    description: >-
+      Served through the API gateway; the gateway routes `/v1/journeys/**` to this service.
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Journeys
+    description: Journeys and their plans (FR-JO).
+
+paths:
+  /journeys:
+    post:
+      operationId: createJourney
+      summary: Create a journey (FR-JO-4)
+      tags: [Journeys]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JourneyCreate'
+      responses:
+        '201':
+          description: Created, open. A re-send with the same id and content gets the first result.
+          headers:
+            Location:
+              $ref: './_shared/components.openapi.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Journey'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Conflict'
+        '422':
+          $ref: './_shared/components.openapi.yaml#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+
+  /journeys/{journeyId}:
+    parameters:
+      - $ref: '#/components/parameters/JourneyId'
+    get:
+      operationId: getJourney
+      summary: Get a journey (FR-JO-1)
+      tags: [Journeys]
+      responses:
+        '200':
+          description: The journey.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Journey'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './_shared/components.openapi.yaml#/components/responses/NotFound'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+    patch:
+      operationId: updateJourney
+      summary: Edit or close a journey (D-21)
+      description: >-
+        The name, type and plan are sent again as a whole.
+      tags: [Journeys]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JourneyUpdate'
+      responses:
+        '200':
+          description: The edited journey.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Journey'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './_shared/components.openapi.yaml#/components/responses/NotFound'
+        '422':
+          $ref: './_shared/components.openapi.yaml#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+    delete:
+      operationId: deleteJourney
+      summary: Delete a journey (soft)
+      tags: [Journeys]
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './_shared/components.openapi.yaml#/components/responses/NotFound'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+
+  /journeys/{journeyId}/history:
+    parameters:
+      - $ref: '#/components/parameters/JourneyId'
+    get:
+      operationId: getJourneyHistory
+      summary: Change history of a journey (FR-HIS-1)
+      tags: [Journeys]
+      responses:
+        '200':
+          $ref: './_shared/components.openapi.yaml#/components/responses/History'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './_shared/components.openapi.yaml#/components/responses/NotFound'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      $ref: './_shared/components.openapi.yaml#/components/securitySchemes/bearerAuth'
+
+  parameters:
+    JourneyId:
+      name: journeyId
+      in: path
+      required: true
+      schema:
+        $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+
+  schemas:
+    Journey:
+      type: object
+      description: A journey and its planned apiaries (FR-JO-4).
+      allOf:
+        - $ref: './_shared/components.openapi.yaml#/components/schemas/Timestamps'
+        - type: object
+          properties:
+            id:
+              $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+            organization_id:
+              $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+            name:
+              type: string
+            main_activity_type:
+              type: string
+              description: An activity type.
+            status:
+              type: string
+              description: "`open` or `closed` (D-21)."
+            apiary_ids:
+              type: array
+              items:
+                $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+            default_attributes:
+              type: [object, 'null']
+              description: Activity attribute defaults; null when there are none.
+          required: [id, organization_id, name, main_activity_type, status, apiary_ids, default_attributes, created_at, updated_at]
+
+    JourneyCreate:
+      type: object
+      description: Create payload.
+      properties:
+        id:
+          $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Not blank; the service counts UTF-8 bytes.
+        main_activity_type:
+          type: string
+          enum: [harvest, feeding, treatment, generic]
+        apiary_ids:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          items:
+            $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+          description: The planned apiaries; omitted means none.
+        default_attributes:
+          type: [object, 'null']
+          description: At most 8192 bytes of JSON.
+      required: [id, name, main_activity_type]
+
+    JourneyUpdate:
+      type: object
+      description: Edit payload.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Not blank; the service counts UTF-8 bytes.
+        main_activity_type:
+          type: string
+          enum: [harvest, feeding, treatment, generic]
+        apiary_ids:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          items:
+            $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+          description: Replaces the plan; an empty list empties it.
+        status:
+          type: [string, 'null']
+          enum: [open, closed, null]
+          description: Omitted or null keeps the current status.
+        default_attributes:
+          type: [object, 'null']
+          description: Omitted keeps the stored ones, null clears them, an object replaces them.
+      required: [name, main_activity_type, apiary_ids]
