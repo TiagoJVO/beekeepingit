@@ -866,6 +866,36 @@ func TestActivitiesRest_Create_DifferentContentSameIdIsConflict(t *testing.T) {
 	}
 }
 
+// A repeated create that names another journey, or none, is a different
+// activity, not a replay (#1001).
+func TestActivitiesRest_Create_DifferentJourneySameIdIsConflict(t *testing.T) {
+	apiaryID, journeyID, otherID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	f := newActivitiesFixtureWithJourneys(t, []string{apiaryID}, []string{journeyID, otherID})
+	with := func(id string, journey any) map[string]any {
+		body := validHarvestBody(id, apiaryID)
+		if journey != nil {
+			body["journey_id"] = journey
+		}
+		return body
+	}
+	for name, c := range map[string]struct{ first, second any }{
+		"another": {journeyID, otherID},
+		"dropped": {journeyID, nil},
+		"added":   {nil, journeyID},
+	} {
+		id := uuid.NewString()
+		if rec := f.do(t, http.MethodPost, "/v1/activities", with(id, c.first)); rec.Code != http.StatusCreated {
+			t.Fatalf("%s: create status = %d, want 201, body = %s", name, rec.Code, rec.Body.String())
+		}
+		if rec := f.do(t, http.MethodPost, "/v1/activities", with(id, c.second)); rec.Code != http.StatusConflict {
+			t.Fatalf("%s: status = %d, want 409, body = %s", name, rec.Code, rec.Body.String())
+		}
+		if rec := f.do(t, http.MethodPost, "/v1/activities", with(id, c.first)); rec.Code != http.StatusCreated {
+			t.Fatalf("%s: replay status = %d, want 201, body = %s", name, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 func TestActivitiesRest_Create_ValidationRejectsBadInput(t *testing.T) {
 	apiaryID := uuid.NewString()
 	f := newActivitiesFixture(t, apiaryID)

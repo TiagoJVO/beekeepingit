@@ -752,6 +752,49 @@ func updateBody(name, mainActivityType string, apiaryIDs []string, status *strin
 	return body
 }
 
+// An update says what the plan becomes: leaving apiary_ids out, or null, is
+// refused and changes nothing (#1001); an empty list empties the plan.
+func TestJourneysRest_Update_ApiaryIDsAreRequired(t *testing.T) {
+	apiaryID := uuid.NewString()
+	f := newJourneysFixture(t, apiaryID)
+	id := uuid.NewString()
+	path := "/v1/journeys/" + id
+	if rec := f.do(t, http.MethodPost, "/v1/journeys", createBody(id, "Journey", "harvest", []string{apiaryID})); rec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, want 201, body = %s", rec.Code, rec.Body.String())
+	}
+	stored := func() journeyResponse {
+		t.Helper()
+		rec := f.do(t, http.MethodGet, path, nil)
+		var got journeyResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		return got
+	}
+
+	omitted := updateBody("Renamed", "harvest", nil, nil)
+	delete(omitted, "apiary_ids")
+	for name, body := range map[string]map[string]any{"omitted": omitted, "null": updateBody("Renamed", "harvest", nil, nil)} {
+		rec := f.do(t, http.MethodPatch, path, body)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("%s: status = %d, want 422, body = %s", name, rec.Code, rec.Body.String())
+		}
+		if p := decodeProblem(t, rec); !problemHasFieldCode(p, "apiary_ids", "required") {
+			t.Fatalf("%s: errors = %+v, want apiary_ids/required", name, p.Errors)
+		}
+		if got := stored(); got.Name != "Journey" || len(got.ApiaryIDs) != 1 {
+			t.Fatalf("%s: a refused update changed the journey: %+v", name, got)
+		}
+	}
+
+	if rec := f.do(t, http.MethodPatch, path, updateBody("Journey", "harvest", []string{}, nil)); rec.Code != http.StatusOK {
+		t.Fatalf("empty list status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := stored(); len(got.ApiaryIDs) != 0 {
+		t.Fatalf("apiary_ids = %v, want none after an empty list", got.ApiaryIDs)
+	}
+}
+
 func TestJourneysRest_Update_Success(t *testing.T) {
 	apiaryA, apiaryB := uuid.NewString(), uuid.NewString()
 	f := newJourneysFixture(t, apiaryA, apiaryB)
@@ -892,7 +935,7 @@ func TestJourneysRest_Update_CrossOrgApiaryIdIsRejected(t *testing.T) {
 
 func TestJourneysRest_Update_UnknownIdIsNotFound(t *testing.T) {
 	f := newJourneysFixture(t)
-	rec := f.do(t, http.MethodPatch, "/v1/journeys/"+uuid.NewString(), updateBody("Journey", "generic", nil, nil))
+	rec := f.do(t, http.MethodPatch, "/v1/journeys/"+uuid.NewString(), updateBody("Journey", "generic", []string{}, nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404 for an unknown journey id, body = %s", rec.Code, rec.Body.String())
 	}
@@ -1017,7 +1060,7 @@ func TestJourneysRest_CrossOrg_WritesCannotTouchOtherOrgsRow(t *testing.T) {
 		t.Fatalf("org A create status = %d, want 201, body = %s", rec.Code, rec.Body.String())
 	}
 
-	recUpdate := f.doAs(t, other, http.MethodPatch, "/v1/journeys/"+id, updateBody("Hijacked", "generic", nil, nil))
+	recUpdate := f.doAs(t, other, http.MethodPatch, "/v1/journeys/"+id, updateBody("Hijacked", "generic", []string{}, nil))
 	if recUpdate.Code != http.StatusNotFound {
 		t.Fatalf("org B update status = %d, want 404 (scope-hiding, ADR-0002), body = %s", recUpdate.Code, recUpdate.Body.String())
 	}
