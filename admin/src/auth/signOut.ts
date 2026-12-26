@@ -6,8 +6,9 @@ import type { AppConfig } from "../config/env";
  *
  * The browser's tabs share one stored session. When another tab has already signed out, the store
  * is empty and there is no `id_token` left to identify the session with. The provider answers a
- * sign-out without one with a 400 page (auth.md §8.18, #831), and that session is over anyway, so
- * this tab only forgets its own copy.
+ * sign-out without one with a 400 page (auth.md §8.18, #831), so this tab only forgets its own
+ * copy. The other tab was the one to end the session at the provider. Sending this tab's own old
+ * token instead is no better: with no session, the provider asks for a sign-in first.
  */
 export async function signOut(
   auth: Pick<AuthContextProps, "signoutRedirect" | "removeUser">,

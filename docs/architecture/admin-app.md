@@ -185,8 +185,9 @@ remove:  confirm dialog ─▶ DELETE /v1/organizations/{orgId}/members/{userId}
 - **Member names** ([#815](https://github.com/TiagoJVO/beekeepingit/issues/815)) — for each loaded
   page, `useMembers` also reads `GET .../members/names` with the same cursor. The row, its controls
   and both confirmations show that name, cleaned of invisible and reordering characters
-  (`src/components/memberIdentity.ts`, the same rules as the field app). A member without a name,
-  or a failed names request, shows as "Member" plus the last 8 characters of the id, and never
+  (`src/components/memberIdentity.ts`, the same rules as the field app). People choose their own
+  name, so the row and both confirmations also show the last 8 characters of the id. A member without a name,
+  or a failed names request, shows as "Member" plus those 8 characters, and never
   turns the roster into an error. That endpoint admits members of the organization only, so a
   platform operator (§5d) always sees the short ids
   ([#922](https://github.com/TiagoJVO/beekeepingit/issues/922)).
@@ -380,14 +381,18 @@ safe target at all. Two values for one header is exactly what tempts a
 `location /assets/ { add_header … }`, and in nginx an `add_header` inside a `location` **cancels
 inheritance of every server-level `add_header`** — all four security headers above would silently
 vanish for the hashed assets with `nginx -t` green and the pod Ready (#89). The policy is
-therefore selected by an **http-level `map $uri $cache_control`** and applied as a single
-server-level header, so there stays exactly one place headers are declared;
-`admin/src/nginxConf.test.ts` gates both that and the "no `location` sets headers of its own"
-invariant, and `helm-e2e.yml` runs `nginx -t` against the built admin image the way it already does
-for the client's. What the admin app does **not** yet have is the client's second layer — a live
-probe of the served headers like `client/e2e/tests/cache-headers.spec.ts`
-([#706](https://github.com/TiagoJVO/beekeepingit/issues/706)); the policy was verified by hand
-against the built container for #677.
+therefore selected by an **http-level `map`** and applied as a single server-level header, so there
+stays exactly one place headers are declared; `admin/src/nginxConf.test.ts` gates both that and the
+"no `location` sets headers of its own" invariant, and `helm-e2e.yml` runs `nginx -t` against the
+built admin image the way it already does for the client's.
+
+**A missing asset is a `404`** ([#710](https://github.com/TiagoJVO/beekeepingit/issues/710)), not
+the SPA's `index.html`, which a browser would try to run as a script. The map keys on the status as
+well as the path, so that `404` is `no-cache`: during a release an old pod can give it for a chunk
+the new one has, and `immutable` would keep it for a year. `client/e2e/csp/csp-enforced.spec.ts`
+checks the served headers of both cases against the built image. What the admin app does **not** yet
+have is a live probe through the cluster's gateway like `client/e2e/tests/cache-headers.spec.ts`
+([#706](https://github.com/TiagoJVO/beekeepingit/issues/706)).
 
 CI wiring:
 

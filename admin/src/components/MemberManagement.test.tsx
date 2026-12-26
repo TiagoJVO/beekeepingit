@@ -139,6 +139,31 @@ describe("MemberManagement — member names (#815, FR-TEN-2)", () => {
     );
   });
 
+  // People choose their own name, so a name alone must never decide who gets a role (NFR-SEC-1).
+  it("tells two members with the same name apart in the row and both confirmations", async () => {
+    const namesake: Member = { ...member, user_id: "0b8f5a1e-3c4d-4e5f-8a9b-1c2dffffffff" };
+    useAuthMock.mockReturnValue(authenticated());
+    vi.spyOn(members, "listMembers").mockResolvedValue(page([member, namesake]));
+    listMemberNames.mockResolvedValue(
+      names(
+        { user_id: member.user_id, name: "Bruno Costa" },
+        { user_id: namesake.user_id, name: "Bruno Costa" },
+      ),
+    );
+
+    await renderMembers();
+
+    expect(screen.getByText("3e4f5a6b")).toBeInTheDocument();
+    const row = screen.getByText("ffffffff").closest("tr")!;
+
+    await userEvent.click(within(row).getByRole("button"));
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(/ID: ffffffff/);
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.selectOptions(within(row).getByRole("combobox"), "admin");
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(/ID: ffffffff/);
+  });
+
   it.each([
     ["missing from the names list", names()],
     ["listed with an empty name", names({ user_id: uuid, name: "" })],

@@ -317,6 +317,16 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
     );
   }
 
+  /** People choose their own name, so two can match. The id beside it cannot be chosen. */
+  function memberIdNote(member: Member) {
+    if (!displayName(names.get(member.user_id))) return null; // already in the label
+    return (
+      <span className="muted">
+        {t("members.roster.idLabel")} <code>{shortMemberId(member.user_id)}</code>
+      </span>
+    );
+  }
+
   function statusLabel(status: Member["status"]): string {
     return t(`members.statuses.${status}`);
   }
@@ -453,7 +463,9 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
             <tbody>
               {members.map((member) => (
                 <tr key={member.user_id}>
-                  <td>{memberLabel(member)}</td>
+                  <td>
+                    <bdi>{memberLabel(member)}</bdi> {memberIdNote(member)}
+                  </td>
                   <td>{roleLabel(member.role)}</td>
                   <td>{statusLabel(member.status)}</td>
                   <td>
@@ -533,7 +545,8 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
           >
             <h2 id="remove-dialog-title">{t("members.remove.confirm.title")}</h2>
             <p id="remove-dialog-body">
-              {t("members.remove.confirm.body", { member: memberLabel(pendingRemoval) })}
+              {t("members.remove.confirm.body", { member: memberLabel(pendingRemoval) })}{" "}
+              {memberIdNote(pendingRemoval)}
             </p>
 
             {removeError && (
@@ -591,7 +604,8 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
                     pendingRoleChange.member.role,
                 ),
                 to: roleLabel(pendingRoleChange.targetRole),
-              })}
+              })}{" "}
+              {memberIdNote(pendingRoleChange.member)}
             </p>
 
             {roleChangeError && (

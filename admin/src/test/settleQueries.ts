@@ -1,5 +1,6 @@
 import { act } from "@testing-library/react";
 import type { QueryClient } from "@tanstack/react-query";
+import { onTestFinished } from "vitest";
 
 /**
  * Wait until every request the rendered tree started has finished and been rendered.
@@ -15,7 +16,12 @@ export async function settleQueries(queryClient: QueryClient): Promise<void> {
   // Results reach React one timer tick after a request finishes, and a render can start further
   // requests, so stop only after a full tick that both began and ended with nothing in flight.
   let idle = false;
-  while (!idle) {
+  // A test that timed out is over: do not keep rendering into the next one.
+  let testOver = false;
+  onTestFinished(() => {
+    testOver = true;
+  });
+  while (!idle && !testOver) {
     const wasIdle = isIdle(queryClient);
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
     idle = wasIdle && isIdle(queryClient);

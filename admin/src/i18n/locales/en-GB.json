@@ -67,6 +67,7 @@
       "loadFailed": "We could not load the members. Please try again.",
       "empty": "No members yet.",
       "unnamed": "Member {{id}}",
+      "idLabel": "ID:",
       "loadMore": "Load more members",
       "loadingMore": "Loading…",
       "columns": {
