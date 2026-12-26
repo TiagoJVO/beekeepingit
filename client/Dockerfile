@@ -4,7 +4,7 @@
 # static bundle with SPA fallback for client-side (go_router) routes.
 #
 #   flutter build web --dart-define=GATEWAY_BASE_URL=...   # + PowerSync web assets (see README)
-#   docker build -t <image> client
+#   docker build --build-arg CSP_AUTH_ORIGIN=https://<auth host> -t <image> client
 FROM nginx:1.31-alpine
 # Patch base-image OS packages (openssl et al.) to the latest Alpine security
 # releases so the image clears the CI Trivy HIGH/CRITICAL gate (#88).
@@ -58,4 +58,11 @@ RUN apk --no-cache del \
 RUN rm -f /docker-entrypoint.d/10-listen-on-ipv6-by-default.sh
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY build/web /usr/share/nginx/html
+# The origins the enforcing CSP lets this bundle call (#462). Required, with no
+# default on purpose: they must be the ones the bundle was built with, and the
+# script fails the build when they are missing or are not.
+ARG CSP_AUTH_ORIGIN
+RUN --mount=type=bind,source=render-csp.sh,target=/tmp/render-csp.sh \
+    sh /tmp/render-csp.sh /etc/nginx/conf.d/default.conf /usr/share/nginx/html CSP_AUTH_ORIGIN \
+ && nginx -t
 EXPOSE 80

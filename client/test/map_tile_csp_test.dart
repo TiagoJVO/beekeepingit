@@ -10,11 +10,10 @@ import 'package:flutter_test/flutter_test.dart';
 /// knew both halves. The tile URLs were written out longhand in three widget
 /// files, the policy was written out in a fourth, and nothing read them
 /// together — so `connect-src` shipped naming neither tile host while the map
-/// happily fetched from both. That was survivable only because the header is
-/// still `Content-Security-Policy-Report-Only`: the moment #462 flips it to the
-/// enforcing name, the apiary map, the embedded location picker and the
-/// full-screen picker all go blank at once, with `nginx -t` green, the pod
-/// Ready and nothing red in CI.
+/// happily fetched from both. That was survivable only while the header was
+/// `Content-Security-Policy-Report-Only`. It has been enforcing since #462, so
+/// the same drift now blanks the apiary map, the embedded location picker and
+/// the full-screen picker at once, with `nginx -t` green and the pod Ready.
 ///
 /// `client/e2e/tests/map-tiles-csp.spec.ts` proves the OUTCOME — the shipped
 /// policy, enforced in a real browser against the real image, actually permits
@@ -93,14 +92,14 @@ void main() {
         ...mapTileCspOrigins,
       });
 
-      // What is left must be the auth host, and ONLY the auth host. Asserted by
-      // shape rather than by value on purpose: the value is the one
-      // environment-dependent entry in this policy and it is wrong for every
-      // environment but dev today, which #462 fixes by templating the file —
-      // pinning the dev string here would make that correct fix fail this test.
+      // What is left must be the auth host's PLACEHOLDER, and only that. The
+      // real origin differs per environment, so `render-csp.sh` fills it in when
+      // the image is built and refuses to when the bundle calls a different one
+      // (#462). A literal host here would be the pre-#462 defect again: right in
+      // one environment and login-breaking in every other.
       expect(
-        unexplained.length,
-        1,
+        unexplained,
+        <String>{'__CSP_AUTH_ORIGIN__'},
         reason:
             'every connect-src entry must be traceable to code that calls it: '
             "`'self'` for our own APIs and sync stream, the tile hosts for the "
@@ -109,14 +108,21 @@ void main() {
             'proxy or a consent gate (#671), the tile hosts come OUT in the '
             "same change — `'self'` then covers them. Saw: $sources",
       );
-      expect(unexplained.single, startsWith('https://'));
+    });
+
+    test('the policy is sent enforcing, exactly once (#462)', () {
+      final headers = nginxConf
+          .readAsLinesSync()
+          .map((line) => line.trim())
+          .where((line) => line.startsWith('add_header Content-Security-Policy'))
+          .toList();
+      expect(headers, hasLength(1));
       expect(
-        unexplained.single,
-        contains('auth'),
-        reason:
-            'the one remaining source should be the OIDC provider '
-            '(client/lib/core/auth/auth_controller.dart), not something new',
+        headers.single,
+        startsWith('add_header Content-Security-Policy "'),
+        reason: 'a Report-Only header blocks nothing (NFR-SEC-1)',
       );
+      expect(headers.single, endsWith('" always;'));
     });
 
     test('the tile hosts are not also granted img-src', () {

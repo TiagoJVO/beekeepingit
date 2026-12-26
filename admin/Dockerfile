@@ -4,7 +4,7 @@
 # the static bundle with SPA fallback for client-side routes.
 #
 #   npm ci && npm run build            # produces admin/dist/
-#   docker build -t <image> admin
+#   docker build --build-arg CSP_AUTH_ORIGIN=https://<auth host> --build-arg CSP_API_ORIGIN=https://<app host> -t <image> admin
 # Same base as the field app (client/Dockerfile). This was nginx:1.27-alpine until
 # 2026-09-05 — Alpine 3.21.3, three branches behind the 3.24.1 the client already
 # ran, for no reason anyone recorded. The two images serve the same way (static
@@ -62,4 +62,12 @@ RUN apk --no-cache del \
 RUN rm -f /docker-entrypoint.d/10-listen-on-ipv6-by-default.sh
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY dist /usr/share/nginx/html
+# The origins the enforcing CSP lets this bundle call (#462). Required, with no
+# default on purpose: they must be the ones the bundle was built with, and the
+# script fails the build when they are missing or are not.
+ARG CSP_AUTH_ORIGIN
+ARG CSP_API_ORIGIN
+RUN --mount=type=bind,source=render-csp.sh,target=/tmp/render-csp.sh \
+    sh /tmp/render-csp.sh /etc/nginx/conf.d/default.conf /usr/share/nginx/html CSP_AUTH_ORIGIN CSP_API_ORIGIN \
+ && nginx -t
 EXPOSE 80

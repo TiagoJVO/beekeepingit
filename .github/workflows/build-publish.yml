@@ -134,6 +134,7 @@ jobs:
       # by the component's Dockerfile (which only COPYs the prebuilt artifact —
       # the per-component build context can't resolve sibling Go modules).
       - name: Lint, test & build artifact (affected component)
+        id: artifact
         env:
           COMPONENT_PATH: ${{ matrix.path }}
         run: |
@@ -174,6 +175,10 @@ jobs:
               && flutter analyze && TZ=Europe/Lisbon flutter test \
               && flutter build web --release --no-web-resources-cdn \
               && dart run tool/build_app_shell_cache.dart build/web )
+            # The origins the image's enforcing CSP allows (#462). No --dart-define
+            # above, so the bundle calls app_config.dart's local dev defaults;
+            # render-csp.sh fails the image build if these stop matching it.
+            echo "csp_auth_origin=https://auth.beekeepingit.local:8443" >> "$GITHUB_OUTPUT"
           elif [ -f "$COMPONENT_PATH/package.json" ]; then
             # npm component (the React admin app, #72/#449): lint → test → build the static
             # Vite bundle into dist/, which the component's Dockerfile then COPYs. Vite bakes
@@ -197,6 +202,10 @@ jobs:
                  VITE_API_BASE_URL="https://app.beekeepingit.local:8443" \
                  VITE_ACCOUNT_URL="https://auth.beekeepingit.local:8443/if/user/#/settings" \
                  npm run build )
+            {
+              echo "csp_auth_origin=https://auth.beekeepingit.local:8443"
+              echo "csp_api_origin=https://app.beekeepingit.local:8443"
+            } >> "$GITHUB_OUTPUT"
           else
             echo "::error::unknown component type at $COMPONENT_PATH (no go.mod, pubspec.yaml, or package.json)"
             exit 1
@@ -239,6 +248,10 @@ jobs:
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
         with:
           context: ${{ matrix.path }}
+          # Web images only: empty for a Go service, whose Dockerfile declares neither.
+          build-args: |
+            CSP_AUTH_ORIGIN=${{ steps.artifact.outputs.csp_auth_origin }}
+            CSP_API_ORIGIN=${{ steps.artifact.outputs.csp_api_origin }}
           load: true
           push: false
           tags: ${{ steps.meta.outputs.tags }}
@@ -287,6 +300,10 @@ jobs:
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
         with:
           context: ${{ matrix.path }}
+          # Web images only: empty for a Go service, whose Dockerfile declares neither.
+          build-args: |
+            CSP_AUTH_ORIGIN=${{ steps.artifact.outputs.csp_auth_origin }}
+            CSP_API_ORIGIN=${{ steps.artifact.outputs.csp_api_origin }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
