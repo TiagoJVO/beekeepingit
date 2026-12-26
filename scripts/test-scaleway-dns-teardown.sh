@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Behaviour suite for the DNS half of the Scaleway teardown scripts (#614,
-# NFR-SEC-1): infra/cluster/scaleway-{scale-down,down}.sh must remove the
+# NFR-SEC-1) and of the bring-up that undoes it (#709): infra/cluster/scaleway-{scale-down,down}.sh must remove the
 # Cloudflare A records bring-up creates, BEFORE the LoadBalancer IP they point
 # at goes back to Scaleway's pool.
 #
@@ -59,7 +59,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-[ "$method" = GET ] || echo "curl $method ${url##*/}" >>"$FAKE/log"
+[ "$method" = GET ] || echo "curl $method ${url##*/} $data" >>"$FAKE/log"
 if [ -n "${CF_DOWN:-}" ] || [ "$auth" != "Authorization: Bearer s3cret-token" ]; then
   echo "curl: (22) The requested URL returned error: 503" >&2
   exit 22
@@ -92,12 +92,21 @@ case "$method" in
     ;;
   POST)
     echo "$data" | jq -r '"new-" + .name + "|" + .type + "|" + .name + "|" + .content' >>"$FAKE/records"
+    echo '{"success":true}'
     ;;
   PATCH)
+    if [ -n "${CF_PATCH_REFUSED:-}" ]; then echo '{"success":false}'; exit 0; fi
     id="${url##*/}" ip="$(echo "$data" | jq -r .content)"
+    name="$(grep "^$id|" "$FAKE/records" | cut -d'|' -f3)"
+    # The real API refuses to turn a record into a copy of another one.
+    if grep -v "^$id|" "$FAKE/records" | grep -qF "|A|$name|$ip"; then
+      echo "curl: (22) The requested URL returned error: 400" >&2
+      exit 22
+    fi
     awk -F'|' -v OFS='|' -v id="$id" -v ip="$ip" '$1 == id { $4 = ip } { print }' \
       "$FAKE/records" >"$FAKE/records.new"
     mv "$FAKE/records.new" "$FAKE/records"
+    echo '{"success":true}'
     ;;
 esac
 STUB
@@ -502,6 +511,54 @@ case_34() {
       fail "${host} does not have exactly one record on the new IP"
     fi
   done
+}
+
+# --- bring-up on existing records (#709) -------------------------------------
+case_35() {
+  scenario "resume sets existing records to DNS-only, not just to the new IP"
+  run ok scaleway-scale-up.sh
+  for id in r-app r-auth r-admin; do
+    called "curl PATCH ${id} {\"content\":\"198.51.100.99\",\"ttl\":120,\"proxied\":false}"
+  done
+}
+
+case_36() {
+  scenario "resume leaves one record per name when there were several"
+  echo "r-app2|A|${app}|192.0.2.55" >>"${FAKE}/records"
+  echo "r-auth2|A|${auth}|198.51.100.99" >>"${FAKE}/records"
+  run ok scaleway-scale-up.sh
+  for host in "${app}" "${auth}" "${admin}"; do
+    if [ "$(grep "|A|${host}|" "${FAKE}/records" | cut -d'|' -f4)" != 198.51.100.99 ]; then
+      fail "${host} does not have exactly one record, on the new IP"
+    fi
+  done
+}
+
+case_37() {
+  scenario "resume fails when Cloudflare answers but refuses the update"
+  run fail scaleway-scale-up.sh CF_PATCH_REFUSED=1
+  if grep -qF "(updated)" "${FAKE}/out"; then fail "a refused update was reported as done"; fi
+}
+
+case_38() {
+  scenario "resume does not re-point another name when the filter is ignored"
+  run ok scaleway-scale-up.sh CF_IGNORE_FILTER=1
+  not_called "curl PATCH n-"
+  for id in r-app r-auth r-admin; do called "curl PATCH ${id} "; done
+}
+
+case_39() {
+  scenario "a failed update never costs the record that was already right"
+  echo "r-app2|A|${app}|198.51.100.99" >>"${FAKE}/records"
+  run fail scaleway-scale-up.sh CF_PATCH_REFUSED=1
+  kept r-app2
+}
+
+case_40() {
+  scenario "resume fails when a surplus record cannot be removed"
+  echo "r-app2|A|${app}|192.0.2.55" >>"${FAKE}/records"
+  run fail scaleway-scale-up.sh CF_FAIL_DELETE=r-app2
+  grep -q "^r-app|A|${app}|198.51.100.99$" "${FAKE}/records" || fail "r-app was not re-pointed first"
 }
 
 # --- run --------------------------------------------------------------------
