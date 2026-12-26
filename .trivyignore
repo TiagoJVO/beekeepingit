@@ -8,6 +8,17 @@
 # CI as intended; add a new dated, justified entry only after the same triage
 # rigor, or fix the underlying misconfig instead.
 
+# KSV-0109 (ConfigMap with secrets) — infra/helm/beekeepingit/charts/authentik/
+# templates/blueprint-configmap.yaml. The rule matches words like `secret` and
+# `token` in the Authentik blueprint, and what it finds there is not a secret:
+# `!Env [...]` references to credentials that live in a Secret, claim settings
+# and policy code. The seed users' public password is rendered in dev/CI only
+# (`global.seedDevData`, #899), which trivy does not scan because it renders the
+# chart's defaults. A literal password or seed user outside dev fails
+# scripts/check-seed-accounts-posture.py in helm-ci.yml. The rule cannot be
+# ignored per file (see the CAVEAT below), so review any new ConfigMap by eye.
+KSV-0109
+
 # DS-0002 (image user should not be 'root') — client/Dockerfile (the pwa's
 # nginx image). Deferred to #235: making stock nginx run non-root reliably
 # under a read-only root filesystem in the CI k3d job proved fragile and cost

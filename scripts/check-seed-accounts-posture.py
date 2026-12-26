@@ -54,12 +54,18 @@ def uncommented(text):
 def blueprint_entries(manifests):
     for doc in re.split(r"^---$", manifests, flags=re.M):
         if re.search(r"^  name: beekeepingit-authentik-blueprint$", doc, flags=re.M):
-            return re.split(r"^ +- (?=model: )", uncommented(doc), flags=re.M)[1:]
+            text = uncommented(doc)
+            # The list indentation, so an entry is found whatever its first key is.
+            indent = re.search(r"^ +entries:\n( +)- ", text, flags=re.M).group(1)
+            entries = re.split(rf"^{indent}- +", text, flags=re.M)[1:]
+            if any(field(e, "model") is None for e in entries):
+                sys.exit("✗ [seed-accounts] a blueprint entry has no readable `model`")
+            return entries
     sys.exit("✗ [seed-accounts] no authentik blueprint ConfigMap in the render")
 
 
 def field(entry, key):
-    found = re.search(rf"\b{key}: *([^\s,}}]+)", entry)
+    found = re.search(rf"\b{key}[\"']?: *([^\s,}}]+)", entry)
     return found.group(1).strip("\"'") if found else None
 
 
@@ -105,7 +111,7 @@ def main():
                 problems.append(f"{name}: renders the user {username}")
         for username in seeds.keys() - found.keys():
             problems.append(f"{name}: a leftover {username} is not removed (`state: absent`)")
-        if any(re.search(r"\bpassword(_hash)?: *\S", e) for e in entries):
+        if any(re.search(r"\bpassword(_hash)?[\"']?:\s*\S", e) for e in entries):
             problems.append(f"{name}: the blueprint sets a literal password")
         if any(password in manifests for password in passwords):
             problems.append(f"{name}: the seed password appears in the render")

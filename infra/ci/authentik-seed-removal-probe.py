@@ -17,6 +17,7 @@ def _run():
     import json
     import os
     import time
+    from hashlib import sha512
 
     from authentik.blueprints.models import BlueprintInstance, BlueprintInstanceStatus
     from authentik.blueprints.v1.importer import Importer
@@ -66,15 +67,21 @@ def _run():
     check("platform-operator still exists", Group.objects.filter(name="platform-operator").exists())
 
     instance = BlueprintInstance.objects.get(path__endswith="/beekeepingit.yaml")
-    # The users disappear when the import commits; the row is updated right after.
-    while time.monotonic() < deadline:
-        instance.refresh_from_db()
-        if instance.status == BlueprintInstanceStatus.SUCCESSFUL:
-            break
-        time.sleep(5)
-    check("the blueprint is applied", instance.status == BlueprintInstanceStatus.SUCCESSFUL)
-
     content = instance.retrieve()
+    digest = sha512(content.encode()).hexdigest()
+
+    # The row still says SUCCESSFUL from the previous file, so compare the hash as well. It is
+    # updated just after the import commits, which is when the users disappear.
+    def applied():
+        instance.refresh_from_db()
+        return (
+            instance.status == BlueprintInstanceStatus.SUCCESSFUL
+            and instance.last_applied_hash == digest
+        )
+
+    while not applied() and time.monotonic() < deadline:
+        time.sleep(5)
+    check("authentik applied this file", applied())
     check("the mounted blueprint is the one without seeds", "state: absent" in content)
     valid, logs = Importer.from_string(content).validate()
     check("it still validates with no seed users left", valid)

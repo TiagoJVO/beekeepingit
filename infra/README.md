@@ -470,12 +470,30 @@ Authentik, by its built-in administrator:
      -o jsonpath='{.data.AUTHENTIK_BOOTSTRAP_PASSWORD}' | base64 -d
    ```
 
-3. **Add the account** under _Directory → Groups → platform-operator → Users_. The blueprint
+   Change that password after the first sign-in.
+
+3. **Add the account** under _Directory → Groups → platform-operator → Users_. Usernames are free
+   text, so first open the account and check its email and `email_verified: true`. The blueprint
    declares the group but not its members, so a later deploy keeps them.
 4. **Sign in to the admin app** with that account (sign out first if it was already signed in): the
    `platform_operator` claim is set when the token is issued.
 
 Use a personal account rather than `akadmin`, so the history shows who acted.
+
+### Turning seed accounts off on an existing environment (#899)
+
+An environment that ran with `global.seedDevData` on loses its seed users at the next deploy with
+it off. The blueprint applies as one transaction, so an error in any entry keeps them while the
+deploy still looks green. Check it once:
+
+```sh
+kubectl -n <namespace> exec deploy/authentik-worker -- ak shell -c \
+  "from authentik.blueprints.models import BlueprintInstance; from authentik.core.models import User; [print(i.path, i.status, i.last_applied) for i in BlueprintInstance.objects.filter(path__endswith='/beekeepingit.yaml')]; print('seed users left:', User.objects.filter(username__in=['test.beekeeper@beekeepingit.local', 'unverified.beekeeper@beekeepingit.local', 'non.operator@beekeepingit.local']).count())"
+```
+
+Expect `successful`, a time after the deploy, and `0`. Rolling back to a release from before #899
+creates the users again. Memberships and invitations that a seed user granted are ordinary rows and
+stay until an admin removes them.
 
 ### Enabling "Continue with Google" on an environment (#363, #365)
 

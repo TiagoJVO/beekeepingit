@@ -91,8 +91,10 @@ helm install beekeepingit . -f environments/dev.yaml --namespace beekeepingit-de
 `global.seedDevData` creates the seed users and their organization for local development and CI
 (#899). It is off by default, `environments/dev.yaml` turns it on, and the values schema refuses it
 for any other environment. Where it is off, the blueprint deletes seed users left from an earlier
-deploy; the rows the services seeded stay, and no new account can reach them. The switch is guarded
-by `scripts/check-seed-accounts-posture.py`.
+deploy. The rows the services seeded stay; no new account can take over the seeded user, whose
+subject is a fixed UUID. The switch is guarded by `scripts/check-seed-accounts-posture.py`. To
+check a removal on a running environment, see
+[`infra/README.md`](../../README.md#turning-seed-accounts-off-on-an-existing-environment-899).
 
 ## Values schema
 
