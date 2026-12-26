@@ -36,6 +36,24 @@ void main() {
       expect(messages.single, contains('0 ou mais'));
     });
 
+    test('a record the server does not have, or deleted, has its own '
+        'sentence (#990)', () {
+      for (final (code, english, portuguese) in [
+        ('not_found', 'no longer on the server', 'já não existe no servidor'),
+        ('deleted', 'was deleted', 'foi apagado'),
+      ]) {
+        final issues = [RejectedFieldIssue(field: 'id', code: code)];
+        expect(
+          localizedRejectionMessages(en, issues).single,
+          contains(english),
+        );
+        expect(
+          localizedRejectionMessages(pt, issues).single,
+          contains(portuguese),
+        );
+      }
+    });
+
     test(
       'maps the exact #426 leak incident — a journey whose default_attributes '
       'was not a JSON object — to safe localized copy',
@@ -363,16 +381,18 @@ void main() {
                 (field == 'data.default_attributes' && code == 'too_long') ||
                 (field.startsWith('data.attributes') && code == 'not_found') ||
                 field == 'data.breakdown';
+            // The record's own id has a sentence of its own (#990).
             final mapped =
+                (field == 'id' && code == 'not_found') ||
                 field.startsWith('data.') &&
-                !unmappedOnPurpose &&
-                const [
-                  'required',
-                  'invalid',
-                  'out_of_range',
-                  'too_long',
-                  'not_found',
-                ].contains(code);
+                    !unmappedOnPurpose &&
+                    const [
+                      'required',
+                      'invalid',
+                      'out_of_range',
+                      'too_long',
+                      'not_found',
+                    ].contains(code);
             expect(
               messages.single == l10n.syncNeedsFixGenericProblem,
               mapped ? isFalse : isTrue,
@@ -389,11 +409,14 @@ void main() {
                 isNot(contains('_')),
                 reason: '($field, $code) leaked a snake_case name',
               );
-              expect(
-                message.toLowerCase(),
-                isNot(contains(field.toLowerCase())),
-                reason: '($field, $code) leaked the raw field path',
-              );
+              // "id" is a substring of ordinary words ("servidor").
+              if (field != 'id') {
+                expect(
+                  message.toLowerCase(),
+                  isNot(contains(field.toLowerCase())),
+                  reason: '($field, $code) leaked the raw field path',
+                );
+              }
             }
           }
         }

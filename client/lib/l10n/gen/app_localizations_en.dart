@@ -602,6 +602,38 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get syncNeedsFixRecordNotFound =>
+      'This record is no longer on the server, so your change was not saved.';
+
+  @override
+  String get syncNeedsFixRecordDeleted =>
+      'This record was deleted, so your change was not saved.';
+
+  @override
+  String get syncNeedsFixRuleDeleted => 'this was deleted.';
+
+  @override
+  String get syncNeedsFixParentApiaryFirst =>
+      'Fix the apiary first: it has not been saved yet.';
+
+  @override
+  String get syncNeedsFixParentJourneyFirst =>
+      'Fix the journey first: it has not been saved yet.';
+
+  @override
+  String get syncNeedsFixCreateAgainAction => 'Create again';
+
+  @override
+  String get syncNeedsFixDismissTitle => 'Dismiss this change?';
+
+  @override
+  String get syncNeedsFixDismissBody =>
+      'This is the only copy. It cannot be recovered.';
+
+  @override
+  String get syncNeedsFixDismissCancelAction => 'Cancel';
+
+  @override
   String get syncNeedsFixGenericProblem =>
       'This change was rejected and needs your attention.';
 

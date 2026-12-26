@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/core/sync/local_store.dart';
@@ -63,6 +64,292 @@ void main() {
       // finding it means the router actually left `/sync-needs-fix`.
       expect(find.text('account'), findsOneWidget);
       expect(find.byKey(const Key('needs-fix-back-button')), findsNothing);
+    });
+  });
+
+  group('edits of records the server does not have (#990)', () {
+    const gone =
+        'This record is no longer on the server, so your change was not saved.';
+    const deleted = 'This record was deleted, so your change was not saved.';
+
+    Map<String, Object?> goneRow({
+      String id = 'r1',
+      String code = 'not_found',
+      String entityType = 'apiary',
+      Map<String, Object?> data = const {
+        'name': 'Serra Norte',
+        'notes': 'by the dam',
+        'location_lon': -8.6,
+        'location_lat': 41.1,
+      },
+      bool whole = true,
+    }) => _row(
+      id: id,
+      entityType: entityType,
+      payload: jsonEncode({
+        'op': 'patch',
+        'entity_type': entityType,
+        'id': '33333333-3333-4333-8333-333333333333',
+        'data': data,
+        if (whole) 'whole_record': true,
+      }),
+      errorDetail: '{"errors":[{"field":"id","code":"$code"}]}',
+    );
+
+    Future<void> pump(
+      WidgetTester tester,
+      _FakeRejectedStore store, {
+      Locale? locale,
+    }) async {
+      await tester.pumpWidget(_harness(store, locale: locale));
+      await tester.pumpAndSettle();
+    }
+
+    final createAgain = find.byKey(const Key('needs-fix-create-again-r1'));
+    final fix = find.byKey(const Key('needs-fix-fix-r1'));
+    final dismiss = find.byKey(const Key('needs-fix-dismiss-r1'));
+
+    testWidgets('shows what was kept, with Create again and Dismiss only', (
+      tester,
+    ) async {
+      await pump(tester, _FakeRejectedStore([goneRow()]));
+
+      expect(find.text(gone), findsOneWidget);
+      expect(find.text('Name: Serra Norte'), findsOneWidget);
+      expect(find.text('Notes: by the dam'), findsOneWidget);
+      expect(createAgain, findsOneWidget);
+      expect(dismiss, findsOneWidget);
+      expect(fix, findsNothing);
+    });
+
+    testWidgets('a deleted record has its own text', (tester) async {
+      await pump(tester, _FakeRejectedStore([goneRow(code: 'deleted')]));
+
+      expect(find.text(deleted), findsOneWidget);
+      expect(createAgain, findsOneWidget);
+      expect(fix, findsNothing);
+    });
+
+    testWidgets('speaks Portuguese', (tester) async {
+      await pump(
+        tester,
+        _FakeRejectedStore([goneRow()]),
+        locale: const Locale('pt'),
+      );
+
+      expect(
+        find.text(
+          'Este registo já não existe no servidor, por isso a alteração não foi guardada.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Criar de novo'), findsOneWidget);
+    });
+
+    testWidgets('Create again writes the record back and drops the entry', (
+      tester,
+    ) async {
+      final store = _FakeRejectedStore([goneRow()]);
+      await pump(tester, store);
+
+      await tester.tap(createAgain);
+      await tester.pumpAndSettle();
+
+      expect(
+        store.inserts.single.$1,
+        contains('INSERT OR REPLACE INTO apiaries'),
+      );
+      expect(
+        store.inserts.single.$2,
+        containsAll([
+          '33333333-3333-4333-8333-333333333333',
+          'Serra Norte',
+          'by the dam',
+        ]),
+      );
+      expect(store.rows, isEmpty);
+    });
+
+    testWidgets('Dismiss asks first: it is the only copy', (tester) async {
+      final store = _FakeRejectedStore([goneRow()]);
+      await pump(tester, store);
+
+      await tester.tap(dismiss);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('needs-fix-dismiss-cancel')));
+      await tester.pumpAndSettle();
+      expect(store.rows, hasLength(1));
+
+      await tester.tap(dismiss);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('needs-fix-dismiss-confirm')));
+      await tester.pumpAndSettle();
+      expect(store.rows, isEmpty);
+    });
+
+    testWidgets('an entry an older app kept (changed columns only) shows its '
+        'values without Create again', (tester) async {
+      await pump(
+        tester,
+        _FakeRejectedStore([
+          goneRow(
+            entityType: 'todo',
+            data: {'title': 'Feed', 'priority': 'low'},
+            whole: false,
+          ),
+        ]),
+      );
+
+      expect(find.text('Title: Feed'), findsOneWidget);
+      expect(createAgain, findsNothing);
+      expect(dismiss, findsOneWidget);
+      expect(fix, findsNothing);
+    });
+
+    testWidgets('a kept record missing a required field offers Dismiss only', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        _FakeRejectedStore([
+          goneRow(data: {'notes': 'by the dam'}),
+        ]),
+      );
+
+      expect(find.text('Notes: by the dam'), findsOneWidget);
+      expect(createAgain, findsNothing);
+    });
+
+    testWidgets('a kept activity shows its own values', (tester) async {
+      await pump(
+        tester,
+        _FakeRejectedStore([
+          goneRow(
+            entityType: 'activity',
+            data: {
+              'apiary_id': '11111111-1111-4111-8111-111111111111',
+              'type': 'harvest',
+              'occurred_at': '2026-07-14',
+              'attributes': {'honey_kg': 4},
+            },
+          ),
+        ]),
+      );
+
+      expect(find.textContaining(': 4'), findsOneWidget);
+      expect(find.textContaining('honey_kg'), findsNothing);
+      expect(createAgain, findsOneWidget);
+    });
+
+    for (final (field, label) in [
+      ('apiary_id', 'Apiary'),
+      ('journey_id', 'Journey'),
+    ]) {
+      testWidgets('a $field not_found keeps its own text and Fix', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          _FakeRejectedStore([
+            _row(
+              id: 'r1',
+              entityType: 'activity',
+              errorDetail:
+                  '{"errors":[{"field":"data.$field","code":"not_found"}]}',
+            ),
+          ]),
+        );
+
+        expect(
+          find.text(
+            '$label: this no longer exists, or you no longer have access to it.',
+          ),
+          findsOneWidget,
+        );
+        expect(fix, findsOneWidget);
+        expect(createAgain, findsNothing);
+      });
+    }
+
+    testWidgets('a counter of a deleted apiary has nothing to fix', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        _FakeRejectedStore([
+          _row(
+            id: 'r1',
+            errorDetail:
+                '{"errors":[{"field":"data.apiary_id","code":"deleted"}]}',
+          ),
+        ]),
+      );
+
+      expect(find.text('Apiary: this was deleted.'), findsOneWidget);
+      expect(fix, findsNothing);
+    });
+
+    testWidgets('a child of a refused create says to fix the parent first, '
+        'and Fix leads there', (tester) async {
+      await pump(
+        tester,
+        _FakeRejectedStore([
+          {
+            ...goneRow(id: 'parent', whole: false),
+            'op': 'put',
+            'fix_apiary_id': 'apiary-1',
+            'error_detail': '{"errors":[]}',
+          },
+          _row(
+            id: 'r1',
+            errorDetail:
+                '{"errors":[{"field":"data.apiary_id","code":"not_found"}]}',
+          ),
+        ]),
+      );
+
+      expect(
+        find.text('Fix the apiary first: it has not been saved yet.'),
+        findsOneWidget,
+      );
+      await tester.tap(fix);
+      await tester.pumpAndSettle();
+      expect(find.text('edit apiary-1'), findsOneWidget);
+    });
+
+    testWidgets('the same for a plan item of a refused journey', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        _FakeRejectedStore([
+          {
+            ..._row(
+              id: 'parent',
+              entityType: 'journey',
+              fixApiaryId: 'j1',
+              errorDetail: '{"errors":[]}',
+            ),
+            'op': 'put',
+          },
+          _row(
+            id: 'r1',
+            entityType: 'journey_plan_item',
+            payload: '{"data":{"journey_id":"j1"}}',
+            errorDetail:
+                '{"errors":[{"field":"data.journey_id","code":"not_found"}]}',
+          ),
+        ]),
+      );
+
+      expect(
+        find.text('Fix the journey first: it has not been saved yet.'),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(fix);
+      await tester.tap(fix);
+      await tester.pumpAndSettle();
+      expect(find.text('edit journey j1'), findsOneWidget);
     });
   });
 
@@ -622,9 +909,11 @@ void main() {
 
         expect(find.text('Stock declaration change'), findsOneWidget);
         // Neither the ISO wire date (unlocalized in EN *and* PT) nor the
-        // registration number may be appended to the row title.
+        // registration number may be appended to the row title. The number
+        // shows once, as a labelled kept value (#990).
         expect(find.textContaining('2026-09-14'), findsNothing);
-        expect(find.textContaining('PT-12345'), findsNothing);
+        expect(find.text('Registration number: PT-12345'), findsOneWidget);
+        expect(find.textContaining('PT-12345'), findsOneWidget);
         expect(find.textContaining('·'), findsNothing);
       },
     );
@@ -891,6 +1180,7 @@ class _FakeRejectedStore implements LocalStoreEngine {
   /// (#380's double-dismiss regression guard).
   final Duration? executeDelay;
   int executeCalls = 0;
+  final inserts = <(String, List<Object?>)>[];
 
   @override
   Stream<List<Map<String, Object?>>> watch(
@@ -914,6 +1204,8 @@ class _FakeRejectedStore implements LocalStoreEngine {
       if (executeDelay != null) await Future<void>.delayed(executeDelay!);
       rows.removeWhere((r) => r['id'] == args[0]);
       _changes.add(null);
+    } else if (sql.startsWith('INSERT OR REPLACE INTO ')) {
+      inserts.add((sql, args));
     } else {
       throw UnsupportedError('_FakeRejectedStore.execute: $sql');
     }

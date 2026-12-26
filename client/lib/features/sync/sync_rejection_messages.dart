@@ -104,6 +104,14 @@ String? localizedFieldIssueMessage(
   AppLocalizations l10n,
   RejectedFieldIssue issue,
 ) {
+  // The record itself is not there to edit (#990): a whole sentence, no label.
+  if (issue.field == 'id') {
+    return switch (issue.code) {
+      'not_found' => l10n.syncNeedsFixRecordNotFound,
+      'deleted' => l10n.syncNeedsFixRecordDeleted,
+      _ => null,
+    };
+  }
   final field = _normalizeField(issue.field);
   final label = _fieldLabel(l10n, field);
   if (label == null) return null;
@@ -132,6 +140,10 @@ String _normalizeField(String field) {
   if (dot > 0) normalized = normalized.substring(0, dot);
   return normalized;
 }
+
+/// The label of a kept value's column, or null when the app has no copy for it.
+String? syncFieldLabel(AppLocalizations l10n, String column) =>
+    _fieldLabel(l10n, column);
 
 /// The localized label for a user-fixable field, or null for anything this
 /// app does not have copy for — including the wire envelope's own fields
@@ -235,6 +247,8 @@ String? _ruleMessage(AppLocalizations l10n, String field, String code) {
     'invalid' => l10n.syncNeedsFixRuleInvalid,
     'too_long' => l10n.syncNeedsFixRuleTooLong,
     'not_found' => l10n.syncNeedsFixRuleNotFound,
+    'deleted' when field == 'apiary_id' || field == 'journey_id' =>
+      l10n.syncNeedsFixRuleDeleted,
     _ => null,
   };
 }

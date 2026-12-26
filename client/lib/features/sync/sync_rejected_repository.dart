@@ -1,11 +1,14 @@
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 
+import '../../core/sync/kept_record.dart';
 import '../../core/sync/local_store.dart';
 import '../../core/sync/powersync_local_store.dart';
 import '../../core/sync/powersync_schema.dart';
 import '../../core/sync/powersync_service.dart';
+import '../../core/validation/sync_op_validator.dart';
 import 'sync_rejection_messages.dart';
 
 /// One rejected offline write held in the local `sync_rejected_ops` dead-letter
@@ -26,6 +29,9 @@ class RejectedOp {
     this.activityType,
     this.journeyId,
     this.counterType,
+    this.recordId = '',
+    this.record = const {},
+    this.wholeRecord = false,
   });
 
   /// The dead-letter row id — the handle the "Dismiss" action deletes by.
@@ -120,6 +126,50 @@ class RejectedOp {
 
   /// The counter an `apiary_counter` op was about.
   final String? counterType;
+
+  /// The id of the record the op was about.
+  final String recordId;
+
+  /// The values kept from the op, by column.
+  final Map<String, dynamic> record;
+
+  /// Whether [record] is the whole record rather than the changed columns.
+  final bool wholeRecord;
+
+  /// The server has no live record to apply this edit to (#990).
+  bool get isGone => fieldIssues.any((i) => isRecordGone(i.field, i.code));
+
+  /// The record was deleted, so its id is taken.
+  bool get isDeleted =>
+      fieldIssues.any((i) => i.field == 'id' && i.code == 'deleted');
+
+  /// The counter's apiary or the plan item's journey was deleted.
+  bool get parentDeleted => fieldIssues.any(
+    (i) =>
+        i.code == 'deleted' &&
+        ((entityType == apiaryCounterEntityType &&
+                i.field == 'data.apiary_id') ||
+            (entityType == journeyPlanItemEntityType &&
+                i.field == 'data.journey_id')),
+  );
+
+  /// Whether this entry is the only copy of what it holds.
+  bool get isOnlyCopy => isGone || op == 'put';
+
+  /// Whether [record] can be sent again as a new record.
+  bool get canCreateAgain =>
+      isGone &&
+      (wholeRecord || op == 'put') &&
+      keptRecordTables.containsKey(entityType) &&
+      validateSyncOps([
+        {
+          'op': 'put',
+          'entity_type': entityType,
+          'id': recordId,
+          'data': record,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        },
+      ]).isEmpty;
 }
 
 /// Reads and dismisses rejected-op dead-letter rows against the local store
@@ -157,9 +207,42 @@ class SyncRejectedRepository {
     return _store.execute('DELETE FROM $rejectedOpsTable WHERE id = ?', [id]);
   }
 
+  /// Writes the kept record back into the local store, which queues it as a
+  /// full `put` and shows it at once, offline too. A deleted record gets a new
+  /// id. Only ever on the person's tap.
+  Future<void> createAgain(RejectedOp op) async {
+    final table = keptRecordTables[op.entityType]!;
+    final values = {
+      ...op.record,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    final columns = [
+      for (final column in keptColumns(table))
+        if (values[column] != null) column,
+    ];
+    // REPLACE: the refused row may still be there until the next checkpoint.
+    await _store.execute(
+      'INSERT OR REPLACE INTO $table (id, ${columns.join(', ')}) '
+      'VALUES (?${', ?' * columns.length})',
+      [
+        op.isDeleted ? const Uuid().v4() : op.recordId,
+        for (final column in columns)
+          switch (values[column]) {
+            final Map<Object?, Object?> map => jsonEncode(map),
+            final List<Object?> list => jsonEncode(list),
+            final value => value,
+          },
+      ],
+    );
+    await dismiss(op.id);
+  }
+
   RejectedOp _fromRow(Map<String, Object?> r) {
     final entityType = r['entity_type'] as String;
-    final payloadData = _parsePayloadData(r['payload'] as String?);
+    final payload = _parsePayload(r['payload'] as String?);
+    final payloadData = payload?['data'] is Map<String, dynamic>
+        ? payload!['data'] as Map<String, dynamic>
+        : null;
     return RejectedOp(
       id: r['id'] as String,
       entityType: entityType,
@@ -173,23 +256,18 @@ class SyncRejectedRepository {
           : null,
       journeyId: payloadData?['journey_id'] as String?,
       counterType: _nonEmptyString(payloadData?['counter_type']),
+      recordId: payload?['id'] as String? ?? '',
+      record: payloadData ?? const {},
+      wholeRecord: payload?[wholeRecordKey] == true,
     );
   }
 
-  /// Reads the op's own `data` (the record's field values at rejection time)
-  /// out of the connector's stored `payload` column — the full JSON-encoded
-  /// wire op (powersync_connector.dart's `_toOp` shape:
-  /// `{op, entity_type, id, data, updated_at}`), so the interesting fields
-  /// live one level down under `data`. Tolerant of a missing/malformed
-  /// value, matching [_parseFieldIssues]'s own best-effort parsing — a
-  /// pre-existing dead-letter row from before this column was read, or any
-  /// unexpected shape, just yields no display name/journey id rather than
-  /// throwing.
-  Map<String, dynamic>? _parsePayloadData(String? raw) {
+  /// The stored wire op (powersync_connector.dart's `_toOp` shape), or null
+  /// for a missing or malformed value.
+  Map<String, dynamic>? _parsePayload(String? raw) {
     if (raw == null || raw.isEmpty) return null;
     try {
-      final json = jsonDecode(raw) as Map<String, dynamic>;
-      return json['data'] as Map<String, dynamic>?;
+      return jsonDecode(raw) as Map<String, dynamic>;
     } catch (_) {
       return null;
     }

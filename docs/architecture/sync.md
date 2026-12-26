@@ -387,6 +387,24 @@ Each owning service exposes an **internal sync-apply endpoint** that accepts a b
   that keeps compensation (§6, §10) a later change rather than a rewrite;
 - returns a **per-op result**: `applied` · `superseded` (lost LWW) · `rejected` (+ reason `code`).
 
+**Edits of a record the server does not have (#990).** A restore, or a delete elsewhere, can
+leave a device editing a record that is not there. `validate` refuses it with a `422`:
+
+| Op                                                        | Field                                 | Code        |
+| --------------------------------------------------------- | ------------------------------------- | ----------- |
+| `patch` of a record with no row in the organization       | `id`                                  | `not_found` |
+| `patch` of a deleted record                               | `id`                                  | `deleted`   |
+| counter or journey plan item `put`/`patch`, parent absent | `data.apiary_id` or `data.journey_id` | `not_found` |
+| the same, parent deleted                                  | the same                              | `deleted`   |
+
+- Another organization's row, deleted or not, answers exactly as an unknown id.
+- A `patch` after a `put` of the same record in the batch passes, as does one on a deleted record
+  that a later op of the batch deletes (a person's own edit and delete, sent again).
+- A delete of a missing or deleted row and a `put` stay accepted as before.
+- `apply` never reports such a missing row as `applied` and never inserts it from a `patch`: it
+  fails, and the retry is refused by `validate`. A delete that lands between `validate` and
+  `apply` is still resolved by LWW (§4.5).
+
 **The `ai` service is not exempt from ownership** — it never has a sync-apply endpoint for
 another schema. A confirmed AI action executes through the _owning_ service's normal API and then
 syncs like any edit (D-11, rule 5).
@@ -663,6 +681,18 @@ therefore, on a **validation-class `4xx`** (`422`, or a `400` malformed op — R
 3. **then** `complete()`s the CRUD transaction, so the poison op leaves the queue and it **can't
    wedge** — the earlier walking-skeleton behavior _dropped_ the op here to avoid a wedge, losing
    the edit; retention removes that trade-off.
+
+**Records the server does not have (#990, §5.2).** A refusal never loses what the person typed:
+
+- a re-rejected record **merges** into its entry, and a refused create stays a `put`; its next edit
+  goes out as a full `put` built from the entry, because the server never got it;
+- on `not_found` or `deleted` for the record's own `id`, the entry takes a copy of the **whole
+  local row** (still there: PowerSync applies no checkpoint while the op is queued). The card shows
+  the kept values and offers **Create again** and **Dismiss**; nothing is sent without that tap.
+  Create again writes the record back locally, which queues a full `put`, offline too, with the
+  same id, or a new one if the record was deleted. Dismiss asks first;
+- an entry without the whole record (an older app, or a row already gone) has Dismiss only;
+- what hangs from the record (counters, plan items, activities, todos) is not created again.
 
 A **corrected re-save clears** its dead-letter row automatically (`clear-on-success`), or the user
 can **Dismiss** it. The dead-letter is **local-only** so it never syncs and is wiped with the rest
