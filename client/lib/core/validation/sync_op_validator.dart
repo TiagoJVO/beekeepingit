@@ -194,6 +194,8 @@ SyncOutcome? _runCheck(
           : null,
     SyncCheckKind.min =>
       value is num && value < check.limit! ? check.outcome : null,
+    SyncCheckKind.max =>
+      value is num && value > check.limit! ? check.outcome : null,
     SyncCheckKind.range =>
       value is num && (value < check.min! || value > check.max!)
           ? check.outcome

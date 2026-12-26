@@ -94,6 +94,8 @@ today.
 - **Actor is an opaque internal ID.** The audit row records _that user `<uuid>` changed it_, never
   their name/email. Personal data is resolved by **join** to `identity.users` at display time
   (§7.3, §8) — the design property that removes the GDPR-erasure clash.
+- **`recorded_at` is written with `clock_timestamp()`** (#977, #979), not the transaction's start
+  time, so a change that waited for a row lock is listed after the one it waited for.
 - **Two clocks.** `occurred_at` (device) vs `recorded_at` (server) mirror
   [data-model.md](data-model.md) §2's device-time-vs-server-time split, so a change made offline
   Monday and synced Wednesday reads _occurred Monday, recorded Wednesday_ — not backdated or lost.
@@ -198,6 +200,10 @@ History is designed against the [sync.md](sync.md) reconciliation flow, not bolt
   the **same way** as `audit_log` — per-service, in the apply transaction. The entity timeline can
   therefore surface a **`superseded`** event ("your offline change to _Serra Norte_ was superseded
   by a newer value") alongside the applied changes, so no edit silently vanishes from the record.
+- **An apiary's timeline includes its counters.** Counter rows are stored as
+  `entity_type = 'apiary_counter'` with the apiary's id, and both reads (the REST route and the
+  phone's own query) ask for the two types. A newer change to the same value moves the counter's
+  date but writes no row (#642).
 - **Deletes are tombstones.** A soft-delete (`deleted_at`) is a `change_type = delete` audit row and
   participates in LWW like any update ([sync.md](sync.md) §4.5). Physical purge of tombstones is a
   retention concern (§7.2).

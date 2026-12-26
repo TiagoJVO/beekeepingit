@@ -40,6 +40,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -98,7 +99,7 @@ type declarationState struct {
 	registrationNumber string
 	declaredOn         string // "" means unset; always the declaredOnLayout form
 	total              int32
-	breakdown          string // canonical JSON text; "[]" when unset
+	breakdown          string // JSON text in breakdownOrEmpty's form
 	notes              string // "" means unset
 	deletedAt          pgtype.Timestamptz
 }
@@ -256,7 +257,7 @@ func applyDeclarationFields(state *declarationState, data declarationData) {
 		state.total = *data.TotalHiveCount
 	}
 	if len(data.Breakdown) > 0 && string(data.Breakdown) != "null" {
-		state.breakdown = string(data.Breakdown)
+		state.breakdown = breakdownOrEmpty(string(data.Breakdown))
 	}
 	if data.Notes != nil {
 		state.notes = *data.Notes
@@ -329,7 +330,7 @@ func applyDeclarationOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID
 	}
 	want := mergeDeclarationOp(current, op, data)
 
-	if op.UpdatedAt.After(stored.UpdatedAt.Time) {
+	if op.UpdatedAt.After(stored.UpdatedAt.Time) && (!op.capped || !want.sameAs(current)) {
 		declaredOn, err := declaredOnParam(want.declaredOn)
 		if err != nil {
 			return OpResult{}, err
@@ -346,6 +347,11 @@ func applyDeclarationOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID
 			DeletedAt:          want.deletedAt,
 		}); err != nil {
 			return OpResult{}, err
+		}
+		// Nothing differs (a re-send dated later than the first): the row moves,
+		// the history does not (#894).
+		if want.sameAs(current) {
+			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
 		}
 		changeType := history.ChangeUpdate
 		if op.Op == "delete" {
@@ -395,14 +401,25 @@ func formatDeclaredOn(d pgtype.Date) string {
 	return d.Time.Format(declaredOnLayout)
 }
 
-// breakdownOrEmpty normalizes an absent/empty snapshot to the empty JSON array
-// the column defaults to, so "no breakdown" has exactly one representation
-// everywhere — in the column, in declarationState, and in the audit diff.
+// breakdownOrEmpty gives a snapshot its one text form: the empty JSON array the
+// column defaults to when absent, otherwise sorted keys and no spaces. Postgres
+// reformats JSONB, so comparing the texts as they arrive would read a re-sent
+// declaration as a change (#643).
 func breakdownOrEmpty(value string) string {
 	if value == "" {
 		return "[]"
 	}
-	return value
+	dec := json.NewDecoder(strings.NewReader(value))
+	dec.UseNumber()
+	var parsed any
+	if err := dec.Decode(&parsed); err != nil {
+		return value
+	}
+	normalised, err := json.Marshal(parsed)
+	if err != nil {
+		return value
+	}
+	return string(normalised)
 }
 
 // writeDeclarationAuditLog is writeAuditLog's counterpart for a stock

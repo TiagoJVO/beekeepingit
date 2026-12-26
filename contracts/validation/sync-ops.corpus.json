@@ -483,6 +483,89 @@
     },
 
     {
+      "name": "apiary_counter/put/value-at-the-limit",
+      "why": "#644: 1000 is the highest value of any counter (D-20).",
+      "entityType": "apiary_counter",
+      "op": {
+        "op": "put",
+        "entity_type": "apiary_counter",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "apiary_id": "11111111-1111-1111-1111-111111111111",
+          "counter_type": "super",
+          "value": 1000
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "apiary_counter/put/value-above-the-limit",
+      "entityType": "apiary_counter",
+      "op": {
+        "op": "put",
+        "entity_type": "apiary_counter",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "apiary_id": "11111111-1111-1111-1111-111111111111",
+          "counter_type": "super",
+          "value": 1001
+        }
+      },
+      "expect": [
+        { "field": "data.value", "code": "too_large", "message": "value must be at most 1000" }
+      ]
+    },
+    {
+      "name": "apiary_counter/patch/value-above-the-limit",
+      "entityType": "apiary_counter",
+      "op": {
+        "op": "patch",
+        "entity_type": "apiary_counter",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "apiary_id": "11111111-1111-1111-1111-111111111111",
+          "counter_type": "super",
+          "value": 1001
+        }
+      },
+      "expect": [
+        { "field": "data.value", "code": "too_large", "message": "value must be at most 1000" }
+      ]
+    },
+    {
+      "name": "apiary/patch/hive-count-at-the-limit",
+      "entityType": "apiary",
+      "op": {
+        "op": "patch",
+        "entity_type": "apiary",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": { "hive_count": 1000 }
+      },
+      "expect": []
+    },
+    {
+      "name": "apiary/patch/hive-count-above-the-limit",
+      "entityType": "apiary",
+      "op": {
+        "op": "patch",
+        "entity_type": "apiary",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": { "hive_count": 1001 }
+      },
+      "expect": [
+        {
+          "field": "data.hive_count",
+          "code": "too_large",
+          "message": "hive_count must be at most 1000"
+        }
+      ]
+    },
+    {
       "name": "apiary_counter/put/valid",
       "entityType": "apiary_counter",
       "op": {

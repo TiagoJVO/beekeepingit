@@ -103,8 +103,8 @@ is present-and-not-an-object. Both readings are live, one per field — see
 [`journey.default_attributes` and an explicit `null`](#journeydefault_attributes-and-an-explicit-null).
 
 **Field checks:** `required` (with `on`: the op kinds it applies to), `maxLength` (UTF-8
-**bytes**, matching Go's `len()`), `maxBytes`, `min`, `range` (with `onlyWithAll`),
-`uuid`, `date` (`YYYY-MM-DD`), `dateTime` (RFC 3339), `jsonObject`.
+**bytes**, matching Go's `len()`), `maxBytes`, `min`, `max` (highest number allowed, code
+`too_large`), `range` (with `onlyWithAll`), `uuid`, `date` (`YYYY-MM-DD`), `dateTime` (RFC 3339), `jsonObject`.
 
 **Entity checks:** `requiredGroup` (several fields required together, reported under one
 path), `requiredWhenPresent` (a paired field). The path a failure is reported against is

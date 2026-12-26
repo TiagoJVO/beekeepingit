@@ -595,6 +595,11 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   `apiaries.audit_log` under `entity_type = 'apiary_counter'` like any change (FR-HIS). API/sync
   reads still expose a top-level `hive_count` field (resolved from the counter, 0 when absent), so
   the decoupling is invisible to consumers.
+- **Limit (product owner, 2026-12-26, #644):** every counter holds **at most 1000**, whatever its
+  type. A higher new value is refused with a clear message by the client, by the sync route and by
+  the REST routes. There is no database constraint: a value saved before the limit stays, and the
+  rest of that apiary can still be edited. The new `maximum` on `hive_count` is a breaking API
+  change, accepted by the product owner the same day (D-28).
 - **Supersedes/refines:** the `hive_count`-column part of **D-2** (kept as a counter, not an
   entity). Touches **FR-AP-7**, FR-HIS-1, D-6 (sync), #256. Design in
   [`docs/architecture/data-model.md`](../docs/architecture/data-model.md) §7.

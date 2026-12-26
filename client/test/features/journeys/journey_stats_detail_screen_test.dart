@@ -379,7 +379,43 @@ void main() {
       expect(find.text('Kg/hive'), findsOneWidget);
       expect(find.text('Supers/hive'), findsOneWidget);
       expect(find.text('Feed amount'), findsNothing);
-      expect(find.text('Hives involved'), findsNothing);
+    });
+
+    testWidgets('a harvest card shows the hive count its ratios divide by, '
+        'apart from the current counter (#645)', (tester) async {
+      await _openStats(
+        tester,
+        apiaries: const [Apiary(id: 'a1', name: 'Monte Alto', hiveCount: 100)],
+        plannedApiaryIds: const ['a1'],
+        activities: [
+          _activity(
+            id: 'act1',
+            apiaryId: 'a1',
+            type: 'harvest',
+            attributes: const {
+              'honey_kg': 40.5,
+              'honey_supers': 12,
+              'hives_involved': 24,
+            },
+          ),
+        ],
+      );
+
+      final card = find.byKey(const Key('journey-stats-detail-apiary-a1'));
+      for (final text in [
+        'Current hives',
+        '100',
+        'Hives involved',
+        '24',
+        // 40.5 / 24
+        '1.7',
+      ]) {
+        expect(
+          find.descendant(of: card, matching: find.text(text)),
+          findsOneWidget,
+          reason: text,
+        );
+      }
     });
 
     testWidgets('a feeding journey shows the feed-amount metric and header '

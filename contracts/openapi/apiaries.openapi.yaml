@@ -288,6 +288,7 @@ components:
         hive_count:
           type: integer
           minimum: 0
+          maximum: 1000
           default: 0
         place_label:
           type: [string, "null"]
@@ -321,6 +322,7 @@ components:
         hive_count:
           type: integer
           minimum: 0
+          maximum: 1000
         place_label:
           type: [string, "null"]
           maxLength: 200

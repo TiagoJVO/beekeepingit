@@ -39,6 +39,7 @@ func TestSharedValidationDescription_MatchesApiaryOp(t *testing.T) {
 	paritytest.AssertLimit(t, e, "notes", "maxLength", 10000)
 	paritytest.AssertLimit(t, e, "place_label", "maxLength", maxPlaceLabelLength)
 	paritytest.AssertLimit(t, e, "hive_count", "min", 0)
+	paritytest.AssertLimit(t, e, "hive_count", "max", maxCounterValue)
 	paritytest.AssertLimit(t, e, "registration_number", "maxLength", maxRegistrationNumberLength)
 	paritytest.AssertAbsentWhen(t, e, "registration_number", paritytest.AbsentNull)
 	paritytest.AssertRange(t, e, "location_lon", -180, 180)
@@ -59,6 +60,7 @@ func TestSharedValidationDescription_MatchesCounterOp(t *testing.T) {
 	// no-op here, not a rejection (#378).
 	paritytest.AssertRequiredOn(t, e, "value", "put")
 	paritytest.AssertLimit(t, e, "value", "min", 0)
+	paritytest.AssertLimit(t, e, "value", "max", maxCounterValue)
 	// validateCounterOp guards all three on nil alone — an empty apiary_id or
 	// counter_type is "present but malformed" here, not "absent".
 	paritytest.AssertAbsentWhen(t, e, "apiary_id", paritytest.AbsentNull)

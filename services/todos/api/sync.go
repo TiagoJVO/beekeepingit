@@ -29,6 +29,8 @@ import (
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/logging"
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/problem"
 	"github.com/TiagoJVO/beekeepingit/services/shared/history"
+	"github.com/TiagoJVO/beekeepingit/services/shared/ownership"
+	"github.com/TiagoJVO/beekeepingit/services/shared/synctime"
 	sqlcgen "github.com/TiagoJVO/beekeepingit/services/todos/store/sqlc/gen"
 )
 
@@ -44,11 +46,13 @@ const (
 // wire shape services/sync/api/coordinator.go fans out (entity_type "todo").
 // Mirrors activities/api/sync.go's Op.
 type Op struct {
-	Op         string          `json:"op"`          // put | patch | delete
-	EntityType string          `json:"entity_type"` // todo
-	ID         string          `json:"id"`
-	Data       json.RawMessage `json:"data"`
-	UpdatedAt  time.Time       `json:"updated_at"` // device time; LWW comparator
+	Op              string          `json:"op"`          // put | patch | delete
+	EntityType      string          `json:"entity_type"` // todo
+	ID              string          `json:"id"`
+	Data            json.RawMessage `json:"data"`
+	UpdatedAt       time.Time       `json:"updated_at"` // device time; LWW comparator
+	capped          bool            // the server pulled a date back (capOp)
+	completedCapped bool            // completed_at was one of them
 }
 
 // Batch is one client transaction — the body of validate/apply.
@@ -129,6 +133,23 @@ func checkBatchSize(w http.ResponseWriter, r *http.Request, batch Batch) bool {
 	return false
 }
 
+// lookupTimeout is the deadline of one request's ownership lookups; a variable
+// so tests can shorten it.
+var lookupTimeout = ownership.Timeout
+
+// resolveOwnership runs both kinds of lookup under one deadline (#318).
+func resolveOwnership(ctx context.Context, verifier *MemberVerifier, apiaryVerifier *ApiaryVerifier, bearer, callerOrgID string, batch Batch) (owned, ownedApiaries map[string]bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
+	if owned, err = resolveAssigneeOwnership(ctx, verifier, bearer, callerOrgID, batch); err != nil {
+		return nil, nil, fmt.Errorf("members: %w", err)
+	}
+	if ownedApiaries, err = resolveApiaryOwnership(ctx, apiaryVerifier, bearer, batch); err != nil {
+		return nil, nil, fmt.Errorf("apiaries: %w", err)
+	}
+	return owned, ownedApiaries, nil
+}
+
 // resolveAssigneeOwnership verifies every DISTINCT, well-formed, non-empty
 // assignee_id in the batch up front — de-duplicated (one upstream call per
 // distinct assignee, not one per op — mirrors activities'
@@ -145,7 +166,7 @@ func checkBatchSize(w http.ResponseWriter, r *http.Request, batch Batch) bool {
 // malformed are skipped here (structural validation rejects a malformed one
 // independently, and there is nothing to look up for an empty/absent one).
 func resolveAssigneeOwnership(ctx context.Context, verifier *MemberVerifier, bearer, callerOrgID string, batch Batch) (map[string]bool, error) {
-	owned := map[string]bool{}
+	var ids []string
 	for _, op := range batch.Ops {
 		var data todoData
 		if len(op.Data) > 0 {
@@ -156,20 +177,14 @@ func resolveAssigneeOwnership(ctx context.Context, verifier *MemberVerifier, bea
 		if data.AssigneeID == nil || *data.AssigneeID == "" {
 			continue
 		}
-		assigneeID := *data.AssigneeID
-		if _, err := uuid.Parse(assigneeID); err != nil {
+		if _, err := uuid.Parse(*data.AssigneeID); err != nil {
 			continue // malformed id — structural validation handles it
 		}
-		if _, done := owned[assigneeID]; done {
-			continue // already resolved this distinct id — the de-dup
-		}
-		belongs, err := verifier.BelongsToOrg(ctx, bearer, callerOrgID, assigneeID)
-		if err != nil {
-			return nil, err // fail closed: whole batch aborts
-		}
-		owned[assigneeID] = belongs
+		ids = append(ids, *data.AssigneeID)
 	}
-	return owned, nil
+	return ownership.Check(ctx, ids, func(ctx context.Context, id string) (bool, error) {
+		return verifier.BelongsToOrg(ctx, bearer, callerOrgID, id)
+	})
 }
 
 // resolveApiaryOwnership is resolveAssigneeOwnership's #51 counterpart:
@@ -189,7 +204,7 @@ func resolveAssigneeOwnership(ctx context.Context, verifier *MemberVerifier, bea
 // are skipped here (structural validation rejects a malformed one
 // independently, and there is nothing to look up for an empty/absent one).
 func resolveApiaryOwnership(ctx context.Context, verifier *ApiaryVerifier, bearer string, batch Batch) (map[string]bool, error) {
-	owned := map[string]bool{}
+	var ids []string
 	for _, op := range batch.Ops {
 		var data todoData
 		if len(op.Data) > 0 {
@@ -200,20 +215,14 @@ func resolveApiaryOwnership(ctx context.Context, verifier *ApiaryVerifier, beare
 		if data.ApiaryID == nil || *data.ApiaryID == "" {
 			continue
 		}
-		apiaryID := *data.ApiaryID
-		if _, err := uuid.Parse(apiaryID); err != nil {
+		if _, err := uuid.Parse(*data.ApiaryID); err != nil {
 			continue // malformed id — structural validation handles it
 		}
-		if _, done := owned[apiaryID]; done {
-			continue // already resolved this distinct id — the de-dup
-		}
-		belongs, err := verifier.BelongsToOrg(ctx, bearer, apiaryID)
-		if err != nil {
-			return nil, err // fail closed: whole batch aborts
-		}
-		owned[apiaryID] = belongs
+		ids = append(ids, *data.ApiaryID)
 	}
-	return owned, nil
+	return ownership.Check(ctx, ids, func(ctx context.Context, id string) (bool, error) {
+		return verifier.BelongsToOrg(ctx, bearer, id)
+	})
 }
 
 // validateTodoBatch dry-runs every op against the same rules applyTodoOp
@@ -238,15 +247,9 @@ func validateTodoBatch(verifier *MemberVerifier, apiaryVerifier *ApiaryVerifier)
 		}
 
 		bearer := r.Header.Get("Authorization")
-		owned, err := resolveAssigneeOwnership(r.Context(), verifier, bearer, uuidString(org), batch)
+		owned, ownedApiaries, err := resolveOwnership(r.Context(), verifier, apiaryVerifier, bearer, uuidString(org), batch)
 		if err != nil {
-			logging.FromContext(r.Context()).ErrorContext(r.Context(), "validate todo batch: verify assignee membership failed", slog.Any("error", err))
-			problem.Write(w, r, problem.Internal())
-			return
-		}
-		ownedApiaries, err := resolveApiaryOwnership(r.Context(), apiaryVerifier, bearer, batch)
-		if err != nil {
-			logging.FromContext(r.Context()).ErrorContext(r.Context(), "validate todo batch: verify apiary ownership failed", slog.Any("error", err))
+			logging.FromContext(r.Context()).ErrorContext(r.Context(), "validate todo batch: verify ownership failed", slog.Any("error", err))
 			problem.Write(w, r, problem.Internal())
 			return
 		}
@@ -372,6 +375,29 @@ func validateTodoOp(i int, op Op, owned, ownedApiaries map[string]bool) []proble
 	return errs
 }
 
+// capOp caps the op's dates, updated_at and completed_at, with the same instant
+// (#894, sync.md §4.3). The clock is read per op, so two edits to one record in
+// one batch keep their order.
+func capOp(op *Op, now time.Time) bool {
+	at := synctime.Cap(op.UpdatedAt, now)
+	op.capped = !at.Equal(op.UpdatedAt)
+	op.UpdatedAt = at
+
+	var data map[string]json.RawMessage
+	var value string
+	if json.Unmarshal(op.Data, &data) != nil || json.Unmarshal(data["completed_at"], &value) != nil {
+		return op.capped
+	}
+	completed, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil || !completed.After(synctime.Cap(completed, now)) {
+		return op.capped
+	}
+	data["completed_at"], _ = json.Marshal(synctime.Cap(completed, now).Format(time.RFC3339Nano))
+	op.Data, _ = json.Marshal(data)
+	op.capped, op.completedCapped = true, true
+	return true
+}
+
 // applyTodoBatch applies the batch in one local transaction (sync.md
 // §5.2/§6.2 "apply" phase). The cross-org assignee_id/apiary_id ownership
 // guards are resolved UP FRONT, OUTSIDE the transaction
@@ -396,23 +422,21 @@ func applyTodoBatch(pool *pgxpool.Pool, verifier *MemberVerifier, apiaryVerifier
 		}
 
 		bearer := r.Header.Get("Authorization")
-		owned, err := resolveAssigneeOwnership(r.Context(), verifier, bearer, uuidString(org), batch)
+		owned, ownedApiaries, err := resolveOwnership(r.Context(), verifier, apiaryVerifier, bearer, uuidString(org), batch)
 		if err != nil {
-			logging.FromContext(r.Context()).ErrorContext(r.Context(), "apply todo sync batch: verify assignee membership failed", slog.Any("error", err))
-			problem.Write(w, r, problem.Internal())
-			return
-		}
-		ownedApiaries, err := resolveApiaryOwnership(r.Context(), apiaryVerifier, bearer, batch)
-		if err != nil {
-			logging.FromContext(r.Context()).ErrorContext(r.Context(), "apply todo sync batch: verify apiary ownership failed", slog.Any("error", err))
+			logging.FromContext(r.Context()).ErrorContext(r.Context(), "apply todo sync batch: verify ownership failed", slog.Any("error", err))
 			problem.Write(w, r, problem.Internal())
 			return
 		}
 
 		var results []OpResult
+		capped := 0
 		err = withTx(r.Context(), pool, func(q *sqlcgen.Queries) error {
 			results = make([]OpResult, 0, len(batch.Ops))
 			for _, op := range batch.Ops {
+				if capOp(&op, time.Now().UTC()) {
+					capped++
+				}
 				res, err := applyTodoOp(r.Context(), q, owned, ownedApiaries, org, userID, op)
 				if err != nil {
 					return err
@@ -425,6 +449,10 @@ func applyTodoBatch(pool *pgxpool.Pool, verifier *MemberVerifier, apiaryVerifier
 			logging.FromContext(r.Context()).ErrorContext(r.Context(), "apply todo sync batch failed", slog.Any("error", err))
 			problem.Write(w, r, problem.Internal())
 			return
+		}
+		if capped > 0 {
+			logging.FromContext(r.Context()).WarnContext(r.Context(), "sync changes dated in the future were capped",
+				slog.String("service", "todos"), slog.Int("count", capped))
 		}
 		writeJSON(w, r, http.StatusOK, ApplyResponse{Results: results})
 	}
@@ -524,7 +552,15 @@ func applyTodoOp(ctx context.Context, q *sqlcgen.Queries, owned, ownedApiaries m
 	want := mergeTodoOp(current, op, data)
 
 	// Strictly-newer incoming wins (sync.md §4.1).
-	if op.UpdatedAt.After(existing.UpdatedAt.Time) {
+	// completed_at is capped anew on each push: a to-do already done keeps the
+	// stored one, or a repeated "complete" would be a change (#894).
+	if op.completedCapped && current.status == StatusDone && want.status == StatusDone && current.completedAt != "" {
+		want.completedAt = current.completedAt
+	}
+
+	// A capped re-send carries a later date each time, so one that changes
+	// nothing is not newer (#894).
+	if op.UpdatedAt.After(existing.UpdatedAt.Time) && (!op.capped || !want.sameAs(current)) {
 		dueDateParam, err := dateParam(want.dueDate)
 		if err != nil {
 			return OpResult{}, err
@@ -548,6 +584,11 @@ func applyTodoOp(ctx context.Context, q *sqlcgen.Queries, owned, ownedApiaries m
 			AssigneeID: assigneeParam, ApiaryID: apiaryParam, UpdatedAt: incomingTS, DeletedAt: want.deletedAt,
 		}); err != nil {
 			return OpResult{}, err
+		}
+		// Nothing differs (a re-send dated later than the first): the row moves,
+		// the history does not (#894).
+		if want.sameAs(current) {
+			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
 		}
 		changeType := history.ChangeUpdate
 		if op.Op == "delete" {

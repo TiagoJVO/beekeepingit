@@ -40,6 +40,7 @@ import (
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/logging"
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/problem"
 	"github.com/TiagoJVO/beekeepingit/services/shared/history"
+	"github.com/TiagoJVO/beekeepingit/services/shared/synctime"
 )
 
 // maxBatchOps/maxSyncBatchBodyBytes mirror activities'/apiaries' identical
@@ -58,6 +59,7 @@ type Op struct {
 	ID         string          `json:"id"`
 	Data       json.RawMessage `json:"data"`
 	UpdatedAt  time.Time       `json:"updated_at"` // device time; LWW comparator
+	capped     bool            // the server pulled a date back (capOp)
 }
 
 // Batch is one client transaction — the body of validate/apply.
@@ -336,6 +338,15 @@ func validateJourneyPlanItemOp(i int, op Op, owned map[string]bool) []problem.Fi
 	return errs
 }
 
+// capOp caps the op's date (#894, sync.md §4.3). The clock is read per op, so
+// two edits to one record in one batch keep their order.
+func capOp(op *Op, now time.Time) bool {
+	at := synctime.Cap(op.UpdatedAt, now)
+	op.capped = !at.Equal(op.UpdatedAt)
+	op.UpdatedAt = at
+	return op.capped
+}
+
 // applyJourneyBatch applies the batch in one local transaction. The
 // cross-org apiary_id ownership guard is resolved UP FRONT, OUTSIDE the
 // transaction (resolveApiaryOwnership — mirrors activities' own HIGH review
@@ -366,9 +377,13 @@ func applyJourneyBatch(pool *pgxpool.Pool, verifier *ApiaryVerifier) http.Handle
 		}
 
 		var results []OpResult
+		capped := 0
 		err = withTx(r.Context(), pool, func(tx pgx.Tx, q *sqlcgen.Queries) error {
 			results = make([]OpResult, 0, len(batch.Ops))
 			for _, op := range batch.Ops {
+				if capOp(&op, time.Now().UTC()) {
+					capped++
+				}
 				var (
 					res OpResult
 					err error
@@ -389,6 +404,10 @@ func applyJourneyBatch(pool *pgxpool.Pool, verifier *ApiaryVerifier) http.Handle
 			logging.FromContext(r.Context()).ErrorContext(r.Context(), "apply journey sync batch failed", slog.Any("error", err))
 			problem.Write(w, r, problem.Internal())
 			return
+		}
+		if capped > 0 {
+			logging.FromContext(r.Context()).WarnContext(r.Context(), "sync changes dated in the future were capped",
+				slog.String("service", "journeys"), slog.Int("count", capped))
 		}
 		writeJSON(w, r, http.StatusOK, ApplyResponse{Results: results})
 	}
@@ -462,7 +481,9 @@ func applyJourneyOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, us
 	want := mergeJourneyOp(current, op, data)
 
 	// Strictly-newer incoming wins (sync.md §4.1).
-	if op.UpdatedAt.After(existing.UpdatedAt.Time) {
+	// A capped re-send carries a later date each time, so one that changes
+	// nothing is not newer (#894).
+	if op.UpdatedAt.After(existing.UpdatedAt.Time) && (!op.capped || !want.sameAs(current)) {
 		wantDefaultAttributesBytes, err := marshalDefaultAttributes(want.defaultAttributes)
 		if err != nil {
 			logging.FromContext(ctx).ErrorContext(ctx, "marshal journey default_attributes failed", slog.Any("error", err))
@@ -473,6 +494,11 @@ func applyJourneyOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, us
 			Status: want.status, DefaultAttributes: wantDefaultAttributesBytes, UpdatedAt: incomingTS, DeletedAt: want.deletedAt,
 		}); err != nil {
 			return OpResult{}, err
+		}
+		// Nothing differs (a re-send dated later than the first): the row moves,
+		// the history does not (#894).
+		if want.sameAs(current) {
+			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
 		}
 		changeType := history.ChangeUpdate
 		if op.Op == "delete" {

@@ -581,6 +581,11 @@ class AppLocalizationsPt extends AppLocalizations {
   String get syncNeedsFixCounterLabel => 'Alteração de nº de colmeias';
 
   @override
+  String syncNeedsFixNamedCounterLabel(String type) {
+    return 'Alteração de contagem: $type';
+  }
+
+  @override
   String get syncNeedsFixDeclarationLabel =>
       'Alteração de declaração de existências';
 
@@ -644,6 +649,9 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get syncNeedsFixRuleNonNegative => 'isto tem de ser 0 ou mais.';
+
+  @override
+  String get syncNeedsFixRuleCounterTooLarge => 'o valor máximo é 1000.';
 
   @override
   String get syncNeedsFixRuleLatitudeRange =>
@@ -1037,7 +1045,20 @@ class AppLocalizationsPt extends AppLocalizations {
   String get stockDeclarationRecordDialogTitle => 'Registar declaração';
 
   @override
+  String get stockDeclarationDetailTitle => 'Declaração';
+
+  @override
+  String get stockDeclarationNotFound =>
+      'Esta declaração não está neste dispositivo.';
+
+  @override
+  String get historyFieldBreakdown => 'Detalhe por apiário';
+
+  @override
   String get stockDeclarationDateLabel => 'Data da declaração';
+
+  @override
+  String get stockDeclarationNoteTitle => 'Nota';
 
   @override
   String get stockDeclarationNotesLabel => 'Nota (opcional)';
@@ -1757,7 +1778,7 @@ class AppLocalizationsPt extends AppLocalizations {
       'Nenhum apiário corresponde ao filtro atual.';
 
   @override
-  String get journeyStatsDetailHiveCountLabel => 'Colmeias';
+  String get journeyStatsDetailHiveCountLabel => 'Colmeias atuais';
 
   @override
   String get journeyStatsDetailHoneyKgLabel => 'Mel (kg)';
