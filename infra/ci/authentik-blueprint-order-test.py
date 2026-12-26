@@ -130,6 +130,14 @@ def login_title():
     if policy is None:
         check("login title: the policy exists", "it does not")
         return
+    bound = PolicyBinding.objects.filter(
+        policy=policy,
+        enabled=True,
+        target_id__in=FlowStageBinding.objects.filter(
+            stage__name="beekeepingit-idp-hint-redirect"
+        ).values("policybindingmodel_ptr_id"),
+    ).exists()
+    check("login title: the policy runs on the sign-in page", None if bound else "it is not bound")
     result = policy.passes(PolicyRequest(AnonymousUser()))
     check("login title: the policy never decides", "it passed" if result.passing else None)
     title = Flow.objects.get(slug=LOGIN).title
