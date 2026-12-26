@@ -45,6 +45,12 @@ const entityTypeProfile = "profile"
 
 const maxNameLength = 200
 
+// maxWriteBodyBytes caps the raw request body of the profile update (#893), via
+// http.MaxBytesReader, so a client can't make json.Decode buffer an unbounded
+// body. Same cap as the other services' write routes; a profile update is a
+// name and a locale, far below it.
+const maxWriteBodyBytes = 256 << 10 // 256 KiB
+
 // supportedLocales maps a language code onto the ONE BCP 47 tag the app ships
 // for it (D-34, #656, NFR-I18N-1, C-2): European Portuguese and British
 // English. Generic `pt`/`en` are not neutral — CLDR resolves them to
@@ -339,6 +345,7 @@ func updateProfile(pool *pgxpool.Pool, q *sqlcgen.Queries) http.HandlerFunc {
 			return
 		}
 
+		r.Body = http.MaxBytesReader(w, r.Body, maxWriteBodyBytes)
 		var body profileUpdateRequest
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			problem.Write(w, r, problem.ValidationFailed("request body must be valid JSON"))

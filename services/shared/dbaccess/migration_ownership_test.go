@@ -86,13 +86,13 @@ func TestMigrate_ServiceRoleCannotMigrateLockedDownHistoryTable(t *testing.T) {
 
 	// Deploy N: the service creates its history table (as production did
 	// until this fix), then the immutability hook locks it down.
-	if err := dbaccess.Migrate(ctx, f.svcDSN, onlyFirstMigration(t)); err != nil {
+	if err := dbaccess.Migrate(ctx, f.svcConfig, onlyFirstMigration(t)); err != nil {
 		t.Fatalf("first migration as %s: want success, got %v", auditFixtureSvcRole, err)
 	}
 	lockDownHistoryTable(t, f.owner, auditFixtureSchema, auditFixtureSvcRole, "audit_log")
 
 	// Deploy N+1: the new ALTER migration arrives. This is the crashloop.
-	err := dbaccess.Migrate(ctx, f.svcDSN, historyTableMigrations())
+	err := dbaccess.Migrate(ctx, f.svcConfig, historyTableMigrations())
 	if err == nil {
 		t.Fatalf("second migration as %s against a locked-down audit_log: want a permission error (ALTER TABLE requires ownership, and #62 moved it to %s), got success — if this now succeeds, #541's premise changed and the migrator-role split can be revisited",
 			auditFixtureSvcRole, auditFixtureOwner)
@@ -119,13 +119,13 @@ func TestMigrate_MigratorRoleCanMigrateLockedDownHistoryTable(t *testing.T) {
 
 	// Same already-deployed starting state as the test above: table created
 	// by an earlier release and already locked down.
-	if err := dbaccess.Migrate(ctx, f.svcDSN, onlyFirstMigration(t)); err != nil {
+	if err := dbaccess.Migrate(ctx, f.svcConfig, onlyFirstMigration(t)); err != nil {
 		t.Fatalf("first migration: want success, got %v", err)
 	}
 	lockDownHistoryTable(t, f.owner, auditFixtureSchema, auditFixtureSvcRole, "audit_log")
 
 	// The fix: the migrator role runs migrations, and owns the table.
-	if err := dbaccess.Migrate(ctx, f.ownerDSN, historyTableMigrations()); err != nil {
+	if err := dbaccess.Migrate(ctx, f.ownerConfig, historyTableMigrations()); err != nil {
 		t.Fatalf("second migration as %s (the migrator/owner): want success, got %v", auditFixtureOwner, err)
 	}
 
@@ -147,7 +147,7 @@ func TestMigrate_MigratorRoleCanMigrateLockedDownHistoryTable(t *testing.T) {
 // keeps the fix in place. The integration tests above prove which ROLE can
 // migrate; this one proves production actually wires it that way, because
 // the bug was never about SQL semantics — it was about main.go calling
-// dbaccess.Migrate with the service's own runtime DSN.
+// dbaccess.Migrate with the service's own runtime Config.
 //
 // Structural rather than behavioural on purpose: "the service process does
 // not perform DDL" is a property of the deployment topology (12-factor XII,

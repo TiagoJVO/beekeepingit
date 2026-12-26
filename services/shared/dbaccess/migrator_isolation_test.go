@@ -73,9 +73,9 @@ type migratorIsolationFixture struct {
 	bMigrator *pgx.Conn
 	bSvc      *pgx.Conn
 
-	// The migrator's DSN with its own schema as search_path, so a test can
+	// The migrator's Config with its own schema as search_path, so a test can
 	// drive the REAL dbaccess.Migrate as this role.
-	aMigratorDSN string
+	aMigratorConfig dbaccess.Config
 
 	// connectAs opens a further connection for any role — used by the tests
 	// that need a principal the fixture does not keep open (beekeepingit).
@@ -177,12 +177,12 @@ func newMigratorIsolationFixture(t *testing.T) *migratorIsolationFixture {
 	}
 
 	f := &migratorIsolationFixture{
-		superuser:    su,
-		aMigrator:    connect(isoSchemaA+"_migrator", isoRolePassword),
-		aSvc:         connect(isoSchemaA+"_svc", isoRolePassword),
-		bMigrator:    connect(isoSchemaB+"_migrator", isoRolePassword),
-		bSvc:         connect(isoSchemaB+"_svc", isoRolePassword),
-		aMigratorDSN: configFor(isoSchemaA+"_migrator", isoRolePassword, isoSchemaA).DSN(),
+		superuser:       su,
+		aMigrator:       connect(isoSchemaA+"_migrator", isoRolePassword),
+		aSvc:            connect(isoSchemaA+"_svc", isoRolePassword),
+		bMigrator:       connect(isoSchemaB+"_migrator", isoRolePassword),
+		bSvc:            connect(isoSchemaB+"_svc", isoRolePassword),
+		aMigratorConfig: configFor(isoSchemaA+"_migrator", isoRolePassword, isoSchemaA),
 		connectAs: func(t *testing.T, user string) *pgx.Conn {
 			t.Helper()
 			return connect(user, isoRolePassword)
@@ -442,7 +442,7 @@ func TestMigratorIsolation_CanDoAllOfThatToItsOwnSchema(t *testing.T) {
 
 // TestMigratorIsolation_MigratorCanRunRealMigrations closes the loop between
 // the SQL-level assertions above and the thing production actually runs: the
-// migrate Job invokes dbaccess.Migrate with this role's DSN, so the role must
+// migrate Job invokes dbaccess.Migrate with this role's Config, so the role must
 // be able to create goose's ledger and apply migrations under
 // search_path=<schema> with no help from anybody.
 //
@@ -462,7 +462,7 @@ func TestMigratorIsolation_MigratorCanRunRealMigrations(t *testing.T) {
 		t.Fatalf("drop fixture ledger: %v", err)
 	}
 
-	if err := dbaccess.Migrate(ctx, f.aMigratorDSN, historyTableMigrations()); err != nil {
+	if err := dbaccess.Migrate(ctx, f.aMigratorConfig, historyTableMigrations()); err != nil {
 		t.Fatalf("dbaccess.Migrate as %s_migrator: want success, got %v", isoSchemaA, err)
 	}
 

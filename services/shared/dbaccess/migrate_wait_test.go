@@ -2,7 +2,6 @@ package dbaccess_test
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"strings"
 	"testing"
@@ -55,13 +54,13 @@ func TestMigrate_WaitsForAServerThatStartsLate(t *testing.T) {
 	}()
 
 	host, port, _ := net.SplitHostPort(addr)
-	dsn := fmt.Sprintf("postgres://u:p@%s:%s/db?sslmode=disable&connect_timeout=1", host, port)
+	cfg := dbaccess.Config{Host: host, Port: port, User: "u", Password: "p", Database: "db", SSLMode: "disable"}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 
 	start := time.Now()
-	err = dbaccess.Migrate(ctx, dsn, fstest.MapFS{
+	err = dbaccess.Migrate(ctx, cfg, fstest.MapFS{
 		"00001_noop.sql": &fstest.MapFile{Data: []byte("-- +goose Up\nSELECT 1;\n")},
 	})
 	elapsed := time.Since(start)
