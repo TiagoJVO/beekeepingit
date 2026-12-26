@@ -53,6 +53,10 @@ const _kState = 'bk.oauth_state';
 const _kRefresh = 'bk.refresh_token';
 const _kIdToken = 'bk.id_token';
 
+/// A random id of the sign-in that the stored tokens came from. Written at
+/// login and left alone by renewals (#1008).
+const _kSignIn = 'bk.sign_in';
+
 /// Bounds OIDC discovery + the refresh-token grant during boot session
 /// restore ([AuthController.build]) so a slow/dead link doesn't park the user
 /// on a hanging screen (#390) — a [TimeoutException] is not an
@@ -131,12 +135,16 @@ class AuthSession {
     required this.refreshToken,
     required this.idToken,
     required this.expiresAt,
+    this.signIn,
   });
 
   final String accessToken;
   final String refreshToken;
   final String idToken;
   final DateTime expiresAt;
+
+  /// Which sign-in [refreshToken] belongs to; null if stored before #1008.
+  final String? signIn;
 
   bool get isExpired =>
       DateTime.now().isAfter(expiresAt.subtract(const Duration(seconds: 30)));
@@ -153,11 +161,12 @@ class AuthSession {
           accessToken == other.accessToken &&
           refreshToken == other.refreshToken &&
           idToken == other.idToken &&
-          expiresAt == other.expiresAt);
+          expiresAt == other.expiresAt &&
+          signIn == other.signIn);
 
   @override
   int get hashCode =>
-      Object.hash(accessToken, refreshToken, idToken, expiresAt);
+      Object.hash(accessToken, refreshToken, idToken, expiresAt, signIn);
 }
 
 final authControllerProvider =
@@ -326,6 +335,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
             platform,
             refresh,
             idToken: _readLocalWithMigration(platform, _kIdToken) ?? '',
+            signIn: platform.readLocal(_kSignIn),
             timeout: _authNetworkTimeout,
           );
         } on Exception catch (e, st) {
@@ -384,6 +394,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       refreshToken: refreshToken,
       idToken: idToken,
       expiresAt: DateTime.fromMillisecondsSinceEpoch(0),
+      signIn: platform.readLocal(_kSignIn),
     );
   }
 
@@ -817,6 +828,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
         platform.removeSession(_kState);
         platform.removeLocal(_kRefresh);
         platform.removeLocal(_kIdToken);
+        platform.removeLocal(_kSignIn);
       } on UnsupportedError {
         // Non-web target: there is no real session storage to clear.
       }
@@ -849,6 +861,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
         platform,
         session.refreshToken,
         idToken: session.idToken,
+        signIn: session.signIn,
       );
       if (epoch != _sessionEpoch) return null;
       state = AsyncData(refreshed);
@@ -949,7 +962,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     // overwritten, so revoke it rather than leave it live and forgotten (#889).
     _revocations(platform).add([?platform.readLocal(_kRefresh)]);
     unawaited(_flushRevocations(platform));
-    return _persist(platform, token);
+    return _persist(platform, token, newSignIn: randomVerifier());
   }
 
   /// Refreshes the session, joining a refresh that is already running (#889).
@@ -962,6 +975,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     AuthPlatform platform,
     String refreshToken, {
     required String idToken,
+    required String? signIn,
     Duration? timeout,
   }) async {
     // One refresh at a time (#889): the provider rotates the token on use, so a
@@ -975,7 +989,12 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       _sinceTokenSent
         ..stop()
         ..reset();
-      refresh = _refreshInFlight = _redeem(platform, refreshToken, idToken);
+      refresh = _refreshInFlight = _redeem(
+        platform,
+        refreshToken,
+        idToken,
+        signIn,
+      );
       refresh.whenComplete(() {
         if (identical(_refreshInFlight, refresh)) _refreshInFlight = null;
       }).ignore();
@@ -991,24 +1010,33 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     AuthPlatform platform,
     String refreshToken,
     String idToken,
+    String? signIn,
   ) async {
     final epoch = _sessionEpoch;
     // Before discovery, so a sign-out in another tab is seen offline too.
-    final current = _tokenToRedeem(platform, refreshToken, idToken);
+    final current = _tokenToRedeem(platform, refreshToken, idToken, signIn);
     if (current == null) return null;
     final issuer = await _issuer();
     return platform.withLock(_kRefreshLock, _kRefreshLockWait, () async {
       if (epoch != _sessionEpoch) return null;
-      return _redeemLocked(platform, issuer, current, idToken, epoch);
+      return _redeemLocked(
+        platform,
+        issuer,
+        current.token,
+        idToken,
+        current.signIn,
+        epoch,
+      );
     });
   }
 
-  /// The stored token this tab may redeem in place of [refreshToken], or null
-  /// when its session is over.
-  String? _tokenToRedeem(
+  /// The stored token this tab may redeem in place of [refreshToken], with the
+  /// sign-in it belongs to, or null when the tab's session is over.
+  ({String token, String? signIn})? _tokenToRedeem(
     AuthPlatform platform,
     String refreshToken,
     String idToken,
+    String? signIn,
   ) {
     // Tabs share storage but not memory, so another tab's sign-out shows only
     // there: its token gone, or already awaiting revocation (#830).
@@ -1016,14 +1044,17 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     final current = platform.readLocal(_kRefresh);
     if (current == null) return null;
     if (current != refreshToken) {
-      // Another tab rotated it, or signed in anew. In the second case this
-      // tab's token is still live and nothing else remembers it, so revoke it;
-      // in the first it is already dead and revoking it changes nothing.
-      revocations.add([refreshToken]);
-      unawaited(_flushRevocations(platform));
-      if (!_isSameUser(idToken, platform.readLocal(_kIdToken))) return null;
+      // Another tab renewed it, or somebody signed in anew. Only in the second
+      // case revoke it: in the first that would end the stored one too.
+      final sameUser = _isSameUser(idToken, platform.readLocal(_kIdToken));
+      if (!sameUser || platform.readLocal(_kSignIn) != signIn) {
+        revocations.add([refreshToken]);
+        unawaited(_flushRevocations(platform));
+      }
+      if (!sameUser) return null;
     }
-    return revocations.contains(current) ? null : current;
+    if (revocations.contains(current)) return null;
+    return (token: current, signIn: platform.readLocal(_kSignIn));
   }
 
   /// [_redeem] once it holds the lock: storage is read again, because the tab
@@ -1033,11 +1064,14 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     Issuer issuer,
     String refreshToken,
     String idToken,
+    String? signIn,
     int epoch,
   ) async {
-    final current = _tokenToRedeem(platform, refreshToken, idToken);
+    // The sign-in of [refreshToken]: the first check ran before the lock.
+    final current = _tokenToRedeem(platform, refreshToken, idToken, signIn);
     if (current == null) return null;
-    refreshToken = current;
+    refreshToken = current.token;
+    signIn = current.signIn;
     final revocations = _revocations(platform);
     try {
       _sinceTokenSent
@@ -1057,11 +1091,17 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       final stored = platform.readLocal(_kRefresh);
       if (epoch != _sessionEpoch || stored != refreshToken) {
         // Signed out while this was in flight, here or in another tab, or the
-        // stored session was replaced. The provider has already rotated the
-        // token, so the one just received is live: revoke it instead of
-        // persisting it (#830).
-        revocations.add([?token.refreshToken]);
-        unawaited(_flushRevocations(platform));
+        // stored token was replaced. The one just received is live: revoke it
+        // instead of persisting it (#830), unless its sign-in is still in use.
+        final inUse =
+            epoch == _sessionEpoch &&
+            stored != null &&
+            _isSameUser(idToken, platform.readLocal(_kIdToken)) &&
+            platform.readLocal(_kSignIn) == signIn;
+        if (!inUse) {
+          revocations.add([?token.refreshToken]);
+          unawaited(_flushRevocations(platform));
+        }
         if (epoch != _sessionEpoch || stored == null) return null;
 
         // Replaced by the SAME user: another tab's overlapping refresh also
@@ -1079,6 +1119,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
           refreshToken: stored,
           idToken: storedIdToken,
           expiresAt: _expiryOf(token),
+          signIn: platform.readLocal(_kSignIn),
         );
       }
       // A renewal may omit either token; the stored ones then still hold.
@@ -1098,11 +1139,19 @@ class AuthController extends AsyncNotifier<AuthSession?> {
         // looping.
         platform.removeLocal(_kRefresh);
         platform.removeLocal(_kIdToken);
+        platform.removeLocal(_kSignIn);
         return null;
       }
       // Another tab got there first and stored a newer one: that one was not
       // rejected, so keep it (#889) and use it if it is this user's.
-      return _redeemLocked(platform, issuer, refreshToken, idToken, epoch);
+      return _redeemLocked(
+        platform,
+        issuer,
+        refreshToken,
+        idToken,
+        signIn,
+        epoch,
+      );
     }
     // Any other failure (network/discovery timeout, DNS failure, etc. while
     // offline) intentionally propagates rather than being swallowed here: the
@@ -1118,12 +1167,14 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   }
 
   /// Only a renewal passes [keptRefresh] and [keptIdToken] (#843): a login
-  /// must never inherit what an earlier user left in storage.
+  /// must never inherit what an earlier user left in storage. Only a login
+  /// passes [newSignIn].
   AuthSession? _persist(
     AuthPlatform platform,
     TokenResponse token, {
     String? keptRefresh,
     String? keptIdToken,
+    String? newSignIn,
   }) {
     final access = token.accessToken;
     if (access == null) return null;
@@ -1139,7 +1190,8 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     // Durable storage (localStorage, #390) so the session survives a
     // browser restart — see AuthPlatform.readLocal/writeLocal's own doc.
     // The id token first: other tabs compare users on every write (#982), and
-    // must never see the new refresh token under the old user.
+    // must never see the new refresh token under the old user or sign-in.
+    if (newSignIn != null) platform.writeLocal(_kSignIn, newSignIn);
     if (idToken.isNotEmpty) platform.writeLocal(_kIdToken, idToken);
     if (effectiveRefresh.isNotEmpty) {
       platform.writeLocal(_kRefresh, effectiveRefresh);
@@ -1151,6 +1203,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       refreshToken: effectiveRefresh,
       idToken: idToken,
       expiresAt: _expiryOf(token),
+      signIn: platform.readLocal(_kSignIn),
     );
   }
 

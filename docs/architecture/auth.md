@@ -2113,9 +2113,18 @@ CORS, stayed green.
   rotated token it returns is revoked instead of persisted. The same holds for a refresh in
   **another tab**, which sees the sign-out through the shared storage.
 - **One refresh at a time (#889).** Callers in a tab share one refresh. A tab holding an older token
-  revokes it and uses the newer stored one if that belongs to the same user; signing in over an
-  existing session revokes the token it replaces; and a rejection never deletes a token other than
-  the rejected one. A refresh that outlives the 5s boot limit still stores its result.
+  uses the newer stored one if that belongs to the same user; signing in over an existing session
+  revokes the token it replaces; and a rejection never deletes a token other than the rejected one.
+  A refresh that outlives the 5s boot limit still stores its result.
+- **Never the sign-in in use (#1008).** From authentik 2026.11 on, revoking any refresh token of a
+  sign-in, a spent one included, ends them all. So each sign-in gets a random id in the shared
+  storage (`bk.sign_in`), which renewals leave alone. A tab revokes its older token only when the
+  stored one is another user's or has another id. The tokens are opaque, and `sid` and `auth_time`
+  are shared by separate sign-ins of one provider session, so neither can tell. Two tokens of one
+  user with no id (stored before #1008) count as the same sign-in: a wrong guess that way leaves a
+  token its replacing sign-in has already revoked, a wrong guess the other way signs the user out.
+  [`authentik-two-tabs-test.sh`](../../infra/ci/authentik-two-tabs-test.sh) checks it against a real
+  authentik; it is run by hand, before an authentik update.
 - **Honest offline.** If the provider is unreachable the app skips the end-session redirect and stays
   on the login screen. It used to navigate to the browser's error page.
 

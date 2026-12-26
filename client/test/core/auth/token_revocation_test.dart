@@ -512,7 +512,7 @@ void main() {
     }
 
     test('overlapping refreshes in two tabs that both succeed keep both signed '
-        'in, with one live token', () async {
+        'in and revoke nothing', () async {
       final provider = _FakeProvider()
         ..expiresIn = 1
         ..allowsDoubleRedemption = true
@@ -536,7 +536,8 @@ void main() {
       expect(await Future.wait(refreshes), everyElement(isNotNull));
       await pumpEventQueue();
       final stored = platform.readLocal('bk.refresh_token');
-      expect(provider.redeemable, {stored});
+      // Revoking the spare would end the stored one too (#1008).
+      expect(provider.revocations, isEmpty);
       for (final tab in [tabA, tabB]) {
         expect(tab.read(authControllerProvider).value?.refreshToken, stored);
       }
@@ -660,6 +661,88 @@ void main() {
         expect(platform.readLocal(kPendingRevocationsKey), isNull);
         expect(container.read(revocationPendingProvider), isFalse);
       }
+    });
+  });
+
+  group('a tab revokes only tokens of another sign-in (#1008, NFR-SEC-1)', () {
+    Future<ProviderContainer> otherTab(
+      _FakeProvider provider,
+      FakeAuthPlatform platform,
+    ) async {
+      final tab = _boot(provider, FakeAuthPlatform.tabOf(platform));
+      await tab.read(authControllerProvider.future);
+      await pumpEventQueue();
+      return tab;
+    }
+
+    Future<void> signInAgain(
+      _FakeProvider provider,
+      FakeAuthPlatform platform,
+    ) async {
+      final tab = FakeAuthPlatform.tabOf(platform)
+        ..currentUri = Uri.parse('https://app.example/?code=c&state=s');
+      tab.writeSession('bk.oauth_state', 's');
+      tab.writeSession('bk.pkce_verifier', 'v');
+      await _boot(provider, tab).read(authControllerProvider.future);
+      await pumpEventQueue();
+    }
+
+    Future<String?> renew(ProviderContainer tab) async {
+      final token = await tab
+          .read(authControllerProvider.notifier)
+          .accessToken();
+      await pumpEventQueue();
+      return token;
+    }
+
+    List<String?> revoked(_FakeProvider provider) => [
+      for (final request in provider.revocations) request.bodyFields['token'],
+    ];
+
+    _FakeProvider shortLived() => _FakeProvider()
+      ..expiresIn = 1
+      ..subject = 'user-a';
+
+    test('not the one another tab renewed', () async {
+      final provider = shortLived();
+      final (tabA, platform) = await _signedIn(provider);
+      final tabB = await otherTab(provider, platform);
+
+      expect(await renew(tabA), isNotNull);
+      expect(await renew(tabB), isNotNull);
+      expect(await renew(tabA), isNotNull);
+
+      expect(revoked(provider), isEmpty);
+    });
+
+    test('nor one stored before sign-ins were told apart', () async {
+      final provider = shortLived()..redeemable.add('old');
+      final platform = FakeAuthPlatform()
+        ..writeLocal('bk.refresh_token', 'old')
+        ..writeLocal('bk.id_token', _idFor('user-a'));
+      final tabA = _boot(provider, platform);
+      await tabA.read(authControllerProvider.future);
+      await otherTab(provider, platform);
+
+      expect(await renew(tabA), isNotNull);
+
+      expect(revoked(provider), isEmpty);
+    });
+
+    test('but the one of an earlier sign-in, and never the new one', () async {
+      final provider = shortLived();
+      final (tabA, platform) = await _signedIn(provider);
+      final tabB = await otherTab(provider, platform);
+      await signInAgain(provider, platform);
+      provider.revocations.clear();
+
+      expect(await renew(tabA), isNotNull);
+      expect(revoked(provider), ['refresh-1']);
+
+      provider.revocations.clear();
+      expect(await renew(tabB), isNotNull);
+      expect(await renew(tabA), isNotNull);
+      expect(revoked(provider), ['refresh-2']);
     });
   });
 
