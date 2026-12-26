@@ -1,0 +1,29 @@
+# The platform operator every environment starts with (#899, D-32). Appended to the blueprint by
+# templates/blueprint-configmap.yaml and rendered through `tpl`; the values come from
+# `authentik.operator` in _helpers.tpl, and the owner reads them from the
+# `beekeepingit-platform-operator` Secret.
+#
+# `created`, never `present`: authentik skips the entry once the account exists, so a deploy
+# cannot reset a changed password, and an account that somebody else registered under this
+# username is left alone instead of being made an operator.
+#
+# A hash and not `!Env`: a running worker does not see keys added to the Secret it takes its
+# environment from until it restarts, so on an environment updated by Flux `!Env` would resolve
+# to nothing and the account would silently be missing. `bcrypt_sha256` is Django's name for
+# bcrypt over the password's SHA-256.
+- model: authentik_core.user
+  id: user-platform-operator
+  state: created
+  identifiers: { username: platform-operator }
+  attrs:
+    username: platform-operator
+    name: Platform Operator
+    email: "{{ .Values.__authentikOperator.email }}"
+    is_active: true
+    path: users
+    attributes:
+      upn: "{{ .Values.__authentikOperator.subject }}"
+      # Provisioned by the environment's owner, so it does not go through the email stage.
+      email_verified: true
+    groups: [!KeyOf group-platform-operator]
+    password_hash: "{{ .Values.__authentikOperator.passwordHash }}"
