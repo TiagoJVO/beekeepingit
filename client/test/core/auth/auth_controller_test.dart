@@ -23,8 +23,13 @@ const _authorizeUrl = 'https://idp.example/authorize';
 const _tokenUrl = 'https://idp.example/token';
 const _endSessionUrl = 'https://idp.example/end-session';
 
-Issuer fakeIssuer() => Issuer(
-  OpenIdProviderMetadata.fromJson(const {
+/// The production 5s deadline is wall clock, which a starved test isolate can
+/// miss (#714). Tests about a deadline inject their own and run on fake time.
+const _noDeadline = Duration(hours: 1);
+
+Issuer fakeIssuer({String? revocationEndpoint}) => Issuer(
+  OpenIdProviderMetadata.fromJson({
+    'revocation_endpoint': ?revocationEndpoint,
     'issuer': 'https://idp.example/',
     'authorization_endpoint': _authorizeUrl,
     'token_endpoint': _tokenUrl,
@@ -49,7 +54,32 @@ Issuer fakeIssuer() => Issuer(
 /// localStorage) still restores a session.
 class FakeAuthPlatform implements AuthPlatform {
   FakeAuthPlatform({Uri? initialUri})
-    : currentUri = initialUri ?? Uri.parse('https://app.example/apiaries');
+    : currentUri = initialUri ?? Uri.parse('https://app.example/apiaries') {
+    _tabs = [this];
+    _local = {};
+  }
+
+  /// Another tab of the same browser: its own sessionStorage, the same
+  /// localStorage and lock.
+  FakeAuthPlatform.tabOf(FakeAuthPlatform other)
+    : currentUri = Uri.parse('https://app.example/home') {
+    _tabs = other._tabs..add(this);
+    _local = other._local;
+    locks = other.locks;
+  }
+
+  late final List<FakeAuthPlatform> _tabs;
+  final _storageEvents = StreamController<void>.broadcast();
+
+  /// As in a browser, a tab hears of the other tabs' writes, not its own.
+  void _tellOtherTabs() {
+    for (final tab in _tabs) {
+      if (tab != this) tab._storageEvents.add(null);
+    }
+  }
+
+  @override
+  Stream<void> get storageChanges => _storageEvents.stream;
 
   @override
   String get redirectUri => 'https://app.example/';
@@ -60,7 +90,7 @@ class FakeAuthPlatform implements AuthPlatform {
   String? assignedLocation;
   Uri? replacedUri;
   final Map<String, String> _session = {};
-  final Map<String, String> _local = {};
+  late final Map<String, String> _local;
 
   @override
   void assignLocation(String url) => assignedLocation = url;
@@ -81,10 +111,26 @@ class FakeAuthPlatform implements AuthPlatform {
   String? readLocal(String key) => _local[key];
 
   @override
-  void writeLocal(String key, String value) => _local[key] = value;
+  void writeLocal(String key, String value) {
+    _local[key] = value;
+    _tellOtherTabs();
+  }
 
   @override
-  void removeLocal(String key) => _local.remove(key);
+  void removeLocal(String key) {
+    _local.remove(key);
+    _tellOtherTabs();
+  }
+
+  /// The Web Locks API; null stands for a browser without it.
+  FakeLocks? locks = FakeLocks();
+
+  @override
+  Future<T> withLock<T>(
+    String name,
+    Duration wait,
+    Future<T> Function() body,
+  ) => locks?.run(wait, body) ?? body();
 
   bool get hasAnySession => _session.isNotEmpty;
   bool get hasAnyLocal => _local.isNotEmpty;
@@ -95,6 +141,36 @@ class FakeAuthPlatform implements AuthPlatform {
   void simulateBrowserRestart({Uri? newUri}) {
     _session.clear();
     if (newUri != null) currentUri = newUri;
+  }
+}
+
+/// One origin's lock, shared by every tab over the same platform. A waiter that
+/// gives up leaves the queue, as an aborted `navigator.locks.request` does.
+class FakeLocks {
+  bool _held = false;
+  final _queue = <Completer<void>>[];
+
+  Future<T> run<T>(Duration wait, Future<T> Function() body) async {
+    if (_held) {
+      final turn = Completer<void>();
+      _queue.add(turn);
+      try {
+        await turn.future.timeout(wait);
+      } on TimeoutException {
+        _queue.remove(turn);
+        rethrow;
+      }
+    }
+    _held = true;
+    try {
+      return await body();
+    } finally {
+      if (_queue.isEmpty) {
+        _held = false;
+      } else {
+        _queue.removeAt(0).complete();
+      }
+    }
   }
 }
 
@@ -211,11 +287,14 @@ ProviderContainer _container(
   LocalPrefs? localPrefs,
   Duration? authNetworkTimeout,
   String? registrationUrl,
+  String? revocationEndpoint,
 }) {
   final container = ProviderContainer(
     overrides: [
       // Fake discovery — no `.well-known` network call.
-      oidcIssuerProvider.overrideWith((ref) async => fakeIssuer()),
+      oidcIssuerProvider.overrideWith(
+        (ref) async => fakeIssuer(revocationEndpoint: revocationEndpoint),
+      ),
       // The provider's account-creation entry point (#647) is deployment
       // config, so tests pin it explicitly instead of inheriting the
       // local-dev AppConfig default.
@@ -227,7 +306,7 @@ ProviderContainer _container(
           httpClient: client,
           clearLocalStore: localStore == null ? null : () async => localStore,
           localPrefs: localPrefs,
-          authNetworkTimeout: authNetworkTimeout,
+          authNetworkTimeout: authNetworkTimeout ?? _noDeadline,
         ),
       ),
     ],
@@ -239,15 +318,15 @@ ProviderContainer _container(
 http.Response _tokenResponse(
   http.BaseRequest request, {
   String access = 'access-1',
-  String refresh = 'refresh-1',
-  String idToken = 'id-token-1',
+  String? refresh = 'refresh-1',
+  String? idToken = 'id-token-1',
   int expiresIn = 300,
 }) {
   return http.Response(
     jsonEncode({
       'access_token': access,
-      'refresh_token': refresh,
-      'id_token': idToken,
+      'refresh_token': ?refresh,
+      'id_token': ?idToken,
       'expires_in': expiresIn,
       'token_type': 'Bearer',
     }),
@@ -471,7 +550,11 @@ void main() {
           ),
           registrationUrlProvider.overrideWithValue(registrationUrl),
           authControllerProvider.overrideWith(
-            () => AuthController(platform: platform, httpClient: client),
+            () => AuthController(
+              platform: platform,
+              httpClient: client,
+              authNetworkTimeout: _noDeadline,
+            ),
           ),
         ],
       );
@@ -567,7 +650,11 @@ void main() {
           ),
           registrationUrlProvider.overrideWithValue(registrationUrl),
           authControllerProvider.overrideWith(
-            () => AuthController(platform: platform, httpClient: client),
+            () => AuthController(
+              platform: platform,
+              httpClient: client,
+              authNetworkTimeout: _noDeadline,
+            ),
           ),
         ],
       );
@@ -638,6 +725,25 @@ void main() {
       },
     );
 
+    test('the address is cleaned as it is after the exchange, so a route the '
+        'router added meanwhile stays (#912)', () async {
+      final platform = FakeAuthPlatform(
+        initialUri: Uri.parse('https://app.example/?code=c&state=s'),
+      );
+      platform.writeSession('bk.oauth_state', 's');
+      platform.writeSession('bk.pkce_verifier', 'v');
+      final client = MockClient((req) async {
+        platform.currentUri = Uri.parse(
+          'https://app.example/?code=c&state=s#/login',
+        );
+        return _tokenResponse(req);
+      });
+
+      await _container(platform, client).read(authControllerProvider.future);
+
+      expect(platform.replacedUri.toString(), 'https://app.example/#/login');
+    });
+
     test(
       'mismatched state throws (rejects CSRF) and session stays logged out',
       () async {
@@ -657,6 +763,81 @@ void main() {
         expect(session, isNull);
       },
     );
+  });
+
+  // #843 (FR-TEN-1, FR-TEN-2, NFR-SEC-1, D-38): a shared device still holding
+  // user A's tokens. Nothing of A's may end up in B's new session.
+  group('code exchange over another user\'s stored tokens (#843)', () {
+    final revoked = <String>[];
+    setUp(revoked.clear);
+
+    Future<(AuthSession?, FakeAuthPlatform)> signInOverA(
+      http.Response Function(http.Request) answer,
+    ) async {
+      final platform = FakeAuthPlatform(
+        initialUri: Uri.parse('https://app.example/?code=c&state=s'),
+      );
+      platform.writeSession('bk.oauth_state', 's');
+      platform.writeSession('bk.pkce_verifier', 'v');
+      platform.writeLocal('bk.refresh_token', 'refresh-of-a');
+      platform.writeLocal('bk.id_token', 'id-of-a');
+      final container = _container(
+        platform,
+        MockClient((req) async {
+          if (req.url.path != '/revoke') return answer(req);
+          revoked.add(req.bodyFields['token']!);
+          return http.Response('', 200, request: req);
+        }),
+        revocationEndpoint: 'https://idp.example/revoke',
+      );
+      final session = await container.read(authControllerProvider.future);
+      await pumpEventQueue();
+      return (session, platform);
+    }
+
+    test('without an id_token it is a failed login: nothing is stored and the '
+        'new refresh token is revoked', () async {
+      final (session, platform) = await signInOverA(
+        (req) => _tokenResponse(req, refresh: 'refresh-of-b', idToken: null),
+      );
+
+      expect(session, isNull);
+      expect(platform.readLocal('bk.refresh_token'), 'refresh-of-a');
+      expect(platform.readLocal('bk.id_token'), 'id-of-a');
+      expect(revoked, ['refresh-of-b']);
+    });
+
+    test(
+      'without a refresh_token it signs in and removes the other user\'s',
+      () async {
+        final (session, platform) = await signInOverA(
+          (req) => _tokenResponse(req, refresh: null, idToken: 'id-of-b'),
+        );
+
+        expect(session?.idToken, 'id-of-b');
+        expect(session?.refreshToken, isEmpty);
+        expect(platform.readLocal('bk.refresh_token'), isNull);
+        expect(platform.readLocal('bk.id_token'), 'id-of-b');
+      },
+    );
+
+    test('a refresh without an id_token keeps the stored one', () async {
+      final platform = FakeAuthPlatform();
+      platform.writeLocal('bk.refresh_token', 'refresh-of-a');
+      platform.writeLocal('bk.id_token', 'id-of-a');
+      final container = _container(
+        platform,
+        MockClient(
+          (req) async =>
+              _tokenResponse(req, refresh: 'refresh-2', idToken: null),
+        ),
+      );
+
+      final session = await container.read(authControllerProvider.future);
+
+      expect(session?.idToken, 'id-of-a');
+      expect(platform.readLocal('bk.id_token'), 'id-of-a');
+    });
   });
 
   group('accessToken()', () {
@@ -893,6 +1074,7 @@ void main() {
               platform: platform,
               httpClient: client,
               clearLocalStore: () async => localStore,
+              authNetworkTimeout: _noDeadline,
             ),
           ),
         ],
@@ -1066,32 +1248,44 @@ void main() {
     // walking-skeleton e2e caught it as a confirmed "Sign out" click followed
     // by 60s of zero network activity. Every such step is now bounded, so the
     // redirect always happens.
-    test('a local-store wipe that HANGS still reaches the end-session redirect (#237)', () async {
-      final localStore = HangingLocalStoreEngine();
-      final (_, platform, notifier) = await buildLoggedInContainer(
-        client: MockClient((req) async => _tokenResponse(req)),
-        localStore: localStore,
-        authNetworkTimeout: const Duration(milliseconds: 20),
-      );
+    test('a local-store wipe that HANGS still reaches the end-session redirect (#237)', () {
+      fakeAsync((async) {
+        final localStore = HangingLocalStoreEngine();
+        late FakeAuthPlatform platform;
+        late AuthController notifier;
+        unawaited(
+          buildLoggedInContainer(
+            client: MockClient((req) async => _tokenResponse(req)),
+            localStore: localStore,
+            authNetworkTimeout: const Duration(milliseconds: 20),
+          ).then((built) => (_, platform, notifier) = built),
+        );
+        async.flushMicrotasks();
 
-      // Must not hang: bounded by the injected timeout, not by the wipe.
-      await notifier.logout().timeout(const Duration(seconds: 5));
+        var done = false;
+        unawaited(notifier.logout().then((_) => done = true));
+        async.elapse(const Duration(milliseconds: 19));
 
-      expect(
-        localStore.clearCalls,
-        1,
-        reason: 'the wipe is still attempted first, it just cannot block',
-      );
-      expect(
-        platform.assignedLocation,
-        isNotNull,
-        reason:
-            'the front-channel end-session redirect must still be issued — '
-            'that is the only thing that ends the provider SSO session',
-      );
-      expect(platform.assignedLocation, contains('end-session'));
-      expect(notifier.state.value, isNull);
-      expect(platform.hasAnySession, isFalse);
+        expect(
+          localStore.clearCalls,
+          1,
+          reason: 'the wipe is still attempted first, it just cannot block',
+        );
+        expect(platform.assignedLocation, isNull);
+
+        async.elapse(const Duration(milliseconds: 1));
+
+        expect(done, isTrue);
+        expect(
+          platform.assignedLocation,
+          contains('end-session'),
+          reason:
+              'the front-channel end-session redirect must still be issued — '
+              'that is the only thing that ends the provider SSO session',
+        );
+        expect(notifier.state.value, isNull);
+        expect(platform.hasAnySession, isFalse);
+      });
     });
 
     // #390: onboarding gate cache clearing — a second user on the same
@@ -1236,6 +1430,7 @@ void main() {
                 httpClient: client,
                 clearLocalStore: () async =>
                     throw StateError('store unavailable'),
+                authNetworkTimeout: _noDeadline,
               ),
             ),
           ],

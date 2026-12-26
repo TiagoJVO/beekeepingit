@@ -30,6 +30,34 @@ abstract interface class AuthPlatform {
   String? readLocal(String key);
   void writeLocal(String key, String value);
   void removeLocal(String key);
+
+  /// An event each time another tab of this origin changes its storage.
+  Stream<void> get storageChanges;
+
+  /// Runs [body] while no other tab of this origin runs one under [name] (Web
+  /// Locks). Throws [TimeoutException], and never runs [body], when the lock is
+  /// not free within [wait]. A browser without the API just runs [body].
+  Future<T> withLock<T>(String name, Duration wait, Future<T> Function() body);
+}
+
+/// What the provider adds to the address when it sends the browser back.
+const _callbackParams = {'code', 'state', 'session_state', 'iss'};
+
+/// [address] without the sign-in callback's parameters, and nothing else
+/// changed: the router's `#` route stays, and no bare `?` is left (#912).
+Uri withoutCallbackParams(Uri address) {
+  final kept = {
+    for (final MapEntry(:key, :value) in address.queryParametersAll.entries)
+      if (!_callbackParams.contains(key)) key: value,
+  };
+  return Uri(
+    scheme: address.scheme,
+    host: address.host,
+    port: address.hasPort ? address.port : null,
+    path: address.path,
+    queryParameters: kept.isEmpty ? null : kept,
+    fragment: address.hasFragment ? address.fragment : null,
+  );
 }
 
 /// Constructs the platform implementation for the current target.

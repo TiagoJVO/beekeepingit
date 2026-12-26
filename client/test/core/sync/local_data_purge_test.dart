@@ -43,6 +43,16 @@ class _FakeSessionPlatform implements AuthPlatform {
 
   @override
   void removeLocal(String key) => _local.remove(key);
+
+  @override
+  Stream<void> get storageChanges => const Stream.empty();
+
+  @override
+  Future<T> withLock<T>(
+    String name,
+    Duration wait,
+    Future<T> Function() body,
+  ) => body();
 }
 
 /// A fake [LocalStoreEngine] so the purge's `clear()` call can be asserted
