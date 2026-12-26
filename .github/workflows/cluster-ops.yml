@@ -143,7 +143,7 @@ jobs:
       - name: Set up toolchains from mise.toml (infra tools only)
         id: mise
         continue-on-error: true
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
         with:
           install_args: kubectl helm aqua:scaleway/scaleway-cli
 
@@ -157,13 +157,13 @@ jobs:
       # again. A second failure fails the job, as it should.
       - name: Set up toolchains from mise.toml (infra tools only) (retry)
         if: steps.mise.outcome == 'failure'
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
         with:
           install_args: kubectl helm aqua:scaleway/scaleway-cli
 
       # flux isn't in mise.toml — same dedicated action helm-e2e.yml uses.
       - name: Install the flux CLI
-        uses: fluxcd/flux2/action@dd233c4fadef306a62b7893204f8e3817fecc2b2 # v2.9.5
+        uses: fluxcd/flux2/action@b9c17924adb533d3617ec7de97a7b0f4acc07b39 # v2.9.6
 
       - name: Run scaleway-${{ inputs.action }}.sh
         env:
