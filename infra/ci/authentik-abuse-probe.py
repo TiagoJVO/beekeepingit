@@ -139,6 +139,24 @@ def mail():
     )
 
 
+def branded_mail():
+    """The mail that mail() caused carries our template, and none of its notes (#973)."""
+    api, to = "http://mailpit:8025/api/v1/", f"probe.mail.{RUN}+0@beekeepingit.local"
+    html = ""
+    for _ in range(30):
+        found = requests.get(api + "search", params={"query": f'to:"{to}"'}, timeout=60).json()
+        if found["messages"]:
+            url = f"{api}message/{found['messages'][0]['ID']}"
+            html = requests.get(url, timeout=60).json()["HTML"]
+            break
+        time.sleep(2)
+    check(
+        "the confirmation mail has our design and shows no template code",
+        "#F0A81F" in html and not re.search(r"{[#%{]|LOAD-BEARING|WHAT THIS OVERRIDES", html),
+        html[:300] or "no mail",
+    )
+
+
 def operator():
     """The platform operator (#899) locks like everyone else; the documented link gets it back in.
 
@@ -210,6 +228,7 @@ lockout()
 operator()
 change_password()
 mail()
+branded_mail()
 if failed:
     sys.exit(f"{len(failed)} abuse-control assertion(s) failed")
 print("abuse controls: all assertions passed")
