@@ -141,11 +141,17 @@ jobs:
       AUTHENTIK_EMAIL_PASSWORD: ${{ secrets.AUTHENTIK_EMAIL_PASSWORD }}
       AUTHENTIK_GOOGLE_CLIENT_ID: ${{ secrets.AUTHENTIK_GOOGLE_CLIENT_ID }}
       AUTHENTIK_GOOGLE_CLIENT_SECRET: ${{ secrets.AUTHENTIK_GOOGLE_CLIENT_SECRET }}
+      # Optional (#899): the chart generates the operator's password when unset.
+      PLATFORM_OPERATOR_EMAIL: ${{ secrets.PLATFORM_OPERATOR_EMAIL }}
+      PLATFORM_OPERATOR_PASSWORD: ${{ secrets.PLATFORM_OPERATOR_PASSWORD }}
       APP_HOST: ${{ vars.APP_HOST }}
       AUTH_HOST: ${{ vars.AUTH_HOST }}
       # Optional (#556): unset resolves to "", and the scripts then skip the
       # admin host's A record rather than failing the run.
       ADMIN_HOST: ${{ vars.ADMIN_HOST }}
+      # Optional (#416, #882): the Load Balancer passes real client addresses to Traefik
+      # unless this is "false". See infra/cluster/scw-cluster-prereqs.sh.
+      TRAEFIK_PROXY_PROTOCOL: ${{ vars.TRAEFIK_PROXY_PROTOCOL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

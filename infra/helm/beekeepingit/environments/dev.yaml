@@ -2,6 +2,8 @@
 global:
   environment: dev
   namespace: beekeepingit-dev
+  # Seed users + organization the e2e suite signs in with (#899). Dev/CI only.
+  seedDevData: true
 
 services:
   oidc:
@@ -33,4 +35,10 @@ authentik:
   # (consent screen + bot detection).
   # Staging/prod leave this off — see charts/authentik/values.yaml.
   federationStub:
+    enabled: true
+
+# Per-IP limits on the login/registration API (#416). On here so CI exercises them; k3d hides
+# client addresses, so locally all browsers share one bucket — sized for that.
+gateway:
+  authRateLimits:
     enabled: true

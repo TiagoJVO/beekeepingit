@@ -9,20 +9,14 @@
 # rigor, or fix the underlying misconfig instead.
 
 # KSV-0109 (ConfigMap with secrets) — infra/helm/beekeepingit/charts/authentik/
-# templates/blueprint-configmap.yaml, flagging the Authentik declarative
-# blueprint's seed-user `password: dev-password123`
-# (infra/helm/beekeepingit/charts/authentik/files/beekeepingit.blueprint.yaml).
-# Accepted: this is a fixed, non-secret dev/CI login for the
-# `test.beekeeper@beekeepingit.local` seed account used only by the local k3d
-# dev cluster and the ephemeral CI k3d job (helm-e2e.yml) — both
-# world-disposable environments with no real user data, torn down after every
-# run. It grants no access to anything outside that ephemeral cluster. Moving
-# it to a generated Secret would need the blueprint's YAML templating to
-# reference a Secret key (Authentik blueprints don't support that natively —
-# only ConfigMap-delivered file content), a nontrivial rework out of scope for
-# this triage pass. Production-grade IdP hardening (real accounts, no seed
-# user) is explicitly deferred to EPIC-14 (docs/architecture/platform.md "Not
-# yet covered here").
+# templates/blueprint-configmap.yaml. The rule matches words like `secret` and
+# `token` in the Authentik blueprint, and what it finds there is not a secret:
+# `!Env [...]` references to credentials that live in a Secret, claim settings
+# and policy code. The seed users' public password is rendered in dev/CI only
+# (`global.seedDevData`, #899), which trivy does not scan because it renders the
+# chart's defaults. A literal password or seed user outside dev fails
+# scripts/check-seed-accounts-posture.py in helm-ci.yml. The rule cannot be
+# ignored per file (see the CAVEAT below), so review any new ConfigMap by eye.
 KSV-0109
 
 # DS-0002 (image user should not be 'root') — client/Dockerfile (the pwa's

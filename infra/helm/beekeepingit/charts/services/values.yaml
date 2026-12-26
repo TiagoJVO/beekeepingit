@@ -63,7 +63,8 @@ services:
     component: services-identity
     port: 8080
     db: { enabled: true, role: identity_svc, secret: identity-svc-credentials, schema: identity }
-    seedDevData: true
+    # Has dev/CI seed data; seeded only where `global.seedDevData` is on (#899).
+    hasDevSeed: true
   organizations:
     component: services-organizations
     port: 8080
@@ -74,7 +75,7 @@ services:
         secret: organizations-svc-credentials,
         schema: organizations,
       }
-    seedDevData: true
+    hasDevSeed: true
     # #641: organizations is the one service that sends email today — the
     # organization invitation, the moment an admin creates it. The `smtp:` block
     # below plus global.appOrigin are rendered into its Deployment only because

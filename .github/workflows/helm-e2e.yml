@@ -194,7 +194,9 @@ jobs:
             && dart run powersync:setup_web \
             && flutter build web --release --no-web-resources-cdn \
             && dart run tool/build_app_shell_cache.dart build/web )
-          docker build -t "ghcr.io/${owner}/beekeepingit/client:e2e-${GITHUB_SHA}" client
+          docker build \
+            --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 \
+            -t "ghcr.io/${owner}/beekeepingit/client:e2e-${GITHUB_SHA}" client
           # Parse client/nginx.conf in the real base image, in the real `http {}`
           # context, before anything is deployed (#688). Without this a plain
           # syntax error in that file surfaces tens of minutes later as a pod
@@ -229,7 +231,10 @@ jobs:
                VITE_API_BASE_URL="https://app.beekeepingit.local:8443" \
                VITE_ACCOUNT_URL="https://auth.beekeepingit.local:8443/if/user/#/settings" \
                npm run build )
-          docker build -t "ghcr.io/${owner}/beekeepingit/admin:e2e-${GITHUB_SHA}" admin
+          docker build \
+            --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 \
+            --build-arg CSP_API_ORIGIN=https://app.beekeepingit.local:8443 \
+            -t "ghcr.io/${owner}/beekeepingit/admin:e2e-${GITHUB_SHA}" admin
           # Parse admin/nginx.conf in the real base image, in the real `http {}`
           # context, before anything is deployed — the same one-second gate the
           # client image gets above (#688), and it earns its place here as of
@@ -241,6 +246,39 @@ jobs:
           # the server instead of validating.
           docker run --rm --entrypoint nginx \
             "ghcr.io/${owner}/beekeepingit/admin:e2e-${GITHUB_SHA}" -t
+
+      # Node itself already came from "Set up toolchains from mise.toml" above
+      # (mise.toml pins the node major, the same toolchain local dev uses) — no
+      # separate actions/setup-node needed.
+      - name: Install e2e dependencies
+        if: steps.changes.outputs.e2e == 'true'
+        working-directory: client/e2e
+        run: npm ci
+
+      # Chromium for both suites, Firefox for the CSP one (playwright.csp.config.ts).
+      - name: Install Playwright browsers
+        if: steps.changes.outputs.e2e == 'true'
+        working-directory: client/e2e
+        run: npm run install-browsers
+
+      # The enforcing CSP, proven in a real browser against the two images just built
+      # (#462, NFR-SEC-1), with a stub standing in for the IdP and the APIs. Runs
+      # before the cluster exists on purpose: a policy that breaks either app fails
+      # here in a minute, whatever state the cluster bring-up is in.
+      - name: Prove the enforcing CSP in a real browser (both web images)
+        if: steps.changes.outputs.e2e == 'true'
+        env:
+          PWA_IMAGE: ${{ steps.pwa_image.outputs.repository }}:${{ steps.pwa_image.outputs.tag }}
+          ADMIN_IMAGE: ${{ steps.admin_image.outputs.repository }}:${{ steps.admin_image.outputs.tag }}
+        run: |
+          set -euo pipefail
+          docker run -d --name csp-pwa -p 127.0.0.1:18080:80 "$PWA_IMAGE"
+          docker run -d --name csp-admin -p 127.0.0.1:18081:80 "$ADMIN_IMAGE"
+          trap 'docker rm -f csp-pwa csp-admin' EXIT
+          cd client/e2e
+          CSP_PWA_UPSTREAM=http://127.0.0.1:18080 \
+            CSP_ADMIN_UPSTREAM=http://127.0.0.1:18081 \
+            npm run test:csp
 
       # Build the Go SERVICE images from THIS checkout (#245) — the generalization
       # of the PWA step above to the domain services (identity, organizations,
@@ -615,19 +653,17 @@ jobs:
           kubectl -n beekeepingit-dev exec -i "$WORKER" -- \
             ak shell -c "$(cat infra/ci/authentik-federation-probe.py)"
 
-      # Node itself already came from "Set up toolchains from mise.toml" above
-      # (mise.toml pins the node major, the same toolchain local dev uses) — no
-      # separate actions/setup-node needed.
-      - name: Install e2e dependencies
+      # Login lockout + verification-mail throttle (#416, NFR-SEC-1), against the live
+      # server. Runs in the SERVER pod over its own loopback port; see the script header.
+      - name: Verify auth abuse controls (lockout + mail throttle)
         if: steps.changes.outputs.e2e == 'true'
-        working-directory: client/e2e
-        run: npm ci
-
-      # Chromium only (playwright.config.ts's one project) + its OS deps.
-      - name: Install Playwright browsers
-        if: steps.changes.outputs.e2e == 'true'
-        working-directory: client/e2e
-        run: npm run install-browsers
+        run: |
+          SERVER=$(kubectl -n beekeepingit-dev get pod \
+            -l app.kubernetes.io/name=authentik,app.kubernetes.io/component=server \
+            --field-selector=status.phase=Running \
+            -o jsonpath='{.items[0].metadata.name}')
+          kubectl -n beekeepingit-dev exec -i "$SERVER" -- \
+            python - < infra/ci/authentik-abuse-probe.py
 
       # Warm the gateway before the browser test. The domain-service readiness gate
       # above asserts the pods are Available, but Traefik's route to the PWA can still
@@ -719,7 +755,79 @@ jobs:
           # than left to the spec's default so this host is configured, not
           # assumed, alongside the other two above.
           E2E_AUTH_ORIGIN: https://auth.beekeepingit.local:8443
-        run: npm test
+        run: |
+          set -euo pipefail
+          # The operator signs in with its generated password (#899), read here as its owner would.
+          E2E_OPERATOR_PASS=$(kubectl -n beekeepingit-dev get secret \
+            beekeepingit-platform-operator -o jsonpath='{.data.password}' | base64 -d)
+          echo "::add-mask::$E2E_OPERATOR_PASS"
+          export E2E_OPERATOR_PASS
+          npm test
+
+      - name: Verify where the platform operator's credentials come from
+        if: steps.changes.outputs.e2e == 'true'
+        run: infra/ci/platform-operator-credentials-test.sh beekeepingit-dev
+
+      # Last use of the seed users, so it is safe to remove them here (#899): swap in the
+      # blueprint as rendered with seeding off, exactly what an upgrade does to an environment
+      # that once ran with it on, and check the accounts, sessions and tokens really go.
+      - name: Verify seed accounts are removed and the operator is kept
+        if: steps.changes.outputs.e2e == 'true'
+        run: |
+          set -euo pipefail
+          WORKER=$(kubectl -n beekeepingit-dev get pod \
+            -l app.kubernetes.io/name=authentik,app.kubernetes.io/component=worker \
+            --field-selector=status.phase=Running \
+            -o jsonpath='{.items[0].metadata.name}')
+          probe="$(cat infra/ci/authentik-accounts-probe.py)"
+          out="$(kubectl -n beekeepingit-dev exec "$WORKER" -- ak shell -c "$probe")" \
+            || { echo "$out"; exit 1; }
+          before="$(sed -n 's/^SEED_PROBE_BEFORE=//p' <<<"$out")"
+          helm template beekeepingit infra/helm/beekeepingit \
+            -f infra/helm/beekeepingit/environments/dev.yaml --set global.seedDevData=false \
+            --show-only charts/authentik/templates/blueprint-configmap.yaml \
+            | kubectl apply -f -
+          kubectl -n beekeepingit-dev exec "$WORKER" -- \
+            env "SEED_PROBE_BEFORE=$before" ak shell -c "$probe"
+
+      # The gateway's per-IP limit (#416). LAST on purpose: k3d gives every client the same
+      # address, so this drains the bucket the browser specs above share. They passing first
+      # is the other half of the assertion: a normal session never reaches the limit.
+      - name: Verify the gateway rate-limits the auth flows
+        if: steps.changes.outputs.e2e == 'true'
+        run: |
+          base="https://auth.beekeepingit.local:8443"
+          status() {
+            curl -sk -o /dev/null -w '%{http_code}\n' \
+              --resolve auth.beekeepingit.local:8443:127.0.0.1 "$base$1"
+          }
+          export -f status
+          export base
+          drain() {
+            seq 1 "$2" | xargs -P 20 -I{} bash -c "status '$1'" | sort | uniq -c | tee /tmp/codes
+            if ! grep -qw 429 /tmp/codes; then
+              echo "::error::$2 rapid requests to $1 were never rate-limited"
+              exit 1
+            fi
+            # Traefik drops an idle bucket after 1 + 1/rate seconds. A short pause must not
+            # buy a fresh burst (values.yaml, `authRateLimits`). The normal refill can let one
+            # request through; a forgotten bucket would let all ten through.
+            sleep 10
+            limited=0
+            for _ in 1 2 3 4 5 6 7 8 9 10; do
+              if [ "$(status "$1")" = 429 ]; then limited=$((limited + 1)); fi
+            done
+            echo "after a 10s pause: $limited of 10 limited"
+            [ "$limited" -ge 8 ] || { echo "::error::$1 forgot its limit after a 10s pause"; exit 1; }
+          }
+          drain "/api/v3/flows/executor/beekeepingit-enrollment/?query=" 100
+          # Its own bucket: sign-in still answers while registration is throttled.
+          code=$(status "/api/v3/flows/executor/default-authentication-flow/?query=")
+          [ "$code" = 200 ] || { echo "::error::sign-in answered $code"; exit 1; }
+          drain "/api/v3/flows/executor/default-authentication-flow/?query=" 250
+          # Only the flow API is limited.
+          code=$(status "/application/o/beekeepingit/.well-known/openid-configuration")
+          [ "$code" = 200 ] || { echo "::error::OIDC discovery answered $code"; exit 1; }
 
       # Playwright's own trace/screenshot/HTML report (playwright.config.ts:
       # trace: on-first-retry, screenshot: only-on-failure) — the fastest way to

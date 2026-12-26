@@ -24,15 +24,40 @@ install_cluster_prereqs() {
   # repo — that URL 301s to a domain whose DNS delegation is currently dead, so
   # `helm repo add` fails outright. See the longer note in up.sh; keep both call
   # sites on the same source.
+  # Pinned like up.sh: chart 0.30.0 breaks newly created databases (#890).
   echo "installing/upgrading the CloudNativePG operator"
   helm upgrade --install cnpg-operator oci://ghcr.io/cloudnative-pg/charts/cloudnative-pg \
+    --version 0.29.2 \
     --namespace cnpg-system --create-namespace --wait
 
   echo "installing/upgrading Traefik (ingress controller — k3d bundles this, Kapsule doesn't)"
   helm repo add traefik https://traefik.github.io/charts >/dev/null
   helm repo update traefik >/dev/null
+  # Real client addresses (#416, #882). Kapsule's Load Balancer is a TCP proxy, so on its own
+  # Traefik, and authentik behind it, see one internal address for every visitor, and the
+  # per-IP limits (`gateway.authRateLimits`) would put everybody in one bucket. So PROXY
+  # protocol v2 is on for every Scaleway cluster: the Load Balancer sends the client address
+  # along and Traefik reads it, from private/CGNAT (in-cluster and VPC) peers only. Traefik
+  # still accepts connections without the header, so in-cluster calls to the public hosts work.
+  # TRAEFIK_PROXY_PROTOCOL=false is the way back; turn the per-IP limits off with it.
+  local traefik_args
+  case "${TRAEFIK_PROXY_PROTOCOL:-true}" in
+    true)
+      local peers='{10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10}'
+      traefik_args=(
+        --set "ports.web.proxyProtocol.trustedIPs=$peers"
+        --set "ports.websecure.proxyProtocol.trustedIPs=$peers"
+        --set-string 'service.annotations.service\.beta\.kubernetes\.io/scw-loadbalancer-proxy-protocol-v2=true'
+      )
+      ;;
+    false) traefik_args=(--reset-values) ;;
+    *)
+      echo "error: TRAEFIK_PROXY_PROTOCOL must be 'true', 'false' or unset, not '$TRAEFIK_PROXY_PROTOCOL'" >&2
+      exit 1
+      ;;
+  esac
   helm upgrade --install traefik traefik/traefik \
-    --namespace traefik --create-namespace --wait
+    --namespace traefik --create-namespace --wait "${traefik_args[@]}"
 
   # Dynamic DNS. Kapsule assigns Traefik's LoadBalancer a fresh IP on every
   # (re)install (we don't reserve a static one — see scaleway-up.sh's header),

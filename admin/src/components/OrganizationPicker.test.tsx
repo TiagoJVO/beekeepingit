@@ -11,6 +11,7 @@ import { ApiError } from "../api/client";
 import type { AppConfig } from "../config/env";
 import * as organizations from "../api/organizations";
 import type { OrganizationSummary } from "../api/organizations";
+import * as profile from "../api/profile";
 
 // Mock the OIDC auth context, same convention as the other component tests in this app.
 const useAuthMock = vi.fn<() => Partial<AuthContextProps>>();
@@ -61,6 +62,7 @@ function Harness({
 }
 
 function renderPicker(onSelect = vi.fn(), onSignOut = vi.fn()) {
+  vi.spyOn(profile, "ensureProfile").mockResolvedValue(undefined);
   useAuthMock.mockReturnValue(authenticated());
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -110,6 +112,9 @@ describe("OrganizationPicker", () => {
     await waitFor(() =>
       expect(list).toHaveBeenLastCalledWith(expect.anything(), { cursor: null, q: "Alfa" }),
     );
+    // The operator's user record is ensured once, not on every search (#899).
+    await screen.findByRole("button", { name: /apiário alfa/i });
+    expect(profile.ensureProfile).toHaveBeenCalledOnce();
   });
 
   it("loads the next page on demand (cursor pagination)", async () => {

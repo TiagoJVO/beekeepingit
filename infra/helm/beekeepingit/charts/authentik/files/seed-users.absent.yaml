@@ -1,0 +1,14 @@
+# Appended to the blueprint wherever `global.seedDevData` is off (#899). Dropping an entry from a
+# blueprint leaves the object in authentik's database, so turning seeding off has to delete the
+# users explicitly. A user that does not exist is skipped, and a deleted user's sessions, refresh
+# tokens and API tokens go with it (authentik 2026.5.4: blueprints/v1/importer.py
+# `_apply_models`, and the CASCADE foreign keys in core/ and providers/oauth2/models.py).
+- model: authentik_core.user
+  state: absent
+  identifiers: { username: test.beekeeper@beekeepingit.local }
+- model: authentik_core.user
+  state: absent
+  identifiers: { username: unverified.beekeeper@beekeepingit.local }
+- model: authentik_core.user
+  state: absent
+  identifiers: { username: non.operator@beekeepingit.local }

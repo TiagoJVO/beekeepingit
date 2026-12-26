@@ -71,7 +71,9 @@ section covers the _why_.
 - **Vendored vs hand-rolled subcharts** (`#84`, [ADR-0010](../adr/0010-platform-backing-services-provisioning.md)):
   `postgres` (a CloudNativePG `Cluster` CR + per-service credential Secrets) and `gateway` (a
   portable `Ingress` + a TLS Secret, reusing k3d's Traefik locally) are hand-rolled — there's
-  nothing to vendor for either. `authentik` and `minio` only hold what a vendored chart can't own
+  nothing to vendor for either. `gateway` can also rate-limit Authentik's flow API per client IP
+  (`authRateLimits`, #416, [auth.md §8.21](auth.md)); every environment overlay enables it, and it needs
+  the real client addresses that Kapsule's Load Balancer passes to Traefik. `authentik` and `minio` only hold what a vendored chart can't own
   itself (generated config/credential Secrets; for the IdP, also the declarative **blueprint**
   ConfigMap — the analogue of a realm import) — the actual vendored charts (the `authentik` chart
   from `charts.goauthentik.io`, the official `charts.min.io` MinIO chart) run as their own
@@ -239,6 +241,40 @@ GitHub Actions runs a **path-filtered monorepo** pipeline (#88, D-9; see
 Deploy is **not** done from CI: a published GitHub Release triggers CI to publish images and open a
 tag-bump **pull request** against the GitOps state; a human merges it and Flux reconciles (D-27,
 [ADR-0018](../adr/0018-release-triggered-deploy-pipeline.md)) — see GitOps below.
+
+### Web images: Content-Security-Policy
+
+Both nginx web images send an **enforcing** `Content-Security-Policy` (#462, NFR-SEC-1). The policies
+live in [`client/nginx.conf`](../../client/nginx.conf) and
+[`admin/nginx.conf`](../../admin/nginx.conf); only `connect-src` differs per environment:
+
+| Image    | `connect-src`                                                                             |
+| -------- | ----------------------------------------------------------------------------------------- |
+| `client` | `'self'`, the auth host, and the two map tile hosts (Esri, OpenStreetMap)                 |
+| `admin`  | `'self'`, the auth host, and the app host (its API is on a different origin from the app) |
+
+The hosts are filled in **when the image is built**, not when the container starts, because the
+bundle inside already has its URLs compiled in: an image belongs to one environment, and a policy
+chosen later could only disagree with it. `nginx.conf` holds `__CSP_OIDC_ORIGIN__` /
+`__CSP_API_ORIGIN__`, each `Dockerfile` declares the matching `ARG` with **no default**, and
+`render-csp.sh` fails the build when a value is missing, is not a plain `https://host[:port]`, or is
+not an origin the bundle actually calls. There is no fallback to a dev host. In
+`release-deploy.yml` the values are read back out of the URLs being baked in, so they are not another
+copy to maintain.
+
+What checks it:
+
+- `client/e2e/csp/` runs both built images in a real browser behind a stub identity provider and API:
+  sign-in, wasm, workers, sync connection, map tiles, offline boot, and negative controls that must
+  be blocked. It runs in `helm-e2e.yml` before the cluster comes up.
+- `client/e2e/tests/fixtures.ts` fails any cluster e2e test during which either app violated its
+  policy.
+- `scripts/check-web-image-hardening.sh` and `scripts/check-deploy-url-drift.sh` (in `task lint`) fail
+  if a header goes back to Report-Only, an `ARG` gains a default, or a release build stops deriving
+  the origins.
+
+To allow a new host, add it to `connect-src` in `nginx.conf`: literally if it is the same everywhere,
+or as a new `__CSP_*__` placeholder with its `ARG` and build argument if it is not.
 
 ## GitOps (Flux)
 
