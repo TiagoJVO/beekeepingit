@@ -736,19 +736,6 @@ jobs:
       # --ignore-certificate-errors for the dev gateway's self-signed cert. The seed
       # user (test.beekeeper@beekeepingit.local) comes from the Authentik blueprint
       # applied during bring-up above.
-      # TEMPORARY (#945): removed before this PR is final.
-      - name: Repeat the offline-boot spec, before and after the fix
-        if: steps.changes.outputs.e2e == 'true'
-        working-directory: client/e2e
-        run: |
-          set -euo pipefail
-          git show origin/main:client/e2e/tests/offline-boot.spec.ts > tests/offline-old.spec.ts
-          echo "=== BEFORE"
-          npx playwright test offline-old --repeat-each=30 --retries=0 --workers=1 --reporter=list || true
-          rm tests/offline-old.spec.ts
-          echo "=== AFTER"
-          npx playwright test offline-boot --repeat-each=50 --retries=0 --workers=1 --reporter=list
-
       - name: Run the walking-skeleton e2e
         if: steps.changes.outputs.e2e == 'true'
         working-directory: client/e2e
