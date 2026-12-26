@@ -3,8 +3,14 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
+	"net"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -33,7 +39,7 @@ func TestBudgetRetryAfter(t *testing.T) {
 		"leaving now":              {ago(time.Hour), 5 * time.Minute},
 		"stamped ahead of the now": {ago(-time.Minute), time.Hour},
 	} {
-		if got := budgetRetryAfter(tc.oldest, time.Hour, now); got != tc.want {
+		if got := budgetRetryAfter(tc.oldest, now); got != tc.want {
 			t.Errorf("%s: budgetRetryAfter = %v, want %v", name, got, tc.want)
 		}
 	}
@@ -102,15 +108,16 @@ type failingMailer struct{ err error }
 
 func (f failingMailer) Send(context.Context, mail.Message) error { return f.err }
 
-// The admin's code is coarse on purpose; the log says which step the relay refused.
-func TestAttempt_LogsTheFailedStepAndCode(t *testing.T) {
+// attemptLog is what one attempt that fails with sendErr writes to the log.
+func attemptLog(t *testing.T, sendErr error) string {
+	t.Helper()
 	var logged bytes.Buffer
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
+	defer slog.SetDefault(previous)
 
 	sender := invitationSender{
-		mailer:     failingMailer{&mail.StepError{Step: "AUTH", Code: 535}},
+		mailer:     failingMailer{sendErr},
 		appBaseURL: "https://app.test",
 		q:          sqlcgen.New(emptyRowDB{}),
 	}
@@ -118,12 +125,43 @@ func TestAttempt_LogsTheFailedStepAndCode(t *testing.T) {
 	if reason != failureUnavailable {
 		t.Errorf("reason = %q, want %q", reason, failureUnavailable)
 	}
-	for _, want := range []string{"step=AUTH", "code=535"} {
-		if !strings.Contains(logged.String(), want) {
-			t.Errorf("log %q does not contain %q", logged.String(), want)
-		}
-	}
 	if strings.Contains(logged.String(), "invitee@example.com") {
 		t.Errorf("log %q names the recipient", logged.String())
+	}
+	return logged.String()
+}
+
+// The admin's code is coarse on purpose; the log says which step the relay refused.
+func TestAttempt_LogsTheFailedStepAndCode(t *testing.T) {
+	logged := attemptLog(t, &mail.StepError{Step: "AUTH", Code: 535})
+	for _, want := range []string{"step=AUTH", "code=535"} {
+		if !strings.Contains(logged, want) {
+			t.Errorf("log %q does not contain %q", logged, want)
+		}
+	}
+}
+
+// A relay that cannot be reached answers with no code, so the log names the kind of failure
+// from a fixed list, never the error's own text.
+func TestAttempt_LogsTheKindOfAFailureWithoutACode(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"unknown host": {&net.DNSError{Err: "secret-detail", IsTimeout: true}, "dns"},
+		"deadline":     {fmt.Errorf("mail: connect: %w", os.ErrDeadlineExceeded), "timeout"},
+		"certificate":  {fmt.Errorf("mail: STARTTLS: %w", x509.UnknownAuthorityError{}), "tls"},
+		"not TLS":      {fmt.Errorf("mail: connect: %w", tls.RecordHeaderError{Msg: "secret-detail"}), "tls"},
+		"refused":      {&net.OpError{Op: "dial", Err: errors.New("secret-detail")}, "connect"},
+		"dropped":      {fmt.Errorf("mail: EHLO: %w", io.EOF), "connect"},
+		"anything":     {errors.New("secret-detail"), "other"},
+	} {
+		logged := attemptLog(t, tc.err)
+		if !strings.Contains(logged, "kind="+tc.want) {
+			t.Errorf("%s: log %q does not contain kind=%s", name, logged, tc.want)
+		}
+		if strings.Contains(logged, "secret-detail") {
+			t.Errorf("%s: log %q carries the error's text", name, logged)
+		}
 	}
 }

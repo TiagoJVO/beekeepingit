@@ -543,6 +543,9 @@ func writeInvitationBudgetExceeded(w http.ResponseWriter, r *http.Request, retry
 
 // writeInvitationDailyCeilingReached answers the environment ceiling's 429 (#417).
 func writeInvitationDailyCeilingReached(w http.ResponseWriter, r *http.Request, retryAfter time.Duration) {
+	// The default logger, not the request's: that one carries the path, which names the
+	// organization.
+	slog.WarnContext(r.Context(), "daily invitation ceiling reached")
 	problem.Write(w, r, problem.TooManyRequests(
 		"no more invitation emails can be sent today; try again later",
 		int(retryAfter.Seconds())))

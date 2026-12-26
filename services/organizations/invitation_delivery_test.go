@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -552,13 +554,27 @@ func TestInvitationDailyCeiling_CountsEveryOrganization(t *testing.T) {
 		t.Fatalf("second invitation status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
 	// The second organization has sent one email, far under its own budget.
 	rec := invite(bearerB, orgB, "three@example.com")
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("over-ceiling status = %d, want 429, body = %s", rec.Code, rec.Body.String())
 	}
-	if got := rec.Header().Get("Retry-After"); got != "86400" {
-		t.Errorf("Retry-After = %q, want 86400", got)
+	// Fixed: a computed wait would tell one organization when another one sent.
+	if got := rec.Header().Get("Retry-After"); got != "3600" {
+		t.Errorf("Retry-After = %q, want 3600", got)
+	}
+	if got := strings.Count(logged.String(), "daily invitation ceiling reached"); got != 1 {
+		t.Errorf("ceiling warnings = %d, want 1: %q", got, logged.String())
+	}
+	for _, private := range []string{orgA, orgB, "@example.com"} {
+		if strings.Contains(logged.String(), private) {
+			t.Errorf("log %q names %q", logged.String(), private)
+		}
 	}
 	if strings.Contains(rec.Body.String(), "per hour") {
 		t.Errorf("body names the hourly budget: %s", rec.Body.String())
@@ -577,5 +593,60 @@ func TestInvitationDailyCeiling_CountsEveryOrganization(t *testing.T) {
 	now = now.Add(24 * time.Hour)
 	if rec := invite(bearerB, orgB, "three@example.com"); rec.Code != http.StatusCreated {
 		t.Fatalf("next day status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// Two organizations must not both take the last slot: a send waits for the ceiling's lock.
+func TestInvitationDailyCeiling_WaitsForTheCeilingLock(t *testing.T) {
+	const sub = "a1111111-1111-4111-8111-111111111111"
+	f := newOrgFixtureWithMailer(t,
+		map[string]stubUser{sub: {UserID: "a0000000-0000-7000-8000-0000000000a1"}},
+		nil,
+		api.WithMailer(&fakeMailer{}, testAppBaseURL),
+		api.WithDailyCeiling(5),
+	)
+	bearer := f.token(t, sub)
+	orgID := "b0000000-0000-7000-8000-000000000c17"
+	if rec := f.do(t, http.MethodPost, "/v1/organizations", bearer, map[string]string{
+		"id": orgID, "name": "Dev Apiary Co.",
+	}); rec.Code != http.StatusCreated {
+		t.Fatalf("create org status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	holder, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = holder.Rollback(context.Background()) }()
+	if _, err := holder.Exec(ctx,
+		"SELECT pg_advisory_xact_lock(hashtext('organizations.invitation_daily_ceiling'))"); err != nil {
+		t.Fatalf("take the lock: %v", err)
+	}
+
+	done := make(chan int, 1)
+	go func() {
+		done <- f.do(t, http.MethodPost, "/v1/organizations/"+orgID+"/invitations", bearer,
+			map[string]string{"email": "one@example.com"}).Code
+	}()
+
+	for waiting := 0; waiting == 0; {
+		select {
+		case code := <-done:
+			t.Fatalf("the invitation did not wait for the lock: status %d", code)
+		case <-time.After(20 * time.Millisecond):
+		}
+		if err := f.pool.QueryRow(ctx,
+			"SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted").Scan(&waiting); err != nil {
+			t.Fatalf("look for a waiter: %v", err)
+		}
+	}
+
+	if err := holder.Commit(ctx); err != nil {
+		t.Fatalf("release the lock: %v", err)
+	}
+	if code := <-done; code != http.StatusCreated {
+		t.Fatalf("status after the release = %d, want 201", code)
 	}
 }

@@ -152,24 +152,22 @@ func (q *Queries) ClaimInvitationDeliverySlot(ctx context.Context, arg ClaimInvi
 }
 
 const countAllInvitationDeliveriesSince = `-- name: CountAllInvitationDeliveriesSince :one
-SELECT count(*) AS used, min(a.at)::timestamptz AS oldest
+SELECT count(*) AS used
 FROM organizations.invitations i
 CROSS JOIN LATERAL unnest(i.delivery_attempt_times) AS a(at)
-WHERE a.at >= $1::timestamptz
+WHERE i.last_delivery_at >= $1::timestamptz
+  AND a.at >= $1::timestamptz
 `
-
-type CountAllInvitationDeliveriesSinceRow struct {
-	Used   int64              `json:"used"`
-	Oldest pgtype.Timestamptz `json:"oldest"`
-}
 
 // The whole environment's outbound mail (#417, NFR-SEC-1). Counts across
 // organizations on purpose and returns a number only, no organization's data.
-func (q *Queries) CountAllInvitationDeliveriesSince(ctx context.Context, since pgtype.Timestamptz) (CountAllInvitationDeliveriesSinceRow, error) {
+// ClaimInvitationDeliverySlot writes last_delivery_at with every attempt time, so
+// no row last used before `since` has a time to count, and none is unnested.
+func (q *Queries) CountAllInvitationDeliveriesSince(ctx context.Context, since pgtype.Timestamptz) (int64, error) {
 	row := q.db.QueryRow(ctx, countAllInvitationDeliveriesSince, since)
-	var i CountAllInvitationDeliveriesSinceRow
-	err := row.Scan(&i.Used, &i.Oldest)
-	return i, err
+	var used int64
+	err := row.Scan(&used)
+	return used, err
 }
 
 const countInvitationDeliveryBudgetSince = `-- name: CountInvitationDeliveryBudgetSince :one

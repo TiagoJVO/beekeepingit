@@ -41,9 +41,14 @@ package api
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
+	"os"
 	"strings"
 	"time"
 
@@ -99,6 +104,9 @@ const (
 	// dailyCeilingWindow is the rolling window of the whole environment's
 	// ceiling (#417), see WithDailyCeiling.
 	dailyCeilingWindow = 24 * time.Hour
+	// dailyCeilingRetryAfter is fixed: a wait computed from the oldest send would tell
+	// one organization when another one sent email.
+	dailyCeilingRetryAfter = time.Hour
 
 	// resendCooldown is the minimum gap between two send attempts for ONE
 	// invitation. It stops a resend button (or a script driving the endpoint)
@@ -253,7 +261,7 @@ func checkDeliveryBudget(ctx context.Context, txq *sqlcgen.Queries, orgID pgtype
 		return 0, fmt.Errorf("count recent invitation sends: %w", err)
 	}
 	if spent.Used >= maxInvitationsPerWindow {
-		return budgetRetryAfter(spent.Oldest, invitationRateWindow, now), errInvitationBudget
+		return budgetRetryAfter(spent.Oldest, now), errInvitationBudget
 	}
 	if dailyCeiling <= 0 {
 		return 0, nil
@@ -263,13 +271,13 @@ func checkDeliveryBudget(ctx context.Context, txq *sqlcgen.Queries, orgID pgtype
 	if err := txq.LockInvitationDailyCeiling(ctx); err != nil {
 		return 0, fmt.Errorf("lock the daily invitation ceiling: %w", err)
 	}
-	all, err := txq.CountAllInvitationDeliveriesSince(ctx,
+	used, err := txq.CountAllInvitationDeliveriesSince(ctx,
 		pgtype.Timestamptz{Time: now.Add(-dailyCeilingWindow).UTC(), Valid: true})
 	if err != nil {
 		return 0, fmt.Errorf("count the day's invitation sends: %w", err)
 	}
-	if all.Used >= int64(dailyCeiling) {
-		return budgetRetryAfter(all.Oldest, dailyCeilingWindow, now), errInvitationDailyCeiling
+	if used >= int64(dailyCeiling) {
+		return dailyCeilingRetryAfter, errInvitationDailyCeiling
 	}
 	return 0, nil
 }
@@ -277,13 +285,13 @@ func checkDeliveryBudget(ctx context.Context, txq *sqlcgen.Queries, orgID pgtype
 // budgetRetryAfter is how long until the oldest message leaves the window,
 // rounded up to retryAfterStep so the header does not give away exact send
 // times, and kept between one step and the whole window.
-func budgetRetryAfter(oldest pgtype.Timestamptz, window time.Duration, now time.Time) time.Duration {
+func budgetRetryAfter(oldest pgtype.Timestamptz, now time.Time) time.Duration {
 	if !oldest.Valid {
-		return window
+		return invitationRateWindow
 	}
-	wait := oldest.Time.Add(window).Sub(now)
+	wait := oldest.Time.Add(invitationRateWindow).Sub(now)
 	wait = (wait + retryAfterStep - 1).Truncate(retryAfterStep)
-	return min(max(wait, retryAfterStep), window)
+	return min(max(wait, retryAfterStep), invitationRateWindow)
 }
 
 // attempt renders and sends, returning (delivery_status, delivery_error code).
@@ -322,6 +330,8 @@ func (s invitationSender) attempt(ctx context.Context, bearer string, invitation
 		if errors.As(err, &stepErr) {
 			log.WarnContext(ctx, "smtp send refused",
 				slog.String("step", stepErr.Step), slog.Int("code", stepErr.Code))
+		} else {
+			log.WarnContext(ctx, "smtp send failed", slog.String("kind", failureKind(ctx, err)))
 		}
 		return deliveryFailed, classifySendError(err)
 	}
@@ -388,6 +398,36 @@ func (s invitationSender) txNow(ctx context.Context, txq *sqlcgen.Queries) (time
 		return time.Time{}, fmt.Errorf("read database time: %w", err)
 	}
 	return now.Time, nil
+}
+
+// failureKind names why a send got no numeric answer, from a fixed list: the error's own text
+// can quote the relay or the recipient, so it is never logged.
+func failureKind(ctx context.Context, err error) string {
+	var (
+		dnsErr    *net.DNSError
+		netErr    net.Error
+		opErr     *net.OpError
+		certErr   *tls.CertificateVerificationError
+		recordErr tls.RecordHeaderError
+		alertErr  tls.AlertError
+		authority x509.UnknownAuthorityError
+		hostname  x509.HostnameError
+		invalid   x509.CertificateInvalidError
+	)
+	switch {
+	case errors.As(err, &dnsErr):
+		return "dns"
+	case errors.Is(err, os.ErrDeadlineExceeded), errors.Is(ctx.Err(), context.DeadlineExceeded),
+		errors.As(err, &netErr) && netErr.Timeout():
+		return "timeout"
+	case errors.As(err, &certErr), errors.As(err, &recordErr), errors.As(err, &alertErr),
+		errors.As(err, &authority), errors.As(err, &hostname), errors.As(err, &invalid):
+		return "tls"
+	case errors.As(err, &opErr), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "connect"
+	default:
+		return "other"
+	}
 }
 
 // classifySendError maps a transport error onto one of the short admin-facing

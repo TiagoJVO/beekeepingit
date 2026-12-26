@@ -439,7 +439,7 @@ paths:
         `429` with `Retry-After`. For the budget, on both endpoints, that is the time until
         the oldest email counted in the last hour drops out of it, rounded up to five
         minutes (#864). The environment's daily ceiling (#417) is a `429` as well, on both
-        endpoints, over the last 24 hours.
+        endpoints, over the last 24 hours, with a fixed `Retry-After` of one hour.
       tags: [Invitations]
       responses:
         '200':

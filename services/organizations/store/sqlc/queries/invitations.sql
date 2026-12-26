@@ -190,7 +190,10 @@ SELECT pg_advisory_xact_lock(hashtext('organizations.invitation_daily_ceiling'))
 -- name: CountAllInvitationDeliveriesSince :one
 -- The whole environment's outbound mail (#417, NFR-SEC-1). Counts across
 -- organizations on purpose and returns a number only, no organization's data.
-SELECT count(*) AS used, min(a.at)::timestamptz AS oldest
+-- ClaimInvitationDeliverySlot writes last_delivery_at with every attempt time, so
+-- no row last used before `since` has a time to count, and none is unnested.
+SELECT count(*) AS used
 FROM organizations.invitations i
 CROSS JOIN LATERAL unnest(i.delivery_attempt_times) AS a(at)
-WHERE a.at >= sqlc.arg(since)::timestamptz;
+WHERE i.last_delivery_at >= sqlc.arg(since)::timestamptz
+  AND a.at >= sqlc.arg(since)::timestamptz;
