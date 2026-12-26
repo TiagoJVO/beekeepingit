@@ -48,6 +48,8 @@ tasks:
         fi
         if [ -z "$changed" ]; then echo "› [openapi] no service spec changed vs $base — skipping"; exit 0; fi
 
+        # --flatten-allof: oasdiff only warns about a change inside an allOf branch, and most
+        # response schemas here are built that way.
         fail=0
         for spec in $changed; do
           if ! git cat-file -e "${base}:${spec}" 2>/dev/null; then
@@ -62,10 +64,10 @@ tasks:
           git worktree remove -f "$workdir/base-tree"
           if [ -f "$ignore" ]; then
             diff_ok=0
-            oasdiff breaking "$workdir/base.yaml" "$workdir/head.yaml" --fail-on ERR --err-ignore "$ignore" || diff_ok=1
+            oasdiff breaking "$workdir/base.yaml" "$workdir/head.yaml" --fail-on ERR --flatten-allof --err-ignore "$ignore" || diff_ok=1
           else
             diff_ok=0
-            oasdiff breaking "$workdir/base.yaml" "$workdir/head.yaml" --fail-on ERR || diff_ok=1
+            oasdiff breaking "$workdir/base.yaml" "$workdir/head.yaml" --fail-on ERR --flatten-allof || diff_ok=1
           fi
           if [ "$diff_ok" -ne 0 ]; then
             echo "::error file=${spec}::breaking change detected vs $base"
