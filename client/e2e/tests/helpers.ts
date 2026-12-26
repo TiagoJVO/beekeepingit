@@ -63,8 +63,7 @@ export async function enableSemantics(page: Page) {
  * both the NavigationBar and the NavigationRail as role="tab", with the label
  * as the accessible name (#909).
  */
-export const apiariesTab = (page: Page) =>
-  page.getByRole("tab", { name: "Apiaries", exact: true });
+export const apiariesTab = (page: Page) => page.getByRole("tab", { name: "Apiaries", exact: true });
 
 /**
  * Brings a control inside a Flutter scroll view into the viewport, by driving
