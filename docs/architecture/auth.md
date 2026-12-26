@@ -2310,7 +2310,8 @@ carry the real address through, and all three are needed
 because a gateway that cannot see real addresses must not have it.
 
 - **dev/CI**: k3d hides client addresses, so all local browsers share one bucket.
-- **staging**: configured; the live check is tracked in #882.
+- **staging**: on, and checked live on 2026-12-26 with v0.0.1-rc19 (#882). Failed logins from two networks
+  recorded two public addresses, and while one network got `429`, a login from the other succeeded.
 - **prod**: configuration only. There is no prod cluster, so it is **not tested live**. When one is
   brought up, confirm that a failed login's event shows a public address before real users arrive.
 
