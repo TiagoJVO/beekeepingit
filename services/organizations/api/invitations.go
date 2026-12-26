@@ -239,8 +239,8 @@ func listMembersHandler(q *sqlcgen.Queries, resolver UserResolver) http.HandlerF
 }
 
 // listMemberNamesHandler returns one page of {user_id, name} for the caller's
-// org -- readable by ANY active member (requireOrgMember, not requireOrgAdmin),
-// the non-admin-safe roster the client needs to resolve activity attribution
+// org -- readable by ANY active member (not only admins) and, since #922, by a
+// verified platform operator (ADR-0021): the non-admin-safe roster the client needs to resolve activity attribution
 // to a real name (#44 follow-up, FR-TEN-2: org data is shared across all
 // members). It returns names only -- never role/status/email -- so broadening
 // read access beyond admins exposes the minimum: a display name of someone
@@ -252,7 +252,7 @@ func listMembersHandler(q *sqlcgen.Queries, resolver UserResolver) http.HandlerF
 // as a short id fragment. Paginated identically to listMembersHandler.
 func listMemberNamesHandler(q *sqlcgen.Queries, resolver UserResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		member, ok := requireOrgMember(w, r, q, resolver)
+		member, ok := requirePlatformOperatorOrOrgMember(w, r, q, resolver)
 		if !ok {
 			return
 		}

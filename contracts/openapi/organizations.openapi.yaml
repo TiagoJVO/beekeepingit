@@ -244,8 +244,9 @@ paths:
         from the identity service; an id with no name yet (incomplete or
         removed profile) is returned with an empty `name`, which the client
         renders as a short id fragment. Any org member may read it since org
-        data is shared across all members (FR-TEN-2); a caller who is not an
-        active member of `{orgId}` gets 404 (ADR-0002, never 403).
+        data is shared across all members (FR-TEN-2). A verified platform
+        operator may read it for any organization (ADR-0021); every other caller
+        who is not an active member of `{orgId}` gets 404 (ADR-0002, never 403).
       tags: [Members]
       parameters:
         - $ref: './_shared/components.openapi.yaml#/components/parameters/LimitParam'
