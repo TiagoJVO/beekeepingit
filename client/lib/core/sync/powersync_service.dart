@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:developer' as developer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
@@ -8,6 +7,7 @@ import 'package:powersync/powersync.dart';
 import '../../features/organization/organization_repository.dart';
 import '../../features/settings/sync_settings_repository.dart';
 import '../auth/auth_controller.dart';
+import '../diagnostics/log.dart';
 import '../storage/local_prefs.dart';
 import 'connectivity_probe.dart';
 import 'connectivity_signal.dart';
@@ -194,7 +194,7 @@ Future<void> ensureStoreOwnershipOrTeardown({
       // action, and a security-relevant event on a shared device (NFR-SEC-1),
       // so it is recorded — the way both other purge sites already log. The
       // subject itself is deliberately NOT logged.
-      developer.log(
+      appLog(
         'local store purged on open: the signed-in subject differs from the '
         'one it was opened for, or could not be proven (D-38, #664)',
         name: 'sync',
@@ -205,9 +205,10 @@ Future<void> ensureStoreOwnershipOrTeardown({
       try {
         await closeDb();
       } on Object catch (e, st) {
-        developer.log(
+        appLog(
           'closing the store after a failed ownership check also failed',
           name: 'sync',
+          level: LogLevel.error,
           error: e,
           stackTrace: st,
         );

@@ -191,6 +191,21 @@ test.describe("field app", () => {
     await page.waitForTimeout(2_000);
   });
 
+  // The released app printed nothing at all before (#849).
+  test("a failed sign-in leaves one warning in the console", async ({ page }) => {
+    const lines: string[] = [];
+    page.on("console", (message) => {
+      if (/^(WARNING|ERROR) /.test(message.text())) lines.push(message.text());
+    });
+    await page.route(`${AUTH_ORIGIN}/**/openid-configuration`, (route) => route.abort());
+    await gotoAppRoot(page);
+    await enableSemantics(page);
+    await page.getByRole("button", { name: /sign in/i }).click();
+
+    await expect.poll(() => lines).toHaveLength(1);
+    expect(lines[0]).toContain("WARNING [auth] login() failed");
+  });
+
   test("blocks injected scripts and connections", async ({ page, csp }) => {
     await signInToPwa(page);
     await expectAttacksBlocked(page, csp);

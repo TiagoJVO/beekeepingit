@@ -1,9 +1,8 @@
-import 'dart:developer' as developer;
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/diagnostics/log.dart';
 import '../../core/l10n/locale_formatting.dart';
 import '../../core/l10n/localized_number_input.dart';
 import '../../core/widgets/app_toast.dart';
@@ -218,7 +217,7 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
       // Exception (not a bare catch-all) so a genuine programming Error still
       // surfaces loudly, and the transient failure is logged rather than
       // silently swallowed (coding-standards.md's error-handling rule).
-      developer.log(
+      appLog(
         'hives_involved prefill skipped: apiary lookup failed',
         name: 'activities',
         error: e,

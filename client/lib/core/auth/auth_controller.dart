@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:developer' as developer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -7,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:openid_client/openid_client.dart';
 
 import '../config/app_config.dart';
+import '../diagnostics/log.dart';
 import '../storage/local_prefs.dart';
 import '../sync/connectivity_signal.dart';
 import '../sync/local_store.dart';
@@ -320,7 +320,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
           // expired by construction so the next accessToken() call retries
           // the refresh) rather than bouncing an offline beekeeper to
           // /login just because they lack signal right now (#390).
-          developer.log(
+          appLog(
             'build(): session restore failed (offline?) — falling back to '
             'a stale local session so the shell stays reachable',
             name: 'auth',
@@ -336,7 +336,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       // Error, not an Exception — by design (auth_platform_stub.dart), and
       // that must resolve to logged-out here just like a real transient
       // failure would.
-      developer.log(
+      appLog(
         'AuthController.build() failed (non-web target, or a transient '
         'failure) — resolving logged-out',
         name: 'auth',
@@ -464,7 +464,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       // in" with no signal) — surface it through state so LoginScreen can
       // show an error/retry affordance instead of this throwing into an
       // unhandled zone error with no user feedback.
-      developer.log(
+      appLog(
         '${forRegistration ? 'register' : 'login'}() failed '
         '(network/discovery failure while offline?)',
         name: 'auth',
@@ -522,7 +522,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     final entryPoint = ref.read(registrationUrlProvider);
     if (entryPoint.isEmpty) return authorize.toString();
 
-    void fallBackReason(String why) => developer.log(
+    void fallBackReason(String why) => appLog(
       '"Create account" falls back to the plain authorize request: $why',
       name: 'auth',
     );
@@ -632,9 +632,10 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       // best-effort either way: PowerSync was never opened this session, or
       // the wipe failed — local session-token clearing below still logs the
       // user out.
-      developer.log(
+      appLog(
         'logout(): local-store wipe failed (best-effort, continuing)',
         name: 'auth',
+        level: LogLevel.error,
         error: e,
         stackTrace: st,
       );
@@ -719,7 +720,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
         // token across a refresh, so a session normally always has one) but it
         // is silent, and silence is what made #237 take as long as it did. Log
         // it so the one case that quietly breaks the guarantee is observable.
-        developer.log(
+        appLog(
           'logout(): no front-channel end-session issued — '
           'endSessionEndpoint=${endSession != null}, '
           'idToken=${session.idToken.isNotEmpty}. The local session is cleared '
@@ -731,7 +732,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       // Offline / discovery failure: local state is already cleared above, so
       // the user is logged out locally. The provider SSO session/cookie will
       // outlive this device until it expires naturally.
-      developer.log(
+      appLog(
         'logout(): discovery/front-channel end-session failed — already '
         'logged out locally',
         name: 'auth',
@@ -816,7 +817,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       // access token is handed back so an offline-tolerant caller (e.g. a
       // request that will itself queue/fail gracefully) can still proceed;
       // the next accessToken() call retries the refresh.
-      developer.log(
+      appLog(
         'accessToken(): refresh failed (offline?) — keeping stale session',
         name: 'auth',
         error: e,

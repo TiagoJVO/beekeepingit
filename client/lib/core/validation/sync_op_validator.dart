@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'dart:developer' as developer;
 
 import 'package:meta/meta.dart';
 
+import '../diagnostics/log.dart';
 import 'sync_validation_rules.dart';
 
 /// The problem `code` a **client-predicted** rejection carries, distinguishing
@@ -89,7 +89,7 @@ List<SyncOpFieldError> validateSyncOps(
       for (var i = 0; i < ops.length; i++) ..._validateOp(ruleSet, i, ops[i]),
     ];
   } on Object catch (error, stackTrace) {
-    developer.log(
+    appLog(
       'validation parity unavailable; deferring to the authoritative server',
       name: 'sync',
       error: error,

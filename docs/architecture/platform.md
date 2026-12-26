@@ -203,6 +203,17 @@ alert payload, then scale back to `1`.
 a real notification channel — wiring a real receiver (Slack/PagerDuty/email) is future
 work, deliberately out of scope here (no external account/secret exists to wire yet).
 
+### Client logs
+
+The field app sends no logs or telemetry anywhere. It logs through one seam,
+[`client/lib/core/diagnostics/log.dart`](../../client/lib/core/diagnostics/log.dart)
+(#849): a debug build uses `dart:developer`, and the released app prints warnings and
+errors to the browser's console, because `dart:developer` prints nothing there. A
+released line holds a fixed message, the error's type, an API error's status and code,
+and for errors the stack frames. It never holds the error's text, which can contain a
+record (NFR-SEC-1), so a message must not contain organization data either. A test fails
+on `dart:developer`, `print` or `debugPrint` elsewhere in `lib/`.
+
 ## CI/CD
 
 GitHub Actions runs a **path-filtered monorepo** pipeline (#88, D-9; see

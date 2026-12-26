@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:developer' as developer;
 
+import '../diagnostics/log.dart';
 import '../storage/local_prefs.dart';
 
 /// **Who the on-device local store belongs to** (#664, D-38, FR-TEN-1,
@@ -194,7 +194,7 @@ String? _readMarker(LocalPrefs prefs) {
   } on Object catch (e, st) {
     if (e is Error) rethrow;
     // Unreadable marker == unproven owner: purge. Same answer as absent.
-    developer.log(
+    appLog(
       'store-owner marker unreadable — treating the store as unproven',
       name: 'sync',
       error: e,
@@ -212,7 +212,7 @@ void _removeMarker(LocalPrefs prefs) {
     // Non-fatal: a marker that could not be cleared is about to be overwritten
     // on success, and on failure the caller's next open re-reads whatever is
     // actually there and re-decides.
-    developer.log(
+    appLog(
       'store-owner marker could not be cleared',
       name: 'sync',
       error: e,
@@ -231,10 +231,11 @@ void _writeMarker(LocalPrefs prefs, String owner) {
     // storage backend that cannot keep this marker (a quota-full origin, or a
     // platform whose `LocalPrefs` is the no-op stub) means the device wipes its
     // offline work on every sign-in, which is a bug report, not a mystery.
-    developer.log(
+    appLog(
       'store-owner marker could not be persisted — the next sign-in will '
       'purge, losing unsynced offline work (D-38, #664)',
       name: 'sync',
+      level: LogLevel.error,
       error: e,
       stackTrace: st,
     );
