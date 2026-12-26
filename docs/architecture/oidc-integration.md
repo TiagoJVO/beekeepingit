@@ -72,8 +72,8 @@ the Authentik blueprint) but services still validate `OIDC_AUDIENCE=beekeepingit
   fed exclusively by the #364 resolver's properties (upstream address strictly verified, UUID
   `upn` at creation, no prompts). The provider/client contract above is unchanged either way —
   enrollment is IdP-side flow config.
-- **`platform-operator`** — an Authentik **group** (not a membership role); the dev/CI seed user has
-  been a member since the Authentik cut-over (#191). It is the ops/infra marker **and**, since
+- **`platform-operator`** — an Authentik **group** (not a membership role), present in every
+  environment; the dev/CI-only seed user has been a member since the Authentik cut-over (#191). It is the ops/infra marker **and**, since
   [#465](https://github.com/TiagoJVO/beekeepingit/issues/465), the **platform tier's** authority
   ([D-32](../../requirements/decisions.md), [auth.md §5.3.2](auth.md)) — emitted as the verified
   **`platform_operator`** claim on **`beekeepingit-admin`** tokens only (**§3.2**), under EPIC-18
@@ -187,7 +187,7 @@ enforces: custom scope mappings are attached with `!KeyOf`; `!Find` is for upstr
 built-ins.** The live proof is `client/e2e/tests/admin-token.spec.ts`: an operator
 login yields `platform_operator: true`, a non-operator login yields `false`, and
 `client/e2e/tests/slice.spec.ts` asserts the same operator's **PWA** token carries no such claim at
-all. Dev/CI seeds: `test.beekeeper@beekeepingit.local` (in the group) and
+all. Dev/CI-only seeds (`global.seedDevData`, #899): `test.beekeeper@beekeepingit.local` (in the group) and
 `non.operator@beekeepingit.local` (not).
 
 ## 4. Subject & audience — the two claim decisions
@@ -329,7 +329,7 @@ optional.
   template renders: unbranded mail, never no mail). Set
   `authentik.existingSecret.secretName: beekeepingit-authentik-config`.
 - **Gateway** — `auth.` host → `authentik-server:80`; `app.` host routes unchanged bar the rename.
-- **Blueprint** — provider + application + `platform-operator` group + seed users (validated to apply
+- **Blueprint** — provider + application + `platform-operator` group, plus the seed users in dev/CI only (`global.seedDevData`, #899; validated to apply
   clean). `version: 1`, timedelta validities, **object-list `redirect_uris`** with `matching_mode: regex`.
   Since #361 it also declares the custom `email` scope mapping (real `email_verified`) and the
   login-time email-verification stages/policies; self-service email change stays disabled by the

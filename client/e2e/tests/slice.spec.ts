@@ -1,4 +1,5 @@
-import { test, expect, Locator, Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { test, expect } from "./fixtures";
 import {
   APP_ORIGIN_RE,
   AUTH_ORIGIN_RE,

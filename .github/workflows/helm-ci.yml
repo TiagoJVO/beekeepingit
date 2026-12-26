@@ -41,6 +41,7 @@ jobs:
             helm:
               - 'infra/helm/**'
               - '.github/workflows/helm-ci.yml'
+              - 'scripts/check-seed-accounts-posture.py'
 
       - name: Set up Helm
         if: steps.changes.outputs.helm == 'true'
@@ -81,6 +82,12 @@ jobs:
             helm template beekeepingit . -f "environments/$env.yaml"
             echo "::endgroup::"
           done
+
+      # The seed users' password is public, so only dev may render them (#899).
+      - name: seed accounts and seed data render in dev only
+        if: steps.changes.outputs.helm == 'true'
+        working-directory: .
+        run: python3 scripts/check-seed-accounts-posture.py
 
       # Negative half of the assertion the loop above makes positively (#556,
       # NFR-SEC-1). Staging's ACME renewal was wedged for five weeks by a

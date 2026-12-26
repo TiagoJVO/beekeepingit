@@ -99,6 +99,33 @@ admin_defines_by_env="$(printf '%s\n' "$admin_run_script" | awk '
   exit 1
 }
 
+# --- copy 1c: the origins each web image's enforcing CSP allows (#462) ---------
+#
+# Not a copy at all, and this keeps it that way: every image build in the two
+# publish jobs must take its CSP_* build args from the step that baked the URLs.
+# A literal here would be a third hand-kept hostname. (Whether the value matches
+# the bundle is proved in the image build itself, by render-csp.sh.)
+check_csp_args() { # <job> <CSP_* name>...
+  local job="$1" args name output count total
+  shift
+  total="$(job="$job" yq -r '[.jobs[env(job)].steps[] | select(.uses // "" | test("^docker/build-push-action@"))] | length' "$workflow")"
+  [ "$total" -gt 0 ] || err "$job: no docker/build-push-action step found (restructured?)"
+  args="$(job="$job" yq -r '.jobs[env(job)].steps[] | select(.uses // "" | test("^docker/build-push-action@")) | .with."build-args" // ""' "$workflow")"
+  for name in "$@"; do
+    output="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
+    count="$(grep -cxF "${name}=\${{ steps.bundle.outputs.${output} }}" <<<"$args" || true)"
+    if [ "$count" = "$total" ]; then
+      note "$job: $name comes from the baked-in URLs in all $total image builds ✓"
+    else
+      err "$job: $count of $total image builds pass $name from steps.bundle.outputs.${output}"
+    fi
+    job="$job" yq -r '.jobs[env(job)].steps[] | select(.id == "bundle") | .run' "$workflow" |
+      grep -qF "${output}=" || err "$job: its bundle step never outputs ${output}"
+  done
+}
+check_csp_args publish-client CSP_OIDC_ORIGIN
+check_csp_args publish-admin CSP_OIDC_ORIGIN CSP_API_ORIGIN
+
 # Value of a single VITE_* export inside one environment's assignment string.
 # Values are URLs (no spaces), so a space-split isolates each `KEY="value"`.
 vite_arg() { # <assignments-string> <key>
