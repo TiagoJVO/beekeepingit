@@ -123,6 +123,20 @@ class _FakeProvider {
 String _idFor(String subject) =>
     'h.${base64Url.encode(utf8.encode('{"sub":"$subject"}'))}.s';
 
+/// Records which session keys are written, in order.
+class _OrderedPlatform extends FakeAuthPlatform {
+  _OrderedPlatform()
+    : super(initialUri: Uri.parse('https://app.example/?code=c&state=s'));
+
+  final written = <String>[];
+
+  @override
+  void writeLocal(String key, String value) {
+    if (key == 'bk.id_token' || key == 'bk.refresh_token') written.add(key);
+    super.writeLocal(key, value);
+  }
+}
+
 /// localStorage with no room left for the retry record. Throws a plain object,
 /// as a JS `QuotaExceededError` surfaces in Dart: neither Exception nor Error.
 class _FullStoragePlatform extends FakeAuthPlatform {
@@ -775,6 +789,145 @@ void main() {
         expect(a.state.value, isNotNull);
         expect(platform.readLocal('bk.refresh_token'), 'old');
       });
+    });
+  });
+
+  // #982 (FR-OF-1, FR-TEN-2, NFR-SEC-1, D-38): two people, one browser. A's tab
+  // must stop being A once B's tab has taken the storage and the database.
+  group('another tab signs out or signs in as someone else (#982)', () {
+    /// Tab A, signed in as user-a, and the browser's storage as tab B sees it.
+    Future<(ProviderContainer, FakeAuthPlatform, _FakeProvider)> tabA() async {
+      final provider = _FakeProvider()
+        ..expiresIn = 3600
+        ..subject = 'user-a';
+      final (container, platform) = await _signedIn(provider);
+      container.listen(authControllerProvider, (_, _) {});
+      return (container, FakeAuthPlatform.tabOf(platform), provider);
+    }
+
+    Future<void> signInAs(
+      _FakeProvider provider,
+      FakeAuthPlatform tab,
+      String subject,
+    ) async {
+      provider.subject = subject;
+      tab.currentUri = Uri.parse('https://app.example/?code=c&state=s');
+      tab.writeSession('bk.oauth_state', 's');
+      tab.writeSession('bk.pkce_verifier', 'v');
+      await _boot(provider, tab).read(authControllerProvider.future);
+      await pumpEventQueue();
+    }
+
+    test('a sign-out there ends this tab\'s session', () async {
+      final (a, tabB, provider) = await tabA();
+      final b = _boot(provider, tabB);
+      await b.read(authControllerProvider.future);
+
+      await b.read(authControllerProvider.notifier).logout();
+      await pumpEventQueue();
+
+      expect(a.read(authControllerProvider).value, isNull);
+    });
+
+    test('a sign-in as someone else there ends it, and leaves their tokens '
+        'alone', () async {
+      final (a, tabB, provider) = await tabA();
+
+      await signInAs(provider, tabB, 'user-b');
+
+      expect(a.read(authControllerProvider).value, isNull);
+      expect(tabB.readLocal('bk.refresh_token'), isNotNull);
+    });
+
+    test('the same user signing in again there changes nothing', () async {
+      final (a, tabB, provider) = await tabA();
+
+      await signInAs(provider, tabB, 'user-a');
+
+      expect(a.read(authControllerProvider).value, isNotNull);
+    });
+
+    for (final (name, change) in [
+      (
+        'a sign-out',
+        (FakeAuthPlatform tab) {
+          tab
+            ..removeLocal('bk.refresh_token')
+            ..removeLocal('bk.id_token');
+        },
+      ),
+      (
+        'another user',
+        (FakeAuthPlatform tab) {
+          tab
+            ..writeLocal('bk.id_token', _idFor('user-b'))
+            ..writeLocal('bk.refresh_token', 'token-b');
+        },
+      ),
+    ]) {
+      test('offline and before the browser says so, sync gets no token after '
+          '$name', () async {
+        final (a, tabB, provider) = await tabA();
+        final notifier = a.read(authControllerProvider.notifier);
+        expect(await notifier.accessToken(), isNotNull);
+        provider.online = false;
+
+        change(tabB);
+
+        expect(await notifier.accessToken(), isNull);
+        expect(a.read(authControllerProvider).value, isNull);
+      });
+    }
+
+    test('a session that never had a refresh token is not ended by a missing '
+        'one', () async {
+      final platform = FakeAuthPlatform(
+        initialUri: Uri.parse('https://app.example/?code=c&state=s'),
+      );
+      platform.writeSession('bk.oauth_state', 's');
+      platform.writeSession('bk.pkce_verifier', 'v');
+      final container = ProviderContainer(
+        overrides: [
+          oidcIssuerProvider.overrideWith((ref) async => _issuer()),
+          authControllerProvider.overrideWith(
+            () => AuthController(
+              platform: platform,
+              httpClient: MockClient(
+                (request) async => http.Response(
+                  jsonEncode({
+                    'access_token': 'access',
+                    'id_token': _idFor('user-a'),
+                    'expires_in': 3600,
+                    'token_type': 'Bearer',
+                  }),
+                  200,
+                  headers: {'content-type': 'application/json'},
+                  request: request,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(authControllerProvider.future);
+
+      expect(
+        await container.read(authControllerProvider.notifier).accessToken(),
+        'access',
+      );
+    });
+
+    // Other tabs compare users as soon as they hear of a write.
+    test('the id token is stored before the refresh token', () async {
+      final provider = _FakeProvider()..subject = 'user-a';
+      final platform = _OrderedPlatform();
+      platform.writeSession('bk.oauth_state', 's');
+      platform.writeSession('bk.pkce_verifier', 'v');
+
+      await _boot(provider, platform).read(authControllerProvider.future);
+
+      expect(platform.written, ['bk.id_token', 'bk.refresh_token']);
     });
   });
 }

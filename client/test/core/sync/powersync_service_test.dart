@@ -217,6 +217,49 @@ void main() {
       return (container, session.db);
     }
 
+    /// The real [AuthController], signed in as [subject] over fake storage.
+    Future<(ProviderContainer, FakeAuthPlatform)> signedInAs(
+      String subject,
+    ) async {
+      final platform = FakeAuthPlatform(
+        initialUri: Uri.parse('https://app.example/?code=c&state=s'),
+      );
+      platform.writeSession('bk.oauth_state', 's');
+      platform.writeSession('bk.pkce_verifier', 'v');
+      final client = MockClient(
+        (request) async => http.Response(
+          jsonEncode({
+            'access_token': 'access',
+            'refresh_token': 'refresh',
+            'id_token': _idTokenFor(subject),
+            'expires_in': 3600,
+            'token_type': 'Bearer',
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+          request: request,
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          oidcIssuerProvider.overrideWith((ref) async => fakeIssuer()),
+          authControllerProvider.overrideWith(
+            () => AuthController(
+              platform: platform,
+              httpClient: client,
+              localPrefs: device.prefs,
+              authNetworkTimeout: const Duration(seconds: 30),
+            ),
+          ),
+          localPrefsProvider.overrideWithValue(device.prefs),
+          hasOrganizationProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(authControllerProvider.future);
+      return (container, platform);
+    }
+
     test('disposed during the open: it is closed once open, and the next open '
         'waits for that', () async {
       device.gate = Completer<void>();
@@ -376,41 +419,7 @@ void main() {
     test(
       'logout with an open store wipes it, closes it and ends signed out',
       () async {
-        final platform = FakeAuthPlatform(
-          initialUri: Uri.parse('https://app.example/?code=c&state=s'),
-        );
-        platform.writeSession('bk.oauth_state', 's');
-        platform.writeSession('bk.pkce_verifier', 'v');
-        final client = MockClient(
-          (request) async => http.Response(
-            jsonEncode({
-              'access_token': 'access',
-              'refresh_token': 'refresh',
-              'id_token': _idTokenFor('a'),
-              'expires_in': 3600,
-              'token_type': 'Bearer',
-            }),
-            200,
-            headers: {'content-type': 'application/json'},
-            request: request,
-          ),
-        );
-        final container = ProviderContainer(
-          overrides: [
-            oidcIssuerProvider.overrideWith((ref) async => fakeIssuer()),
-            authControllerProvider.overrideWith(
-              () => AuthController(
-                platform: platform,
-                httpClient: client,
-                localPrefs: device.prefs,
-                authNetworkTimeout: const Duration(seconds: 30),
-              ),
-            ),
-            localPrefsProvider.overrideWithValue(device.prefs),
-            hasOrganizationProvider.overrideWithValue(false),
-          ],
-        );
-        addTearDown(container.dispose);
+        final (container, _) = await signedInAs('a');
         container.listen(powerSyncProvider, (_, _) {});
         final db = (await container.read(powerSyncProvider.future)).db;
         await _write(db, 't1');
@@ -425,6 +434,41 @@ void main() {
         expect(await _count(reopened), (0, 0));
       },
     );
+
+    for (final (name, change) in [
+      (
+        'signs out',
+        (FakeAuthPlatform tab) {
+          tab
+            ..removeLocal('bk.refresh_token')
+            ..removeLocal('bk.id_token');
+        },
+      ),
+      (
+        'signs in as someone else',
+        (FakeAuthPlatform tab) {
+          tab
+            ..writeLocal('bk.id_token', _idTokenFor('b'))
+            ..writeLocal('bk.refresh_token', 'token-b');
+        },
+      ),
+    ]) {
+      test('when another tab $name, this one closes the store, keeps the queue '
+          'and uploads nothing (#982)', () async {
+        final (container, platform) = await signedInAs('a');
+        container.listen(powerSyncProvider, (_, _) {});
+        final session = await container.read(powerSyncProvider.future);
+        await _write(session.db, 't1');
+
+        change(FakeAuthPlatform.tabOf(platform));
+
+        expect(await session.connector.getAccessToken(), isNull);
+        await _until(() => session.db.closed);
+        await _quiet();
+        expect(device.opens, 1);
+        expect(await _count(await device.open()), (1, 1));
+      });
+    }
   });
 
   group(

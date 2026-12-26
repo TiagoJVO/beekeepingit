@@ -54,7 +54,32 @@ Issuer fakeIssuer({String? revocationEndpoint}) => Issuer(
 /// localStorage) still restores a session.
 class FakeAuthPlatform implements AuthPlatform {
   FakeAuthPlatform({Uri? initialUri})
-    : currentUri = initialUri ?? Uri.parse('https://app.example/apiaries');
+    : currentUri = initialUri ?? Uri.parse('https://app.example/apiaries') {
+    _tabs = [this];
+    _local = {};
+  }
+
+  /// Another tab of the same browser: its own sessionStorage, the same
+  /// localStorage and lock.
+  FakeAuthPlatform.tabOf(FakeAuthPlatform other)
+    : currentUri = Uri.parse('https://app.example/home') {
+    _tabs = other._tabs..add(this);
+    _local = other._local;
+    locks = other.locks;
+  }
+
+  late final List<FakeAuthPlatform> _tabs;
+  final _storageEvents = StreamController<void>.broadcast();
+
+  /// As in a browser, a tab hears of the other tabs' writes, not its own.
+  void _tellOtherTabs() {
+    for (final tab in _tabs) {
+      if (tab != this) tab._storageEvents.add(null);
+    }
+  }
+
+  @override
+  Stream<void> get storageChanges => _storageEvents.stream;
 
   @override
   String get redirectUri => 'https://app.example/';
@@ -65,7 +90,7 @@ class FakeAuthPlatform implements AuthPlatform {
   String? assignedLocation;
   Uri? replacedUri;
   final Map<String, String> _session = {};
-  final Map<String, String> _local = {};
+  late final Map<String, String> _local;
 
   @override
   void assignLocation(String url) => assignedLocation = url;
@@ -86,10 +111,16 @@ class FakeAuthPlatform implements AuthPlatform {
   String? readLocal(String key) => _local[key];
 
   @override
-  void writeLocal(String key, String value) => _local[key] = value;
+  void writeLocal(String key, String value) {
+    _local[key] = value;
+    _tellOtherTabs();
+  }
 
   @override
-  void removeLocal(String key) => _local.remove(key);
+  void removeLocal(String key) {
+    _local.remove(key);
+    _tellOtherTabs();
+  }
 
   /// The Web Locks API; null stands for a browser without it.
   FakeLocks? locks = FakeLocks();

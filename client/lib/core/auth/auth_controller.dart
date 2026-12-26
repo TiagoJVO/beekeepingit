@@ -290,6 +290,10 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     try {
       final platform = _platform = _injectedPlatform ?? createAuthPlatform();
       final uri = platform.currentUri;
+      final otherTabs = platform.storageChanges.listen(
+        (_) => _endIfReplaced(platform),
+      );
+      ref.onDispose(() => unawaited(otherTabs.cancel()));
       // Finish any sign-out that could not reach the provider: now, and
       // whenever the device comes back online (#830). Never awaited — it must
       // not delay boot.
@@ -808,6 +812,8 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     final session = state.value;
     final platform = _platform;
     if (session == null || platform == null || _signingOut) return null;
+    // Also before discovery, so it works offline.
+    if (_endIfReplaced(platform)) return null;
     if (!session.isExpired) return session.accessToken;
 
     final epoch = _sessionEpoch;
@@ -840,6 +846,28 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       // real token is still worth retrying the request with.
       return session.accessToken.isEmpty ? null : session.accessToken;
     }
+  }
+
+  /// Ends this tab's session once another tab has signed out, or signed in as
+  /// someone else (#982, D-38): the tabs share the local store, so whatever
+  /// this one sent from it would go as the wrong user. The store is closed, not
+  /// emptied (`powerSyncProvider`), and the stored tokens are the other tab's.
+  bool _endIfReplaced(AuthPlatform platform) {
+    final session = state.value;
+    if (session == null || _signingOut) return false;
+    // A session that never had a refresh token has none to miss.
+    final signedOut =
+        session.refreshToken.isNotEmpty &&
+        platform.readLocal(_kRefresh) == null;
+    final owner = oidcSubject(platform.readLocal(_kIdToken));
+    final replaced = owner != null && owner != oidcSubject(session.idToken);
+    if (!signedOut && !replaced) return false;
+    // Nothing else may remember this tab's token, so revoke it (#889).
+    _revocations(platform).add([session.refreshToken]);
+    unawaited(_flushRevocations(platform));
+    _sessionEpoch++;
+    state = const AsyncData(null);
+    return true;
   }
 
   /// Completes the redirect callback: reconstructs the [Flow] with the persisted
@@ -1068,12 +1096,14 @@ class AuthController extends AsyncNotifier<AuthSession?> {
 
     // Durable storage (localStorage, #390) so the session survives a
     // browser restart — see AuthPlatform.readLocal/writeLocal's own doc.
+    // The id token first: other tabs compare users on every write (#982), and
+    // must never see the new refresh token under the old user.
+    if (idToken.isNotEmpty) platform.writeLocal(_kIdToken, idToken);
     if (effectiveRefresh.isNotEmpty) {
       platform.writeLocal(_kRefresh, effectiveRefresh);
     } else {
       platform.removeLocal(_kRefresh);
     }
-    if (idToken.isNotEmpty) platform.writeLocal(_kIdToken, idToken);
     return AuthSession(
       accessToken: access,
       refreshToken: effectiveRefresh,

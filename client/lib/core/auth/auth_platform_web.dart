@@ -47,6 +47,10 @@ class _WebAuthPlatform implements AuthPlatform {
   void removeLocal(String key) => web.window.localStorage.removeItem(key);
 
   @override
+  Stream<void> get storageChanges =>
+      web.EventStreamProviders.storageEvent.forTarget(web.window).map((_) {});
+
+  @override
   Future<T> withLock<T>(
     String name,
     Duration wait,

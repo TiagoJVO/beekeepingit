@@ -39,6 +39,9 @@ class _StubAuthPlatform implements AuthPlatform {
   void removeLocal(String key) => _unsupported();
 
   @override
+  Stream<void> get storageChanges => _unsupported();
+
+  @override
   Future<T> withLock<T>(
     String name,
     Duration wait,

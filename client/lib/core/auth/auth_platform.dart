@@ -31,6 +31,9 @@ abstract interface class AuthPlatform {
   void writeLocal(String key, String value);
   void removeLocal(String key);
 
+  /// An event each time another tab of this origin changes its storage.
+  Stream<void> get storageChanges;
+
   /// Runs [body] while no other tab of this origin runs one under [name] (Web
   /// Locks). Throws [TimeoutException], and never runs [body], when the lock is
   /// not free within [wait]. A browser without the API just runs [body].

@@ -2509,6 +2509,14 @@ treated as a network failure: the session is kept and the refresh is tried again
 This also covers a second refresh in one tab while an earlier one hangs. A browser without
 the API refreshes as before.
 
+**A tab ends when another takes over (#982).** When another tab signs out, or signs in as
+someone else, this tab ends its own session: on the browser's `storage` event, and again in
+`accessToken()` before anything else, so sync gets no token even offline. It happens when the
+stored refresh token is gone (ignored for a session that never had one) or the stored id token
+names another user, which is why the id token is written first. The tab revokes its own token,
+leaves the stored ones alone, and closes the local store without emptying it
+([sync.md §3.5](sync.md#35-local-data-lifecycle--purge-on-logout-membership-loss--subject-change-125-664)).
+
 ## 9. Acceptance-criteria traceability (#109)
 
 - [x] **OIDC provider application + client + roles (`admin`/`user`)** documented (NFR-ROL) — §3

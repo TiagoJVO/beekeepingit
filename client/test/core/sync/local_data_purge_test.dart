@@ -45,6 +45,9 @@ class _FakeSessionPlatform implements AuthPlatform {
   void removeLocal(String key) => _local.remove(key);
 
   @override
+  Stream<void> get storageChanges => const Stream.empty();
+
+  @override
   Future<T> withLock<T>(
     String name,
     Duration wait,
