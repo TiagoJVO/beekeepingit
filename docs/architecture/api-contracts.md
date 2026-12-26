@@ -288,7 +288,8 @@ flowchart TD
   relative `$ref` (bundled before codegen). See [`contracts/README.md`](../../contracts/README.md).
 - **The reusable contract template** is `_shared/components.openapi.yaml` — security scheme,
   pagination params, standard headers (`ETag`, `Idempotency-Key`, `If-Match`, `X-Request-Id`),
-  the `Problem` error schema and standard responses. New services are stamped from it.
+  the `Problem` error schema, the change-history schema and standard responses. New services are
+  stamped from it. A change to it makes the breaking-change check compare every spec.
 - **Wired in CI ([#153](https://github.com/TiagoJVO/beekeepingit/issues/153)):** spec **lint**
   (Redocly, `task openapi:lint` in `task ci`) and a **breaking-change** diff (`oasdiff`,
   `contracts-ci.yml`) on PRs touching `contracts/openapi/**` — see
