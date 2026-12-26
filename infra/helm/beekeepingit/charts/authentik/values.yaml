@@ -8,8 +8,8 @@
 # resources by name. See ADR-0012 (pattern) and ADR-0016 (the swap).
 enabled: true
 
-# Dev/CI-grade declarative blueprint (OAuth2 provider + application + group + seed
-# user) — the analogue of Keycloak's realm import, delivered as a ConfigMap the
+# Declarative blueprint (OAuth2 provider + application + group; plus the seed users where
+# `global.seedDevData` is on) — the analogue of Keycloak's realm import, delivered as a ConfigMap the
 # Authentik worker discovers via `blueprints.configMaps`. Production
 # config/hardening is EPIC-14 (#15). See docs/architecture/oidc-integration.md §8.
 blueprintFile: beekeepingit.blueprint.yaml

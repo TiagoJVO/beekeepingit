@@ -314,6 +314,7 @@ credentials, #361), which `scaleway-up.sh` creates when the variables below are 
 | `CF_API_TOKEN` / `CF_ZONE_ID`                                   | environment secret       | Cloudflare dynamic DNS: A records pushed on bring-up, removed on pause/destroy (optional)                                                                                       |
 | `AUTHENTIK_EMAIL_USERNAME` / `AUTHENTIK_EMAIL_PASSWORD`         | environment secret       | out-of-band SMTP relay Secret (optional, #361)                                                                                                                                  |
 | `AUTHENTIK_GOOGLE_CLIENT_ID` / `AUTHENTIK_GOOGLE_CLIENT_SECRET` | environment secret       | out-of-band Google federation Secret (optional, #363/#364)                                                                                                                      |
+| `PLATFORM_OPERATOR_EMAIL` / `PLATFORM_OPERATOR_PASSWORD`        | environment secret       | first credentials of the platform operator (optional, #899; generated when unset)                                                                                               |
 | `APP_HOST` / `AUTH_HOST` / `ADMIN_HOST`                         | environment **variable** | per-environment public hostnames, scoped to each gate environment — `ADMIN_HOST` is **optional** (unset skips the admin host's A record; #556)                                  |
 | `TRAEFIK_PROXY_PROTOCOL`                                        | environment **variable** | optional; the Load Balancer passes real client addresses to Traefik unless this is `false`; `gateway.authRateLimits` needs them (#416, #882, `docs/architecture/auth.md` §8.21) |
 
@@ -455,6 +456,81 @@ Both teardown scripts also remove the environment's DNS records — see the next
 | `scaleway-down.sh`       | **permanently destroy** the cluster + volumes + Load Balancers | **destroyed** |
 | `scaleway-scale-down.sh` | delete the node pool; cluster/control plane keep running       | **kept**      |
 | `scaleway-scale-up.sh`   | recreate the node pool; fails if the cluster doesn't exist     | **kept**      |
+
+### The platform operator account (#899)
+
+Every environment starts with one account that can administer the whole platform
+([D-32](../requirements/decisions.md)): username `platform-operator`, in Authentik's
+`platform-operator` group. A deploy creates it once, on a new environment and on one that is
+already running, with nothing to configure and no step in Authentik.
+
+**Get in.** Read the generated password, then sign in to the admin app with username
+`platform-operator` and change the password (_Rotate_ below):
+
+```sh
+kubectl -n <namespace> get secret beekeepingit-platform-operator \
+  -o jsonpath='{.data.password}' | base64 -d
+```
+
+**Choose the credentials instead (optional).** Before the first deploy that creates the account,
+set `PLATFORM_OPERATOR_EMAIL` and/or `PLATFORM_OPERATOR_PASSWORD` (random, at least 16
+characters) as secrets of the gate environment and run `cluster-ops` `up`. They are read once: after
+the `beekeepingit-platform-operator` Secret exists they change nothing. Use an address that no other
+account in the environment has, or signing in by email becomes ambiguous. This account cannot sign
+in with Google.
+
+**Rotate.** Change the password in Authentik: sign in at `https://<AUTH_HOST>/if/user/`, then
+_Settings → Change password_. Later deploys keep it, and the Secret above goes stale.
+
+**Lost password.** Sign in at `https://<AUTH_HOST>/if/admin/` as `akadmin` (password in the
+`beekeepingit-authentik-config` Secret, key `AUTHENTIK_BOOTSTRAP_PASSWORD`) and reset it under
+_Directory → Users_. The Secret above holds only the first password: if it was changed since, or if
+the Secret was deleted and a deploy made a new one, it does not open the account.
+
+**Locked out.** Too many wrong passwords lock this account like any other
+([auth.md §8.21](../docs/architecture/auth.md)): wait 15 minutes, or try another connection. Its
+username is public, so somebody can keep it locked on purpose for addresses it never signed in from,
+and it has no Google sign-in to fall back on. This link, valid for 10 minutes, signs in without a
+password and without that check:
+
+```sh
+kubectl -n <namespace> exec deploy/authentik-worker -- ak create_recovery_key 10 platform-operator
+```
+
+Open the printed path on `https://<AUTH_HOST>`, then the admin app in the same browser. From then on
+only wrong passwords from your own address can lock you out.
+
+**Stop using it.** To work under a personal account, add that account to the `platform-operator`
+group in Authentik, then **deactivate** `platform-operator`. Do not delete or
+rename it: a later deploy would create it again with its first password.
+
+If somebody had already registered the username `platform-operator`, the deploy leaves that account
+as it is and it is **not** an operator. Rename it in Authentik; the next release that changes
+the blueprint then creates the operator.
+
+**Check it.** This prints `True True 1` when the account is active, an operator, and the only one with
+that username. More than `1` means an older account differs from it only in case and can block its
+sign-in: rename that one in Authentik.
+
+```sh
+kubectl -n <namespace> exec deploy/authentik-worker -- ak shell -c \
+  "from authentik.core.models import User; u = User.objects.get(username='platform-operator'); print(u.is_active, u.groups.filter(name='platform-operator').exists(), User.objects.filter(username__iexact='platform-operator').count())"
+```
+
+### Turning seed accounts off on an existing environment (#899)
+
+An environment that ran with `global.seedDevData` on loses its seed users at the next deploy with
+it off. The blueprint applies as one transaction, so an error in any entry keeps them while the
+deploy still looks green. Check it once:
+
+```sh
+kubectl -n <namespace> exec deploy/authentik-worker -- ak shell -c \
+  "from authentik.blueprints.models import BlueprintInstance; from authentik.core.models import User; [print(i.path, i.status, i.last_applied) for i in BlueprintInstance.objects.filter(path__endswith='/beekeepingit.yaml')]; print('seed users left:', User.objects.filter(username__in=['test.beekeeper@beekeepingit.local', 'unverified.beekeeper@beekeepingit.local', 'non.operator@beekeepingit.local']).count())"
+```
+
+Expect `successful`, a time after the deploy, and `0`. Rolling back to a release from before #899
+creates the users again. Memberships and invitations that a seed user granted are ordinary rows and
+stay until an admin removes them.
 
 ### DNS records on teardown (#614)
 

@@ -7,76 +7,8 @@ entries:
     id: group-platform-operator
     identifiers: { name: platform-operator }
     attrs: { name: platform-operator }
-  - model: authentik_core.user
-    id: user-test-beekeeper
-    identifiers: { username: test.beekeeper@beekeepingit.local }
-    attrs:
-      username: test.beekeeper@beekeepingit.local
-      name: Test Beekeeper
-      email: test.beekeeper@beekeepingit.local
-      is_active: true
-      path: users
-      # upn: sub_mode=user_upn => sub = this UUID (devseed pins it).
-      # email_verified: seeded VERIFIED (#361) — this is a dev/CI-provisioned trusted
-      # account (the address isn't a real inbox), and the walking-skeleton e2e's login
-      # must not detour through the verification email stage below. Seeding the
-      # attribute is also the documented escape hatch for ops-provisioned accounts
-      # whose address was verified out-of-band.
-      # known_emails (#364): the same escape hatch, one level down. The
-      # verification stage is what normally writes this list (it is the only
-      # writer), and these seeds never run it — so seed it too, or a federated
-      # sign-in would find no history for an account that IS verified.
-      attributes:
-        upn: "11111111-1111-4111-8111-111111111111"
-        email_verified: true
-        known_emails: [test.beekeeper@beekeepingit.local]
-      # In `platform-operator` since the Authentik cut-over (#191). Since #465 this
-      # membership is LOAD-BEARING for CI: it is the POSITIVE half of the
-      # platform-operator claim e2e (admin-token.spec.ts asserts this user's admin
-      # access token carries `platform_operator: true`). Removing it here silently
-      # turns that assertion red — pair any change with the spec.
-      groups: [!KeyOf group-platform-operator]
-      password: dev-password123
-  # Second dev/CI seed user, deliberately UNVERIFIED (#361): the verification-flow
-  # e2e (client/e2e/tests/verification.spec.ts) logs in as this user, expects the
-  # email stage to gate the login, completes it via the Mailpit-captured link, and
-  # asserts the id_token then carries email_verified=true. No group, no org
-  # membership (devseed doesn't know it) — after verifying it lands on onboarding.
-  - model: authentik_core.user
-    id: user-unverified-beekeeper
-    identifiers: { username: unverified.beekeeper@beekeepingit.local }
-    attrs:
-      username: unverified.beekeeper@beekeepingit.local
-      name: Unverified Beekeeper
-      email: unverified.beekeeper@beekeepingit.local
-      is_active: true
-      path: users
-      attributes: { upn: "22222222-2222-4222-8222-222222222222" }
-      password: dev-password123
-  # Third dev/CI seed user, deliberately NOT in `platform-operator` (#465): the
-  # NEGATIVE half of the platform-operator claim e2e
-  # (client/e2e/tests/admin-token.spec.ts) logs into the ADMIN app as this user
-  # and asserts the minted access token carries `platform_operator: false`.
-  # Seeded VERIFIED for the same reason test.beekeeper is (see above): the claim
-  # spec must not detour through the email-verification stage. No group, no org
-  # membership (devseed doesn't know it) — after admin login it lands on the
-  # admin app's "access required" screen, which is fine: the token is already
-  # persisted by then and that is all the spec reads.
-  - model: authentik_core.user
-    id: user-non-operator
-    identifiers: { username: non.operator@beekeepingit.local }
-    attrs:
-      username: non.operator@beekeepingit.local
-      name: Non Operator
-      email: non.operator@beekeepingit.local
-      is_active: true
-      path: users
-      attributes:
-        upn: "33333333-3333-4333-8333-333333333333"
-        email_verified: true
-        # Seeded for the same reason test.beekeeper is (see there) — #364.
-        known_emails: [non.operator@beekeepingit.local]
-      password: dev-password123
+  # No users here: the dev/CI seed users are in seed-users.dev.yaml, which the chart appends
+  # to this list only when `global.seedDevData` is on (#899).
   # Custom `email` scope mapping (#361, NFR-SEC-1): emits the user's GENUINE
   # verification state instead of the built-in managed mapping's hardcoded value.
   # Note the built-in hardcodes `email_verified: False` on the pinned 2026.5.4
@@ -1221,6 +1153,18 @@ entries:
       check_static_rules: true
       length_min: 12
       error_message: Password must be at least 12 characters long.
+  # Sign-in matches usernames ignoring case, so somebody registered as
+  # `Platform-Operator` could shadow the real one and lock it out (#899).
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-enrollment-reserved-username
+    identifiers: { name: beekeepingit-enrollment-reserved-username }
+    attrs:
+      expression: |
+        username = str(request.context.get("prompt_data", {}).get("username", ""))
+        if username.strip().lower() == "platform-operator":
+            ak_message("This username is reserved.")
+            return False
+        return True
   - model: authentik_stages_prompt.promptstage
     id: stage-enrollment-prompt
     identifiers: { name: beekeepingit-enrollment-prompt }
@@ -1233,6 +1177,7 @@ entries:
         - !KeyOf prompt-enrollment-password-repeat
       validation_policies:
         - !KeyOf policy-enrollment-password
+        - !KeyOf policy-enrollment-reserved-username
   - model: authentik_stages_user_write.userwritestage
     id: stage-enrollment-user-write
     identifiers: { name: beekeepingit-enrollment-user-write }
@@ -1246,7 +1191,7 @@ entries:
   # Assigns the app-facing subject at creation: sub_mode=user_upn (provider
   # above) reads `attributes.upn`, and oidc-integration.md §4 requires every
   # self-service enrollment to assign a UUID upn per user (this policy closes
-  # that forward-requirement; the seed users' pinned upns above are the
+  # that forward-requirement; the pinned upns in seed-users.dev.yaml are the
   # dev/CI analogue). Without it Authentik would silently fall back to
   # user.uuid — functional, but an admin later setting a upn would CHANGE the
   # user's sub and orphan their app identity. setdefault keeps any re-run
@@ -1605,6 +1550,10 @@ entries:
             # already denies, where excluding them up front would have quietly
             # linked the other account.
             if matched.is_superuser:
+                return {"username": None}
+            # The platform operator signs in with its password only: nobody
+            # proved control of the address it was given (#899).
+            if matched.username == "platform-operator":
                 return {"username": None}
 
             # The account must itself have proven inbox control (#361).

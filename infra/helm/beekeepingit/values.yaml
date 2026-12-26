@@ -9,6 +9,13 @@ global:
   # `helm install ... --namespace <ns> --create-namespace`.
   namespace: beekeepingit
 
+  # Dev/CI only (#899, NFR-SEC-1): creates the authentik seed users, whose password is public
+  # and one of whom is a platform operator, plus the matching organization and membership rows.
+  # Off by default so a forgotten override is safe; environments/dev.yaml turns it on, and
+  # values.schema.json refuses it when `environment` is not dev. While off, the blueprint
+  # deletes seed users left from an earlier deploy.
+  seedDevData: false
+
   # Browser-facing origin of gateway.appHost (scheme + host + port, no trailing
   # slash) — shared across subcharts (unlike gateway.appHost, a subchart can't
   # read a sibling subchart's values, only global.*) because
