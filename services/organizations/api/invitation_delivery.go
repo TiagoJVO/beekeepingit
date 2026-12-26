@@ -33,8 +33,7 @@
 // #641's "a failed send is visible to the admin and retryable".
 //
 // WHAT AN UNCONFIGURED RELAY MEANS. An environment with no SMTP relay
-// provisioned yet (staging/prod until #417 lands a real provider and sending
-// domain) gets mail.Unconfigured(): the service starts normally and every
+// provisioned gets mail.Unconfigured(): the service starts normally and every
 // invitation records delivery_status "failed" with reason "not_configured".
 // That is the honest state -- no mail is leaving -- and it needs no code change
 // to fix, only configuration.

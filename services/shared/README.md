@@ -17,9 +17,9 @@ not a deployable service — it's a library other `services/*` modules import.
   service's own test suite calls it against its migrated schema to assert every owned table
   carries `organization_id`, so a future migration can't silently drop it.
 - **[`mail`](mail/)** — a standard-library-only SMTP sender (`FR-ONB-3`) behind a `Config`.
-  Dev/CI/staging point it at the in-cluster Mailpit sink (no real inbox ever reachable,
-  [ADR-0019](../../docs/adr/0019-outbound-email-and-real-email-verified.md)); a real
-  staging/prod relay is `#417`'s deploy-time job. Every header-bound value (recipient,
+  Dev/CI point it at the in-cluster Mailpit sink (no real inbox ever reachable,
+  [ADR-0019](../../docs/adr/0019-outbound-email-and-real-email-verified.md)); staging and prod
+  use a real relay through the same settings (#417). Every header-bound value (recipient,
   display names, subject) is validated against header injection and rejected outright, never
   sanitized — the first caller is the organizations service's invitation email.
 

@@ -72,6 +72,10 @@ Inherits the template's env vars (see
 | `SEED_DEV_DATA`         | When `true`, idempotently seeds the dev/CI org + active admin membership (`shared/devseed`). Dev/CI only.                                                                                                                                                                                                              |
 | `INTERNAL_IDENTITY_URL` | The identity service's in-cluster base URL — resolves the caller's `sub` to a `user_id` (auth.md §5.1 step 1). The accept-on-login path (#27) matches invitations against the JWT's own verified `email` claim, **not** identity's resolve response — see `api/organizations.go`'s `ResolvedUser` doc comment for why. |
 
+Invitation email also reads `SMTP_*` (`services/shared/mail`), `APP_BASE_URL` and
+`INVITATION_DAILY_CEILING`: the most invitation emails all organizations together may cause in 24
+hours (#417). Unset or `0` is off; anything that is not a number stops the service at startup.
+
 ## Development
 
 ```sh

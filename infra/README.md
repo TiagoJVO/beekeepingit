@@ -301,8 +301,9 @@ per-service Postgres credentials, PowerSync credentials, Authentik's secret key/
 identity/DB password, MinIO root credentials — is generated _inside_ the cluster by the umbrella
 chart (Helm `lookup` + `randAlphaNum`, preserved across upgrades; `NFR-SEC`). They are never
 stored in git, GitHub, or on disk, and no bring-up script needs to supply them. The one
-out-of-band exception is `beekeepingit-authentik-email-credentials` (an external SMTP relay's
-credentials, #361), which `scaleway-up.sh` creates when the variables below are set.
+out-of-band exception is `beekeepingit-authentik-email-credentials` (the email relay's login,
+#361), which `scaleway-up.sh` creates when the variables below are set
+([Outbound email](#outbound-email-417)).
 
 **External credentials are plain environment variables, sourced from two places:**
 
@@ -319,7 +320,7 @@ credentials, #361), which `scaleway-up.sh` creates when the variables below are 
 | `SCW_ACCESS_KEY` / `SCW_SECRET_KEY`                             | environment secret       | Scaleway API auth (`scaleway-up.sh`/`scaleway-down.sh`)                                                                                                                         |
 | `SCW_DEFAULT_PROJECT_ID` / `SCW_DEFAULT_ORGANIZATION_ID`        | environment secret       | Scaleway project/org scoping                                                                                                                                                    |
 | `CF_API_TOKEN` / `CF_ZONE_ID`                                   | environment secret       | Cloudflare dynamic DNS: A records pushed on bring-up, removed on pause/destroy (optional)                                                                                       |
-| `AUTHENTIK_EMAIL_USERNAME` / `AUTHENTIK_EMAIL_PASSWORD`         | environment secret       | out-of-band SMTP relay Secret (optional, #361)                                                                                                                                  |
+| `AUTHENTIK_EMAIL_USERNAME` / `AUTHENTIK_EMAIL_PASSWORD`         | environment secret       | out-of-band email relay Secret (#361, #417)                                                                                                                                     |
 | `AUTHENTIK_GOOGLE_CLIENT_ID` / `AUTHENTIK_GOOGLE_CLIENT_SECRET` | environment secret       | out-of-band Google federation Secret (optional, #363/#364)                                                                                                                      |
 | `PLATFORM_OPERATOR_EMAIL` / `PLATFORM_OPERATOR_PASSWORD`        | environment secret       | first credentials of the platform operator (optional, #899; generated when unset)                                                                                               |
 | `APP_HOST` / `AUTH_HOST` / `ADMIN_HOST`                         | environment **variable** | per-environment public hostnames, scoped to each gate environment — `ADMIN_HOST` is **optional** (unset skips the admin host's A record; #556)                                  |
@@ -366,7 +367,7 @@ Google's entries in the
 `conditions:`, which the importer evaluates before the model resolves, so the entries are skipped
 outright: a deliberate clean no-op — the deployment stays green and the button simply never
 appears. The SMTP pair is gated a layer further out instead, by a Helm `if` on the config Secret's
-keys; the blueprint's email-verification stage itself is unconditional, so it still runs and still
+keys (and on TLS being on, #417); the blueprint's email-verification stage itself is unconditional, so it still runs and still
 tries to send — just unauthenticated against the configured relay. Silent either way, but only the
 first is a feature quietly not appearing.
 
@@ -695,6 +696,118 @@ screen + bot detection). Run this by hand after step 3, and record the result on
 — Flux sources + the cert-manager `ClusterIssuer`), so a fresh cluster converges on its own;
 `SKIP_GITOPS_BOOTSTRAP=1` opts out. This is the opposite of `dev-up.sh`, which deliberately skips
 bootstrap so the local checkout (not `main`) is what gets deployed.
+
+## Outbound email (#417)
+
+Staging, and later prod, send through **Scaleway Transactional Email** (D-26). Dev and CI use
+Mailpit. Two senders share one login: Authentik (sign-up) and the organizations service
+(invitations).
+
+|                    |                                                                     |
+| ------------------ | ------------------------------------------------------------------- |
+| Relay              | `smtp.tem.scaleway.com`, port `2587`, STARTTLS                      |
+| Username, password | the Scaleway Project ID, and the secret key of a send-only API key  |
+| Where it is set    | `authentik.email.*` and `services.smtp.*`; both must agree          |
+| Daily ceiling      | `dailyCeiling` in both blocks, per sender, per 24 hours; `0` is off |
+| Staging's sender   | `no-reply@mail.beekeepingit-rc.melargil.pt`                         |
+
+Port 2587 is used because Scaleway nodes block 25, 465, 587 and 2465 by default. If 2587 does not
+work from the cluster, use 587 and "Enable SMTP" on the shared "Kapsule default security group".
+
+Pause, resume and destroy do not touch the relay. The login Secret survives a pause, `up` writes
+it again from the GitHub secrets, and `down` leaves the sending domain, the key and the DNS records
+in place.
+
+### Set up an environment
+
+Staging and prod **never share** a Scaleway Project: the username is the Project ID and the plan is
+per Project.
+
+1. In the environment's own Project, activate Transactional Email (**Essential** plan) and accept
+   the terms and the DPA.
+2. Add the sending domain as an external domain. It is a **subdomain**
+   (`mail.beekeepingit-rc.melargil.pt` for staging).
+3. In Cloudflare, add SPF, DKIM and MX exactly as the console shows, and DMARC at
+   `_dmarc.<subdomain>`: `v=DMARC1; p=none; rua=mailto:<address>`. **Every record goes on the
+   sending subdomain only. Never touch the SPF or MX records of the parent zone's root**: they
+   carry its own mail.
+4. Start the verification and wait for "verified" (up to 48 hours).
+5. Create an IAM application, a policy with only `TransactionalEmailEmailSmtpCreate` for this one
+   Project, and an API key that expires in one year.
+6. **Only after the release that carries #417 is on the environment**, store the login, then run
+   `cluster-ops` `up`. An older release would send the login to Mailpit and stop sign-up.
+
+   ```sh
+   gh secret set AUTHENTIK_EMAIL_USERNAME --env staging-gate    # the Project ID
+   gh secret set AUTHENTIK_EMAIL_PASSWORD --env staging-gate    # the API key's secret key
+   gh variable set AUTHENTIK_EMAIL_KEY_EXPIRES --env staging-gate --body YYYY-MM-DD
+   ```
+
+7. Prove the relay **before sign-up uses it** (next section).
+8. Change the gitops values in three steps, each merged and checked before the next: the relay
+   values for both senders, then a pod annotation on the Authentik release so that it restarts with
+   them, then Mailpit off. Before each, render the chart with the gitops values and check host,
+   port, sender, TLS and Mailpit. Roll back in the same order, then change the annotation again.
+9. Run the **Email check** workflow. Then sign up with a new account and send one invitation, to a
+   Gmail and an Outlook mailbox: not in spam, links work, SPF, DKIM and DMARC pass.
+10. After a week of clean DMARC reports, change `p=none` to `p=quarantine`.
+
+### Prove the relay from the cluster
+
+This logs in from the Authentik worker and sends one real message. The key goes over stdin, never
+on a command line. Replace the recipient, and run it once for Gmail and once for Outlook.
+
+```sh
+read -r project_id            # the Project ID
+read -rs secret_key           # the secret key, not echoed
+printf '%s\n%s\n' "$project_id" "$secret_key" |
+  kubectl -n beekeepingit-staging exec -i deploy/authentik-worker -- python -c '
+import smtplib, ssl, sys
+from email.message import EmailMessage
+user, key = sys.stdin.read().split()
+sender, to = sys.argv[1], sys.argv[2]
+msg = EmailMessage()
+msg["From"], msg["To"], msg["Subject"] = sender, to, "BeekeepingIT relay test"
+msg.set_content("Relay test.")
+with smtplib.SMTP("smtp.tem.scaleway.com", 2587, timeout=30) as smtp:
+    smtp.starttls(context=ssl.create_default_context())
+    smtp.login(user, key)
+    print(smtp.send_message(msg) or "accepted")
+' no-reply@mail.beekeepingit-rc.melargil.pt you@gmail.com
+unset secret_key
+```
+
+Check SPF, DKIM and DMARC in the received message. Once, also run it with a sender on a domain
+that is not verified, and note what the relay answers.
+
+### Replace the key
+
+1. Create a new API key for the same IAM application, expiring in one year.
+2. Store it (`AUTHENTIK_EMAIL_PASSWORD`) and the new `AUTHENTIK_EMAIL_KEY_EXPIRES`.
+3. Run `cluster-ops` `up`. It reconciles the release and restarts Authentik and organizations.
+4. Run **Email check**, then one real sign-up and one invitation: the check does not see faults
+   inside the cluster.
+5. Delete the old key.
+
+### When email fails
+
+Sign-up shows no error: the person waits at the email step. The daily **Email check** workflow
+logs in from GitHub without sending and fails on a refused login or sender, or 30 days before the
+key expires. An invitation shows "Not sent"; the organizations log has `smtp send refused` with the
+step and the SMTP code.
+
+- **Bounces.** Scaleway emails the owner when 7% are rejected in 24 hours, and locks the domain
+  below a reputation score of 50. A bounced address is blocked for a week, then a month, then for
+  good; five a day can be unblocked in the console. **On staging use real mailboxes only**, never
+  `example.com` or `.local`.
+- **Going back to a release without #417** (rc23 or earlier): first revert the relay values and
+  delete the `beekeepingit-authentik-email-credentials` Secret.
+
+### Prod
+
+Same steps, with prod's own Project, its own sending domain and `production-gate`. Set
+`environments/prod.yaml` and the gitops values for both senders. **Email check** covers staging
+only.
 
 ## Layout
 
