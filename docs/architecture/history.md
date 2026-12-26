@@ -94,6 +94,8 @@ today.
 - **Actor is an opaque internal ID.** The audit row records _that user `<uuid>` changed it_, never
   their name/email. Personal data is resolved by **join** to `identity.users` at display time
   (§7.3, §8) — the design property that removes the GDPR-erasure clash.
+- **`recorded_at` is written with `clock_timestamp()`** (#977, #979), not the transaction's start
+  time, so a change that waited for a row lock is listed after the one it waited for.
 - **Two clocks.** `occurred_at` (device) vs `recorded_at` (server) mirror
   [data-model.md](data-model.md) §2's device-time-vs-server-time split, so a change made offline
   Monday and synced Wednesday reads _occurred Monday, recorded Wednesday_ — not backdated or lost.

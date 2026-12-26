@@ -109,8 +109,8 @@ func (q *Queries) GetJourneyPlanItem(ctx context.Context, arg GetJourneyPlanItem
 
 const insertAuditLog = `-- name: InsertAuditLog :exec
 INSERT INTO journeys.audit_log
-    (id, organization_id, entity_type, entity_id, change_type, actor_user_id, occurred_at, changed_fields, change)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    (id, organization_id, entity_type, entity_id, change_type, actor_user_id, occurred_at, changed_fields, change, recorded_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, clock_timestamp())
 `
 
 type InsertAuditLogParams struct {
@@ -127,6 +127,8 @@ type InsertAuditLogParams struct {
 
 // Append-only history row (history.md §3-§4, FR-HIS-1) — changed_fields is
 // null for create/delete.
+// clock_timestamp(), not the column's now(): a change that waited for a row lock
+// is dated after the one it waited for (#979).
 func (q *Queries) InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error {
 	_, err := q.db.Exec(ctx, insertAuditLog,
 		arg.ID,
@@ -144,8 +146,8 @@ func (q *Queries) InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) 
 
 const insertConflict = `-- name: InsertConflict :exec
 INSERT INTO journeys.sync_conflict_log
-    (id, organization_id, entity_type, entity_id, winning_payload, losing_payload, winner, actor_user_id, occurred_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    (id, organization_id, entity_type, entity_id, winning_payload, losing_payload, winner, actor_user_id, occurred_at, recorded_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, clock_timestamp())
 `
 
 type InsertConflictParams struct {
