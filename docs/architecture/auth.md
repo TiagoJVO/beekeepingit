@@ -2246,8 +2246,9 @@ no hit box, so a 44x44 floor and a 3px `:focus-visible` ring are applied to thes
 template because Django searches `TEMPLATES[0]["DIRS"]` — `[CONFIG.get("email.template_dir")]`,
 i.e. `AUTHENTIK_EMAIL__TEMPLATE_DIR` — **before** the per-app loader, so the email stage keeps
 pointing at the same template **name** and nothing about the flow changes. That direction is
-deliberate: if the file is not mounted, the built-in template renders and mail still goes out. The
-failure mode of the override is "unbranded email", never "no email". It does **not** `{% extends %}`
+deliberate: if the file is not mounted, the built-in template renders and mail still goes out. An
+error in the file itself does stop the mail, and with it every sign-up (#973), so the posture check
+refuses a tag Django would misread and `authentik-abuse-probe.py` reads a delivered mail. It does **not** `{% extends %}`
 upstream's `email/base.html` — those block names are internal API that moves between releases, and
 extending it would inherit the very logo and footer this issue removes. It carries no images (Gmail
 and Outlook block `data:` URIs and there is no stable public host for a remote logo), so the wordmark
