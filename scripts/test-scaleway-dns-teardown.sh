@@ -43,6 +43,7 @@ cp "${repo_root}"/infra/cluster/*.sh "${tmp}/cluster/"
 cat >"${tmp}/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
+unset JQ_CRLF # Cloudflare's side of the wire is not the operator's jq
 method=GET url="" data="" auth=""
 for arg in "$@"; do
   case "$arg" in *s3cret-token*) echo "TOKEN ON ARGV" >>"$FAKE/log" ;; esac
