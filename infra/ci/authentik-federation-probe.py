@@ -386,7 +386,7 @@ def _run():
         # `default-authentication-flow`. The blueprint pins the brand field so the
         # fallback never runs; assert the pin took, on the deployed brand, because
         # the failure it prevents is "every sign-in lands somewhere else".
-        brand = Brand.objects.filter(default=True).first() or Brand.objects.first()
+        brand = Brand.objects.filter(default=True).first()
         check(
             "the brand pins flow_authentication to the password flow (#594) — so "
             "/flows/-/default/authentication/ never falls back to a slug-ordered scan",
