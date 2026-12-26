@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Verify the two nginx web images stay on ONE base tag and keep dropping the
-# dynamic modules that drag a vulnerable package tree in behind them
-# (NFR-SEC-1, #88, #716).
+# Verify the two nginx web images stay on ONE base tag, keep dropping the
+# dynamic modules that drag a vulnerable package tree in behind them, and keep
+# building an ENFORCING Content-Security-Policy per environment
+# (NFR-SEC-1, #88, #716, #462).
 #
 # WHY THIS CHECK EXISTS
 # ---------------------
@@ -29,6 +30,11 @@
 #    line in a Dockerfile to lose in a rebase, and losing it fails a scan minutes
 #    later rather than here.
 #
+#  - **The policy.** Each image fills its CSP with its environment's origins
+#    through its own copy of render-csp.sh (a Docker build context cannot share
+#    one). A copy that drifts, an `ARG` that grows a default, or a header back on
+#    Report-Only would each leave the build green and the policy wrong or inert.
+#
 # WHAT IT DELIBERATELY DOES NOT DO
 # --------------------------------
 # It does not pin WHICH tag — bumping both images together is routine and should
@@ -50,7 +56,8 @@
 # Runs from `task repo:lint` (CI + local).
 #
 # Exit codes: 0 = both images agree and stay hardened, 1 = drift, a lost
-# assertion, or a config directive that needs a module the image no longer has.
+# assertion, a config directive that needs a module the image no longer has, or a
+# CSP that is not enforcing or not built per environment.
 set -euo pipefail
 
 # No `git rev-parse`: this must work in a bare checkout, and a failing `git`
@@ -165,7 +172,40 @@ for config in "${CONFIGS[@]}"; do
   done
 done
 
+# --- 4. the enforcing CSP is built per environment (#462) ----------------------
+readonly RENDERERS=('client/render-csp.sh' 'admin/render-csp.sh')
+for file in "${RENDERERS[@]}"; do
+  [ -f "$file" ] || fatal "missing $file — the image build cannot fill in its CSP without it"
+done
+cmp -s "${RENDERERS[@]}" ||
+  err 'the two copies of render-csp.sh differ — a fix to one image never reached the other' \
+    "edit one, then: cp ${RENDERERS[1]} ${RENDERERS[0]}"
+
+for i in "${!CONFIGS[@]}"; do
+  config="${CONFIGS[$i]}"
+  dockerfile="${DOCKERFILES[$i]}"
+  body="$(directives_of "$dockerfile")"
+
+  mapfile -t policies < <(directives_of "$config" | grep -iE 'content-security-policy' || true)
+  if [ "${#policies[@]}" -ne 1 ] ||
+    ! grep -qE '^[[:space:]]*add_header Content-Security-Policy "' <<<"${policies[0]:-}"; then
+    err "$config must send exactly one enforcing Content-Security-Policy header" \
+      'a -Report-Only header logs a violation and blocks nothing'
+  fi
+
+  mapfile -t names < <(grep -oE '__CSP_[A-Z_]+__' <<<"${policies[*]:-}" | sed 's/^__//; s/__$//' | sort -u)
+  [ "${#names[@]}" -gt 0 ] ||
+    err "$config has no __CSP_*__ placeholder — its policy is the same in every environment"
+  for name in "${names[@]}"; do
+    grep -qE "^ARG ${name}[[:space:]]*\$" <<<"$body" ||
+      err "$dockerfile must declare 'ARG $name' with no default" \
+        'a default is a silent fallback to one environment'"'"'s host'
+    grep -qE "render-csp\.sh .*\b${name}\b" <<<"$body" ||
+      err "$dockerfile does not pass $name to render-csp.sh"
+  done
+done
+
 if [ "$status" -eq 0 ]; then
-  note 'web images agree on their base and keep the unused module tree out'
+  note 'web images agree on their base, keep the unused module tree out, and enforce a per-environment CSP'
 fi
 exit "$status"

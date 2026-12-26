@@ -16,6 +16,9 @@
           "type": "string",
           "minLength": 1
         },
+        "seedDevData": {
+          "type": "boolean"
+        },
         "appOrigin": {
           "type": "string",
           "pattern": "^https?://[^/]+$"
@@ -33,7 +36,9 @@
             "large": { "$ref": "#/$defs/resourceTier" }
           }
         }
-      }
+      },
+      "if": { "properties": { "environment": { "not": { "const": "dev" } } } },
+      "then": { "properties": { "seedDevData": { "const": false } } }
     }
   },
   "$defs": {

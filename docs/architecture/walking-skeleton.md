@@ -233,6 +233,9 @@ skeleton **seeds** what login needs:
   one `organizations` row, one **active `admin` membership** — exactly the rows the §4.2
   resolve path needs.
 
+Both are gated by one Helm value, `global.seedDevData`, off by default and allowed only in dev
+(#899).
+
 This still exercises the full authN/authZ pipeline on every request (nothing is stubbed); it
 only skips the _creation UX_. EPIC-01 replaces the seed with real onboarding; EPIC-14 (#15)
 owns production IdP flow config and secrets.

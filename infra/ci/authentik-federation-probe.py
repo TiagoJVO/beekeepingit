@@ -583,6 +583,12 @@ def _run():
                 None,
             ),
             (
+                "#899 the matched account is the platform operator -> DENY (password only)",
+                upstream(User.objects.get(username="platform-operator").email),
+                Action.DENY,
+                None,
+            ),
+            (
                 "#365 verified address nobody holds -> ENROLL (self-service registration)",
                 upstream(addr_nobody),
                 Action.ENROLL,

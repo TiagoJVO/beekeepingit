@@ -1,0 +1,441 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:beekeepingit_client/core/auth/auth_controller.dart';
+import 'package:beekeepingit_client/core/auth/token_revocation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:openid_client/openid_client.dart';
+
+import 'auth_controller_test.dart'
+    show FakeAuthPlatform, FakeLocalPrefs, FakeLocalStoreEngine;
+
+const _revokeUrl = 'https://idp.example/revoke';
+
+/// The discovery metadata authentik really publishes for this flow: a
+/// revocation endpoint, and `client_secret_basic` among the auth methods —
+/// which is what makes openid_client's own `Credential.revoke()` attach an
+/// `Authorization` header.
+Issuer _issuer() => Issuer(
+  OpenIdProviderMetadata.fromJson(const {
+    'issuer': 'https://idp.example/',
+    'authorization_endpoint': 'https://idp.example/authorize',
+    'token_endpoint': 'https://idp.example/token',
+    'end_session_endpoint': 'https://idp.example/end-session',
+    'revocation_endpoint': _revokeUrl,
+    'token_endpoint_auth_methods_supported': [
+      'client_secret_post',
+      'client_secret_basic',
+    ],
+    'scopes_supported': ['openid', 'profile', 'email', 'offline_access'],
+    'response_types_supported': ['code'],
+    'subject_types_supported': ['public'],
+    'id_token_signing_alg_values_supported': ['RS256'],
+  }),
+);
+
+/// A provider that behaves like the deployed one does to a BROWSER: it tracks
+/// which refresh tokens are redeemable, and a revocation carrying an
+/// `Authorization` header never reaches it, because authentik's revoke view
+/// answers the CORS preflight that header triggers without any CORS headers.
+class _FakeProvider {
+  final Set<String> redeemable = {};
+  final List<http.Request> revocations = [];
+  bool online = true;
+  int revokeStatus = 200;
+
+  /// authentik marks a rotated token as used only at the end of the request,
+  /// so two overlapping refreshes of one token can both succeed.
+  bool allowsDoubleRedemption = false;
+
+  /// The signed-in user; when set, id tokens carry it as their `sub`.
+  String? subject;
+  int _minted = 0;
+  int expiresIn = 300;
+
+  /// When set, token responses wait for it (to hold a refresh in flight).
+  Completer<void>? tokenGate;
+
+  late final http.Client client = MockClient(_handle);
+
+  Future<Issuer> discover() async {
+    if (!online) throw http.ClientException('offline');
+    return _issuer();
+  }
+
+  Future<http.Response> _handle(http.Request request) async {
+    if (!online) throw http.ClientException('offline', request.url);
+    if (request.url.toString() == _revokeUrl) {
+      if (request.headers.keys.any((k) => k.toLowerCase() == 'authorization')) {
+        throw http.ClientException('CORS preflight blocked', request.url);
+      }
+      revocations.add(request);
+      if (revokeStatus == 200) {
+        redeemable.remove(request.bodyFields['token']);
+      }
+      return http.Response('{}', revokeStatus, request: request);
+    }
+    final fields = request.bodyFields;
+    if (fields['grant_type'] == 'refresh_token' &&
+        !redeemable.remove(fields['refresh_token']) &&
+        !allowsDoubleRedemption) {
+      return http.Response(
+        '{"error":"invalid_grant"}',
+        400,
+        headers: {'content-type': 'application/json'},
+        request: request,
+      );
+    }
+    final refresh = 'refresh-${++_minted}';
+    redeemable.add(refresh);
+    await tokenGate?.future;
+    return http.Response(
+      jsonEncode({
+        'access_token': 'access-$_minted',
+        'refresh_token': refresh,
+        'id_token': subject == null
+            ? 'id-$_minted'
+            : 'h.${base64Url.encode(utf8.encode('{"sub":"$subject"}'))}.s',
+        'expires_in': expiresIn,
+        'token_type': 'Bearer',
+      }),
+      200,
+      headers: {'content-type': 'application/json'},
+      request: request,
+    );
+  }
+}
+
+/// localStorage with no room left for the retry record. Throws a plain object,
+/// as a JS `QuotaExceededError` surfaces in Dart: neither Exception nor Error.
+class _FullStoragePlatform extends FakeAuthPlatform {
+  _FullStoragePlatform()
+    : super(initialUri: Uri.parse('https://app.example/?code=c&state=s'));
+
+  @override
+  void writeLocal(String key, String value) {
+    // ignore: only_throw_errors
+    if (key == kPendingRevocationsKey) throw 'QuotaExceededError';
+    super.writeLocal(key, value);
+  }
+}
+
+ProviderContainer _boot(
+  _FakeProvider provider,
+  FakeAuthPlatform platform, {
+  Stream<void>? connectivityRestored,
+}) {
+  final container = ProviderContainer(
+    overrides: [
+      oidcIssuerProvider.overrideWith((ref) => provider.discover()),
+      authControllerProvider.overrideWith(
+        () => AuthController(
+          platform: platform,
+          httpClient: provider.client,
+          clearLocalStore: () async => FakeLocalStoreEngine(),
+          localPrefs: FakeLocalPrefs(),
+          connectivityRestored: connectivityRestored,
+          authNetworkTimeout: const Duration(milliseconds: 200),
+        ),
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+  return container;
+}
+
+Future<(ProviderContainer, FakeAuthPlatform)> _signedIn(
+  _FakeProvider provider,
+) async {
+  final platform = FakeAuthPlatform(
+    initialUri: Uri.parse('https://app.example/?code=c&state=s'),
+  );
+  platform.writeSession('bk.oauth_state', 's');
+  platform.writeSession('bk.pkce_verifier', 'v');
+  final container = _boot(provider, platform);
+  expect(await container.read(authControllerProvider.future), isNotNull);
+  return (container, platform);
+}
+
+/// A new page load on the same device: a fresh container over the same storage.
+Future<ProviderContainer> _reload(
+  _FakeProvider provider,
+  FakeAuthPlatform platform,
+) async {
+  platform.simulateBrowserRestart(
+    newUri: Uri.parse('https://app.example/login'),
+  );
+  final container = _boot(provider, platform);
+  await container.read(authControllerProvider.future);
+  await pumpEventQueue();
+  return container;
+}
+
+void main() {
+  group('signing out revokes the refresh token (#830, NFR-SEC-1)', () {
+    test('online: the token is dead at the provider, before the redirect, via '
+        'a request a browser can actually deliver', () async {
+      final provider = _FakeProvider();
+      final (container, platform) = await _signedIn(provider);
+      expect(provider.redeemable, {'refresh-1'});
+
+      await container.read(authControllerProvider.notifier).logout();
+
+      expect(provider.redeemable, isEmpty);
+      final request = provider.revocations.single;
+      expect(request.bodyFields, {
+        'client_id': 'beekeepingit-pwa',
+        'token': 'refresh-1',
+        'token_type_hint': 'refresh_token',
+      });
+      expect(platform.assignedLocation, contains('/end-session'));
+      expect(platform.hasAnyLocal, isFalse, reason: 'nothing left to retry');
+    });
+
+    test('offline: signed out locally at once, and the token is revoked on '
+        'the next online start', () async {
+      final provider = _FakeProvider();
+      final (container, platform) = await _signedIn(provider);
+
+      provider.online = false;
+      final notifier = container.read(authControllerProvider.notifier);
+      await notifier.logout();
+
+      expect(container.read(authControllerProvider).value, isNull);
+      expect(platform.readLocal('bk.refresh_token'), isNull);
+      expect(platform.readLocal('bk.id_token'), isNull);
+      expect(provider.redeemable, {'refresh-1'}, reason: 'still offline');
+      expect(container.read(revocationPendingProvider), isTrue);
+      expect(
+        platform.assignedLocation,
+        isNull,
+        reason:
+            'redirecting to an unreachable provider would replace the app, and '
+            'with it the notice and the reconnect retry, with an error page',
+      );
+      container.dispose();
+
+      provider.online = true;
+      final restarted = await _reload(provider, platform);
+
+      expect(provider.redeemable, isEmpty);
+      expect(platform.hasAnyLocal, isFalse);
+      expect(
+        restarted.read(authControllerProvider).value,
+        isNull,
+        reason: 'a token awaiting revocation must never restore a session',
+      );
+    });
+
+    test('a refresh in flight when signing out cannot sign the user back in or '
+        'leave its rotated token alive', () async {
+      final provider = _FakeProvider()..expiresIn = 1;
+      final (container, platform) = await _signedIn(provider);
+      final notifier = container.read(authControllerProvider.notifier);
+
+      provider.tokenGate = Completer<void>();
+      final refreshing = notifier.accessToken();
+      await pumpEventQueue();
+      expect(provider.redeemable, {'refresh-2'}, reason: 'rotated server-side');
+
+      await notifier.logout();
+      provider.tokenGate!.complete();
+      expect(await refreshing, isNull);
+      await pumpEventQueue();
+
+      expect(container.read(authControllerProvider).value, isNull);
+      expect(platform.readLocal('bk.refresh_token'), isNull);
+      expect(provider.redeemable, isEmpty);
+    });
+
+    test('the token another tab rotated to is revoked too', () async {
+      final provider = _FakeProvider();
+      final (container, platform) = await _signedIn(provider);
+      provider.redeemable.add('other-tab');
+      platform.writeLocal('bk.refresh_token', 'other-tab');
+
+      await container.read(authControllerProvider.notifier).logout();
+
+      expect(provider.redeemable, isEmpty);
+    });
+
+    for (final inFlight in [true, false]) {
+      test('another open tab cannot revive the session with a refresh '
+          '${inFlight ? 'already in flight' : 'started afterwards'}', () async {
+        final provider = _FakeProvider()..expiresIn = 1;
+        final (tabA, platform) = await _signedIn(provider);
+        platform.currentUri = Uri.parse('https://app.example/home');
+        // Tab B restores its own session from the shared storage.
+        final tabB = _boot(provider, platform);
+        await tabB.read(authControllerProvider.future);
+        final notifierB = tabB.read(authControllerProvider.notifier);
+
+        Future<String?>? refreshing;
+        if (inFlight) {
+          provider.tokenGate = Completer<void>();
+          refreshing = notifierB.accessToken();
+          await pumpEventQueue();
+        } else {
+          provider.online = false;
+        }
+        await tabA.read(authControllerProvider.notifier).logout();
+        provider.online = true;
+        refreshing ??= notifierB.accessToken();
+        provider.tokenGate?.complete();
+
+        expect(await refreshing, isNull);
+        await pumpEventQueue();
+        expect(tabB.read(authControllerProvider).value, isNull);
+        expect(platform.readLocal('bk.refresh_token'), isNull);
+        if (inFlight) expect(provider.redeemable, isEmpty);
+      });
+    }
+
+    test('two overlapping refreshes that both succeed keep the user signed in, '
+        'with one live token', () async {
+      final provider = _FakeProvider()
+        ..expiresIn = 1
+        ..allowsDoubleRedemption = true
+        ..subject = 'user-a';
+      final (container, platform) = await _signedIn(provider);
+      final notifier = container.read(authControllerProvider.notifier);
+
+      provider.tokenGate = Completer<void>();
+      final refreshes = [notifier.accessToken(), notifier.accessToken()];
+      await pumpEventQueue();
+      expect(provider.redeemable, {'refresh-2', 'refresh-3'});
+      provider.tokenGate!.complete();
+
+      expect(await Future.wait(refreshes), everyElement(isNotNull));
+      await pumpEventQueue();
+      final stored = platform.readLocal('bk.refresh_token');
+      expect(provider.redeemable, {stored});
+      expect(
+        container.read(authControllerProvider).value?.refreshToken,
+        stored,
+      );
+    });
+
+    test('a refresh never adopts a session another user started in a '
+        'different tab', () async {
+      final provider = _FakeProvider()
+        ..expiresIn = 1
+        ..subject = 'user-a';
+      final (container, platform) = await _signedIn(provider);
+      provider.tokenGate = Completer<void>();
+      final refreshing = container
+          .read(authControllerProvider.notifier)
+          .accessToken();
+      await pumpEventQueue();
+
+      final claims = base64Url.encode(utf8.encode('{"sub":"user-b"}'));
+      platform.writeLocal('bk.refresh_token', 'token-b');
+      platform.writeLocal('bk.id_token', 'h.$claims.s');
+      provider.tokenGate!.complete();
+
+      expect(await refreshing, isNull);
+      await pumpEventQueue();
+      expect(platform.readLocal('bk.refresh_token'), 'token-b');
+      expect(provider.redeemable, isEmpty);
+    });
+
+    test('a refused storage write does not stop the revocation', () async {
+      final provider = _FakeProvider();
+      final platform = _FullStoragePlatform();
+      platform.writeSession('bk.oauth_state', 's');
+      platform.writeSession('bk.pkce_verifier', 'v');
+      final container = _boot(provider, platform);
+      expect(await container.read(authControllerProvider.future), isNotNull);
+
+      await container.read(authControllerProvider.notifier).logout();
+
+      expect(provider.redeemable, isEmpty);
+      expect(platform.hasAnyLocal, isFalse);
+      expect(platform.assignedLocation, contains('/end-session'));
+    });
+
+    test('an unconfirmed revocation (HTTP 503) stays pending', () async {
+      final provider = _FakeProvider()..revokeStatus = 503;
+      final (container, platform) = await _signedIn(provider);
+
+      await container.read(authControllerProvider.notifier).logout();
+
+      expect(platform.readLocal(kPendingRevocationsKey), contains('refresh-1'));
+      expect(container.read(revocationPendingProvider), isTrue);
+      expect(
+        platform.assignedLocation,
+        contains('/end-session'),
+        reason: 'the SSO session must still be ended',
+      );
+    });
+
+    test('an app opened offline revokes when the connection returns, even '
+        'though its first discovery failed', () async {
+      final provider = _FakeProvider()..redeemable.add('old');
+      final platform = FakeAuthPlatform();
+      platform.writeLocal(
+        kPendingRevocationsKey,
+        jsonEncode({'old': DateTime.now().millisecondsSinceEpoch}),
+      );
+      final restored = StreamController<void>.broadcast();
+      addTearDown(restored.close);
+      provider.online = false;
+      final container = _boot(
+        provider,
+        platform,
+        connectivityRestored: restored.stream,
+      );
+      await container.read(authControllerProvider.future);
+      await pumpEventQueue();
+      expect(container.read(revocationPendingProvider), isTrue);
+
+      provider.online = true;
+      restored.add(null);
+      await pumpEventQueue();
+
+      expect(provider.redeemable, isEmpty);
+      expect(container.read(revocationPendingProvider), isFalse);
+      expect(platform.hasAnyLocal, isFalse);
+    });
+
+    test('revoking an earlier session leaves the current one alone', () async {
+      final provider = _FakeProvider()..redeemable.addAll({'old', 'current'});
+      final platform = FakeAuthPlatform();
+      platform.writeLocal('bk.refresh_token', 'current');
+      platform.writeLocal(
+        kPendingRevocationsKey,
+        jsonEncode({'old': DateTime.now().millisecondsSinceEpoch}),
+      );
+      final container = _boot(provider, platform);
+
+      expect(await container.read(authControllerProvider.future), isNotNull);
+      await pumpEventQueue();
+
+      expect(provider.redeemable, {'refresh-1'});
+      expect(platform.readLocal('bk.refresh_token'), 'refresh-1');
+      expect(platform.readLocal(kPendingRevocationsKey), isNull);
+    });
+
+    test('an expired or unreadable record is dropped, not kept', () async {
+      final tooOld = DateTime.now()
+          .subtract(kPendingRevocationMaxAge + const Duration(minutes: 1))
+          .millisecondsSinceEpoch;
+      for (final raw in [
+        jsonEncode({'old': tooOld}),
+        'not json',
+      ]) {
+        final provider = _FakeProvider()..online = false;
+        final platform = FakeAuthPlatform();
+        platform.writeLocal(kPendingRevocationsKey, raw);
+        final container = _boot(provider, platform);
+        await container.read(authControllerProvider.future);
+        await pumpEventQueue();
+
+        expect(platform.readLocal(kPendingRevocationsKey), isNull);
+        expect(container.read(revocationPendingProvider), isFalse);
+      }
+    });
+  });
+}

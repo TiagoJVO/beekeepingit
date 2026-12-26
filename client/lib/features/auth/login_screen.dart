@@ -145,6 +145,21 @@ class LoginScreen extends ConsumerWidget {
                       },
                     ),
                   ],
+                  // An offline sign-out is only half done: say so, because the
+                  // user can act on it before handing the device over (#830).
+                  if (ref.watch(revocationPendingProvider)) ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      key: const Key('login-revocation-pending'),
+                      l10n.loginRevocationPending,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppTheme.bodyFontFamily,
+                        fontSize: 14,
+                        color: brand.onHeroSurfaceMuted,
+                      ),
+                    ),
+                  ],
                   if (loginError != null) ...[
                     const SizedBox(height: 16),
                     Text(

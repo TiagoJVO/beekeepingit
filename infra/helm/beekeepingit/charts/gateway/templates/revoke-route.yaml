@@ -1,0 +1,63 @@
+{{/*
+CORS on the IdP's token-revocation endpoint (#830, NFR-SEC-1).
+
+The PWA must KNOW its refresh token was revoked at sign-out: until it does it
+keeps the token and retries. It is on another origin than the IdP, and
+authentik (2026.5.4) sends CORS headers from its discovery, token and userinfo
+views but not from `TokenRevokeView`
+(authentik/providers/oauth2/views/token_revoke.py) — so without this the
+browser hides the answer and every sign-out looks unconfirmed.
+
+Only the PWA's origin: the admin app requests no `offline_access`, so it holds
+no refresh token to revoke. The endpoint's whole reply is `{}`, so nothing is
+disclosed by making it readable.
+
+Traefik-specific and gated on its CRD for the same reasons as
+powersync-route.yaml. Traefik prefers the longer rule, so this wins over the
+auth host's `/` catch-all in ingress.yaml.
+*/}}
+{{- if and .Values.enabled .Values.global.appOrigin (.Capabilities.APIVersions.Has "traefik.io/v1alpha1/Middleware") }}
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ include "gateway.fullname" . }}-revoke-cors
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "beekeepingit.labels" . | nindent 4 }}
+    app.kubernetes.io/name: gateway
+spec:
+  headers:
+    accessControlAllowOriginList:
+      - {{ .Values.global.appOrigin | quote }}
+    accessControlAllowMethods:
+      - POST
+    addVaryHeader: true
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "gateway.fullname" . }}-revoke
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "beekeepingit.labels" . | nindent 4 }}
+    app.kubernetes.io/name: gateway
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: {{ .Values.global.namespace }}-{{ include "gateway.fullname" . }}-revoke-cors@kubernetescrd
+spec:
+  ingressClassName: {{ .Values.ingressClassName }}
+  tls:
+    - hosts:
+        - {{ .Values.authHost }}
+      secretName: {{ include "gateway.fullname" . }}-tls
+  rules:
+    - host: {{ .Values.authHost }}
+      http:
+        paths:
+          - path: {{ .Values.revokeRoute.path }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .Values.revokeRoute.service }}
+                port:
+                  number: {{ .Values.revokeRoute.port }}
+{{- end }}
