@@ -142,6 +142,14 @@ abstract final class BrandDimens {
   /// which overruns 136 as easily as 120. Re-measure before tuning it.
   static const double scrollBottomInset = 136;
 
+  /// The height a floating action button occupies at the bottom of a screen:
+  /// the 56px button and its 16px margin above and below (#777).
+  ///
+  /// A screen that floats a button over a scroll view pads *outside* the view
+  /// by this much, so nothing can scroll under the button, and takes it off
+  /// the view's own [scrollBottomInset].
+  static const double fabBand = 88;
+
   /// Gap between a confirmation toast and the bottom navigation under it
   /// (#631) — the prototype floats its toast at `bottom:110px` over a ~96px
   /// tab bar rather than resting it on the bar's top edge, which on this
