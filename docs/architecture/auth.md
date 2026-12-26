@@ -1075,6 +1075,16 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
   `/if/admin/`, which sends anyone without admin permissions back to the user pages, and a link to
   those user pages after sign-out. With an enterprise licence, which we do not have, these users would
   count as internal seats.
+- **Changing a password (#941).** Behind "Manage account" the new password needs 12 characters, the
+  registration rule. Authentik's own prompt accepts 8 if they are hard to guess; ours, like
+  registration, checks only the length. The blueprint therefore always skips authentik's and puts one
+  with registration's fields and rule in its place (`beekeepingit-password-change-prompt`). An
+  operator who sets somebody's password in Authentik's admin interface is not held to the rule. The
+  **current password is not asked for**: people who only use Google have none, and somebody who forgot
+  theirs could not set a new one, because there is no password reset yet
+  ([#883](https://github.com/TiagoJVO/beekeepingit/issues/883)). The risk is that whoever holds an
+  open session can change the password (#947). Live check:
+  [`infra/ci/authentik-abuse-probe.py`](../../infra/ci/authentik-abuse-probe.py).
 - **Tests (NFR-TST-1).** Live e2e
   ([`client/e2e/tests/registration.spec.ts`](../../client/e2e/tests/registration.spec.ts), run
   by `helm-e2e.yml` with the Mailpit port-forward; shared plumbing extracted to
@@ -2381,7 +2391,7 @@ because a gateway that cannot see real addresses must not have it.
 
 **Tests.** `scripts/test-auth-abuse-posture.py` (in `task lint`) guards the wiring and runs the policy
 code against in-memory data. In `helm-e2e.yml`, `infra/ci/authentik-abuse-probe.py` drives the live
-server from several client addresses, and a last step checks the gateway's `429` after the browser
+server from several client addresses (and checks the password rule of §8.11), and a last step checks the gateway's `429` after the browser
 specs have passed under the same limits.
 
 ## 9. Acceptance-criteria traceability (#109)
