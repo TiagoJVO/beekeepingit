@@ -8,21 +8,9 @@ import 'tap_target.dart';
 /// FR-UX-2, FR-AX-1, D-18).
 ///
 /// A non-read-only screen must not let the user navigate away and silently
-/// lose pending edits. There are two distinct navigation paths to intercept,
-/// and they need two different mechanisms:
-///
-/// - **Pops** — the OS/browser back gesture and the app shell's own back
-///   button ([AppShell] routes the latter through the branch navigator's
-///   `maybePop`). These are caught by the [PopScope] that
-///   [UnsavedChangesMixin.buildUnsavedChangesGuard] wraps the form body in.
-/// - **`context.go`-style route changes** — switching bottom-nav tabs and the
-///   header's account/sync buttons. A [PopScope] never sees these (they
-///   replace the location rather than popping), so the shell consults
-///   [unsavedChangesProvider] instead and prompts before navigating.
-///
-/// A form on its own route outside the shell guards the route with `onExit`
-/// instead (app_router.dart), which also sees the browser's back button on
-/// web.
+/// lose pending edits. Every form route has an `onExit` (app_router.dart) that
+/// reads [unsavedChangesProvider] and is the one place that prompts: back
+/// button, back gesture, browser back, tabs, header links and any `go`.
 ///
 /// Read-only screens don't mix in [UnsavedChangesMixin], so they never touch
 /// the provider and navigate freely (state stays `false`).
@@ -40,8 +28,7 @@ class UnsavedChangesController extends Notifier<bool> {
 }
 
 /// Whether the foreground edit/create screen currently has unsaved edits.
-/// Watched by the app shell to decide whether a tab-switch / header navigation
-/// needs a confirm-discard prompt first.
+/// Read by the form routes' `onExit`.
 final unsavedChangesProvider = NotifierProvider<UnsavedChangesController, bool>(
   UnsavedChangesController.new,
 );
@@ -109,7 +96,7 @@ Future<bool> showDiscardChangesDialog(BuildContext context) async {
 ///   so pre-filling fields isn't mistaken for a user edit.
 /// - Call [clearUnsavedChanges] just before an intentional save-driven
 ///   `context.go`, so leaving isn't blocked.
-/// - Wrap the screen body in [buildUnsavedChangesGuard] to intercept pops.
+/// - Give the form's route the router's discard `onExit`.
 mixin UnsavedChangesMixin<T extends ConsumerStatefulWidget>
     on ConsumerState<T> {
   bool _dirty = false;
@@ -140,9 +127,12 @@ mixin UnsavedChangesMixin<T extends ConsumerStatefulWidget>
   }
 
   void markUnsavedChanges() {
-    if (_suppressDirty || _dirty) return;
-    _dirty = true;
+    if (_suppressDirty) return;
+    // Every time: a tab keeps a discarded form alive, so the shared flag may
+    // be clean while this one is still dirty.
     _guardController?.markDirty();
+    if (_dirty) return;
+    _dirty = true;
     if (mounted) setState(() {});
   }
 
@@ -157,24 +147,5 @@ mixin UnsavedChangesMixin<T extends ConsumerStatefulWidget>
     // unrelated navigation isn't blocked by a stale dirty state.
     _guardController?.markClean();
     super.dispose();
-  }
-
-  /// Wraps [child] so a pop (OS/browser back, or the shell back button via
-  /// `maybePop`) is intercepted while there are unsaved changes: it prompts
-  /// [DiscardChangesDialog] and only completes the pop if the user confirms.
-  Widget buildUnsavedChangesGuard({required Widget child}) {
-    return PopScope(
-      canPop: !_dirty,
-      onPopInvokedWithResult: (didPop, result) async {
-        if (didPop) return;
-        final navigator = Navigator.of(context);
-        final shouldDiscard = await showDiscardChangesDialog(context);
-        if (shouldDiscard && mounted) {
-          clearUnsavedChanges();
-          navigator.pop(result);
-        }
-      },
-      child: child,
-    );
   }
 }

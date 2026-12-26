@@ -126,16 +126,18 @@ void _goToNotFound(GoRouter router) {
   Router.neglect(navigatorContext, () => router.go(_notFoundLocation));
 }
 
-/// `onExit` for an edit form outside the shell (#829): asks before unsaved
-/// edits are dropped. It covers what a `PopScope` cannot see, notably the
-/// browser's back button on web.
+/// `onExit` for every form route (#829, #968): asks before unsaved edits are
+/// dropped, however the form is left. One instance serves all the routes, so
+/// there is one pending answer.
 ExitCallback _confirmDiscardOnExit(Ref ref) {
   Future<bool>? prompt;
   return (context, state) {
-    // Sign-out is never held up. The flag is cleared here because the screen's
-    // dispose, during the rebuild that removes it, is too late to change a
-    // provider.
-    if (!ref.read(isAuthenticatedProvider)) {
+    // Sign-out and a lost membership are never held up. The flag is cleared
+    // here because the screen's dispose, during the rebuild that removes it, is
+    // too late to change a provider.
+    final organization = ref.read(organizationProvider);
+    if (!ref.read(isAuthenticatedProvider) ||
+        (!organization.isLoading && organization.value == null)) {
       ref.read(unsavedChangesProvider.notifier).markClean();
       return true;
     }
@@ -163,6 +165,8 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.listen(isAuthenticatedProvider, (_, _) => refresh.value++);
   ref.listen(profileProvider, (_, _) => refresh.value++);
   ref.listen(organizationProvider, (_, _) => refresh.value++);
+
+  final confirmDiscard = _confirmDiscardOnExit(ref);
 
   return GoRouter(
     // Home is the landing screen (#658, D-35, amending D-29). D-29's own
@@ -284,6 +288,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/account',
         name: 'account',
+        onExit: confirmDiscard,
         builder: (context, state) => const AccountScreen(),
       ),
       // The organization's own details (#296, FR-ONB-2/FR-AP-9): name,
@@ -295,7 +300,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/organization/details',
         name: 'organizationDetails',
-        onExit: _confirmDiscardOnExit(ref),
+        onExit: confirmDiscard,
         builder: (context, state) => const OrganizationDetailsScreen(),
       ),
       // The stock-declaration log (#298, FR-AP-10). A normal authenticated
@@ -349,6 +354,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'new',
                     name: 'apiaryNew',
+                    onExit: confirmDiscard,
                     builder: (context, state) => const ApiaryFormScreen(),
                   ),
                   GoRoute(
@@ -361,6 +367,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                       GoRoute(
                         path: 'edit',
                         name: 'apiaryEdit',
+                        onExit: confirmDiscard,
                         builder: (context, state) => ApiaryFormScreen(
                           apiaryId: state.pathParameters['id'],
                         ),
@@ -382,6 +389,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                       GoRoute(
                         path: 'activities/new',
                         name: 'activityNew',
+                        onExit: confirmDiscard,
                         builder: (context, state) => AddActivityScreen(
                           apiaryId: state.pathParameters['id']!,
                         ),
@@ -419,6 +427,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                           GoRoute(
                             path: 'edit',
                             name: 'activityEdit',
+                            onExit: confirmDiscard,
                             builder: (context, state) => AddActivityScreen(
                               apiaryId: state.pathParameters['id']!,
                               activityId: state.pathParameters['activityId']!,
@@ -471,11 +480,13 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'new',
                     name: 'activityNewChooseApiary',
+                    onExit: confirmDiscard,
                     builder: (context, state) => const NewActivityFlowScreen(),
                     routes: [
                       GoRoute(
                         path: ':apiaryId',
                         name: 'activityNewForApiary',
+                        onExit: confirmDiscard,
                         builder: (context, state) => NewActivityFlowScreen(
                           apiaryId: state.pathParameters['apiaryId'],
                         ),
@@ -630,6 +641,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'new',
                     name: 'journeyNew',
+                    onExit: confirmDiscard,
                     builder: (context, state) => const JourneyFormScreen(),
                   ),
                   // Journey detail (#48, FR-JO-3, D-21): apiaries visited,
@@ -650,6 +662,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                       GoRoute(
                         path: 'edit',
                         name: 'journeyEdit',
+                        onExit: confirmDiscard,
                         builder: (context, state) => JourneyFormScreen(
                           journeyId: state.pathParameters['id']!,
                         ),
@@ -745,6 +758,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'new',
                     name: 'todoNew',
+                    onExit: confirmDiscard,
                     // ?apiaryId= (#389) preserves the create-from-apiary
                     // flow that used to go through #52's quick-create
                     // sheet — see apiary_detail_screen.dart's own "New
@@ -770,6 +784,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                       GoRoute(
                         path: 'edit',
                         name: 'todoEdit',
+                        onExit: confirmDiscard,
                         builder: (context, state) =>
                             TodoFormScreen(todoId: state.pathParameters['id']),
                       ),

@@ -10,6 +10,7 @@ import '../../core/platform/external_link_platform.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
+import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../shell/sync_status.dart';
 import '../../theming/app_theme.dart';
@@ -56,7 +57,8 @@ class AccountScreen extends ConsumerStatefulWidget {
   ConsumerState<AccountScreen> createState() => _AccountScreenState();
 }
 
-class _AccountScreenState extends ConsumerState<AccountScreen> {
+class _AccountScreenState extends ConsumerState<AccountScreen>
+    with UnsavedChangesMixin {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   String _locale = kDefaultLocaleTag;
@@ -96,6 +98,9 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
 
   Future<void> _save(AppLocalizations l10n) async {
     if (!_formKey.currentState!.validate()) return;
+    // Leaving mid-save must not ask to discard what is being sent.
+    clearUnsavedChanges();
+    var saved = false;
     setState(() {
       _saving = true;
       _fieldErrors = {};
@@ -104,6 +109,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       await ref
           .read(profileProvider.notifier)
           .submit(name: _nameController.text.trim(), locale: _locale);
+      saved = true;
       if (!mounted) return;
       showAppToast(ScaffoldMessenger.of(context), l10n.profileSaveSuccess);
     } on ApiException catch (e) {
@@ -121,7 +127,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       if (!mounted) return;
       showAppToast(ScaffoldMessenger.of(context), l10n.profileSaveError('$e'));
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) {
+        if (!saved) markUnsavedChanges();
+        setState(() => _saving = false);
+      }
     }
   }
 
@@ -160,15 +169,31 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     final l10n = AppLocalizations.of(context);
     final profileAsync = ref.watch(profileProvider);
 
+    // A blocked pop goes through [_leave] so that the route's `onExit` asks.
+    return PopScope(
+      canPop: !hasUnsavedChanges,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leave();
+      },
+      child: _buildScaffold(l10n, profileAsync),
+    );
+  }
+
+  // Back to the app home, which is the Home tab now (#658, D-35, amending
+  // D-29's Tasks landing).
+  void _leave() => context.go('/home');
+
+  Widget _buildScaffold(
+    AppLocalizations l10n,
+    AsyncValue<Profile> profileAsync,
+  ) {
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
           key: const Key('account-back-button'),
           icon: const Icon(Icons.arrow_back),
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          // Back to the app home, which is the Home tab now (#658, D-35,
-          // amending D-29's Tasks landing).
-          onPressed: () => context.go('/home'),
+          onPressed: _leave,
         ),
         title: Text(l10n.accountTitle),
       ),
@@ -232,7 +257,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                             child: TextFormField(
                               key: const Key('account-name-field'),
                               controller: _nameController,
-                              onChanged: (_) => _clearFieldError('name'),
+                              onChanged: (_) {
+                                _clearFieldError('name');
+                                markUnsavedChanges();
+                              },
                               // Both messages — the local validator's and
                               // the server's 422 — are announced, not just
                               // painted (#750, FR-AX-1, D-18). The server
@@ -275,7 +303,9 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                                 ),
                               ],
                               onChanged: (v) {
-                                if (v != null) setState(() => _locale = v);
+                                if (v == null) return;
+                                setState(() => _locale = v);
+                                markUnsavedChanges();
                               },
                             ),
                           ),
