@@ -222,6 +222,49 @@ jobs:
             fi
           done
 
+      # Email (#417). Both senders (Authentik, organizations) must agree on the relay, staging
+      # must use a real one over TLS with a way out to it, and dev must stay on the Mailpit sink.
+      - name: helm template (email relay settings)
+        if: steps.changes.outputs.helm == 'true'
+        run: |
+          python3 - <<'PY'
+          import subprocess, yaml
+
+          for env in ("staging", "dev"):
+              out = subprocess.check_output(
+                  ["helm", "template", "beekeepingit", ".", "-f", f"environments/{env}.yaml"], text=True)
+              docs = {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(out) if d}
+              authentik = docs["Secret", "beekeepingit-authentik-config"]["stringData"]
+              pod = docs["Deployment", "organizations"]["spec"]["template"]["spec"]
+              org = {e["name"]: e for e in pod["containers"][0]["env"]}
+              egress = docs.get(("NetworkPolicy", "allow-egress-organizations-to-smtp-relay"))
+              mailpit = ("Deployment", "beekeepingit-mailpit") in docs
+
+              def check(ok, what):
+                  if not ok:
+                      raise SystemExit(f"::error::{env}: {what}")
+
+              host, port = org["SMTP_HOST"]["value"], org["SMTP_PORT"]["value"]
+              ceiling = org.get("INVITATION_DAILY_CEILING", {}).get("value", "0")
+              check((host, port) == (authentik["AUTHENTIK_EMAIL__HOST"], authentik["AUTHENTIK_EMAIL__PORT"]),
+                    "the two senders use different relays")
+              check(f"<{org['SMTP_FROM']['value']}>" in authentik["AUTHENTIK_EMAIL__FROM"],
+                    "the two senders use different addresses")
+              if env == "dev":
+                  check(mailpit and host == "mailpit" and egress is None and ceiling == "0",
+                        "dev must use Mailpit only, with no egress rule and no daily ceiling")
+                  continue
+              check(not mailpit and host != "mailpit", "staging must use a real relay, without Mailpit")
+              check(org["SMTP_TLS"]["value"] != "none" and "true" in (
+                  authentik["AUTHENTIK_EMAIL__USE_TLS"], authentik["AUTHENTIK_EMAIL__USE_SSL"]), "TLS is off")
+              check(egress is not None and str(egress["spec"]["egress"][0]["ports"][0]["port"]) == port,
+                    "no egress rule for the relay port")
+              check(all(org[n]["valueFrom"]["secretKeyRef"].get("optional")
+                        for n in ("SMTP_USERNAME", "SMTP_PASSWORD")),
+                    "a missing relay key would stop the whole service")
+              check(int(ceiling) > 0, "no daily ceiling")
+          PY
+
       # The two nginx web pods stay non-root on a read-only root filesystem (#235). Trivy cannot
       # say so while .trivyignore still carries KSV-0014 and KSV-0118, and k3d may let a non-root
       # process bind :80 without the sysctl that a stock kubelet needs.

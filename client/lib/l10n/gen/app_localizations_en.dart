@@ -378,11 +378,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get invitationDeliveryErrorRejected =>
-      'The mail server rejected this address.';
+      'The mail server refused this address or message.';
 
   @override
   String get invitationDeliveryErrorRelayUnavailable =>
-      'The mail server could not be reached.';
+      'The email could not be handed to the mail server. Try again later.';
 
   @override
   String get invitationDeliveryErrorRenderFailed =>

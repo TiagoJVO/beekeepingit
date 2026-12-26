@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Behaviour suite for the DNS half of the Scaleway teardown scripts (#614,
-# NFR-SEC-1) and of the bring-up that undoes it (#709): infra/cluster/scaleway-{scale-down,down}.sh must remove the
+# NFR-SEC-1) and of the bring-up that undoes it (#709), plus what bring-up does with a new email
+# relay login (#417): infra/cluster/scaleway-{scale-down,down}.sh must remove the
 # Cloudflare A records bring-up creates, BEFORE the LoadBalancer IP they point
 # at goes back to Scaleway's pool.
 #
@@ -39,6 +40,8 @@ cp "${repo_root}"/infra/cluster/*.sh "${tmp}/cluster/"
 # $FAKE/cluster  present = the cluster exists
 # $FAKE/held     IPs Scaleway still has allocated to this project's LBs
 # $FAKE/log      every mutating call, in order
+# $FAKE/release  present = Flux has the beekeepingit HelmRelease
+# $FAKE/marker   the "rolled out" annotation on the email credentials Secret
 
 cat >"${tmp}/bin/curl" <<'STUB'
 #!/usr/bin/env bash
@@ -141,6 +144,27 @@ if [ ! -e "$FAKE/pool" ] || [ -n "${KUBE_DOWN:-}" ]; then
   exit 1
 fi
 case "$*" in
+  "create namespace "* | *" create secret generic "*) echo "kind: fake" ;;
+  "apply -f -") cat >/dev/null; echo "fake configured" ;;
+  "apply -f "*)
+    echo "kubectl apply gitops" >>"$FAKE/log"
+    [ -z "${APPLY_FAILS:-}" ] || exit 1 ;;
+  *" get secret beekeepingit-authentik-email-credentials "*"-o jsonpath="*)
+    [ ! -e "$FAKE/marker" ] || cat "$FAKE/marker" ;;
+  *" annotate secret beekeepingit-authentik-email-credentials beekeepingit.io/rolled-out-")
+    echo "kubectl unmark" >>"$FAKE/log"
+    rm -f "$FAKE/marker" ;;
+  *" annotate secret beekeepingit-authentik-email-credentials "*)
+    echo "kubectl annotate" >>"$FAKE/log"
+    for arg in "$@"; do
+      case "$arg" in beekeepingit.io/rolled-out=*) printf %s "${arg#*=}" >"$FAKE/marker" ;; esac
+    done ;;
+  "-n flux-system get helmrelease beekeepingit --ignore-not-found -o name")
+    [ ! -e "$FAKE/release" ] || echo helmrelease/beekeepingit ;;
+  *" get deployment "*" --ignore-not-found -o name") echo deployment.apps/x ;;
+  *" rollout restart "*)
+    echo "kubectl $*" >>"$FAKE/log"
+    [ -z "${RESTART_FAILS:-}" ] || exit 1 ;;
   'get svc -A -o jsonpath={range .items[?(@.spec.type=="LoadBalancer")]}{range .status.loadBalancer.ingress[*]}{.ip}{"\n"}{end}{end}') if [ -e "$FAKE/lb_ip" ]; then cat "$FAKE/lb_ip"; fi ;;
   "get svc -A "*) [ ! -e "$FAKE/lb_ip" ] || echo traefik/traefik ;;
   "-n traefik get svc traefik "*) cat "$FAKE/lb_ip" ;;
@@ -157,7 +181,13 @@ cat >"${tmp}/bin/helm" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in "upgrade --install traefik "*) echo 198.51.100.99 >"$FAKE/lb_ip" ;; esac
 STUB
-printf '#!/usr/bin/env bash\n' >"${tmp}/bin/flux"
+cat >"${tmp}/bin/flux" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = reconcile ]; then
+  echo "flux $*" >>"$FAKE/log"
+  [ -z "${FLUX_FAILS:-}" ] || exit 1
+fi
+STUB
 # The cases share a cluster name; the real lock would run them one by one.
 printf '#!/usr/bin/env bash\n' >"${tmp}/bin/flock"
 # jq on Windows ends its lines in CRLF; JQ_CRLF reproduces that anywhere.
@@ -182,7 +212,8 @@ fail() {
 }
 
 # scenario <name> — a running environment: cluster, pool, LoadBalancer, its
-# three A records, and neighbours in the same zone that must survive anything.
+# three A records, and neighbours in the same zone that must survive anything,
+# the email sending domain's records (#417) among them.
 scenario() {
   name="$1"
   FAKE="$(mktemp -d "${tmp}/fake.XXXXXX")"
@@ -198,6 +229,10 @@ r-admin|A|${admin}|${lb}
 n-apex|A|example.test|192.0.2.81
 n-mx|MX|${app}|mail.example.test
 n-www|A|www.example.test|192.0.2.80
+n-spf|TXT|mail.${app}|v=spf1 include:_spf.example.test -all
+n-dkim|TXT|key._domainkey.mail.${app}|v=DKIM1
+n-dmarc|TXT|_dmarc.mail.${app}|v=DMARC1
+n-mailmx|MX|mail.${app}|blackhole.example.test
 REC
 }
 
@@ -222,7 +257,7 @@ run() {
   fi
   if grep -qF s3cret-token "${FAKE}/out"; then fail "the token was printed"; fi
   if grep -qF 'TOKEN ON ARGV' "${FAKE}/log"; then fail "the token was on curl's argv"; fi
-  if [ "$(grep -c '^n-' "${FAKE}/records")" != 3 ]; then
+  if [ "$(grep -c '^n-' "${FAKE}/records")" != 7 ]; then
     fail "a record this environment does not own was touched"
   fi
 }
@@ -559,6 +594,108 @@ case_40() {
   echo "r-app2|A|${app}|192.0.2.55" >>"${FAKE}/records"
   run fail scaleway-scale-up.sh CF_FAIL_DELETE=r-app2
   grep -q "^r-app|A|${app}|198.51.100.99$" "${FAKE}/records" || fail "r-app was not re-pointed first"
+}
+
+# --- a new email relay login (#417) ------------------------------------------
+# up <want> [VAR=value ...] — bring-up with a relay login, against a GitOps checkout.
+up() {
+  local want="$1"
+  shift
+  mkdir -p "${FAKE}/gitops/apps" "${FAKE}/gitops/clusters/staging"
+  : >"${FAKE}/release"
+  : >"${FAKE}/log"
+  run "${want}" scaleway-up.sh BEEKEEPINGIT_GITOPS_DIR="${FAKE}/gitops" \
+    AUTHENTIK_EMAIL_USERNAME=project-id AUTHENTIK_EMAIL_PASSWORD=relay-k3y "$@"
+  if grep -qF relay-k3y "${FAKE}/out" "${FAKE}/log"; then fail "the relay key was printed"; fi
+}
+# in_order <call>... — each was logged, after the one before it.
+in_order() {
+  local last=0 line want
+  for want in "$@"; do
+    line="$(grep -nF "${want}" "${FAKE}/log" | head -1 | cut -d: -f1 || true)"
+    if [ -z "${line}" ] || [ "${line}" -le "${last}" ]; then
+      fail "'${want}' is missing or out of order"
+      return
+    fi
+    last="${line}"
+  done
+}
+reconcile="flux reconcile helmrelease beekeepingit -n flux-system --force"
+
+case_41() {
+  scenario "a new login is rendered by the chart before the pods that read it restart"
+  up ok
+  in_order "kubectl apply gitops" "${reconcile}" deployment/authentik-server \
+    deployment/organizations "kubectl annotate"
+  called deployment/authentik-worker
+}
+
+case_42() {
+  scenario "the same login again restarts nothing, a changed one does"
+  up ok
+  up ok
+  not_called "flux reconcile"
+  not_called "rollout restart"
+  up ok AUTHENTIK_EMAIL_PASSWORD=another-k3y
+  in_order "${reconcile}" deployment/organizations
+}
+
+case_43() {
+  scenario "a failed reconcile fails the run, and the next run tries again"
+  up fail FLUX_FAILS=1
+  not_called "rollout restart"
+  not_called "kubectl annotate"
+  up ok
+  in_order "${reconcile}" deployment/organizations "kubectl annotate"
+}
+
+case_44() {
+  scenario "a failed restart is not marked as rolled out"
+  up fail RESTART_FAILS=1
+  not_called "kubectl annotate"
+  up ok
+  called "kubectl annotate"
+}
+
+case_45() {
+  scenario "without a release yet there is nothing to reconcile or to mark"
+  mkdir -p "${FAKE}/gitops/apps" "${FAKE}/gitops/clusters/staging"
+  run ok scaleway-up.sh BEEKEEPINGIT_GITOPS_DIR="${FAKE}/gitops" \
+    AUTHENTIK_EMAIL_USERNAME=project-id AUTHENTIK_EMAIL_PASSWORD=relay-k3y
+  not_called "flux reconcile"
+  not_called "kubectl annotate"
+}
+
+case_46() {
+  scenario "a missing login is a warning in CI"
+  up ok AUTHENTIK_EMAIL_PASSWORD= GITHUB_ACTIONS=true
+  says "::warning::AUTHENTIK_EMAIL"
+  not_called "flux reconcile"
+}
+
+case_47() {
+  scenario "pause and destroy say that the email setup stays"
+  run ok scaleway-scale-down.sh
+  says "Email: "
+  run ok scaleway-down.sh
+  says "Email: "
+}
+
+case_48() {
+  scenario "the old login put back after a new one half failed is rolled out again"
+  up ok
+  up fail AUTHENTIK_EMAIL_PASSWORD=another-k3y RESTART_FAILS=1
+  up ok
+  in_order "${reconcile}" deployment/authentik-server deployment/organizations "kubectl annotate"
+}
+
+case_49() {
+  scenario "a new login stored by a run that stops before the rollout leaves no old mark"
+  up ok
+  up fail AUTHENTIK_EMAIL_PASSWORD=another-k3y APPLY_FAILS=1
+  [ ! -e "${FAKE}/marker" ] || fail "the old login is still marked as rolled out"
+  up ok
+  in_order "${reconcile}" deployment/organizations "kubectl annotate"
 }
 
 # --- run --------------------------------------------------------------------

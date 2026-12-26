@@ -1135,7 +1135,9 @@ void main() {
             'a failure with no reason is exactly the dead end #641 is about',
       );
       expect(
-        find.text('The mail server could not be reached.'),
+        find.text(
+          'The email could not be handed to the mail server. Try again later.',
+        ),
         findsOneWidget,
       );
     });

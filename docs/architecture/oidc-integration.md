@@ -238,7 +238,8 @@ optional.
 > same machinery — a fresh registration is held on the emailed link and can never start verified.
 > **Password reset/recovery** flow remains **EPIC-14**
 > ([#15](https://github.com/TiagoJVO/beekeepingit/issues/15)) — SMTP, its prerequisite, is now in
-> place (`AUTHENTIK_EMAIL__*` from the umbrella's config Secret; dev/CI: the `mailpit` sink).
+> place (`AUTHENTIK_EMAIL__*` from the umbrella's config Secret; dev/CI: the `mailpit` sink;
+> staging: Scaleway Transactional Email, #417).
 
 ## 6. Backend contract (Go services)
 

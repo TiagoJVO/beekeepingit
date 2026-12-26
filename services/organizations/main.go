@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/TiagoJVO/beekeepingit/services/organizations/api"
@@ -110,9 +111,26 @@ func run(ctx context.Context) error {
 	// GET routes resolve their own org directly rather than looping back
 	// into this same service over HTTP).
 	userResolver := api.NewHTTPUserResolver(identityURL, nil)
-	srv.Mount("/v1", authnMW(api.PublicRouter(pool, userResolver, mailOptions(logger)...)))
+	dailyCeiling, err := parseDailyCeiling(os.Getenv("INVITATION_DAILY_CEILING"))
+	if err != nil {
+		return err
+	}
+	options := append(mailOptions(logger), api.WithDailyCeiling(dailyCeiling))
+	srv.Mount("/v1", authnMW(api.PublicRouter(pool, userResolver, options...)))
 
 	return srv.Run(ctx)
+}
+
+// parseDailyCeiling reads INVITATION_DAILY_CEILING (#417). Empty is off.
+func parseDailyCeiling(raw string) (int, error) {
+	if raw == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("config: INVITATION_DAILY_CEILING must be 0 or a positive number, got %q", raw)
+	}
+	return n, nil
 }
 
 // mailOptions wires the outbound invitation email (#641, FR-ONB-3) when the

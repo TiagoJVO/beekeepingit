@@ -218,6 +218,8 @@ class PolicyCase(unittest.TestCase):
         EVENTS.clear()
         TOKENS.clear()
 
+    daily_ceiling = 0
+
     def run_policy(self, context, ip="203.0.113.1", method="GET", lang="en"):
         """Evaluate the policy the way authentik does; return the resulting deny message.
 
@@ -230,6 +232,8 @@ class PolicyCase(unittest.TestCase):
         code = "def handler(request, http_request, ak_client_ip, ak_logger):\n" + re.sub(
             r"^", "    ", expression(BLUEPRINT.read_text(encoding="utf-8"), self.policy), flags=re.M
         )
+        # The one Helm value inside a policy, filled in as the chart would (#417).
+        code = code.replace("{{ .Values.email.dailyCeiling | int }}", str(self.daily_ceiling))
         scope = {}
         exec(compile(code, self.policy, "exec"), scope)  # noqa: S102 - our own blueprint
         request = Obj(context={"flow_plan": plan, **context}, http_request=http)
@@ -380,6 +384,47 @@ class EmailThrottle(PolicyCase):
         self.token(times=5)
         self.assertIsNotNone(self.run_policy({"prompt_data": {"email": "ana@example.org"}}))
         self.assertIsNone(self.run_policy({"prompt_data": {}}))
+
+
+class EnvironmentCeiling(PolicyCase):
+    """One ceiling over all mailboxes per day (#417), off at 0."""
+
+    policy = THROTTLE
+    daily_ceiling = 3
+
+    def sent(self, times, hours_ago=1):
+        for i in range(times):
+            EVENTS.append(
+                Obj(
+                    action="email_sent",
+                    created=NOW - timedelta(hours=hours_ago),
+                    context={"to_email": f'["someone{len(EVENTS)}@example.org"]'},
+                )
+            )
+
+    def send(self, **context):
+        return self.run_policy({"pending_user": Obj(email="ana@example.org"), **context})
+
+    def test_mail_to_other_mailboxes_counts(self):
+        self.sent(2)
+        self.assertIsNone(self.send())
+        self.sent(1)
+        message = self.send()
+        self.assertIn("Too many verification emails", message)
+        self.assertNotIn("this address", message)
+
+    def test_the_ceiling_expires(self):
+        self.sent(5, hours_ago=25)
+        self.assertIsNone(self.send())
+
+    def test_opening_the_link_is_never_blocked(self):
+        self.sent(5)
+        self.assertIsNone(self.send(is_restored=object()))
+
+    def test_zero_is_off(self):
+        self.daily_ceiling = 0
+        self.sent(500)
+        self.assertIsNone(self.send())
 
 
 class Posture(unittest.TestCase):

@@ -443,11 +443,11 @@
   "@invitationDeliveryErrorNotConfigured": {
     "description": "Explanation for the 'not_configured' delivery_error code (#641) — no SMTP relay is provisioned here (#417)"
   },
-  "invitationDeliveryErrorRejected": "The mail server rejected this address.",
+  "invitationDeliveryErrorRejected": "The mail server refused this address or message.",
   "@invitationDeliveryErrorRejected": {
     "description": "Explanation for the 'rejected' delivery_error code (#641)"
   },
-  "invitationDeliveryErrorRelayUnavailable": "The mail server could not be reached.",
+  "invitationDeliveryErrorRelayUnavailable": "The email could not be handed to the mail server. Try again later.",
   "@invitationDeliveryErrorRelayUnavailable": {
     "description": "Explanation for the 'relay_unavailable' delivery_error code (#641)"
   },

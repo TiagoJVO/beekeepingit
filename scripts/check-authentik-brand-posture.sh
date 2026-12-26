@@ -356,9 +356,16 @@ case "${from_line}" in
       "domain, which is the same phishing-shaped hand-off one surface further on." ;;
 esac
 
-legacy="$(grep -rlnE '^[[:space:]]*from:[[:space:]]*[^[:space:]#]+@' \
-  "${chart_values}" "${repo_root}/infra/helm/beekeepingit/values.yaml" \
-  "${repo_root}/infra/helm/beekeepingit/environments" 2>/dev/null || true)"
+# Only under `authentik:` (`email:` in the subchart's own values): `services.smtp.from` is the
+# organizations service's sender and is a current key (#417).
+legacy="$(awk '
+  FNR == 1 { top = "" }
+  /^[^[:space:]#]/ { top = $1 }
+  (top == "authentik:" || top == "email:") && /^[[:space:]]*from:[[:space:]]*[^[:space:]#]+@/ {
+    print FILENAME
+  }
+' "${chart_values}" "${repo_root}/infra/helm/beekeepingit/values.yaml" \
+  "${repo_root}"/infra/helm/beekeepingit/environments/*.yaml)"
 [ -z "${legacy}" ] || fail \
   "a retired \`from: <address>\` key is back in: ${legacy}" \
   "The chart template rejects it outright at render time; use fromName + fromAddress."

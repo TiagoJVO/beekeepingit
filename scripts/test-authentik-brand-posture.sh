@@ -181,6 +181,8 @@ expect_reject "sender un-split back to a single from: key" \
   'sed -i "s/^  fromAddress: no-reply@beekeepingit.local\$/  from: no-reply@beekeepingit.local/" "$CV"'
 expect_reject "retired from: key reintroduced in an environment overlay" \
   'printf "\nauthentik:\n  email:\n    from: no-reply@example.com\n" >> "$R/infra/helm/beekeepingit/environments/staging.yaml"'
+expect_accept "the organizations sender, services.smtp.from, in an environment overlay" \
+  'printf "\nservices:\n  smtp:\n    from: no-reply@example.com\n" >> "$R/infra/helm/beekeepingit/environments/dev.yaml"'
 expect_reject "AUTHENTIK_EMAIL__FROM no longer composed from name + address" \
   'sed -i "s|^  AUTHENTIK_EMAIL__FROM:.*|  AUTHENTIK_EMAIL__FROM: {{ .fromAddress \| quote }}|" "$CS"'
 

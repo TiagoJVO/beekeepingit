@@ -134,9 +134,9 @@ func (s *smtpSender) deliver(ctx context.Context, to string, raw []byte) error {
 	if err := w.Close(); err != nil {
 		return wrapStepError("DATA", err)
 	}
-	if err := client.Quit(); err != nil {
-		return wrapStepError("QUIT", err)
-	}
+	// The relay has accepted the message. A failed goodbye does not undo that, and
+	// reporting it would make a resend deliver the email twice.
+	_ = client.Quit()
 	return nil
 }
 

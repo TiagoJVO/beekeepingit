@@ -162,11 +162,18 @@ spec:
                 secretKeyRef:
                   name: {{ .existingSecret }}
                   key: username
+                  # A missing key fails the email, not the whole service (#417).
+                  optional: true
             - name: SMTP_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: {{ .existingSecret }}
                   key: password
+                  optional: true
+            {{- end }}
+            {{- if .dailyCeiling }}
+            - name: INVITATION_DAILY_CEILING
+              value: {{ .dailyCeiling | quote }}
             {{- end }}
             {{- end }}
             {{- with $root.Values.global.appOrigin }}
