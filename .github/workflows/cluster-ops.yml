@@ -78,6 +78,17 @@ on:
 permissions:
   contents: read
 
+# One run at a time per environment (#903): a `scale-up` overlapping a
+# `scale-down` could push the A records again after the teardown removed them,
+# just before it releases the IP they point at. Never cancel a run in progress —
+# that would abandon a real cluster halfway. GitHub keeps only ONE run waiting
+# per group: dispatching a third replaces the second, even if the third then
+# fails validation — check the waiting run is still there after a typo. A prod run waiting for its
+# `production-gate` approval holds the slot too — reject or cancel it to free it.
+concurrency:
+  group: cluster-ops-${{ inputs.environment }}
+  cancel-in-progress: false
+
 jobs:
   route:
     name: validate & route
@@ -130,6 +141,9 @@ jobs:
       AUTHENTIK_EMAIL_PASSWORD: ${{ secrets.AUTHENTIK_EMAIL_PASSWORD }}
       AUTHENTIK_GOOGLE_CLIENT_ID: ${{ secrets.AUTHENTIK_GOOGLE_CLIENT_ID }}
       AUTHENTIK_GOOGLE_CLIENT_SECRET: ${{ secrets.AUTHENTIK_GOOGLE_CLIENT_SECRET }}
+      # Optional (#899): the chart generates the operator's password when unset.
+      PLATFORM_OPERATOR_EMAIL: ${{ secrets.PLATFORM_OPERATOR_EMAIL }}
+      PLATFORM_OPERATOR_PASSWORD: ${{ secrets.PLATFORM_OPERATOR_PASSWORD }}
       APP_HOST: ${{ vars.APP_HOST }}
       AUTH_HOST: ${{ vars.AUTH_HOST }}
       # Optional (#556): unset resolves to "", and the scripts then skip the

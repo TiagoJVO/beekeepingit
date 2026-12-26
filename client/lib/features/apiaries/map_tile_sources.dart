@@ -7,10 +7,9 @@
 /// `package:http`, whose web implementation is `BrowserClient` — an
 /// `XMLHttpRequest`. On the web a tile is therefore governed by the CSP's
 /// **`connect-src`**, NOT by `img-src`, even though the bytes end up in an
-/// `ImageProvider`. `connect-src` shipped without these hosts until #671, so
-/// the moment #462 flips the header from `Content-Security-Policy-Report-Only`
-/// to the enforcing `Content-Security-Policy`, every map view would have gone
-/// blank: three screens, no error the user could act on, and nothing red in CI.
+/// `ImageProvider`. That policy is enforcing (#462), so a tile host missing
+/// from `connect-src`, as both were until #671, blanks every map view: three
+/// screens, and no error the user could act on.
 ///
 /// The templates were previously written out longhand in each of the three
 /// screens that render a map, so "the set of hosts the map calls" was not a

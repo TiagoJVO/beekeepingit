@@ -257,6 +257,11 @@ GET /v1/organizations (#467) ──▶ ?
         └─ 200 ▶ verified platform operator ─▶ organization picker (below)
 ```
 
+- **The operator's own user record** (#899) — the services refuse an operator who has no
+  `identity.users` row, and only `GET /v1/profile` creates one. An operator who never used the
+  field app has none, so `useOrganizations` calls it (`src/api/profile.ts`) once per sign-in, after
+  the list succeeds and before the picker shows. A non-operator gets the `403` first and creates
+  nothing.
 - **Where this is decided** — `src/auth/operatorAccess.ts`'s `decideOperatorGate`, a pure
   function mirroring `src/auth/access.ts`'s `decideAccess` (exhaustively unit-tested). `AdminGuard`
   consults it from **exactly one** place: the pre-existing `decideAccess` outcome
@@ -335,8 +340,15 @@ public-client + PKCE design means there is no client secret to hold.
 ## 8. Build & CI
 
 `npm run build` (`tsc` typecheck + Vite) emits a static `dist/` bundle, served by nginx via
-`admin/Dockerfile` with security headers (`admin/nginx.conf`; CSP shipped Report-Only for the
-first release, same rollout as the client — #89).
+`admin/Dockerfile` with security headers (`admin/nginx.conf`).
+
+**Content-Security-Policy (#462, NFR-SEC-1).** Enforcing, and built per environment: its
+`connect-src` names the auth host and the app host, which `admin/render-csp.sh` fills in while the
+image is built. The [web images' CSP](platform.md#web-images-content-security-policy) section covers
+how, for this app and the PWA together. One consequence is specific to this app: with no `frame-src`,
+an iframe to the auth host is refused, so `oidc-client-ts` cannot renew a session through a hidden
+iframe. That never worked here anyway, because `X-Frame-Options: DENY` blocks the callback page in
+the same frame ([#891](https://github.com/TiagoJVO/beekeepingit/issues/891)).
 
 **Cache policy (#677, NFR-PER-1).** Vite emits **content-hashed** asset filenames
 (`dist/assets/index-<hash>.js`, `…-<hash>.css`; `vite.config.ts` overrides none of Vite's output

@@ -138,7 +138,10 @@ app, where a client secret cannot be kept confidential.
 - **IdP groups/roles** are kept minimal: every end user is simply an **authenticated user**. A
   **`platform-operator`** — an Authentik **group** (not a realm role, not a membership role) — is
   declared in the blueprint; the dev/CI seed user has been a member since the Authentik cut-over
-  (#191), and it is also the **ops/infra marker** (managing the IdP/cluster).
+  (#191), and it is also the **ops/infra marker** (managing the IdP/cluster). The group exists in
+  every environment, and every environment starts with one member (#899): the account
+  `platform-operator`, created once by the blueprint with a password of its own — see
+  [the platform operator account](../../infra/README.md#the-platform-operator-account-899).
   - **Built (#465):** it is the **platform tier's** source of authority
     ([D-32](../../requirements/decisions.md), §5.3.2) — surfaced as the verified
     **`platform_operator`** claim on **admin-app** tokens only
@@ -586,7 +589,7 @@ security review). The middleware here is also the **producer** of the `organizat
 | **Logout — server-side SSO revoke (NFR-SEC-1)** | [`client/lib/core/auth/auth_controller.dart`](../../client/lib/core/auth/auth_controller.dart) `logout()` performs a **front-channel `end_session` GET** to the **discovered** `end_session_endpoint` with `id_token_hint` (the persisted `id_token`, §6.2) + `post_logout_redirect_uri`, clearing local state first so it degrades to local-only clearing offline (D-10) — driven off OIDC discovery, not a hard-coded path (replacing #24's refresh-token POST to Keycloak's logout endpoint). Sending that request is all the client can do; whether it actually **revokes the server-side SSO session** is decided provider-side, and only became true with **#237 (§8.18)**   |
 | **PowerSync disconnect on logout**              | Same `logout()` invalidates [`powerSyncProvider`](../../client/lib/core/sync/powersync_service.dart) (its existing `onDispose` already calls `disconnect()`+`close()`) so a second user on shared hardware doesn't see stale replicated rows before the next sync                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | **Defensive local-session sweep**               | `logout()` clears all local session-storage keys (PKCE verifier, OAuth state, tokens), not just the refresh token, covering an abandoned mid-flow login                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| **`platform-operator` group**                   | The Authentik **blueprint** ([`charts/authentik/files/beekeepingit.blueprint.yaml`](../../infra/helm/beekeepingit/charts/authentik/files/beekeepingit.blueprint.yaml)) declares a `platform-operator` **group** — ops-only, per §3.3 (**not** an app role, and **not** literal `admin`/`user` roles — see the AC note below). It is **not empty**: the dev/CI seed user has been a member since the Authentik cut-over (#191), and since **#465** that membership is surfaced to the admin app as the verified `platform_operator` claim (EPIC-18's platform tier — [oidc-integration.md §3.2](oidc-integration.md#32-platform-operator-claim-platform_operator-465--epic-18-463)) |
+| **`platform-operator` group**                   | The Authentik **blueprint** ([`charts/authentik/files/beekeepingit.blueprint.yaml`](../../infra/helm/beekeepingit/charts/authentik/files/beekeepingit.blueprint.yaml)) declares a `platform-operator` **group** — ops-only, per §3.3 (**not** an app role, and **not** literal `admin`/`user` roles — see the AC note below). With **seeding on**, the dev/CI seed user has been a member since the Authentik cut-over (#191), and since **#465** that membership is surfaced to the admin app as the verified `platform_operator` claim (EPIC-18's platform tier — [oidc-integration.md §3.2](oidc-integration.md#32-platform-operator-claim-platform_operator-465--epic-18-463)) |
 | **Email verification (mapping)**                | ~~Cosmetic default mapping~~ → **real state since #361 (§8.10)**: a custom scope mapping emits the `email_verified` **user attribute** the login-time verification flow sets; self-service registration (since #366, §8.11) reuses the same stages, so the attribute's only writer stays the restored-flow-token stamp                                                                                                                                                                                                                                                                                                                                                             |
 | **Token lifetimes (blueprint validities)**      | Provider validity **`minutes=15`** (access) / **`days=30`** (refresh) in the blueprint (Django-timedelta strings) — the §7 proposed defaults, now concrete values; still subject to EPIC-14 security sign-off                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | **Branding (narrow scope)**                     | Blueprint application title/branding; a custom login-flow theme is **out of scope** (design-owned effort, follow-up if needed)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -929,7 +932,10 @@ makes the claim mean something and revives that gate.
   BeekeepingIT-branded now (§8.19): the chart ships the template as a ConfigMap, the external
   HelmRelease mounts it at `/templates/email`, and Django finds it through
   `AUTHENTIK_EMAIL__TEMPLATE_DIR`.
-- **Seed users.** `test.beekeeper@…` is seeded **verified** (a dev/CI-provisioned trusted account;
+- **Seed users (dev/CI only, #899).** They exist only where `global.seedDevData` is on, which the
+  values schema allows only in dev; everywhere else the blueprint **deletes** them, with their
+  sessions and refresh tokens. A JWT already issued stays valid to the services until it expires
+  (15 minutes). `test.beekeeper@…` is seeded **verified** (a dev/CI-provisioned trusted account;
   the walking-skeleton e2e login stays linear) — also the documented escape hatch for
   ops-provisioned, out-of-band-verified accounts. A second seed user `unverified.beekeeper@…`
   stays unverified for the verification-flow e2e.
@@ -1974,7 +1980,7 @@ be listed, or it regresses from an interstitial to a 400.
 
 **The client half had to be bounded too.** The blueprint makes the provider do the right thing; it
 cannot make the browser get there. `logout()` runs three best-effort steps before the front-channel
-redirect — the local-store wipe, discovery, and refresh-token revocation — each wrapped in a catch
+redirect — the local-store wipe, refresh-token revocation, and discovery — each wrapped in a catch
 and each, until now, awaited with no bound. A catch only handles a **throw**: when the PowerSync
 wipe simply never completed, sign-out was parked forever, with no end-session request, no
 navigation, and a UI still showing the user signed in. The un-`fixme`'d e2e caught exactly that (a
@@ -1985,16 +1991,49 @@ issued. The bound guarantees sign-out completes; it does not explain the stall, 
 local database is left un-wiped on a just-signed-out device — tracked as
 [#836](https://github.com/TiagoJVO/beekeepingit/issues/836).
 
-**What sign-out still does _not_ do.** Ending the SSO session does **not** revoke the 30-day
-`offline_access` refresh token. `EndSessionView.get` deletes only the provider's 15-minute
-`AccessToken`s, and `RefreshToken` deliberately shadows the `session` foreign key
-(`providers/oauth2/models.py`), so the refresh token outlives the session that minted it and stays
-redeemable. The only thing that kills it is the client's best-effort `cred.revoke()` in
-[`client/lib/core/auth/auth_controller.dart`](../../client/lib/core/auth/auth_controller.dart) —
-which sits inside a `try` that begins with `await _issuer()`, so an **offline** sign-out never
-reaches it and the token remains valid until it expires. Revocation is therefore **client-driven and
-best-effort, not a server-side guarantee**; making it durable is
-[#830](https://github.com/TiagoJVO/beekeepingit/issues/830). A second consequence of the strict
+**The refresh token is revoked separately, and durably (#830).** Ending the SSO session does **not**
+touch the 30-day `offline_access` refresh token: `EndSessionView.get` deletes only the provider's
+15-minute `AccessToken`s, and `RefreshToken` deliberately shadows the `session` foreign key
+(`providers/oauth2/models.py`). Only the client's own call to the revocation endpoint kills it, and
+until #830 that call never worked — not only offline, as first reported, but **online too**.
+openid_client's `Credential.revoke()` sees `client_secret_basic` in the discovery document and adds
+an `Authorization` header; that forces a CORS preflight; and authentik's `TokenRevokeView`, unlike
+its token and userinfo views, sends no CORS headers. From the PWA's own origin the browser therefore
+never sent the POST. The failure was caught and logged as best-effort, and unit tests, which have no
+CORS, stayed green.
+
+[`token_revocation.dart`](../../client/lib/core/auth/token_revocation.dart) replaces it:
+
+- **Deliverable.** The request identifies the public client in the form body, so it is a CORS
+  "simple" request and needs no preflight.
+- **Confirmed.** The gateway adds CORS headers for the app origin on that one route
+  ([`revoke-route.yaml`](../../infra/helm/beekeepingit/charts/gateway/templates/revoke-route.yaml)),
+  so the app can read the answer. Only a `200` counts as revoked. The route is separate from the
+  rate-limited flow executor paths (§8.21), so a throttled address can still revoke.
+- **Durable.** The token is recorded in `localStorage` (`bk.pending_revocations`, or in memory only if storage is refused) before the
+  session's copy is deleted, attempted before the end-session redirect, and otherwise retried when
+  the browser reports it is back online and on every later start.
+- **Race-free.** A token refresh in flight during sign-out can no longer complete it backwards: the
+  rotated token it returns is revoked instead of persisted. The same holds for a refresh in
+  **another tab**, which sees the sign-out through the shared storage.
+- **Honest offline.** If the provider is unreachable the app skips the end-session redirect and stays
+  on the login screen. It used to navigate to the browser's error page.
+
+_Why a signed-out token is kept on the device at all._ Only the token itself can revoke it. Deleting
+it while offline would leave any copy made earlier redeemable for up to 30 days with nothing able to
+stop it. Keeping it exposes nothing that was not in the same storage a moment before, and it is
+bounded: no code path restores a session from it, it is deleted as soon as the provider confirms, and
+it is dropped after 30 days, when it has expired anyway. Meanwhile someone with access to the
+device's browser storage could still extract and redeem it, so the login screen says that the
+sign-out is unfinished rather than implying otherwise.
+
+**What sign-out still does _not_ do.** The guarantee is client-driven: if the app is never opened
+online again on that device, the token lives until it expires. Making it server-side (a policy in the
+invalidation flow deleting the session's `RefreshToken`s) was considered and not taken: it can only
+run when the browser reaches end-session, so it does nothing for the offline case. An **offline**
+sign-out also leaves the provider's SSO cookie in place, because the end-session redirect cannot
+run ([#856](https://github.com/TiagoJVO/beekeepingit/issues/856) tracks one consequence). The **admin app** needs none of this: it does not request
+`offline_access`, so it is never issued a refresh token. A second consequence of the strict
 validation this section introduces: a **second admin tab** signing out after the first sends
 `post_logout_redirect_uri` with no `id_token_hint` (oidc-client-ts sends the former
 unconditionally and the latter only when the shared `localStorage` user store still holds a user,
@@ -2048,7 +2087,9 @@ deploy an **empty** blueprint, with no provider and a 404 discovery document, wh
 `helm template` and every posture guard stayed green.
 
 Live, the logout e2e in
-[`client/e2e/tests/slice.spec.ts`](../../client/e2e/tests/slice.spec.ts) is un-`fixme`'d and extended
+[`client/e2e/tests/slice.spec.ts`](../../client/e2e/tests/slice.spec.ts) tries to redeem the
+signed-out refresh token, after an online and after an offline sign-out, and requires
+`invalid_grant` (#830). It is also un-`fixme`'d and extended
 past a reload (which only ever proved no **local** credential survived) to **start a new sign-in**
 and require the IdP's own credential form — the only observable proof the SSO cookie is gone.
 
@@ -2275,7 +2316,8 @@ unknown client address cannot lock everybody out. The third needs real addresses
   guards against locking an operator out are the short window, the known-address exemption (only where
   client addresses are real, see below), and a
   break-glass link that bypasses the sign-in flow:
-  `kubectl exec deploy/authentik-worker -- ak create_recovery_key 10 akadmin`.
+  `kubectl exec deploy/authentik-worker -- ak create_recovery_key 10 akadmin`. The same applies to the
+  `platform-operator` account ([steps](../../infra/README.md#the-platform-operator-account-899)).
 - **If a policy errors, the stage runs normally.** Sign-in then works without the limit rather than
   failing for everyone, and Authentik logs a `policy_exception` event.
 - **No CAPTCHA**: the sign-in page loads nothing from third parties (§8.19).

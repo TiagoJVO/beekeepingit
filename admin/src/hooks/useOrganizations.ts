@@ -1,8 +1,9 @@
 import { useMemo } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "react-oidc-context";
 import { createApiClient } from "../api/client";
 import { listOrganizations } from "../api/organizations";
+import { ensureProfile } from "../api/profile";
 import type { OrganizationSummary } from "../api/organizations";
 import type { AppConfig } from "../config/env";
 
@@ -31,6 +32,7 @@ export interface UseOrganizationsOptions {
  */
 export function useOrganizations(config: AppConfig, options: UseOrganizationsOptions) {
   const auth = useAuth();
+  const queryClient = useQueryClient();
   const token = auth.user?.access_token ?? null;
   const subject = auth.user?.profile.sub ?? null;
 
@@ -46,7 +48,18 @@ export function useOrganizations(config: AppConfig, options: UseOrganizationsOpt
 
   const query = useInfiniteQuery({
     queryKey,
-    queryFn: ({ pageParam }) => listOrganizations(client, { cursor: pageParam, q: options.search }),
+    queryFn: async ({ pageParam }) => {
+      const page = await listOrganizations(client, { cursor: pageParam, q: options.search });
+      // The list needs no user record, but every route of a single organization does. An operator
+      // who never opened the field app has none yet (#899). Cached, so it runs once per sign-in.
+      await queryClient.fetchQuery({
+        queryKey: ["ensure-profile", subject],
+        queryFn: () => ensureProfile(client).then(() => true),
+        staleTime: Infinity,
+        gcTime: Infinity,
+      });
+      return page;
+    },
     enabled: auth.isAuthenticated && options.enabled,
     retry: false,
     staleTime: 60_000,
