@@ -2125,6 +2125,9 @@ CORS, stayed green.
   token its replacing sign-in has already revoked, a wrong guess the other way signs the user out.
   [`authentik-two-tabs-test.sh`](../../infra/ci/authentik-two-tabs-test.sh) checks it against a real
   authentik; it is run by hand, before an authentik update.
+  On authentik 2026.5 the spare token of an overlapping renewal outlives a sign-out for up to 30
+  days; it takes a browser without Web Locks, it is never stored, and 2026.11 (#1003) ends it with
+  the family. After #1003 the id may no longer be needed.
 - **Honest offline.** If the provider is unreachable the app skips the end-session redirect and stays
   on the login screen. It used to navigate to the browser's error page.
 

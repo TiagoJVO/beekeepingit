@@ -744,6 +744,24 @@ void main() {
       expect(await renew(tabA), isNotNull);
       expect(revoked(provider), ['refresh-2']);
     });
+
+    test('and the one a renewal brings after the same person has signed in '
+        'again', () async {
+      final provider = shortLived();
+      final (tabA, platform) = await _signedIn(provider);
+      final gate = provider.tokenGate = Completer<void>();
+      final renewing = renew(tabA);
+      await pumpEventQueue();
+      provider.tokenGate = null;
+      await signInAgain(provider, platform);
+
+      gate.complete();
+      expect(await renewing, isNotNull);
+
+      // refresh-2 is what the renewal in flight brought back.
+      expect(revoked(provider), contains('refresh-2'));
+      expect(provider.redeemable, {platform.readLocal('bk.refresh_token')});
+    });
   });
 
   group('two tabs refreshing at once (#916, NFR-SEC-1, FR-OF-1, D-7)', () {
