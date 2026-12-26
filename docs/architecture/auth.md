@@ -1071,9 +1071,10 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
   §8.15's) therefore create `internal` users, like the seed users. Someone who registered before that
   becomes `internal` at their next sign-in, by password or Google. Read from the source at 2026.5.4,
   `internal` opens three things and grants no permission: Authentik's user pages, including its list
-  of applications (which shows the admin app to everyone; the admin app still refuses them), an empty
-  `/if/admin/` page whose data stays protected by permissions, and a link to those user pages after
-  sign-out.
+  of applications (which shows the admin app to everyone, #940; the admin app still refuses them),
+  `/if/admin/`, which sends anyone without admin permissions back to the user pages, and a link to
+  those user pages after sign-out. With an enterprise licence, which we do not have, these users would
+  count as internal seats.
 - **Tests (NFR-TST-1).** Live e2e
   ([`client/e2e/tests/registration.spec.ts`](../../client/e2e/tests/registration.spec.ts), run
   by `helm-e2e.yml` with the Mailpit port-forward; shared plumbing extracted to

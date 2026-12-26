@@ -2449,7 +2449,7 @@ entries:
   #
   # Authentik creates users from a user_write stage as `external`, and refuses `external` users
   # its account page (`/if/user/`), where they change their password and set up two-step
-  # verification. The two enrollment stages above therefore create `internal` users.
+  # verification (which Google sign-in does not ask for yet, #896). The two enrollment stages above therefore create `internal` users.
   #
   # Users who already exist are changed by this policy the next time they sign in. Like the
   # lockout above it never votes (always False) and shares its binding with a policy that
