@@ -25,8 +25,8 @@ bootstrapEmail: admin@beekeepingit.local
 # NON-secret connection facts only; relay credentials live exclusively in the
 # out-of-band `beekeepingit-authentik-email-credentials` Secret (merged via
 # `lookup` when present — see the template's comment). Defaults point at the
-# umbrella's Mailpit dev/CI sink (charts/mailpit); staging keeps the sink until a
-# real relay/domain exists, prod overrides in environments/prod.yaml.
+# umbrella's Mailpit dev/CI sink (charts/mailpit); staging and prod override them
+# in environments/*.yaml.
 email:
   host: mailpit
   port: 1025
@@ -51,6 +51,9 @@ email:
   useTls: false
   useSsl: false
   timeout: 10
+  # Verification emails of the whole environment per 24 hours (#417), enforced by the
+  # blueprint's send throttle. 0 is off.
+  dailyCeiling: 0
   # Where Authentik looks for template overrides BEFORE its own bundled ones — Django's
   # `TEMPLATES[0]["DIRS"]` is `[CONFIG.get("email.template_dir")]` (root/settings.py), and
   # DIRS is searched ahead of the per-app loader. This is what makes the branded

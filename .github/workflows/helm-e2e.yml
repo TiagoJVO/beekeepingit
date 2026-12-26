@@ -454,6 +454,17 @@ jobs:
         if: steps.changes.outputs.e2e == 'true'
         run: helm dependency build infra/helm/beekeepingit
 
+      # A relay login may exist before an environment points at a real relay (#417). Mailpit
+      # offers no login, so the chart must leave it out: the outbound-email check below fails
+      # if it does not.
+      - name: Create a dummy relay login before the install
+        if: steps.changes.outputs.e2e == 'true'
+        run: |
+          kubectl create namespace beekeepingit-dev
+          kubectl -n beekeepingit-dev create secret generic \
+            beekeepingit-authentik-email-credentials \
+            --from-literal=username=dummy --from-literal=password=dummy
+
       # No --wait, matching dev-up.sh: with --wait, Helm blocks on the main resources
       # (incl. PowerSync) becoming ready *before* running the postgres schema-grants
       # post-install hook — but PowerSync can't become ready until that hook has run,

@@ -31,7 +31,28 @@ gateway:
     enabled: true
     clusterIssuer: letsencrypt-prod
 
+# Real email through Scaleway Transactional Email (#417, D-26). The login is the Secret
+# `beekeepingit-authentik-email-credentials` (infra/README.md). Both senders must agree.
+authentik:
+  email:
+    host: smtp.tem.scaleway.com
+    port: 2587
+    useTls: true
+    useSsl: false
+    fromAddress: no-reply@mail.beekeepingit-rc.melargil.pt
+    dailyCeiling: 100
+
+mailpit:
+  enabled: false
+
 services:
+  smtp:
+    host: smtp.tem.scaleway.com
+    port: 2587
+    from: no-reply@mail.beekeepingit-rc.melargil.pt
+    tls: starttls
+    existingSecret: beekeepingit-authentik-email-credentials
+    dailyCeiling: 100
   oidc:
     issuerUrl: https://auth.beekeepingit-rc.melargil.pt/application/o/beekeepingit/
     discoveryUrl: http://authentik-server/application/o/beekeepingit/
