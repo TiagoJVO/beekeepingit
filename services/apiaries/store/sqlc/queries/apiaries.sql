@@ -315,3 +315,7 @@ FROM (
     WHERE scl.organization_id = sqlc.arg(organization_id) AND scl.entity_type = ANY(sqlc.arg(entity_types)::text[]) AND scl.entity_id = sqlc.arg(entity_id)
 ) timeline
 ORDER BY timeline.recorded_at, timeline.id;
+
+-- name: ListExistingApiaryIDs :many
+-- Which of these ids the organization has a row for, and which are deleted (#990).
+SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM apiaries.apiaries WHERE organization_id = $1 AND id = ANY(sqlc.arg(ids)::uuid[]);

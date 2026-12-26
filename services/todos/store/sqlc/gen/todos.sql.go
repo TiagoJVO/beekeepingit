@@ -312,6 +312,41 @@ func (q *Queries) ListAuditLog(ctx context.Context, arg ListAuditLogParams) ([]T
 	return items, nil
 }
 
+const listExistingTodoIDs = `-- name: ListExistingTodoIDs :many
+SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM todos.todos WHERE organization_id = $1 AND id = ANY($2::uuid[])
+`
+
+type ListExistingTodoIDsParams struct {
+	OrganizationID pgtype.UUID   `json:"organization_id"`
+	Ids            []pgtype.UUID `json:"ids"`
+}
+
+type ListExistingTodoIDsRow struct {
+	ID      pgtype.UUID `json:"id"`
+	Deleted bool        `json:"deleted"`
+}
+
+// Which of these ids the organization has a row for, and which are deleted (#990).
+func (q *Queries) ListExistingTodoIDs(ctx context.Context, arg ListExistingTodoIDsParams) ([]ListExistingTodoIDsRow, error) {
+	rows, err := q.db.Query(ctx, listExistingTodoIDs, arg.OrganizationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListExistingTodoIDsRow
+	for rows.Next() {
+		var i ListExistingTodoIDsRow
+		if err := rows.Scan(&i.ID, &i.Deleted); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reopenTodo = `-- name: ReopenTodo :one
 UPDATE todos.todos
 SET status = 'open', completed_at = NULL, updated_at = $3, recorded_at = now()

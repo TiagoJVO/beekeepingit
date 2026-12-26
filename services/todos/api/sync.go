@@ -115,7 +115,7 @@ type ApplyResponse struct {
 // "/internal/sync" behind the OIDC authn + org-resolver middleware.
 func InternalSyncRouter(pool *pgxpool.Pool, verifier *MemberVerifier, apiaryVerifier *ApiaryVerifier) http.Handler {
 	r := chi.NewRouter()
-	r.Post("/validate", validateTodoBatch(verifier, apiaryVerifier))
+	r.Post("/validate", validateTodoBatch(pool, verifier, apiaryVerifier))
 	r.Post("/apply", applyTodoBatch(pool, verifier, apiaryVerifier))
 	return r
 }
@@ -230,7 +230,7 @@ func resolveApiaryOwnership(ctx context.Context, verifier *ApiaryVerifier, beare
 // The ownership HTTP calls are made ONCE per distinct assignee_id/apiary_id,
 // up front (resolveAssigneeOwnership/resolveApiaryOwnership); the per-op
 // check below is then a pure in-memory map lookup.
-func validateTodoBatch(verifier *MemberVerifier, apiaryVerifier *ApiaryVerifier) http.HandlerFunc {
+func validateTodoBatch(pool *pgxpool.Pool, verifier *MemberVerifier, apiaryVerifier *ApiaryVerifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		org, _, ok := requireOrg(w, r)
 		if !ok {
@@ -258,6 +258,13 @@ func validateTodoBatch(verifier *MemberVerifier, apiaryVerifier *ApiaryVerifier)
 		for i, op := range batch.Ops {
 			fieldErrs = append(fieldErrs, validateTodoOp(i, op, owned, ownedApiaries)...)
 		}
+		refused, err := refusedEdits(r.Context(), sqlcgen.New(pool), org, batch)
+		if err != nil {
+			logging.FromContext(r.Context()).ErrorContext(r.Context(), "validate todo batch: look up records failed", slog.Any("error", err))
+			problem.Write(w, r, problem.Internal())
+			return
+		}
+		fieldErrs = append(fieldErrs, refused...)
 		if len(fieldErrs) > 0 {
 			problem.Write(w, r, problem.ValidationFailed("one or more ops are invalid", fieldErrs...))
 			return
@@ -506,6 +513,9 @@ func applyTodoOp(ctx context.Context, q *sqlcgen.Queries, owned, ownedApiaries m
 	if missing {
 		if op.Op == "delete" {
 			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil // nothing to tombstone
+		}
+		if op.Op == "patch" {
+			return OpResult{}, errMissingRecord
 		}
 		// put or patch against a row the server has never seen. Materializing
 		// a brand-new row needs at least title + priority — validateTodoOp

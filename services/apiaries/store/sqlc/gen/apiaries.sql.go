@@ -712,6 +712,41 @@ func (q *Queries) ListEntityTimeline(ctx context.Context, arg ListEntityTimeline
 	return items, nil
 }
 
+const listExistingApiaryIDs = `-- name: ListExistingApiaryIDs :many
+SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM apiaries.apiaries WHERE organization_id = $1 AND id = ANY($2::uuid[])
+`
+
+type ListExistingApiaryIDsParams struct {
+	OrganizationID pgtype.UUID   `json:"organization_id"`
+	Ids            []pgtype.UUID `json:"ids"`
+}
+
+type ListExistingApiaryIDsRow struct {
+	ID      pgtype.UUID `json:"id"`
+	Deleted bool        `json:"deleted"`
+}
+
+// Which of these ids the organization has a row for, and which are deleted (#990).
+func (q *Queries) ListExistingApiaryIDs(ctx context.Context, arg ListExistingApiaryIDsParams) ([]ListExistingApiaryIDsRow, error) {
+	rows, err := q.db.Query(ctx, listExistingApiaryIDs, arg.OrganizationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListExistingApiaryIDsRow
+	for rows.Next() {
+		var i ListExistingApiaryIDsRow
+		if err := rows.Scan(&i.ID, &i.Deleted); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const softDeleteApiary = `-- name: SoftDeleteApiary :execrows
 UPDATE apiaries.apiaries
 SET deleted_at = $3, updated_at = $3, recorded_at = now()

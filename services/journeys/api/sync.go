@@ -136,7 +136,7 @@ type ApplyResponse struct {
 // "/internal/sync" behind the OIDC authn + org-resolver middleware.
 func InternalSyncRouter(pool *pgxpool.Pool, verifier *ApiaryVerifier) http.Handler {
 	r := chi.NewRouter()
-	r.Post("/validate", validateJourneyBatch(verifier))
+	r.Post("/validate", validateJourneyBatch(pool, verifier))
 	r.Post("/apply", applyJourneyBatch(pool, verifier))
 	return r
 }
@@ -189,9 +189,10 @@ func resolveApiaryOwnership(ctx context.Context, verifier *ApiaryVerifier, beare
 	return verifyApiaryIDs(ctx, verifier, bearer, ids)
 }
 
-func validateJourneyBatch(verifier *ApiaryVerifier) http.HandlerFunc {
+func validateJourneyBatch(pool *pgxpool.Pool, verifier *ApiaryVerifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, _, ok := requireOrg(w, r); !ok {
+		org, _, ok := requireOrg(w, r)
+		if !ok {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxSyncBatchBodyBytes)
@@ -221,6 +222,13 @@ func validateJourneyBatch(verifier *ApiaryVerifier) http.HandlerFunc {
 				fieldErrs = append(fieldErrs, validateJourneyOp(i, op)...)
 			}
 		}
+		refused, err := refusedEdits(r.Context(), sqlcgen.New(pool), org, batch)
+		if err != nil {
+			logging.FromContext(r.Context()).ErrorContext(r.Context(), "validate journey batch: look up records failed", slog.Any("error", err))
+			problem.Write(w, r, problem.Internal())
+			return
+		}
+		fieldErrs = append(fieldErrs, refused...)
 		if len(fieldErrs) > 0 {
 			problem.Write(w, r, problem.ValidationFailed("one or more ops are invalid", fieldErrs...))
 			return
@@ -441,6 +449,9 @@ func applyJourneyOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, us
 		if op.Op == "delete" {
 			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil // nothing to tombstone
 		}
+		if op.Op == "patch" {
+			return OpResult{}, errMissingRecord
+		}
 		// put or patch against a row the server has never seen. Materializing
 		// a brand-new row needs name + main_activity_type — validateJourneyOp
 		// GUARANTEES both for put AND patch (full-resubmit convention), but
@@ -644,12 +655,12 @@ func applyJourneyPlanItemOp(ctx context.Context, tx pgx.Tx, q *sqlcgen.Queries, 
 	pgJourneyID := pgtype.UUID{Bytes: journeyID, Valid: true}
 	// Tenancy guard 2/2: journey_id must belong to the caller's org and be
 	// live — a plain org-scoped DB read (journeys owns this table directly,
-	// unlike apiary_id which needs the cross-service HTTP check above). An
-	// unknown/foreign/deleted journey_id is a no-op.
+	// unlike apiary_id which needs the cross-service HTTP check above). A
+	// deleted journey is a no-op; an unknown or foreign one fails (#990).
 	journey, err := q.GetJourneyForUpdate(ctx, sqlcgen.GetJourneyForUpdateParams{OrganizationID: org, ID: pgJourneyID})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
+			return OpResult{}, errMissingRecord
 		}
 		return OpResult{}, err
 	}

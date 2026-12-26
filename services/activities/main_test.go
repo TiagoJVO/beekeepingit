@@ -986,6 +986,9 @@ func TestActivitiesSync_ValidateAcceptsPartialPatch(t *testing.T) {
 	apiaryID := uuid.NewString()
 	f := newActivitiesFixture(t, apiaryID)
 	id := uuid.NewString()
+	if rec := f.do(t, http.MethodPost, "/internal/sync/apply", map[string]any{"ops": []any{syncOp(id, apiaryID)}}); rec.Code != http.StatusOK {
+		t.Fatalf("create apply status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
 
 	empty := map[string]any{
 		"op": "patch", "entity_type": "activity", "id": id,

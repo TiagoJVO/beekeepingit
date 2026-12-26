@@ -100,7 +100,7 @@ type ApplyResponse struct {
 // of activities through THIS path, not REST.
 func InternalSyncRouter(pool *pgxpool.Pool, verifier *ApiaryVerifier, journeyVerifier *JourneyVerifier) http.Handler {
 	r := chi.NewRouter()
-	r.Post("/validate", validateActivityBatch(verifier, journeyVerifier))
+	r.Post("/validate", validateActivityBatch(pool, verifier, journeyVerifier))
 	r.Post("/apply", applyActivityBatch(pool, verifier, journeyVerifier))
 	return r
 }
@@ -244,9 +244,10 @@ func resolveJourneyOwnership(ctx context.Context, verifier *JourneyVerifier, bea
 // check. The ownership HTTP calls are made ONCE per distinct apiary_id, up
 // front (resolveApiaryOwnership); the per-op check below is then a pure
 // in-memory map lookup, so validate is both cheap and symmetric with apply.
-func validateActivityBatch(verifier *ApiaryVerifier, journeyVerifier *JourneyVerifier) http.HandlerFunc {
+func validateActivityBatch(pool *pgxpool.Pool, verifier *ApiaryVerifier, journeyVerifier *JourneyVerifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, _, ok := requireOrg(w, r); !ok {
+		org, _, ok := requireOrg(w, r)
+		if !ok {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxSyncBatchBodyBytes)
@@ -271,6 +272,13 @@ func validateActivityBatch(verifier *ApiaryVerifier, journeyVerifier *JourneyVer
 		for i, op := range batch.Ops {
 			fieldErrs = append(fieldErrs, validateActivityOp(i, op, owned, ownedJourneys)...)
 		}
+		refused, err := refusedEdits(r.Context(), sqlcgen.New(pool), org, batch)
+		if err != nil {
+			logging.FromContext(r.Context()).ErrorContext(r.Context(), "validate activity batch: look up records failed", slog.Any("error", err))
+			problem.Write(w, r, problem.Internal())
+			return
+		}
+		fieldErrs = append(fieldErrs, refused...)
 		if len(fieldErrs) > 0 {
 			problem.Write(w, r, problem.ValidationFailed("one or more ops are invalid", fieldErrs...))
 			return
@@ -549,6 +557,9 @@ func applyActivityOp(ctx context.Context, q *sqlcgen.Queries, owned, ownedJourne
 	if missing {
 		if op.Op == "delete" {
 			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil // nothing to tombstone
+		}
+		if op.Op == "patch" {
+			return OpResult{}, errMissingRecord
 		}
 		// put or patch against a row the server has never seen. Materializing
 		// a brand-new row needs the full create-shape — apiary_id + occurred_at
