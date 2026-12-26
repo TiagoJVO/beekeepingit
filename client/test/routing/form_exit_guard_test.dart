@@ -27,6 +27,9 @@ class _Store implements LocalStoreEngine {
   /// Whether a read by id finds a record, different for each id.
   final bool records;
 
+  /// Stands for the record changing by sync.
+  int revision = 0;
+
   /// Holds every write until completed.
   Completer<void>? gate;
 
@@ -42,18 +45,21 @@ class _Store implements LocalStoreEngine {
   ]) async {
     if (!records) return null;
     final id = '${args.first}';
+    final suffix = revision == 0 ? '' : ' v$revision';
     return {
       'id': id,
       'organization_id': 'org-1',
-      'name': 'Record $id',
-      'title': 'Record $id',
+      'name': 'Record $id$suffix',
+      'title': 'Record $id$suffix',
       'priority': 'medium',
       'status': 'open',
       'main_activity_type': 'harvest',
       'type': 'harvest',
       'apiary_id': 'a1',
       'occurred_at': '2026-01-01',
-      'attributes': '{"honey_supers": ${id.endsWith('1') ? 11 : 22}}',
+      'attributes':
+          '{"honey_supers": '
+          '${(id.endsWith('1') ? 11 : 22) + revision * 100}}',
       'location_lon': -8.6,
       'location_lat': 41.1,
       'hive_count': 0,
@@ -66,7 +72,7 @@ class _Store implements LocalStoreEngine {
     String sql, [
     List<Object?> args = const [],
   ]) async => [
-    if (records) {'apiary_id': 'a1'},
+    if (records) {'id': 'p1', 'apiary_id': 'a1'},
   ];
   @override
   Future<void> execute(String sql, [List<Object?> args = const []]) async =>
@@ -272,7 +278,10 @@ Future<({_Organization organization, _Profile profile})> _open(
         profileProvider.overrideWith(() => profile),
         organizationProvider.overrideWith(() => organization),
         apiariesStreamProvider.overrideWith((ref) => Stream.value(apiaries)),
-        apiaryByIdProvider.overrideWith((ref, id) => Stream.value(null)),
+        apiaryByIdProvider.overrideWith(
+          (ref, id) =>
+              Stream.value(apiaries.where((a) => a.id == id).firstOrNull),
+        ),
         todosStreamProvider.overrideWith((ref) => Stream.value(const <Todo>[])),
         journeysStreamProvider.overrideWith(
           (ref) => Stream.value(const <Journey>[]),
@@ -339,7 +348,10 @@ Future<void> _frames(WidgetTester tester) async {
 
 /// An edit form, for records `1` and `2` of one kind.
 class _Record {
-  const _Record(this.kind, this.location, this.field, this.shown);
+  const _Record(this.kind, this.location, this.field, this.shown, this.changed);
+
+  /// Record `1` once it has changed.
+  final String changed;
 
   final String kind;
   final String Function(String n) location;
@@ -356,20 +368,29 @@ final _records = [
     (n) => '/apiaries/a$n/edit',
     _apiaryName,
     (n) => 'Record a$n',
+    'Record a1 v1',
   ),
   _Record(
     'activity',
     (n) => '/apiaries/a1/activities/x$n/edit',
     _honeySupers,
     (n) => '$n$n',
+    '111',
   ),
   _Record(
     'journey',
     (n) => '/journeys/j$n/edit',
     _journeyName,
     (n) => 'Record j$n',
+    'Record j1 v1',
   ),
-  _Record('todo', (n) => '/todos/t$n/edit', _todoTitle, (n) => 'Record t$n'),
+  _Record(
+    'todo',
+    (n) => '/todos/t$n/edit',
+    _todoTitle,
+    (n) => 'Record t$n',
+    'Record t1 v1',
+  ),
 ];
 
 typedef _Exit = Future<void> Function(WidgetTester tester);
@@ -615,6 +636,47 @@ void main() {
     expect(find.text(_newApiary.value), findsOneWidget);
   });
 
+  testWidgets('a counter draft stays with its apiary', (tester) async {
+    await _open(tester, _newApiary);
+    _router(tester).go('/apiaries/a1');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('apiary-detail-hive-count')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('apiary-counter-edit-field')),
+      '42',
+    );
+    await _switchToHome(tester);
+
+    // Seen from Home first, so that its row is already loaded.
+    _router(tester).go('/home/apiaries/a2');
+    await tester.pumpAndSettle();
+    _router(tester).go('/apiaries/a2/edit');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('shell-back-button')));
+    await tester.pumpAndSettle();
+
+    expect(_location(tester), '/apiaries/a2');
+    expect(find.byKey(const Key('apiary-counter-edit-field')), findsNothing);
+  });
+
+  testWidgets('a change of query keeps what was typed', (tester) async {
+    const todo = _Form(
+      'new todo',
+      '/todos/new?apiaryId=a1',
+      field: _todoTitle,
+      value: 'Feed',
+    );
+    await _open(tester, todo);
+    await _edit(tester, todo);
+
+    _router(tester).go('/todos/new?apiaryId=a2');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(_dialog), findsNothing);
+    expect(find.text('Feed'), findsOneWidget);
+  });
+
   for (final record in _records) {
     group(record.kind, () {
       // The tab keeps the form alive and the next one has the same route.
@@ -637,6 +699,20 @@ void main() {
         });
       }
 
+      testWidgets('reopened after it changed, it shows the new values', (
+        tester,
+      ) async {
+        final store = _Store(records: true);
+        await _open(tester, record.form('1'), store: store);
+        await _switchToHome(tester);
+        store.revision = 1;
+
+        _router(tester).go(record.form('1').location);
+        await tester.pumpAndSettle();
+
+        expect(find.text(record.changed), findsOneWidget);
+      });
+
       for (final action in ['save', 'delete']) {
         Future<_Store> start(WidgetTester tester) async {
           final store = _Store(records: true);
@@ -655,27 +731,44 @@ void main() {
           return store;
         }
 
-        testWidgets('leaving during a $action does not ask', (tester) async {
+        testWidgets('a $action holds the form until it ends', (tester) async {
           final store = await start(tester);
+          final location = record.form('1').location;
 
-          await tester.tap(find.byKey(const Key('shell-tab-home')));
-          await _frames(tester);
-          expect(find.byKey(_dialog), findsNothing);
+          for (final leave in <_Exit>[
+            (tester) => tester.tap(find.byKey(const Key('shell-tab-home'))),
+            (tester) => tester.tap(find.byKey(const Key('shell-back-button'))),
+            _browserBack,
+          ]) {
+            await leave(tester);
+            await _frames(tester);
+            expect(find.byKey(_dialog), findsNothing);
+            expect(_location(tester), location);
+          }
 
           store.gate!.complete();
           await tester.pumpAndSettle();
-          expect(find.byType(CircularProgressIndicator), findsNothing);
-          expect(tester.takeException(), isNull);
+          expect(find.byKey(record.field), findsNothing);
+          await _switchToHome(tester);
+          expect(find.byKey(_dialog), findsNothing);
+          expect(_location(tester), '/home');
         });
 
-        testWidgets('a failed $action leaves the edit guarded', (tester) async {
+        testWidgets('a failed $action is shown and keeps the edit', (
+          tester,
+        ) async {
           final store = await start(tester);
+          await tester.tap(find.byKey(const Key('shell-tab-home')));
+          await _frames(tester);
 
           store.gate!.completeError(Exception('full'));
           await tester.pumpAndSettle();
+          expect(find.textContaining('full'), findsOneWidget);
+          expect(find.text(record.form('1').value), findsOneWidget);
+          expect(tester.takeException(), isNull);
+
           await _browserBack(tester);
           await tester.pumpAndSettle();
-
           expect(find.byKey(_dialog), findsOneWidget);
         });
       }

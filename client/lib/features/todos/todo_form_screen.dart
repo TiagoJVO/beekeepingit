@@ -205,9 +205,7 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
     });
     if (!_formKey.currentState!.validate()) return;
     final messenger = ScaffoldMessenger.of(context);
-    final wasDirty = hasUnsavedChanges;
-    // Leaving mid-write must not ask to discard what is being written.
-    clearUnsavedChanges();
+    holdExit();
     setState(() => _busy = true);
     try {
       final repo = await ref.read(todosRepositoryProvider.future);
@@ -234,11 +232,12 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
         );
       }
       if (!mounted) return;
+      clearUnsavedChanges();
       context.go('/todos/$savedId');
       showAppToast(messenger, l10n.todoSaveSuccess);
     } catch (e) {
+      releaseExit();
       if (!mounted) return;
-      if (wasDirty) markUnsavedChanges();
       setState(() => _busy = false);
       showAppToast(messenger, l10n.todoSaveError('$e'));
     }
@@ -293,19 +292,18 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
   Future<void> _delete() async {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final wasDirty = hasUnsavedChanges;
-    // Leaving mid-write must not ask to discard what is being written.
-    clearUnsavedChanges();
+    holdExit();
     setState(() => _busy = true);
     try {
       final repo = await ref.read(todosRepositoryProvider.future);
       await repo.delete(widget.todoId!);
       if (!mounted) return;
+      clearUnsavedChanges();
       context.go('/todos');
       showAppToast(messenger, l10n.todoDeleteSuccess);
     } catch (e) {
+      releaseExit();
       if (!mounted) return;
-      if (wasDirty) markUnsavedChanges();
       setState(() => _busy = false);
       showAppToast(messenger, l10n.todoDeleteError('$e'));
     }
