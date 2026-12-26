@@ -128,11 +128,10 @@ jobs:
       # pointing at one — when cert-manager is on, so a future drift fails here
       # instead of silently in ACME five weeks later.
       #
-      # The per-overlay loop ABOVE is the positive half and must stay: prod ships
-      # `certManager.enabled: true` with `*.beekeepingit.example` hosts and has to
-      # keep rendering (`.example` is a reserved TLD, but it's a deliberate
-      # placeholder — the guard only rejects the loopback suffixes). Don't
-      # "simplify" either step away; together they pin both directions.
+      # The per-overlay loop ABOVE is the positive half and must stay: staging passes the
+      # guard with cert-manager on, and prod, whose hosts are still `.example` placeholders,
+      # renders only because it keeps cert-manager off (#615). The reserved names are
+      # rejected like the loopback ones.
       #
       # The first grep asserts the GUARD'S OWN invariant sentence, not a hostname:
       # any unrelated helm failure that happens to dump a rendered manifest would
@@ -162,6 +161,25 @@ jobs:
           fi
           echo "Guard fired as expected:"
           echo "$out"
+
+          # must_fail <host the message must name> <helm args...>
+          must_fail() {
+            local named="$1" out
+            shift
+            if out="$(helm template beekeepingit . "$@" 2>&1)"; then
+              echo "::error::helm template rendered with $*"
+              exit 1
+            fi
+            if ! grep -q 'refusing to request a public' <<<"$out" || ! grep -qF -- "$named" <<<"$out"; then
+              echo "::error::$*: expected the guard to name $named"
+              echo "$out"
+              exit 1
+            fi
+          }
+          must_fail .beekeepingit.example -f environments/prod.yaml --set gateway.certManager.enabled=true
+          for host in app.beekeepingit.invalid app.beekeepingit.test; do
+            must_fail "$host" -f environments/staging.yaml --set "gateway.appHost=$host"
+          done
 
       # The auth rate limits (#416, #882) must render in every environment, and must NOT with the
       # chart defaults: a gateway that cannot see real client addresses would put everyone in

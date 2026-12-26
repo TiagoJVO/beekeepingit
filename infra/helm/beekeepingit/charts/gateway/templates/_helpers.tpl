@@ -3,8 +3,19 @@
 {{- end -}}
 
 {{/*
+gateway.unissuableHost — "true" for a lowercased host under a loopback or reserved
+name, empty otherwise.
+*/}}
+{{- define "gateway.unissuableHost" -}}
+{{- $h := . -}}
+{{- range $name := list "local" "localhost" "example" "invalid" "test" -}}
+{{- if or (eq $h $name) (hasSuffix (printf ".%s" $name) $h) -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 gateway.assertPublicHostnames — refuse to render a publicly-issued TLS cert, a
-credentialed CORS origin or an OIDC redirect URI for a loopback hostname
+credentialed CORS origin or an OIDC redirect URI for a loopback or reserved hostname
 (#556, NFR-SEC-1).
 
 Why this exists: staging's `beekeepingit-gateway-tls` Certificate carried this
@@ -36,11 +47,9 @@ Why ONE failure listing every offender: an operator fixing three drifted keys
 should need one render cycle, not three. Offenders accumulate into a list and
 `fail` runs once, at the end.
 
-Why only `.local` / `.localhost` / bare `localhost` and NOT a real public-suffix
-check: prod's `*.beekeepingit.example` hosts are deliberate placeholders
-(ADR-0017/ADR-0020) and `.example` is likewise a reserved TLD, so a genuine PSL
-check would break the prod overlay's render. These are the suffixes this chart's
-own dev defaults use, which is exactly the drift that bit us.
+Why a list of names and not a real public-suffix check: these are the dev
+defaults' suffixes and the RFC 2606 reserved names (#615), which no public CA
+issues for. See gateway.unissuableHost.
 
 Why normalize before matching: `ADMIN.BEEKEEPINGIT.LOCAL` and the trailing-dot
 FQDN form `admin.beekeepingit.local.` are the same name to DNS and to a CA, so a
@@ -70,15 +79,15 @@ invalid object travel to the API server.
 {{- $h := $raw | default "" | toString | lower | trimSuffix "." -}}
 {{- if eq $h "" -}}
 {{- $offenders = append $offenders (printf "%s is empty or null, but cert-manager is enabled and this host is required — it is rendered as both an Ingress rule host and a certificate SAN entry" $key) -}}
-{{- else if or (hasSuffix ".local" $h) (hasSuffix ".localhost" $h) (eq $h "localhost") -}}
-{{- $offenders = append $offenders (printf "%s = %q is a loopback hostname (goes into the certificate SAN); no public CA can issue for it" $key $raw) -}}
+{{- else if include "gateway.unissuableHost" $h -}}
+{{- $offenders = append $offenders (printf "%s = %q is a loopback or reserved hostname (goes into the certificate SAN); no public CA can issue for it" $key $raw) -}}
 {{- end -}}
 {{- end -}}
 
 {{/* adminHost is optional — ingress.yaml renders that host conditionally. */}}
 {{- $adminHost := .Values.adminHost | default "" | toString | lower | trimSuffix "." -}}
-{{- if and (ne $adminHost "") (or (hasSuffix ".local" $adminHost) (hasSuffix ".localhost" $adminHost) (eq $adminHost "localhost")) -}}
-{{- $offenders = append $offenders (printf "gateway.adminHost = %q is a loopback hostname (goes into the certificate SAN); no public CA can issue for it" .Values.adminHost) -}}
+{{- if include "gateway.unissuableHost" $adminHost -}}
+{{- $offenders = append $offenders (printf "gateway.adminHost = %q is a loopback or reserved hostname (goes into the certificate SAN); no public CA can issue for it" .Values.adminHost) -}}
 {{- end -}}
 
 {{/*
@@ -95,8 +104,8 @@ take everything before the first `/`, `:`, `?` or `#`. A port is legitimate
 {{- end -}}
 {{- range $key, $raw := $origins -}}
 {{- $h := $raw | toString | lower | trimPrefix "https://" | trimPrefix "http://" | splitList "/" | first | splitList "?" | first | splitList "#" | first | splitList ":" | first | trimSuffix "." -}}
-{{- if or (hasSuffix ".local" $h) (hasSuffix ".localhost" $h) (eq $h "localhost") -}}
-{{- $offenders = append $offenders (printf "%s = %q has the loopback host %q; it is advertised to browsers as a credentialed CORS allowlist entry and registered as an OIDC redirect URI (ADR-0016/ADR-0020)" $key $raw $h) -}}
+{{- if include "gateway.unissuableHost" $h -}}
+{{- $offenders = append $offenders (printf "%s = %q has the loopback or reserved host %q; it is advertised to browsers as a credentialed CORS allowlist entry and registered as an OIDC redirect URI (ADR-0016/ADR-0020)" $key $raw $h) -}}
 {{- end -}}
 {{- end -}}
 
