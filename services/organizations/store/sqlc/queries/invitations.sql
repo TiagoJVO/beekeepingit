@@ -13,14 +13,16 @@
 INSERT INTO organizations.invitations (id, organization_id, email, role, invited_by)
 VALUES ($1, $2, lower(sqlc.arg(email)), $3, $4)
 RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
-          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at;
+          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
+       delivery_attempt_times;
 
 -- name: ListInvitations :many
 -- Keyset-paginated by id, newest first (most-actionable invites surface
 -- first for the admin) — same sqlc.narg nullable-cursor idiom as apiaries'
 -- ListApiaries, just descending instead of ascending.
 SELECT id, organization_id, email, role, status, delivery_status, delivery_error,
-       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
+       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
+       delivery_attempt_times
 FROM organizations.invitations
 WHERE organization_id = $1
   AND (sqlc.narg('cursor')::uuid IS NULL OR id < sqlc.narg('cursor')::uuid)
@@ -29,7 +31,8 @@ LIMIT $2;
 
 -- name: GetInvitation :one
 SELECT id, organization_id, email, role, status, delivery_status, delivery_error,
-       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
+       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
+       delivery_attempt_times
 FROM organizations.invitations
 WHERE id = $1 AND organization_id = $2;
 
@@ -41,7 +44,8 @@ UPDATE organizations.invitations
 SET status = 'revoked', updated_at = now()
 WHERE id = $1 AND organization_id = $2 AND status = 'pending'
 RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
-          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at;
+          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
+       delivery_attempt_times;
 
 -- name: GetPendingInvitationByEmail :one
 -- The accept-on-login lookup (FR-ONB-3 AC 2): does this verified profile
@@ -60,7 +64,8 @@ RETURNING id, organization_id, email, role, status, delivery_status, delivery_er
 -- in the accept transaction: the oldest invitation wins, so a stale one would
 -- otherwise hide a valid one from another organization.
 SELECT id, organization_id, email, role, status, delivery_status, delivery_error,
-       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
+       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
+       delivery_attempt_times
 FROM organizations.invitations
 WHERE lower(email) = lower(sqlc.arg(email)) AND status = 'pending'
   AND NOT EXISTS (
@@ -83,7 +88,8 @@ UPDATE organizations.invitations
 SET status = 'accepted', updated_at = now()
 WHERE id = $1 AND status = 'pending'
 RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
-          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at;
+          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
+       delivery_attempt_times;
 
 -- name: ClaimInvitationDeliverySlot :one
 -- Claims ONE outbound-email attempt for an invitation, atomically (#854,
@@ -116,7 +122,8 @@ RETURNING id, organization_id, email, role, status, delivery_status, delivery_er
 -- (ADR-0002).
 UPDATE organizations.invitations
 SET delivery_attempts = delivery_attempts + 1,
-    last_delivery_at  = sqlc.arg(attempted_at),
+    last_delivery_at  = sqlc.arg(attempted_at)::timestamptz,
+    delivery_attempt_times = array_append(delivery_attempt_times, sqlc.arg(attempted_at)::timestamptz),
     delivery_status   = 'pending',
     delivery_error    = ''
 WHERE id = $1
@@ -125,7 +132,8 @@ WHERE id = $1
   AND delivery_attempts < sqlc.arg(max_attempts)
   AND (last_delivery_at IS NULL OR last_delivery_at <= sqlc.arg(cooldown_cutoff))
 RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
-          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at;
+          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
+       delivery_attempt_times;
 
 -- name: RecordInvitationDeliveryOutcome :one
 -- Records what ONE outbound-email attempt DID (#641, FR-ONB-3), after
@@ -148,47 +156,28 @@ SET delivery_status   = sqlc.arg(delivery_status),
     delivery_error    = sqlc.arg(delivery_error)
 WHERE id = $1 AND organization_id = $2
 RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
-          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at;
+          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at,
+       delivery_attempt_times;
 
 -- name: CountInvitationDeliveryBudgetSince :one
 -- The organization's outbound-mail budget for one rolling window (#641
 -- security review, extended to resends by #854): how many MESSAGES has this
--- organization caused since `since`? An org admin can otherwise point the
--- service's relay at an unbounded list of arbitrary addresses — a spam/abuse
--- amplifier wearing a legitimate admin's credentials, and a reputation risk for
--- the sending domain (#417).
+-- organization caused since `since`, and when the oldest of them left (NULL if
+-- none). An org admin can otherwise point the service's relay at an unbounded
+-- list of arbitrary addresses -- a spam/abuse amplifier wearing a legitimate
+-- admin's credentials, and a reputation risk for the sending domain (#417).
 --
--- Sums ATTEMPTS, not rows. Counting rows (this query's first #854 shape) charged
--- an invitation once no matter how many messages it emitted, so an admin could
--- create 19 invitations and then resend each of them every minute forever — the
--- count never moved, and the real ceiling was ~10x the stated one. Summing
--- delivery_attempts makes every message cost exactly one slot in the ordinary
--- case, and the budget mean what the 429 says it means.
+-- Counts one per recorded attempt time (#864), so a resend of an old
+-- invitation costs one slot, and creation and resend share one budget.
 --
--- A row is in the window when it was CREATED there (its create-time send) or
--- last ATTEMPTED there (a resend), so creation and resend share one budget:
--- what is bounded is mail leaving on behalf of one organization per hour, not
--- the endpoint that triggered it. Counting only created_at — as this query did
--- before #854 — left resend outside the ceiling entirely, since it can target
--- any still-pending invitation of any age.
---
--- The approximation, stated plainly: resending an invitation created BEFORE the
--- window drags its whole attempt history into the sum, so it can cost up to
--- maxDeliveryAttempts slots for one message. That direction is deliberate — the
--- sum can never be lower than the messages actually sent in the window, so the
--- limit fails CLOSED — and the over-charge lands only on the rows that have
--- already generated the most mail, which have at most ten attempts in them ever.
--- An exact per-attempt ledger needs a new table, and a new table in this schema
--- joins the PowerSync publication (infra/helm .../cluster.yaml), so it is a
--- deliberate follow-up rather than smuggled in here.
---
--- Counts EVERY invitation in the window regardless of status or delivery
--- outcome: revoking or failing to deliver must not reset the budget, or the
--- limit is trivially bypassed by revoking each invite after creating it.
--- organization_id is the leading column of
--- invitations_organization_id_created_at_idx (migration 00008), which narrows
--- this to one tenant's own (small) set of rows before either date is examined.
-SELECT coalesce(sum(delivery_attempts), 0)::bigint
-FROM organizations.invitations
-WHERE organization_id = $1
-  AND (created_at >= sqlc.arg(since) OR last_delivery_at >= sqlc.arg(since));
+-- Counts every invitation regardless of status or delivery outcome: revoking or
+-- failing to deliver must not reset the budget.
+SELECT count(*) AS used, min(a.at)::timestamptz AS oldest
+FROM organizations.invitations i
+CROSS JOIN LATERAL unnest(i.delivery_attempt_times) AS a(at)
+WHERE i.organization_id = $1 AND a.at >= sqlc.arg(since)::timestamptz;
+
+-- name: DatabaseNow :one
+-- The send path's clock: one source across replicas, read after the
+-- organization lock so it is never older than a stamp already committed.
+SELECT clock_timestamp()::timestamptz;

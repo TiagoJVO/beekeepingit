@@ -377,7 +377,8 @@ func createInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 		// the same local transaction as the domain insert (history.md section 4).
 		var invitation sqlcgen.OrganizationsInvitation
 		now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
-		budget := sender.clock()
+		// wait is the budget 429's Retry-After.
+		var wait time.Duration
 		txErr := withTx(r.Context(), pool, func(tx pgx.Tx) error {
 			txq := q.WithTx(tx)
 
@@ -403,7 +404,11 @@ func createInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 			if _, err := txq.LockOrganizationForUpdate(r.Context(), member.OrgID); err != nil {
 				return fmt.Errorf("lock organization for invitation budget: %w", err)
 			}
-			if err := checkDeliveryBudget(r.Context(), txq, member.OrgID, budget); err != nil {
+			sendAt, err := sender.txNow(r.Context(), txq)
+			if err != nil {
+				return err
+			}
+			if wait, err = checkDeliveryBudget(r.Context(), txq, member.OrgID, sendAt); err != nil {
 				return err
 			}
 
@@ -423,7 +428,7 @@ func createInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 			// On a fresh row the claim always matches -- pending, zero
 			// attempts, no previous delivery -- so ErrNoRows here would mean
 			// the row vanished under us, which is a fault, not a refusal.
-			invitation, err = claimDeliverySlot(r.Context(), txq, created.ID, member.OrgID, budget)
+			invitation, err = claimDeliverySlot(r.Context(), txq, created.ID, member.OrgID, sendAt)
 			if err != nil {
 				return fmt.Errorf("claim invitation delivery slot: %w", err)
 			}
@@ -442,7 +447,7 @@ func createInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 		})
 		if txErr != nil {
 			if errors.Is(txErr, errInvitationBudget) {
-				writeInvitationBudgetExceeded(w, r)
+				writeInvitationBudgetExceeded(w, r, wait)
 				return
 			}
 			if isUniqueViolation(txErr) {
@@ -512,11 +517,11 @@ var (
 // has used, not when the window opened. A rate-limit response that narrates the
 // tenant's own recent activity is a side channel for anyone who has gained an
 // admin session, and it buys the honest admin nothing the Retry-After header
-// does not already give them.
-func writeInvitationBudgetExceeded(w http.ResponseWriter, r *http.Request) {
+// (rounded to five minutes) does not already give them.
+func writeInvitationBudgetExceeded(w http.ResponseWriter, r *http.Request, retryAfter time.Duration) {
 	problem.Write(w, r, problem.TooManyRequests(
 		fmt.Sprintf("an organization may send at most %d invitation emails per hour", maxInvitationsPerWindow),
-		int(invitationRateWindow.Seconds())))
+		int(retryAfter.Seconds())))
 }
 
 // resendInvitationHandler retries the outbound email for one still-pending
@@ -564,11 +569,10 @@ func resendInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 			return
 		}
 
-		now := sender.clock()
 		var (
 			claimed sqlcgen.OrganizationsInvitation
 			// wait is how long the caller must still hold off, captured for
-			// the 429's Retry-After while the cooldown is still known.
+			// the 429's Retry-After while the reason is still known.
 			wait time.Duration
 		)
 		txErr := withTx(r.Context(), pool, func(tx pgx.Tx) error {
@@ -589,6 +593,11 @@ func resendInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 				return fmt.Errorf("get invitation before resend: %w", err)
 			}
 
+			now, err := sender.txNow(r.Context(), txq)
+			if err != nil {
+				return err
+			}
+
 			// These three only choose which REFUSAL the admin is shown; the
 			// claim below is what enforces them.
 			switch {
@@ -601,7 +610,7 @@ func resendInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 				return errInvitationCooling
 			}
 
-			if err := checkDeliveryBudget(r.Context(), txq, member.OrgID, now); err != nil {
+			if wait, err = checkDeliveryBudget(r.Context(), txq, member.OrgID, now); err != nil {
 				return err
 			}
 
@@ -630,7 +639,7 @@ func resendInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 					"this invitation was sent very recently; wait before sending it again",
 					int(wait.Seconds())+1))
 			case errors.Is(txErr, errInvitationBudget):
-				writeInvitationBudgetExceeded(w, r)
+				writeInvitationBudgetExceeded(w, r, wait)
 			default:
 				logging.FromContext(r.Context()).ErrorContext(r.Context(), "claim invitation resend failed", slog.Any("error", txErr))
 				problem.Write(w, r, problem.Internal())

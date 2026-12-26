@@ -741,15 +741,14 @@ awaiting response_ (FR-ONB-3 says the admin "can invite members by email"; #641)
   status line, never a free attempt after mail has already gone out (the claim also resets
   `delivery_status` to `pending`, so a row whose outcome never landed reads _unknown_, not
   the previous attempt's result).
-- **The budget counts messages, not invitations.** `CountInvitationDeliveryBudgetSince`
-  sums `delivery_attempts` over the rows created or last attempted inside the window. A
-  per-row count — the first shape of the #854 fix, caught in its security review — charged
-  an invitation once however much mail it emitted, so a handful of invitations resent on a
-  loop ran about ten times past the stated ceiling. The sum's one approximation is in the
-  safe direction: resending an invitation created _before_ the window drags its whole
-  attempt history into the sum, so it can cost several slots for one message. An exact
-  per-attempt ledger needs a table, and a new table in this schema joins the PowerSync
-  publication, so it is deliberately left as follow-up.
+- **The budget counts messages, not invitations (#864).** Migration 00009 adds
+  `invitations.delivery_attempt_times`, one timestamp per claimed attempt (at most ten), and
+  `CountInvitationDeliveryBudgetSince` counts the ones inside the window, so resending an old
+  invitation costs one slot. The budget 429's `Retry-After` is the time until the oldest
+  counted message leaves the window, rounded up to five minutes. The send path reads its
+  clock from the database, after the organization lock. `invitations` is already in the
+  PowerSync publication, so the column enters it too, but no sync rule selects the table and
+  it reaches no device.
 - **Language (FR-ONB-3 AC 3, NFR-I18N-1).** The recipient's `identity.users.locale` when
   identity knows the address, otherwise `organizations.organizations.locale` — a new column
   seeded at org-creation time from the creating admin's own locale (D-3: the creator is the

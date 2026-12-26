@@ -94,6 +94,8 @@ const (
 	// CountInvitationDeliveryBudgetSince counts both.
 	invitationRateWindow    = time.Hour
 	maxInvitationsPerWindow = 20
+	// retryAfterStep is the granularity of the budget 429's Retry-After.
+	retryAfterStep = 5 * time.Minute
 
 	// resendCooldown is the minimum gap between two send attempts for ONE
 	// invitation. It stops a resend button (or a script driving the endpoint)
@@ -134,8 +136,8 @@ type invitationSender struct {
 	appBaseURL string
 	resolver   UserResolver
 	q          *sqlcgen.Queries
-	// now is the clock, injectable so the resend-cooldown tests do not have to
-	// sleep.
+	// now is the clock, injectable so tests do not have to sleep. Nil in
+	// production, which reads the database's clock.
 	now func() time.Time
 }
 
@@ -224,29 +226,39 @@ func claimDeliverySlot(ctx context.Context, txq *sqlcgen.Queries, invitationID, 
 
 // checkDeliveryBudget returns errInvitationBudget when this organization has
 // already spent its hourly outbound-mail allowance (#641 security review,
-// extended to resends by #854). Called inside the caller's transaction, after
-// LockOrganizationForUpdate, so the count cannot move between being read and
-// being acted on.
+// extended to resends by #854), with how long the caller should wait. Called
+// inside the caller's transaction, after LockOrganizationForUpdate, so the
+// count cannot move between being read and being acted on.
 //
-// The allowance is counted in MESSAGES, not invitations: see
-// CountInvitationDeliveryBudgetSince for why a per-row count let a resend loop
-// run about ten times past the stated ceiling, and for the one direction in
-// which the sum deliberately over-charges.
+// The allowance is counted in MESSAGES sent in the window (#864), see
+// CountInvitationDeliveryBudgetSince.
 //
 // Fails CLOSED by construction: a count that cannot be read returns an error
 // and aborts the transaction rather than letting the send through.
-func checkDeliveryBudget(ctx context.Context, txq *sqlcgen.Queries, orgID pgtype.UUID, now time.Time) error {
-	count, err := txq.CountInvitationDeliveryBudgetSince(ctx, sqlcgen.CountInvitationDeliveryBudgetSinceParams{
+func checkDeliveryBudget(ctx context.Context, txq *sqlcgen.Queries, orgID pgtype.UUID, now time.Time) (time.Duration, error) {
+	spent, err := txq.CountInvitationDeliveryBudgetSince(ctx, sqlcgen.CountInvitationDeliveryBudgetSinceParams{
 		OrganizationID: orgID,
 		Since:          pgtype.Timestamptz{Time: now.Add(-invitationRateWindow).UTC(), Valid: true},
 	})
 	if err != nil {
-		return fmt.Errorf("count recent invitation sends: %w", err)
+		return 0, fmt.Errorf("count recent invitation sends: %w", err)
 	}
-	if count >= maxInvitationsPerWindow {
-		return errInvitationBudget
+	if spent.Used >= maxInvitationsPerWindow {
+		return budgetRetryAfter(spent.Oldest, now), errInvitationBudget
 	}
-	return nil
+	return 0, nil
+}
+
+// budgetRetryAfter is how long until the oldest message leaves the window,
+// rounded up to retryAfterStep so the header does not give away exact send
+// times, and kept between one step and the whole window.
+func budgetRetryAfter(oldest pgtype.Timestamptz, now time.Time) time.Duration {
+	if !oldest.Valid {
+		return invitationRateWindow
+	}
+	wait := oldest.Time.Add(invitationRateWindow).Sub(now)
+	wait = (wait + retryAfterStep - 1).Truncate(retryAfterStep)
+	return min(max(wait, retryAfterStep), invitationRateWindow)
 }
 
 // attempt renders and sends, returning (delivery_status, delivery_error code).
@@ -334,11 +346,17 @@ func (s invitationSender) inviterName(ctx context.Context, bearer string, invite
 	return names[uuidString(inviterID)]
 }
 
-func (s invitationSender) clock() time.Time {
+// txNow is the send path's clock: the injected one in tests, otherwise the
+// database's, which every replica shares.
+func (s invitationSender) txNow(ctx context.Context, txq *sqlcgen.Queries) (time.Time, error) {
 	if s.now != nil {
-		return s.now()
+		return s.now(), nil
 	}
-	return time.Now()
+	now, err := txq.DatabaseNow(ctx)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("read database time: %w", err)
+	}
+	return now.Time, nil
 }
 
 // classifySendError maps a transport error onto one of the short admin-facing

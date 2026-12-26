@@ -426,8 +426,8 @@ func WithMailer(sender mail.Sender, appBaseURL string) RouterOption {
 }
 
 // WithClock overrides the clock the delivery path stamps rows with and
-// measures the resend cooldown against. Test seam only -- production wiring
-// leaves it nil, which means time.Now.
+// measures the resend cooldown and the send budget against. Test seam only --
+// production wiring leaves it nil, which means the database's clock.
 func WithClock(now func() time.Time) RouterOption {
 	return func(s *invitationSender) { s.now = now }
 }

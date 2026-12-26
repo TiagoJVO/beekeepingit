@@ -434,7 +434,9 @@ paths:
         `POST .../invitations` spends, since what is bounded is mail leaving on behalf of
         one organization (#854). An invitation that is no longer `pending`, or that has
         exhausted its attempts, is a `409`; the cooldown and the hourly budget are both
-        `429` with `Retry-After`.
+        `429` with `Retry-After`. For the budget, on both endpoints, that is the time until
+        the oldest email counted in the last hour drops out of it, rounded up to five
+        minutes (#864).
       tags: [Invitations]
       responses:
         '200':

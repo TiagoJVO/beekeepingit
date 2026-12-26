@@ -364,7 +364,8 @@ func TestResendInvitation_SpendsTheOrganizationsHourlyBudget(t *testing.T) {
 	// starts from an empty hour and the arithmetic below is exact.
 	if _, err := f.pool.Exec(context.Background(),
 		`UPDATE organizations.invitations
-		 SET created_at = now() - interval '2 hours', last_delivery_at = now() - interval '2 hours'
+		 SET created_at = now() - interval '2 hours', last_delivery_at = now() - interval '2 hours',
+		     delivery_attempt_times = ARRAY[now() - interval '2 hours']
 		 WHERE organization_id = $1`, orgID); err != nil {
 		t.Fatalf("age the organization's invitations: %v", err)
 	}
@@ -375,15 +376,11 @@ func TestResendInvitation_SpendsTheOrganizationsHourlyBudget(t *testing.T) {
 		t.Fatalf("resend status = %d, want 200, body = %s", rec.Code, rec.Body.String())
 	}
 
-	// The budget is counted in MESSAGES (a sum of delivery_attempts), so that
-	// resend pulled its invitation's whole attempt history into this hour: the
-	// create-time attempt plus the resend itself, two of the twenty slots. That
-	// over-charge on an out-of-window row is deliberate and documented on
-	// CountInvitationDeliveryBudgetSince — the sum may never be lower than the
-	// mail actually sent, so the ceiling fails closed. Eighteen creates
-	// therefore still fit; the nineteenth does not.
+	// The budget counts the messages of this hour (#864): the create-time send
+	// two hours ago is outside it, so the resend spent one slot and nineteen
+	// creates still fit.
 	const budget = 20
-	const fits = budget - 2
+	const fits = budget - 1
 	for i := range fits {
 		rec := f.do(t, http.MethodPost, "/v1/organizations/"+orgID+"/invitations", adminBearer, map[string]string{
 			"email": fmt.Sprintf("invitee%d@example.com", i),
@@ -399,7 +396,7 @@ func TestResendInvitation_SpendsTheOrganizationsHourlyBudget(t *testing.T) {
 		t.Fatalf("invitation after a resend + %d creates status = %d, want 429 — the resend must have spent budget, body = %s",
 			fits, rec.Code, rec.Body.String())
 	}
-	// The first create, the resend, and the eighteen creates — and nothing for
+	// The first create, the resend, and the nineteen creates — and nothing for
 	// the refused one.
 	const wantMessages = 1 + 1 + fits
 	if got := len(mailer.messages()); got != wantMessages {
@@ -516,5 +513,92 @@ func TestResendInvitation_RefusedWhenTheHourlyBudgetIsExhausted(t *testing.T) {
 	}
 	if got := deliveryStateOf(t, f, created.ID).Attempts; got != 1 {
 		t.Errorf("delivery_attempts = %d after a refused resend, want 1 — a refusal must not spend an attempt", got)
+	}
+}
+
+// #864: an old invitation that failed many times costs one slot when it is
+// resent, not its whole history.
+func TestResendInvitation_OldLongFailingInvitationCostsOneSlot(t *testing.T) {
+	adminSub := "a1111111-1111-4111-8111-111111111111"
+	adminUserID := "a0000000-0000-7000-8000-0000000000a1"
+
+	mailer := &fakeMailer{}
+	f := newOrgFixtureWithMailer(t,
+		map[string]stubUser{adminSub: {UserID: adminUserID}},
+		nil,
+		api.WithMailer(mailer, testAppBaseURL),
+	)
+	adminBearer := f.token(t, adminSub)
+
+	orgID := "b0000000-0000-7000-8000-000000000864"
+	created := createOrgAndInvitation(t, f, adminBearer, orgID, "Long Failing Co.", "old-invitee@example.com")
+	if _, err := f.pool.Exec(context.Background(),
+		`UPDATE organizations.invitations
+		 SET created_at = now() - interval '2 hours', last_delivery_at = now() - interval '2 hours',
+		     delivery_attempts = 9,
+		     delivery_attempt_times = array_fill(now() - interval '2 hours', ARRAY[9])
+		 WHERE id = $1`, created.ID); err != nil {
+		t.Fatalf("age the invitation: %v", err)
+	}
+
+	if rec := f.do(t, http.MethodPost, "/v1/organizations/"+orgID+"/invitations/"+created.ID+"/resend", adminBearer, nil); rec.Code != http.StatusOK {
+		t.Fatalf("resend status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
+
+	const budget = 20
+	for i := range budget {
+		rec := f.do(t, http.MethodPost, "/v1/organizations/"+orgID+"/invitations", adminBearer, map[string]string{
+			"email": fmt.Sprintf("invitee%d@example.com", i),
+		})
+		want := http.StatusCreated
+		if i == budget-1 {
+			want = http.StatusTooManyRequests
+		}
+		if rec.Code != want {
+			t.Fatalf("invitation %d status = %d, want %d, body = %s", i, rec.Code, want, rec.Body.String())
+		}
+	}
+}
+
+// #864: Retry-After says when the oldest message leaves the window, and the
+// window moves with the injected clock.
+func TestInvitationBudget_RetryAfterFollowsTheOldestSend(t *testing.T) {
+	adminSub := "a1111111-1111-4111-8111-111111111111"
+	adminUserID := "a0000000-0000-7000-8000-0000000000a1"
+
+	now := time.Now().UTC().Truncate(time.Second)
+	f := newOrgFixtureWithMailer(t,
+		map[string]stubUser{adminSub: {UserID: adminUserID}},
+		nil,
+		api.WithMailer(&fakeMailer{}, testAppBaseURL),
+		api.WithClock(func() time.Time { return now }),
+	)
+	adminBearer := f.token(t, adminSub)
+
+	orgID := "b0000000-0000-7000-8000-000000000865"
+	createOrgAndInvitation(t, f, adminBearer, orgID, "Retry Co.", "first@example.com")
+	invite := func(email string) *httptest.ResponseRecorder {
+		return f.do(t, http.MethodPost, "/v1/organizations/"+orgID+"/invitations", adminBearer,
+			map[string]string{"email": email})
+	}
+	const budget = 20
+	for i := range budget - 1 {
+		if rec := invite(fmt.Sprintf("invitee%d@example.com", i)); rec.Code != http.StatusCreated {
+			t.Fatalf("invitation %d status = %d, body = %s", i, rec.Code, rec.Body.String())
+		}
+	}
+
+	now = now.Add(20 * time.Minute)
+	rec := invite("one-too-many@example.com")
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("over-budget status = %d, want 429, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Retry-After"); got != "2400" {
+		t.Errorf("Retry-After = %q, want 2400", got)
+	}
+
+	now = now.Add(40*time.Minute + time.Second)
+	if rec := invite("an-hour-later@example.com"); rec.Code != http.StatusCreated {
+		t.Errorf("invitation an hour later status = %d, want 201, body = %s", rec.Code, rec.Body.String())
 	}
 }
