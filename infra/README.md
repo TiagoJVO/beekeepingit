@@ -737,6 +737,9 @@ per Project.
 6. **Only after the release that carries #417 is on the environment**, store the login, then run
    `cluster-ops` `up`. An older release would send the login to Mailpit and stop sign-up.
 
+   Set the expiry variable together with the key: it turns the **Email check** workflow on.
+   Without it the workflow checks nothing and stays green.
+
    ```sh
    gh secret set AUTHENTIK_EMAIL_USERNAME --env staging-gate    # the Project ID
    gh secret set AUTHENTIK_EMAIL_PASSWORD --env staging-gate    # the API key's secret key
@@ -792,8 +795,8 @@ that is not verified, and note what the relay answers.
 ### When email fails
 
 Sign-up shows no error: the person waits at the email step. The daily **Email check** workflow
-logs in from GitHub without sending and fails on a refused login or sender, or 30 days before the
-key expires. An invitation shows "Not sent"; the organizations log has `smtp send refused` with the
+logs in from GitHub without sending. Once `AUTHENTIK_EMAIL_KEY_EXPIRES` is set, it fails on a
+missing secret, a refused login or sender, or fewer than 30 days left on the key. An invitation shows "Not sent"; the organizations log has `smtp send refused` with the
 step and the SMTP code.
 
 - **Bounces.** Scaleway emails the owner when 7% are rejected in 24 hours, and locks the domain

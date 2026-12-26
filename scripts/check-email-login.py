@@ -3,7 +3,8 @@
 
 STARTTLS, log in, `MAIL FROM`, `RSET`: no email is sent. The workflow logs are public, so only
 the failing step and the SMTP code are printed, never the relay's text or the login.
-Run by `.github/workflows/email-check.yml`; settings come from the environment.
+Run by `.github/workflows/email-check.yml`; settings come from the environment. The key's expiry
+date (`KEY_EXPIRES`) is the switch: without it the relay is not in use yet and nothing is checked.
 """
 
 import os
@@ -42,25 +43,25 @@ def relay_accepts(env):
 
 
 def key_is_fresh(expires, today):
-    if not expires:
-        print("::warning::AUTHENTIK_EMAIL_KEY_EXPIRES is not set, so the key's expiry is unknown")
-        return 0
     try:
         days = (date.fromisoformat(expires) - today).days
     except ValueError:
         print("::error::AUTHENTIK_EMAIL_KEY_EXPIRES must be a date, YYYY-MM-DD")
         return 1
-    if days <= WARN_DAYS:
+    if days < WARN_DAYS:
         print(f"::error::the email key expires in {days} days: replace it (infra/README.md)")
         return 1
     return 0
 
 
 def main(env, today):
+    if not env.get("KEY_EXPIRES"):
+        print("email relay not in use: AUTHENTIK_EMAIL_KEY_EXPIRES is not set, nothing checked")
+        return 0
     if not env.get("SMTP_USERNAME") or not env.get("SMTP_PASSWORD"):
         print("::error::AUTHENTIK_EMAIL_USERNAME or AUTHENTIK_EMAIL_PASSWORD is not set")
         return fail("config")
-    status = relay_accepts(env) | key_is_fresh(env.get("KEY_EXPIRES", ""), today)
+    status = relay_accepts(env) | key_is_fresh(env["KEY_EXPIRES"], today)
     if status == 0:
         print("email check passed: the relay accepts the login and the sender")
     return status

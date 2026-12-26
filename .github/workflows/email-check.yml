@@ -1,6 +1,7 @@
 # Daily: can the staging email key still log in to the relay and send as our sender (#417)? No
 # email is sent and no cluster is touched, so a paused cluster does not matter. Sign-up shows no
 # error when the relay refuses the key, so this is how it is noticed. A failure is a red run.
+# Until the variable AUTHENTIK_EMAIL_KEY_EXPIRES is set, the run only says the relay is not in use.
 name: Email check
 
 on:
@@ -15,7 +16,10 @@ jobs:
   email-check:
     name: staging email login
     runs-on: ubuntu-latest
-    environment: staging-gate
+    # For its secrets and variables only: no deployment record beside the release approvals.
+    environment:
+      name: staging-gate
+      deployment: false
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -24,7 +28,8 @@ jobs:
         env:
           SMTP_USERNAME: ${{ secrets.AUTHENTIK_EMAIL_USERNAME }}
           SMTP_PASSWORD: ${{ secrets.AUTHENTIK_EMAIL_PASSWORD }}
-          # The key's expiry date, YYYY-MM-DD: an environment variable, not a secret.
+          # The key's expiry date, YYYY-MM-DD: an environment variable, not a secret. The switch
+          # that turns this check on.
           KEY_EXPIRES: ${{ vars.AUTHENTIK_EMAIL_KEY_EXPIRES }}
         run: |
           set -euo pipefail
