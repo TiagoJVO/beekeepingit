@@ -86,6 +86,9 @@ jobs:
               - 'client/lib/core/sync/sync_op_draft.dart'
               - 'client/test/core/sync/sync_op_draft_test.dart'
               - '.github/workflows/ci.yml'
+            display_name:
+              - 'contracts/validation/**'
+              - '.github/workflows/ci.yml'
 
       - name: Sync-validation parity — the four owning services
         if: steps.parity.outputs.parity == 'true'
@@ -106,3 +109,23 @@ jobs:
           cd client
           flutter pub get
           flutter test test/core/validation test/core/sync/sync_op_draft_test.dart
+
+      # The display-name corpus (#824) is replayed by three components, none of
+      # which a change to contracts/validation/ alone would select.
+      - name: Display-name parity — the identity service
+        if: steps.parity.outputs.display_name == 'true'
+        run: task go:test -- services/identity
+
+      - name: Display-name parity — the admin app
+        if: steps.parity.outputs.display_name == 'true'
+        run: |
+          cd admin
+          npm ci --no-audit --no-fund
+          npm test
+
+      - name: Display-name parity — the field app
+        if: steps.parity.outputs.display_name == 'true'
+        run: |
+          cd client
+          flutter pub get
+          flutter test test/features/members

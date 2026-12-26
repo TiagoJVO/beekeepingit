@@ -98,12 +98,13 @@ bool _isInvisible(int rune) =>
     (rune >= 0x2066 && rune <= 0x2069) || // bidi isolates
     (rune >= 0x206A && rune <= 0x206F) || // deprecated format controls
     (rune >= 0xFE00 && rune <= 0xFE0F) || // variation selectors 1..16
-    (rune >= 0xFFF9 && rune <= 0xFFFB) || // interlinear annotation
+    (rune >= 0xFFF0 && rune <= 0xFFFB) || // reserved + interlinear annotation
     rune == 0xFEFF || // zero-width no-break space / BOM
     (rune >= 0x1D173 && rune <= 0x1D17A) || // musical format controls
     (rune >= 0x1BCA0 && rune <= 0x1BCA3) || // shorthand format controls
-    (rune >= 0xE0000 && rune <= 0xE007F) || // tag block (see above)
-    (rune >= 0xE0100 && rune <= 0xE01EF); // variation selectors 17..256
+    // tag block (see above), variation selectors 17..256 and the reserved
+    // default-ignorables around them
+    (rune >= 0xE0000 && rune <= 0xE0FFF);
 
 /// Makes an upstream-authored display name safe to render as a person's
 /// IDENTITY, returning `null` when nothing readable survives (#582,
@@ -111,10 +112,10 @@ bool _isInvisible(int rune) =>
 ///
 /// Every name shown by this app originates outside it — seeded from the IdP's
 /// `name` claim (FR-ONB-1's amendment, #572) and thereafter writable by the
-/// account's owner through `PATCH /v1/profile`. The IdP's own enrollment
-/// resolver strips non-printable codepoints (auth.md §8.15), but that guards
-/// only the SEED; the self-service writer is a second, unfiltered path. So the
-/// client does not trust the string it is handed:
+/// account's owner through `PATCH /v1/profile`. The identity service applies
+/// these same rules (#824, display_name.go; the shared cases are in
+/// contracts/validation/display-name.corpus.json), but a name can also reach
+/// this app from a cache or an older row, so it does not trust the string:
 ///
 /// * **Invisible codepoints are dropped** ([_isInvisible]) — a right-to-left
 ///   OVERRIDE (U+202E) reorders the glyphs of the row it lands in, and a

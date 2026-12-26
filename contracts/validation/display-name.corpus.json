@@ -1,0 +1,23 @@
+[
+  { "input": "Ana Silva", "output": "Ana Silva" },
+  {
+    "input": "Jos\u00E9 M\u00FCller \u0639\u0645\u0631",
+    "output": "Jos\u00E9 M\u00FCller \u0639\u0645\u0631"
+  },
+  { "input": "  Ana\n\tSilva\u00A0 ", "output": "Ana Silva" },
+  { "input": "\u00A0\u00A0Ana Silva\u3000", "output": "Ana Silva" },
+  { "input": "Ana\u2028(Admin)", "output": "Ana (Admin)" },
+  { "input": "Ana\u202E Silva", "output": "Ana Silva" },
+  { "input": "A\u200Bna\uFEFF", "output": "Ana" },
+  { "input": "Ana\u0007\u009F", "output": "Ana" },
+  { "input": "Ana\u3164Silva", "output": "Ana Silva" },
+  { "input": "Ana\uDB40\uDC41\uDB40\uDC42", "output": "Ana" },
+  { "input": "An\uFFF0a\uFFF8", "output": "Ana" },
+  { "input": "An\uDB40\uDC80a\uDB40\uDCFF", "output": "Ana" },
+  { "input": "An\uDB40\uDDF0a\uDB43\uDFFF", "output": "Ana" },
+  { "input": "Ana\uFFFC", "output": "Ana\uFFFC" },
+  { "input": "", "output": null },
+  { "input": "  \n ", "output": null },
+  { "input": "\u200B\u202E", "output": null },
+  { "input": "\u3164\u2800", "output": null }
+]

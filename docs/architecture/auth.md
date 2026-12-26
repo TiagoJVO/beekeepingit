@@ -1581,7 +1581,7 @@ cannot express").
   enrollment) and `attributes.email_verified: true` carried from the upstream's **strict boolean**.
   Both upstream-derived strings are sanitized before they become account data: the address must be
   structurally sound (exactly one `@`, non-empty local and domain parts, printable, no whitespace,
-  ≤ 320 octets) and the display name is bounded to 128 characters with every non-printable
+  ≤ 320 octets) and the display name is bounded to 200 characters with every non-printable
   codepoint dropped — control, bidi-override and zero-width characters are all
   `not isprintable()`, so an upstream profile name cannot enter the account as control or bidi
   text. That is cosmetic-impersonation defense in depth; it confers no authority either way, since
@@ -1593,13 +1593,14 @@ cannot express").
     filter guards **one writer at one moment** — enrollment. It is **not** where a member list's
     guarantee comes from, and reading it that way is the mistake #582's review caught.
     `PATCH /v1/profile` is a second, self-service writer over the same `identity.users.name`
-    column, and it validates only "non-empty after `TrimSpace`, at most 200 runes" — so the
-    sanitized seed can be overwritten with anything the account's owner likes. What guarantees the
-    member list today is client-side: `sanitizedMemberName` in
-    `client/lib/features/members/member_display.dart`, applied to every roster name the app
-    renders. Closing the server-side half is
-    [#824](https://github.com/TiagoJVO/beekeepingit/issues/824), which also reconciles this
-    section's 128-character bound with the API's 200.
+    column. The guarantee for every writer is in the identity service
+    ([#824](https://github.com/TiagoJVO/beekeepingit/issues/824),
+    `services/identity/api/display_name.go`): the first-seen seed and `PATCH` store the name with
+    blank characters folded to one space and invisible ones dropped, and the profile and name
+    lookups clean rows stored earlier. A name is **at most 200 characters** everywhere, the same
+    number the blueprint's `MAX_NAME_LENGTH` uses. The field app (`member_display.dart`) and the
+    admin app (`memberIdentity.ts`) apply the same rules when drawing a name, and
+    `contracts/validation/display-name.corpus.json` holds the three together.
 - **`email_verified` gains a second writer — deliberately, and user-confirmed.** §8.10's
   restored-token stamp policy was the single writer; the enroll branch is now the second. The
   justification: §8.14 already trusts the upstream's strict boolean for the **stronger** operation

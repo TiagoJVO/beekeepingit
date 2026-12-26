@@ -227,3 +227,9 @@ readable straight off the CI log.
 must be exercised by at least one case, every entity must have at least one case both sides
 **accept** (a corpus of nothing but rejections would pass against a validator that rejects
 everything), and every message must match the description's.
+
+## Display-name corpus
+
+`display-name.corpus.json` is separate from the sync rules: names and what each must be cleaned to
+(`null` when nothing readable is left), run by the identity service, the field app and the admin app
+(`#824`). Write invisible characters as `\u` escapes. CI runs all three when this directory changes.
