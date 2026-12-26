@@ -2490,6 +2490,17 @@ code against in-memory data. In `helm-e2e.yml`, `infra/ci/authentik-abuse-probe.
 server from several client addresses (and checks the password rule of §8.11), and a last step checks the gateway's `429` after the browser
 specs have passed under the same limits.
 
+## 8.22 As built — the web session on a shared browser
+
+Tabs and users of one browser share `localStorage` and the local database. These rules are
+in [`auth_controller.dart`](../../client/lib/core/auth/auth_controller.dart).
+
+**Stored tokens are inherited by a renewal only (#843).** A refresh response may omit the
+`refresh_token` or `id_token`, and the stored one then still holds. A sign-in inherits
+neither, because what is stored may be another user's: without an `id_token` it is a failed
+login (the new refresh token is revoked and nothing is stored), and without a
+`refresh_token` it signs in and removes the stored one.
+
 ## 9. Acceptance-criteria traceability (#109)
 
 - [x] **OIDC provider application + client + roles (`admin`/`user`)** documented (NFR-ROL) — §3

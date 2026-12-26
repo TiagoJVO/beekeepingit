@@ -27,8 +27,9 @@ const _endSessionUrl = 'https://idp.example/end-session';
 /// miss (#714). Tests about a deadline inject their own and run on fake time.
 const _noDeadline = Duration(hours: 1);
 
-Issuer fakeIssuer() => Issuer(
-  OpenIdProviderMetadata.fromJson(const {
+Issuer fakeIssuer({String? revocationEndpoint}) => Issuer(
+  OpenIdProviderMetadata.fromJson({
+    'revocation_endpoint': ?revocationEndpoint,
     'issuer': 'https://idp.example/',
     'authorization_endpoint': _authorizeUrl,
     'token_endpoint': _tokenUrl,
@@ -215,11 +216,14 @@ ProviderContainer _container(
   LocalPrefs? localPrefs,
   Duration? authNetworkTimeout,
   String? registrationUrl,
+  String? revocationEndpoint,
 }) {
   final container = ProviderContainer(
     overrides: [
       // Fake discovery — no `.well-known` network call.
-      oidcIssuerProvider.overrideWith((ref) async => fakeIssuer()),
+      oidcIssuerProvider.overrideWith(
+        (ref) async => fakeIssuer(revocationEndpoint: revocationEndpoint),
+      ),
       // The provider's account-creation entry point (#647) is deployment
       // config, so tests pin it explicitly instead of inheriting the
       // local-dev AppConfig default.
@@ -243,15 +247,15 @@ ProviderContainer _container(
 http.Response _tokenResponse(
   http.BaseRequest request, {
   String access = 'access-1',
-  String refresh = 'refresh-1',
-  String idToken = 'id-token-1',
+  String? refresh = 'refresh-1',
+  String? idToken = 'id-token-1',
   int expiresIn = 300,
 }) {
   return http.Response(
     jsonEncode({
       'access_token': access,
-      'refresh_token': refresh,
-      'id_token': idToken,
+      'refresh_token': ?refresh,
+      'id_token': ?idToken,
       'expires_in': expiresIn,
       'token_type': 'Bearer',
     }),
@@ -669,6 +673,81 @@ void main() {
         expect(session, isNull);
       },
     );
+  });
+
+  // #843 (FR-TEN-1, FR-TEN-2, NFR-SEC-1, D-38): a shared device still holding
+  // user A's tokens. Nothing of A's may end up in B's new session.
+  group('code exchange over another user\'s stored tokens (#843)', () {
+    final revoked = <String>[];
+    setUp(revoked.clear);
+
+    Future<(AuthSession?, FakeAuthPlatform)> signInOverA(
+      http.Response Function(http.Request) answer,
+    ) async {
+      final platform = FakeAuthPlatform(
+        initialUri: Uri.parse('https://app.example/?code=c&state=s'),
+      );
+      platform.writeSession('bk.oauth_state', 's');
+      platform.writeSession('bk.pkce_verifier', 'v');
+      platform.writeLocal('bk.refresh_token', 'refresh-of-a');
+      platform.writeLocal('bk.id_token', 'id-of-a');
+      final container = _container(
+        platform,
+        MockClient((req) async {
+          if (req.url.path != '/revoke') return answer(req);
+          revoked.add(req.bodyFields['token']!);
+          return http.Response('', 200, request: req);
+        }),
+        revocationEndpoint: 'https://idp.example/revoke',
+      );
+      final session = await container.read(authControllerProvider.future);
+      await pumpEventQueue();
+      return (session, platform);
+    }
+
+    test('without an id_token it is a failed login: nothing is stored and the '
+        'new refresh token is revoked', () async {
+      final (session, platform) = await signInOverA(
+        (req) => _tokenResponse(req, refresh: 'refresh-of-b', idToken: null),
+      );
+
+      expect(session, isNull);
+      expect(platform.readLocal('bk.refresh_token'), 'refresh-of-a');
+      expect(platform.readLocal('bk.id_token'), 'id-of-a');
+      expect(revoked, ['refresh-of-b']);
+    });
+
+    test(
+      'without a refresh_token it signs in and removes the other user\'s',
+      () async {
+        final (session, platform) = await signInOverA(
+          (req) => _tokenResponse(req, refresh: null, idToken: 'id-of-b'),
+        );
+
+        expect(session?.idToken, 'id-of-b');
+        expect(session?.refreshToken, isEmpty);
+        expect(platform.readLocal('bk.refresh_token'), isNull);
+        expect(platform.readLocal('bk.id_token'), 'id-of-b');
+      },
+    );
+
+    test('a refresh without an id_token keeps the stored one', () async {
+      final platform = FakeAuthPlatform();
+      platform.writeLocal('bk.refresh_token', 'refresh-of-a');
+      platform.writeLocal('bk.id_token', 'id-of-a');
+      final container = _container(
+        platform,
+        MockClient(
+          (req) async =>
+              _tokenResponse(req, refresh: 'refresh-2', idToken: null),
+        ),
+      );
+
+      final session = await container.read(authControllerProvider.future);
+
+      expect(session?.idToken, 'id-of-a');
+      expect(platform.readLocal('bk.id_token'), 'id-of-a');
+    });
   });
 
   group('accessToken()', () {

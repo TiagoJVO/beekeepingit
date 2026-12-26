@@ -860,6 +860,15 @@ class AuthController extends AsyncNotifier<AuthSession?> {
 
     platform.removeSession(_kVerifier);
     platform.removeSession(_kState);
+    // Without an id token nobody can say whose session this is, and a stored
+    // one may be another user's (#843, D-38): a failed login.
+    final idToken = token['id_token'] as String?;
+    if (idToken == null || idToken.isEmpty) {
+      appLog('login failed: the response has no id token', name: 'auth');
+      _revocations(platform).add([?token.refreshToken]);
+      unawaited(_flushRevocations(platform));
+      return null;
+    }
     // Another tab may be signed in already. Its token is about to be
     // overwritten, so revoke it rather than leave it live and forgotten (#889).
     _revocations(platform).add([?platform.readLocal(_kRefresh)]);
@@ -967,7 +976,13 @@ class AuthController extends AsyncNotifier<AuthSession?> {
           expiresAt: _expiryOf(token),
         );
       }
-      return _persist(platform, token);
+      // A renewal may omit either token; the stored ones then still hold.
+      return _persist(
+        platform,
+        token,
+        keptRefresh: refreshToken,
+        keptIdToken: platform.readLocal(_kIdToken),
+      );
     } on OpenIdException {
       // A genuine rejection (invalid_grant/expired) from the provider.
       if (epoch != _sessionEpoch) return null;
@@ -997,28 +1012,31 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     return subject != null && subject == oidcSubject(b);
   }
 
-  AuthSession? _persist(AuthPlatform platform, TokenResponse token) {
+  /// Only a renewal passes [keptRefresh] and [keptIdToken] (#843): a login
+  /// must never inherit what an earlier user left in storage.
+  AuthSession? _persist(
+    AuthPlatform platform,
+    TokenResponse token, {
+    String? keptRefresh,
+    String? keptIdToken,
+  }) {
     final access = token.accessToken;
     if (access == null) return null;
     final refresh = token.refreshToken ?? '';
-    // openid_client keeps the prior refresh token across a refresh when the
-    // provider omits it, so read it back off the token, falling back to the
-    // stored one so a refresh that doesn't re-issue it keeps the session alive.
-    final effectiveRefresh = refresh.isNotEmpty
-        ? refresh
-        : (platform.readLocal(_kRefresh) ?? '');
+    final effectiveRefresh = refresh.isNotEmpty ? refresh : keptRefresh ?? '';
     // Read `id_token` off the raw response (not the typed `.idToken` getter,
-    // which throws when absent): a refresh often omits it, so fall back to the
-    // previously-stored value to keep it available for RP-initiated logout.
+    // which throws when absent): a refresh often omits it.
     final rawIdToken = token['id_token'] as String?;
     final idToken = (rawIdToken != null && rawIdToken.isNotEmpty)
         ? rawIdToken
-        : (platform.readLocal(_kIdToken) ?? '');
+        : keptIdToken ?? '';
 
     // Durable storage (localStorage, #390) so the session survives a
     // browser restart — see AuthPlatform.readLocal/writeLocal's own doc.
     if (effectiveRefresh.isNotEmpty) {
       platform.writeLocal(_kRefresh, effectiveRefresh);
+    } else {
+      platform.removeLocal(_kRefresh);
     }
     if (idToken.isNotEmpty) platform.writeLocal(_kIdToken, idToken);
     return AuthSession(
