@@ -95,6 +95,7 @@ case "$method" in
     echo '{"success":true}'
     ;;
   PATCH)
+    if [ -n "${CF_PATCH_REFUSED:-}" ]; then echo '{"success":false}'; exit 0; fi
     id="${url##*/}" ip="$(echo "$data" | jq -r .content)"
     name="$(grep "^$id|" "$FAKE/records" | cut -d'|' -f3)"
     # The real API refuses to turn a record into a copy of another one.
@@ -105,7 +106,7 @@ case "$method" in
     awk -F'|' -v OFS='|' -v id="$id" -v ip="$ip" '$1 == id { $4 = ip } { print }' \
       "$FAKE/records" >"$FAKE/records.new"
     mv "$FAKE/records.new" "$FAKE/records"
-    if [ -n "${CF_PATCH_REFUSED:-}" ]; then echo '{"success":false}'; else echo '{"success":true}'; fi
+    echo '{"success":true}'
     ;;
 esac
 STUB
@@ -514,7 +515,7 @@ case_34() {
 
 # --- bring-up on existing records (#709) -------------------------------------
 case_35() {
-  scenario "resume re-asserts DNS-only on a record somebody proxied by hand"
+  scenario "resume sets existing records to DNS-only, not just to the new IP"
   run ok scaleway-scale-up.sh
   for id in r-app r-auth r-admin; do
     called "curl PATCH ${id} {\"content\":\"198.51.100.99\",\"ttl\":120,\"proxied\":false}"
@@ -536,6 +537,7 @@ case_36() {
 case_37() {
   scenario "resume fails when Cloudflare answers but refuses the update"
   run fail scaleway-scale-up.sh CF_PATCH_REFUSED=1
+  if grep -qF "(updated)" "${FAKE}/out"; then fail "a refused update was reported as done"; fi
 }
 
 case_38() {
@@ -543,6 +545,20 @@ case_38() {
   run ok scaleway-scale-up.sh CF_IGNORE_FILTER=1
   not_called "curl PATCH n-"
   for id in r-app r-auth r-admin; do called "curl PATCH ${id} "; done
+}
+
+case_39() {
+  scenario "a failed update never costs the record that was already right"
+  echo "r-app2|A|${app}|198.51.100.99" >>"${FAKE}/records"
+  run fail scaleway-scale-up.sh CF_PATCH_REFUSED=1
+  kept r-app2
+}
+
+case_40() {
+  scenario "resume fails when a surplus record cannot be removed"
+  echo "r-app2|A|${app}|192.0.2.55" >>"${FAKE}/records"
+  run fail scaleway-scale-up.sh CF_FAIL_DELETE=r-app2
+  grep -q "^r-app|A|${app}|198.51.100.99$" "${FAKE}/records" || fail "r-app was not re-pointed first"
 }
 
 # --- run --------------------------------------------------------------------

@@ -82,7 +82,8 @@ permissions:
 # `scale-down` could push the A records again after the teardown removed them,
 # just before it releases the IP they point at. Never cancel a run in progress —
 # that would abandon a real cluster halfway. GitHub keeps only ONE run waiting
-# per group: dispatching a third replaces the second. A prod run waiting for its
+# per group: dispatching a third replaces the second, even if the third then
+# fails validation — check the waiting run is still there after a typo. A prod run waiting for its
 # `production-gate` approval holds the slot too — reject or cancel it to free it.
 concurrency:
   group: cluster-ops-${{ inputs.environment }}

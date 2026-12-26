@@ -397,8 +397,9 @@ a running pod.
 `environment` (staging/prod) and `action` (up/down/scale-down/scale-up) in the Actions tab. Staging
 runs immediately; prod waits for `production-gate`'s required reviewer on **every** action; `down`
 additionally requires typing the exact cluster name into the `confirm` input, since it permanently
-deletes a real, billed cluster. Runs for the same environment never overlap: a second one waits, and
-a third replaces the one waiting (#903). Note the D-26 scope guard: bringing up the prod _cluster_ is fine
+deletes a real, billed cluster. Workflow runs for the same environment do not overlap (#903): a second
+one waits, a third replaces the one waiting (even if it then fails validation), and a prod run
+awaiting approval holds the slot. Scripts run locally are not covered. Note the D-26 scope guard: bringing up the prod _cluster_ is fine
 (it holds no user data), but deployments stay staging-grade until DR (`Q-DR`) and GDPR
 export/erasure (#90) land.
 
@@ -463,7 +464,8 @@ Load Balancer. No static IP is reserved (cost), so pausing or destroying the env
 that IP to Scaleway's shared pool; a record left behind would let its next holder serve on our
 names and obtain certificates for them. `scaleway-scale-down.sh` and `scaleway-down.sh` therefore
 delete those records **first**, while the IP is still ours, and the next `up`/`scale-up` creates
-them again (always DNS-only, exactly one per name — a record changed by hand is put back, #709). They are deleted rather than switched to `proxied: true` because a proxied record breaks
+them again (always DNS-only and exactly one per name: a record changed by hand is put back, and extra A records
+of these hosts are deleted, #709). They are deleted rather than switched to `proxied: true` because a proxied record breaks
 cert-manager's HTTP-01 self-check. The code is
 [`scw-cloudflare-dns.sh`](cluster/scw-cloudflare-dns.sh); its behaviour is pinned, with a stubbed
 Cloudflare/Scaleway/Kubernetes, by `scripts/test-scaleway-dns-teardown.sh` (part of `task lint`).

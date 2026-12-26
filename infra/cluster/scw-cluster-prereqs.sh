@@ -68,24 +68,19 @@ install_cluster_prereqs() {
 
     # Leave exactly one A record for the name: DNS-only, on the current IP. An
     # update sets every field a create does, so a record switched to proxied by
-    # hand does not stay that way (#709). Surplus records of the same name go
-    # first — each would keep resolving to an older IP, and Cloudflare refuses
-    # to update one record into a copy of another.
+    # hand does not stay that way (#709). The record kept is one already on this
+    # IP if there is any (Cloudflare refuses to update another into a copy of
+    # it); surplus ones go LAST, so no failure can leave only a stale one.
     cf_upsert_a() {
-      local fqdn="$1" ip="$2" recs id name rec_id="" fields
+      local fqdn="$1" ip="$2" recs id cur name rec_id="" fields
       recs="$(cf_list_a "name=$fqdn")"
-      while read -r id _ name; do
+      while read -r id cur name; do
         [ "$name" = "${fqdn,,}" ] || continue
-        if [ -z "$rec_id" ]; then
-          rec_id="$id"
-        else
-          cf_curl -X DELETE "$cf_api/zones/$CF_ZONE_ID/dns_records/$id" | jq -e '.success == true' >/dev/null
-          echo "cloudflare: surplus A $fqdn (deleted)"
-        fi
+        if [ -z "$rec_id" ] || [ "$cur" = "$ip" ]; then rec_id="$id"; fi
       done <<<"$recs"
       fields="$(jq -nc --arg ip "$ip" '{content: $ip, ttl: 120, proxied: false}')"
       if [ -n "$rec_id" ]; then
-        cf_curl -X PATCH -H "Content-Type: application/json" \
+        cf_curl --retry 3 -X PATCH -H "Content-Type: application/json" \
           "$cf_api/zones/$CF_ZONE_ID/dns_records/$rec_id" \
           --data "$fields" | jq -e '.success == true' >/dev/null
         echo "cloudflare: A $fqdn -> $ip (updated)"
@@ -96,6 +91,12 @@ install_cluster_prereqs() {
           jq -e '.success == true' >/dev/null
         echo "cloudflare: A $fqdn -> $ip (created)"
       fi
+      while read -r id cur name; do
+        if [ "$name" != "${fqdn,,}" ] || [ "$id" = "$rec_id" ]; then continue; fi
+        cf_curl --retry 3 -X DELETE "$cf_api/zones/$CF_ZONE_ID/dns_records/$id" |
+          jq -e '.success == true' >/dev/null
+        echo "cloudflare: surplus A $fqdn -> $cur (deleted)"
+      done <<<"$recs"
     }
     cf_upsert_a "$app_host" "$lb_ip"
     cf_upsert_a "$auth_host" "$lb_ip"
