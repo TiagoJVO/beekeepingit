@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/organization/organization_repository.dart';
 import '../auth/auth_platform.dart';
+import '../storage/local_prefs.dart';
 import 'powersync_service.dart';
 
 const _kLastOrgId = 'bk.last_org_id';
@@ -46,10 +47,10 @@ final authPlatformProvider = Provider<AuthPlatform>(
 /// this app's existing offline-login persistence model (D-7, auth.md §6.1)
 /// rather than inventing a new one.
 ///
-/// **Multi-org (C-1, future) — out of scope note (#125 AC):** v1 is
-/// single-active-org per device; this purge fires on "the org disappeared",
-/// not "switched to another org". Org-switch purge/repartitioning for a user
-/// in >1 org is explicitly future scope per the issue.
+/// **Moved to another organization** (#990): a durable marker
+/// ([kLocalStoreOrgKey]) also purges when the resolved organization is not the
+/// one the store was filled for, even across restarts. Keeping a slice per
+/// organization for a user in more than one is future scope (C-1).
 ///
 /// **Pending-writes-at-purge policy:** same as `AuthController.logout()` —
 /// discarded, not blocked-and-warned. Unlike logout, this purge is not a
@@ -78,6 +79,17 @@ final membershipLossPurgeProvider = Provider<void>((ref) {
       final org = next.value;
       if (org != null) {
         platform.writeSession(_kLastOrgId, org.id);
+        // Another organization than the store was filled for: its rows and
+        // kept records must not show here (#990). The marker moves only once
+        // the store is clean, so an interrupted purge runs again.
+        final prefs = ref.read(localPrefsProvider);
+        void remember() => prefs.write(kLocalStoreOrgKey, org.id);
+        final filledFor = prefs.read(kLocalStoreOrgKey);
+        if (filledFor == null || filledFor == org.id) {
+          remember();
+        } else {
+          _purge(ref, onCleared: remember);
+        }
         return;
       }
       // org == null: only a purge-worthy transition if we previously
@@ -99,7 +111,7 @@ final membershipLossPurgeProvider = Provider<void>((ref) {
 /// synchronous, and there is no UI awaiting this — it is a background
 /// consistency sweep, not a user-initiated action (contrast
 /// `AuthController.logout()`, which the caller does await).
-void _purge(Ref ref) {
+void _purge(Ref ref, {void Function()? onCleared}) {
   () async {
     try {
       // Safe only because a Dart async body runs synchronously up to its
@@ -110,6 +122,7 @@ void _purge(Ref ref) {
       // further down is past an await, and is `ref.mounted`-guarded already.)
       final store = await ref.read(localStoreProvider.future);
       await store.clear();
+      onCleared?.call();
     } catch (_) {
       // Best-effort: PowerSync may not be open yet, or the wipe failed. The
       // next successful membership check (or a subsequent logout) still

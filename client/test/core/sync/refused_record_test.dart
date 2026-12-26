@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:beekeepingit_client/core/sync/local_store.dart';
 import 'package:beekeepingit_client/core/sync/powersync_connector.dart';
 import 'package:beekeepingit_client/core/sync/powersync_local_store.dart';
 import 'package:beekeepingit_client/core/sync/powersync_schema.dart';
@@ -202,7 +203,133 @@ void main() {
     });
   });
 
+  group('refused text survives later edits', () {
+    test('a later successful edit clears only the fields it carried', () async {
+      await syncedApiary();
+      await db.execute(
+        'UPDATE $apiariesTable SET name = ?, notes = ?, updated_at = ? '
+        'WHERE id = ?',
+        ['New name', 'typed offline', '2026-07-14T10:00:00.000Z', _id],
+      );
+      answers.addAll([
+        refused('data.notes', 'invalid'),
+        http.Response('{"results":[]}', 200),
+      ]);
+      await uploadAll();
+      await rename('Another name');
+
+      await uploadAll();
+
+      final kept = await entry();
+      expect(kept.record, containsPair('notes', 'typed offline'));
+      expect(kept.record, isNot(contains('name')));
+    });
+
+    test('the entry goes once a later edit carried all of it', () async {
+      await syncedApiary();
+      await rename('x' * 201);
+      await uploadAll();
+      await rename('Short');
+      answers.add(http.Response('{"results":[]}', 200));
+
+      await uploadAll();
+
+      expect(await repo.watchAll().first, isEmpty);
+    });
+
+    test('kept values win over a row the server reverted', () async {
+      await syncedApiary();
+      await db.execute(
+        'UPDATE $apiariesTable SET notes = ?, updated_at = ? WHERE id = ?',
+        ['typed offline', '2026-07-14T10:00:00.000Z', _id],
+      );
+      answers.addAll([
+        refused('data.notes', 'invalid'),
+        refused('id', 'not_found'),
+      ]);
+      await uploadAll();
+      await db.execute('UPDATE $apiariesTable SET notes = ?', ['by the dam']);
+      await forgetQueue();
+      await rename('Serra Norte');
+
+      await uploadAll();
+
+      final kept = await entry();
+      expect(kept.record, containsPair('notes', 'typed offline'));
+      expect(kept.record, containsPair('name', 'Serra Norte'));
+      expect(kept.record, containsPair('location_lat', 41.1));
+    });
+  });
+
   group('create again, offline', () {
+    Future<void> goneApiaryWithHives(String code) async {
+      await syncedApiary();
+      await db.execute(
+        'INSERT INTO $apiaryCountersTable (id, apiary_id, counter_type, value, '
+        'updated_at) VALUES (?, ?, ?, ?, ?)',
+        [_counterId, _id, 'hive', 12, '2026-07-14T09:00:00.000Z'],
+      );
+      await forgetQueue();
+      await rename('Serra Norte');
+      answers.add(refused('id', code));
+      await uploadAll();
+    }
+
+    for (final (code, sameId) in [('not_found', true), ('deleted', false)]) {
+      test('after $code the counters go with the apiary, in one transaction, '
+          'and the old row is not left behind', () async {
+        await goneApiaryWithHives(code);
+        expect((await entry()).counters.single['value'], 12);
+
+        await repo.createAgain(await entry());
+
+        final row = (await apiaries()).single;
+        final tx = (await db.getNextCrudTransaction())!;
+        final puts = tx.crud.where((e) => e.op == UpdateType.put).toList();
+        expect(puts.map((e) => e.table), [apiariesTable, apiaryCountersTable]);
+        expect(puts.last.opData, containsPair('apiary_id', row['id']));
+        expect(puts.last.opData, containsPair('value', 12));
+        expect(puts.last.id == _counterId, sameId);
+        expect(tx.crud.where((e) => e.id == _id && !sameId).map((e) => e.op), [
+          if (!sameId) UpdateType.delete,
+        ]);
+        await tx.complete();
+        expect(await db.getNextCrudTransaction(), isNull);
+      });
+    }
+
+    test('closed half-way, nothing is written and the entry stays', () async {
+      await goneApiaryWithHives('deleted');
+      final interrupted = SyncRejectedRepository(_ClosedHalfWay(store));
+
+      await expectLater(
+        interrupted.createAgain(await entry()),
+        throwsStateError,
+      );
+
+      expect((await apiaries()).single['id'], _id);
+      expect(await db.getNextCrudTransaction(), isNull);
+      expect((await entry()).recordId, _id);
+    });
+
+    test('a record of another organization is never created again', () async {
+      await syncedApiary();
+      await db.execute('UPDATE $apiariesTable SET organization_id = ?', ['A']);
+      await forgetQueue();
+      await rename('Serra Norte');
+      answers.add(refused('id', 'not_found'));
+      await uploadAll();
+
+      final inB = SyncRejectedRepository(store, organizationId: 'B');
+      final op = (await inB.watchAll().first).single;
+      expect(op.canCreateAgain, isFalse);
+      await inB.createAgain(op);
+      expect(await db.getNextCrudTransaction(), isNull);
+
+      final inA = SyncRejectedRepository(store, organizationId: 'A');
+      expect((await inA.watchAll().first).single.canCreateAgain, isTrue);
+    });
+
     for (final (code, sameId) in [('not_found', true), ('deleted', false)]) {
       test('after $code it is a full put with ${sameId ? 'the same' : 'a new'} '
           'id, shown at once', () async {
@@ -254,3 +381,21 @@ void main() {
 }
 
 const _id = '11111111-1111-4111-8111-111111111111';
+const _counterId = '22222222-2222-4222-8222-222222222222';
+
+/// A store whose app is closed after the first write of a transaction.
+class _ClosedHalfWay extends PowerSyncLocalStore {
+  _ClosedHalfWay(this._inner) : super(_inner.database);
+
+  final PowerSyncLocalStore _inner;
+
+  @override
+  Future<void> transaction(Future<void> Function(LocalWrite write) body) =>
+      _inner.transaction((write) {
+        var writes = 0;
+        return body((sql, [args = const []]) async {
+          if (++writes > 1) throw StateError('closed');
+          await write(sql, args);
+        });
+      });
+}

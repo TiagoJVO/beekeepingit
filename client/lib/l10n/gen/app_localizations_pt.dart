@@ -612,10 +612,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get syncNeedsFixRecordDeleted =>
-      'Este registo foi apagado, por isso a alteração não foi guardada.';
-
-  @override
-  String get syncNeedsFixRuleDeleted => 'foi apagado.';
+      'Este registo foi eliminado, por isso a alteração não foi guardada.';
 
   @override
   String get syncNeedsFixParentApiaryFirst =>
@@ -637,6 +634,26 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get syncNeedsFixDismissCancelAction => 'Cancelar';
+
+  @override
+  String get syncNeedsFixApiaryDeleted => 'O apiário foi eliminado.';
+
+  @override
+  String get syncNeedsFixJourneyDeleted => 'A jornada foi eliminada.';
+
+  @override
+  String get syncNeedsFixCreatedAgain => 'Criado de novo.';
+
+  @override
+  String get syncNeedsFixApiaryNotRecreated =>
+      'As atividades, tarefas e planos de jornada não são criados de novo.';
+
+  @override
+  String get syncNeedsFixJourneyNotRecreated =>
+      'Os apiários planeados e as atividades não voltam a ficar associados.';
+
+  @override
+  String get syncNeedsFixValueUnknown => 'não disponível';
 
   @override
   String get syncNeedsFixGenericProblem =>

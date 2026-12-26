@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/core/sync/local_store.dart';
 import 'package:beekeepingit_client/core/validation/sync_op_validator.dart';
+import 'package:beekeepingit_client/features/members/members_repository.dart';
 import 'package:beekeepingit_client/features/sync/sync_needs_fix_screen.dart';
 import 'package:beekeepingit_client/features/sync/sync_rejected_repository.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
@@ -115,8 +116,8 @@ void main() {
       await pump(tester, _FakeRejectedStore([goneRow()]));
 
       expect(find.text(gone), findsOneWidget);
-      expect(find.text('Name: Serra Norte'), findsOneWidget);
-      expect(find.text('Notes: by the dam'), findsOneWidget);
+      expect(find.textContaining('Name: Serra Norte'), findsOneWidget);
+      expect(find.textContaining('Notes: by the dam'), findsOneWidget);
       expect(createAgain, findsOneWidget);
       expect(dismiss, findsOneWidget);
       expect(fix, findsNothing);
@@ -200,7 +201,7 @@ void main() {
         ]),
       );
 
-      expect(find.text('Title: Feed'), findsOneWidget);
+      expect(find.textContaining('Title: Feed'), findsOneWidget);
       expect(createAgain, findsNothing);
       expect(dismiss, findsOneWidget);
       expect(fix, findsNothing);
@@ -216,7 +217,7 @@ void main() {
         ]),
       );
 
-      expect(find.text('Notes: by the dam'), findsOneWidget);
+      expect(find.textContaining('Notes: by the dam'), findsOneWidget);
       expect(createAgain, findsNothing);
     });
 
@@ -285,8 +286,164 @@ void main() {
         ]),
       );
 
-      expect(find.text('Apiary: this was deleted.'), findsOneWidget);
+      expect(find.text('The apiary was deleted.'), findsOneWidget);
       expect(fix, findsNothing);
+    });
+
+    testWidgets('shows every labelled column it kept', (tester) async {
+      await pump(
+        tester,
+        _FakeRejectedStore([
+          goneRow(
+            entityType: 'todo',
+            data: {
+              'title': 'Feed',
+              'priority': 'high',
+              'status': 'done',
+              'apiary_id': 'a1',
+              'assignee_id': 'u1',
+            },
+          ),
+        ]),
+      );
+
+      for (final line in [
+        'Title: Feed',
+        'Priority: ',
+        'Status: ',
+        'Apiary: ',
+        'Assignee: ',
+      ]) {
+        expect(find.textContaining(line), findsOneWidget, reason: line);
+      }
+      expect(find.textContaining('u1'), findsNothing);
+      expect(find.textContaining('a1'), findsNothing);
+    });
+
+    testWidgets('one reading stop holds the kept values', (tester) async {
+      await pump(tester, _FakeRejectedStore([goneRow()]));
+
+      final kept = find.textContaining('Name: Serra Norte');
+      expect(
+        tester
+            .widget<SelectableText>(
+              find.ancestor(of: kept, matching: find.byType(SelectableText)),
+            )
+            .data,
+        contains('Notes: by the dam'),
+      );
+    });
+
+    testWidgets('a location, and journey defaults, are shown too', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        _FakeRejectedStore([
+          goneRow(),
+          goneRow(
+            id: 'r2',
+            entityType: 'journey',
+            data: {
+              'name': 'Spring',
+              'main_activity_type': 'harvest',
+              'default_attributes': {'honey_kg': 7},
+            },
+          ),
+        ]),
+      );
+
+      expect(find.textContaining('41.1'), findsOneWidget);
+      expect(find.textContaining(': 7'), findsOneWidget);
+    });
+
+    testWidgets('says what Create again does not bring back, and the hive '
+        'count it does', (tester) async {
+      await pump(
+        tester,
+        _FakeRejectedStore([
+          {
+            ...goneRow(),
+            'payload': jsonEncode({
+              'id': '33333333-3333-4333-8333-333333333333',
+              'data': {
+                'name': 'Serra',
+                'location_lon': 1.0,
+                'location_lat': 2.0,
+              },
+              'whole_record': true,
+              'counters': [
+                {'id': 'c1', 'counter_type': 'hive', 'value': 12},
+              ],
+            }),
+          },
+        ]),
+      );
+
+      expect(find.textContaining('12'), findsOneWidget);
+      expect(
+        find.text(
+          'Activities, to-dos and journey plans are not created again.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('confirms after Create again', (tester) async {
+      await pump(tester, _FakeRejectedStore([goneRow()]));
+
+      await tester.tap(createAgain);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Created again.'), findsOneWidget);
+    });
+
+    testWidgets('Dismiss of an ordinary refused edit asks too', (tester) async {
+      await pump(tester, _FakeRejectedStore([_row(id: 'r1')]));
+
+      await tester.tap(dismiss);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('needs-fix-dismiss-confirm')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Dismiss of a refused delete does not ask', (tester) async {
+      final store = _FakeRejectedStore([
+        {..._row(id: 'r1'), 'op': 'delete'},
+      ]);
+      await pump(tester, store);
+
+      await tester.tap(dismiss);
+      await tester.pumpAndSettle();
+
+      expect(store.rows, isEmpty);
+    });
+
+    testWidgets('a deleted parent is named in a whole sentence, in Portuguese '
+        'with its gender', (tester) async {
+      await pump(
+        tester,
+        _FakeRejectedStore([
+          _row(
+            id: 'r1',
+            errorDetail:
+                '{"errors":[{"field":"data.apiary_id","code":"deleted"}]}',
+          ),
+          _row(
+            id: 'r2',
+            entityType: 'journey_plan_item',
+            errorDetail:
+                '{"errors":[{"field":"data.journey_id","code":"deleted"}]}',
+          ),
+        ]),
+        locale: const Locale('pt'),
+      );
+
+      expect(find.text('O apiário foi eliminado.'), findsOneWidget);
+      expect(find.text('A jornada foi eliminada.'), findsOneWidget);
     });
 
     testWidgets('a child of a refused create says to fix the parent first, '
@@ -691,6 +848,8 @@ void main() {
 
     await tester.tap(find.byKey(const Key('needs-fix-dismiss-r1')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('needs-fix-dismiss-confirm')));
+    await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('needs-fix-r1')), findsNothing);
     expect(find.byKey(const Key('needs-fix-empty')), findsOneWidget);
@@ -701,7 +860,7 @@ void main() {
     'issues one delete (#380)',
     (tester) async {
       final store = _FakeRejectedStore([
-        _row(id: 'r1'),
+        {..._row(id: 'r1'), 'op': 'delete'},
       ], executeDelay: const Duration(milliseconds: 50));
       await tester.pumpWidget(_harness(store));
       await tester.pumpAndSettle();
@@ -912,7 +1071,10 @@ void main() {
         // registration number may be appended to the row title. The number
         // shows once, as a labelled kept value (#990).
         expect(find.textContaining('2026-09-14'), findsNothing);
-        expect(find.text('Registration number: PT-12345'), findsOneWidget);
+        expect(
+          find.textContaining('Registration number: PT-12345'),
+          findsOneWidget,
+        );
         expect(find.textContaining('PT-12345'), findsOneWidget);
         expect(find.textContaining('·'), findsNothing);
       },
@@ -1135,6 +1297,7 @@ Widget _harness(_FakeRejectedStore store, {Locale? locale}) {
   );
   return ProviderScope(
     overrides: [
+      memberNamesProvider.overrideWith((ref) async => <String, String>{}),
       syncRejectedRepositoryProvider.overrideWith(
         (ref) => SyncRejectedRepository(store),
       ),
@@ -1169,7 +1332,7 @@ Map<String, Object?> _row({
 /// In-memory [LocalStoreEngine] interpreting only the two `sync_rejected_ops`
 /// shapes [SyncRejectedRepository] issues: the watch SELECT (list + count) and
 /// the DELETE-by-id. Re-emits watches on every delete so the list updates live.
-class _FakeRejectedStore implements LocalStoreEngine {
+class _FakeRejectedStore implements AtomicLocalStore {
   _FakeRejectedStore(this.rows, {this.executeDelay});
 
   final List<Map<String, Object?>> rows;
@@ -1196,6 +1359,10 @@ class _FakeRejectedStore implements LocalStoreEngine {
     yield select();
     yield* _changes.stream.map((_) => select());
   }
+
+  @override
+  Future<void> transaction(Future<void> Function(LocalWrite write) body) =>
+      body(execute);
 
   @override
   Future<void> execute(String sql, [List<Object?> args = const []]) async {

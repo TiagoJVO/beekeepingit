@@ -6,6 +6,7 @@ import '../../core/l10n/locale_formatting.dart';
 
 import '../../core/sync/powersync_schema.dart';
 import '../../core/validation/sync_op_validator.dart';
+import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/content_column.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
@@ -14,6 +15,9 @@ import '../activities/activities_repository.dart';
 import '../activities/activity_display.dart';
 import '../activities/activity_types.dart';
 import '../apiaries/counter_types.dart';
+import '../journeys/journey_status.dart';
+import '../members/members_repository.dart';
+import '../todos/todo_priority.dart';
 import 'sync_rejected_repository.dart';
 import 'sync_rejection_messages.dart';
 
@@ -126,7 +130,7 @@ RejectedOp? _refusedParent(RejectedOp op, List<RejectedOp> ops) {
       .firstOrNull;
 }
 
-/// The kept values the card shows, so the person can tell what is at stake.
+/// The kept columns shown as they are, or as a date.
 const _shownColumns = [
   'name',
   'title',
@@ -140,43 +144,135 @@ const _shownColumns = [
   'total_hive_count',
   'occurred_at',
   'due_date',
+  'completed_at',
 ];
 
-List<String> _keptLines(BuildContext context, RejectedOp op) {
+const _dateColumns = {'declared_on', 'occurred_at', 'due_date', 'completed_at'};
+
+/// The kept values, so the person can tell what is at stake. A raw id or wire
+/// value is never shown.
+List<String> _keptLines(
+  BuildContext context,
+  RejectedOp op,
+  String? assigneeName,
+) {
   final l10n = AppLocalizations.of(context);
-  String line(String label, String value) =>
-      l10n.syncNeedsFixFieldProblem(label, value);
+  final record = op.record;
   final lines = <String>[];
-  for (final column in _shownColumns) {
-    final label = syncFieldLabel(l10n, column);
-    var value = '${op.record[column] ?? ''}';
-    if (label == null || value.isEmpty) continue;
-    final date = const {
-      'declared_on',
-      'occurred_at',
-      'due_date',
-    }.contains(column);
-    if (date && DateTime.tryParse(value) != null) {
-      value = LocaleFormatting.of(context).date(DateTime.parse(value));
-    }
-    lines.add(line(label, value));
+  void line(String? label, String? value) {
+    if (label == null || value == null || value.isEmpty) return;
+    lines.add(l10n.syncNeedsFixFieldProblem(label, value));
   }
-  if (op.entityType == activityEntityType &&
-      op.record['attributes'] is Map<String, dynamic>) {
-    try {
-      final rows = activityDetailRows(
-        l10n,
-        Activity(
-          id: op.recordId,
-          apiaryId: '',
-          type: op.activityType ?? '',
-          occurredAt: '',
-          attributes: op.record['attributes'] as Map<String, dynamic>,
-        ),
-      );
-      lines.addAll([for (final row in rows) line(row.label, row.value)]);
-    } on TypeError {
-      // A value of an unexpected type: the other lines still show.
+
+  String? text(String column) {
+    final value = '${record[column] ?? ''}';
+    return value.isEmpty ? null : value;
+  }
+
+  for (final column in _shownColumns) {
+    var value = text(column);
+    final date = value == null || !_dateColumns.contains(column)
+        ? null
+        : DateTime.tryParse(value);
+    if (date != null) value = LocaleFormatting.of(context).date(date);
+    line(syncFieldLabel(l10n, column), value);
+  }
+
+  final unknown = l10n.syncNeedsFixValueUnknown;
+  String? named(String column, String? Function(String value) label) {
+    final value = text(column);
+    return value == null ? null : label(value) ?? unknown;
+  }
+
+  line(
+    syncFieldLabel(l10n, 'status'),
+    named(
+      'status',
+      (v) => op.entityType == journeyEntityType
+          ? journeyStatusLabel(l10n, v)
+          : switch (v) {
+              'open' => l10n.todoFilterStatusOpen,
+              'done' => l10n.todoFilterStatusDone,
+              _ => null,
+            },
+    ),
+  );
+  line(
+    syncFieldLabel(l10n, 'priority'),
+    named('priority', (v) => todoPriorityLabel(l10n, v)),
+  );
+  for (final column in const ['type', 'main_activity_type']) {
+    line(
+      syncFieldLabel(l10n, column),
+      named(column, (v) => activityTypeLabel(l10n, v)),
+    );
+  }
+  line(
+    syncFieldLabel(l10n, 'apiary_id'),
+    named('apiary_id', (_) => op.apiaryName),
+  );
+  line(
+    syncFieldLabel(l10n, 'journey_id'),
+    named('journey_id', (_) => op.journeyName),
+  );
+  line(
+    syncFieldLabel(l10n, 'assignee_id'),
+    named('assignee_id', (_) => assigneeName),
+  );
+  final lat = text('location_lat');
+  final lon = text('location_lon');
+  if (lat != null || lon != null) {
+    line(syncFieldLabel(l10n, 'location'), '${lat ?? '-'}, ${lon ?? '-'}');
+  }
+  for (final counter in op.counters) {
+    line(
+      counter['counter_type'] == counterTypeHive
+          ? syncFieldLabel(l10n, 'hive_count')
+          : counterTypeLabel(l10n, '${counter['counter_type']}'),
+      '${counter['value']}',
+    );
+  }
+
+  // An activity's own details, or a journey's defaults for one.
+  final (bag, type) = switch (op.entityType) {
+    activityEntityType => (record['attributes'], op.activityType),
+    journeyEntityType => (
+      record['default_attributes'],
+      text('main_activity_type'),
+    ),
+    _ => (null, null),
+  };
+  if (bag is Map<String, dynamic>) {
+    // Without a type (changed columns only), any type's labels will do.
+    final rows = <({String label, String value})>{};
+    for (final t
+        in type != null
+            ? [type]
+            : const [
+                activityTypeHarvest,
+                activityTypeFeeding,
+                activityTypeTreatment,
+                activityTypeGeneric,
+              ]) {
+      try {
+        rows.addAll(
+          activityDetailRows(
+            l10n,
+            Activity(
+              id: op.recordId,
+              apiaryId: '',
+              type: t,
+              occurredAt: '',
+              attributes: bag,
+            ),
+          ),
+        );
+      } on TypeError {
+        // A value of an unexpected type: the other lines still show.
+      }
+    }
+    for (final row in rows) {
+      line(row.label, row.value);
     }
   }
   return lines;
@@ -265,6 +361,21 @@ class _RejectedTileState extends ConsumerState<_RejectedTile> {
                 ? l10n.syncNeedsFixLocalProblem
                 : null,
           );
+    final assigneeId = op.record['assignee_id'];
+    final kept = _keptLines(
+      context,
+      op,
+      assigneeId is String && assigneeId.isNotEmpty
+          ? (ref.watch(memberNamesProvider).value ?? const {})[assigneeId]
+          : null,
+    );
+    final notRecreated = !op.canCreateAgain
+        ? null
+        : switch (op.entityType) {
+            apiaryEntityType => l10n.syncNeedsFixApiaryNotRecreated,
+            journeyEntityType => l10n.syncNeedsFixJourneyNotRecreated,
+            _ => null,
+          };
     // Nothing is left to open for a record, or a parent, the server has not.
     final canFix = parent != null || !(op.isGone || op.parentDeleted);
 
@@ -312,11 +423,20 @@ class _RejectedTileState extends ConsumerState<_RejectedTile> {
                               style: theme.textTheme.bodyMedium,
                             ),
                           ),
-                        for (final (i, line) in _keptLines(context, op).indexed)
+                        // One text, so one stop for a screen reader.
+                        if (kept.isNotEmpty)
                           Padding(
-                            padding: EdgeInsets.only(top: i == 0 ? 8 : 2),
+                            padding: const EdgeInsets.only(top: 8),
                             child: SelectableText(
-                              line,
+                              kept.join('\n'),
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ),
+                        if (notRecreated != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              notRecreated,
                               style: theme.textTheme.bodySmall,
                             ),
                           ),
@@ -369,9 +489,13 @@ class _RejectedTileState extends ConsumerState<_RejectedTile> {
   Future<void> _createAgain() async {
     if (_creating) return;
     setState(() => _creating = true);
+    // Taken now: the card goes with the entry.
+    final messenger = ScaffoldMessenger.of(context);
+    final done = AppLocalizations.of(context).syncNeedsFixCreatedAgain;
     try {
       final repo = await ref.read(syncRejectedRepositoryProvider.future);
       await repo.createAgain(widget.op);
+      showAppToast(messenger, done);
     } finally {
       if (mounted) setState(() => _creating = false);
     }

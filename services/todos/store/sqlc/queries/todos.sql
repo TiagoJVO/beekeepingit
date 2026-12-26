@@ -9,8 +9,8 @@
 -- ownership-verified against the apiaries service (api/apiaries_client.go)
 -- the same way.
 INSERT INTO todos.todos
-    (id, organization_id, title, description, due_date, priority, status, assignee_id, apiary_id, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    (id, organization_id, title, description, due_date, priority, status, completed_at, assignee_id, apiary_id, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 RETURNING id, organization_id, title, description, due_date, priority, status, completed_at,
           assignee_id, apiary_id, created_at, updated_at, recorded_at, deleted_at;
 

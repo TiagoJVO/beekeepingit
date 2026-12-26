@@ -544,11 +544,16 @@ func applyTodoOp(ctx context.Context, q *sqlcgen.Queries, owned, ownedApiaries m
 			return OpResult{}, err
 		}
 
+		completedAtParam, err := timestampParam(want.completedAt)
+		if err != nil {
+			return OpResult{}, err
+		}
+
 		if _, err := q.InsertTodo(ctx, sqlcgen.InsertTodoParams{
 			ID: pgID, OrganizationID: org, Title: want.title,
 			Description: textParam(want.description), DueDate: dueDateParam,
-			Priority: want.priority, Status: want.status, AssigneeID: assigneeParam,
-			ApiaryID: apiaryParam, UpdatedAt: incomingTS,
+			Priority: want.priority, Status: want.status, CompletedAt: completedAtParam,
+			AssigneeID: assigneeParam, ApiaryID: apiaryParam, UpdatedAt: incomingTS,
 		}); err != nil {
 			return OpResult{}, err
 		}

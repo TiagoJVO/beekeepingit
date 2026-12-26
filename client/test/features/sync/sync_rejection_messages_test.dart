@@ -40,7 +40,7 @@ void main() {
         'sentence (#990)', () {
       for (final (code, english, portuguese) in [
         ('not_found', 'no longer on the server', 'já não existe no servidor'),
-        ('deleted', 'was deleted', 'foi apagado'),
+        ('deleted', 'was deleted', 'foi eliminado'),
       ]) {
         final issues = [RejectedFieldIssue(field: 'id', code: code)];
         expect(

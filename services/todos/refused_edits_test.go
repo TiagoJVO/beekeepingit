@@ -117,3 +117,21 @@ func TestTodosSync_AcceptedEditsOfKnownRecords(t *testing.T) {
 	f.assertRefusedDeleted(t, "ops[0].id", todoSyncOp("patch", id, "2026-07-16T13:00:00Z", title))
 	f.assertRefusedDeleted(t, "ops[0].id", patch)
 }
+
+// A finished to-do created again keeps the date it was finished on.
+func TestTodosSync_PutKeepsCompletedAt(t *testing.T) {
+	f := newTodosFixture(t, nil)
+	id := uuid.NewString()
+	f.assertAccepted(t, todoSyncOp("put", id, "2026-07-16T10:00:00Z", map[string]any{
+		"title": "y", "priority": api.PriorityHigh, "status": api.StatusDone,
+		"completed_at": "2026-07-15T08:00:00Z",
+	}))
+	var got string
+	if err := f.pool.QueryRow(context.Background(),
+		`SELECT coalesce(to_char(completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI'), '') FROM todos.todos WHERE id = $1`, id).Scan(&got); err != nil {
+		t.Fatalf("read completed_at: %v", err)
+	}
+	if got != "2026-07-15 08:00" {
+		t.Fatalf("completed_at = %q, want the date sent", got)
+	}
+}

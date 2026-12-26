@@ -204,8 +204,8 @@ func (q *Queries) InsertConflict(ctx context.Context, arg InsertConflictParams) 
 
 const insertTodo = `-- name: InsertTodo :one
 INSERT INTO todos.todos
-    (id, organization_id, title, description, due_date, priority, status, assignee_id, apiary_id, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    (id, organization_id, title, description, due_date, priority, status, completed_at, assignee_id, apiary_id, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 RETURNING id, organization_id, title, description, due_date, priority, status, completed_at,
           assignee_id, apiary_id, created_at, updated_at, recorded_at, deleted_at
 `
@@ -218,6 +218,7 @@ type InsertTodoParams struct {
 	DueDate        pgtype.Date        `json:"due_date"`
 	Priority       string             `json:"priority"`
 	Status         string             `json:"status"`
+	CompletedAt    pgtype.Timestamptz `json:"completed_at"`
 	AssigneeID     pgtype.UUID        `json:"assignee_id"`
 	ApiaryID       pgtype.UUID        `json:"apiary_id"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
@@ -241,6 +242,7 @@ func (q *Queries) InsertTodo(ctx context.Context, arg InsertTodoParams) (TodosTo
 		arg.DueDate,
 		arg.Priority,
 		arg.Status,
+		arg.CompletedAt,
 		arg.AssigneeID,
 		arg.ApiaryID,
 		arg.UpdatedAt,

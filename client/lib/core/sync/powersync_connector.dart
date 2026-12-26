@@ -311,12 +311,29 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
         });
       }
     }
+    var counters = held?[keptCountersKey];
+    if (record != null && entityType == apiaryEntityType) {
+      // Newest last, so it wins where two rows of one type coexist.
+      final rows = await store.getAll(
+        'SELECT id, counter_type, value FROM $apiaryCountersTable '
+        'WHERE apiary_id = ? ORDER BY updated_at',
+        [op['id']],
+      );
+      if (rows.isNotEmpty) {
+        counters = {
+          for (final row in rows) row['counter_type']: {...row},
+        }.values.toList();
+      }
+    }
     if (held == null && record == null) return op;
     return {
       ...op,
       'op': held?['op'] == 'put' ? 'put' : op['op'],
-      'data': {...?_dataOf(held), ...?_dataOf(op), ...?record},
+      // What is held wins over the row, which the server may have reverted;
+      // the change being refused wins over both.
+      'data': {...?record, ...?_dataOf(held), ...?_dataOf(op)},
       if (record != null || held?[wholeRecordKey] == true) wholeRecordKey: true,
+      keptCountersKey: ?counters,
     };
   }
 
@@ -391,21 +408,66 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
     }
   }
 
-  /// Clear-on-success: deletes any dead-letter row for a record that just
-  /// uploaded cleanly, so a corrected re-save auto-resolves its earlier
-  /// rejection without the user having to dismiss it.
+  /// Clear-on-success: a corrected re-save resolves its earlier rejection
+  /// without the user having to dismiss it. A `patch` takes out of the entry
+  /// only the fields it carried, so other refused text stays (#990).
   Future<void> _clearResolved(
     LocalStoreEngine store,
     List<Map<String, dynamic>> ops,
   ) async {
     for (final op in ops) {
-      await store.execute(
-        'DELETE FROM $rejectedOpsTable WHERE $dedupKeyColumn = ?',
-        [_dedupKeyFor(op)],
-      );
+      if (!await _keepUncarried(store, op)) {
+        await store.execute(
+          'DELETE FROM $rejectedOpsTable WHERE $dedupKeyColumn = ?',
+          [_dedupKeyFor(op)],
+        );
+      }
       // Same cleanup as _retainRejected — the op left the queue successfully.
       _deleteTimestamps.remove(op['id'] as String);
     }
+  }
+
+  /// Trims the held entry to what an uploaded `patch` did not carry. False
+  /// when nothing of it is left to keep.
+  Future<bool> _keepUncarried(
+    LocalStoreEngine store,
+    Map<String, dynamic> op,
+  ) async {
+    final carried = _dataOf(op);
+    if (op['op'] != 'patch' || carried == null) return false;
+    final dedupKey = _dedupKeyFor(op);
+    final held = await _retained(store, dedupKey);
+    if (held == null || held['op'] == 'delete') return false;
+    final rest = {...?_dataOf(held)}
+      ..removeWhere((column, _) => carried.containsKey(column));
+    final identity = identityColumns(op['entity_type'] as String);
+    if (rest.keys.every(identity.contains)) return false;
+    final row = await store.getOptional(
+      'SELECT error_detail FROM $rejectedOpsTable WHERE $dedupKeyColumn = ?',
+      [dedupKey],
+    );
+    final detail = jsonDecode(
+      row?['error_detail'] as String? ?? '{}',
+    ) as Map<String, dynamic>;
+    detail['errors'] = [
+      for (final e in (detail['errors'] as List<dynamic>?) ?? const [])
+        if (!carried.containsKey(
+          ((e as Map<String, dynamic>)['field'] as String)
+              .split('.')
+              .elementAtOrNull(1),
+        ))
+          e,
+    ];
+    await store.execute(
+      'UPDATE $rejectedOpsTable SET payload = ?, error_detail = ? '
+      'WHERE $dedupKeyColumn = ?',
+      [
+        jsonEncode({...held, 'data': rest}),
+        jsonEncode(detail),
+        dedupKey,
+      ],
+    );
+    return true;
   }
 
   String _nowIso() => DateTime.now().toUtc().toIso8601String();

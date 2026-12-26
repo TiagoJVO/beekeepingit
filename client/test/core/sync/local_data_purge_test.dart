@@ -1,4 +1,5 @@
 import 'package:beekeepingit_client/core/auth/auth_platform.dart';
+import 'package:beekeepingit_client/core/storage/local_prefs.dart';
 import 'package:beekeepingit_client/core/sync/local_data_purge.dart';
 import 'package:beekeepingit_client/core/sync/local_store.dart';
 import 'package:beekeepingit_client/core/sync/powersync_service.dart';
@@ -84,6 +85,20 @@ class _FakeLocalStoreEngine implements LocalStoreEngine {
     String sql, [
     List<Object?> args = const [],
   ]) => const Stream.empty();
+}
+
+/// Durable storage: what survives the browser being closed.
+class _FakePrefs implements LocalPrefs {
+  final Map<String, String> values = {};
+
+  @override
+  String? read(String key) => values[key];
+
+  @override
+  void write(String key, String value) => values[key] = value;
+
+  @override
+  void remove(String key) => values.remove(key);
 }
 
 class _FakeOrganizationController extends OrganizationController {
@@ -173,36 +188,37 @@ void main() {
       },
     );
 
-    test(
-      'records the org marker again after a legitimate re-onboarding',
-      () async {
-        final platform = _FakeSessionPlatform();
+    for (final (second, purges) in [('org-2', 1), ('org-1', 0)]) {
+      test('after a restart, org-1 then $second purges $purges time(s): the '
+          'marker is durable (#990, FR-TEN-1)', () async {
+        final prefs = _FakePrefs();
         final store = _FakeLocalStoreEngine();
-        final controller = _FakeOrganizationController(_org('org-1'));
 
-        final container = ProviderContainer(
-          overrides: [
-            organizationProvider.overrideWith(() => controller),
-            authPlatformProvider.overrideWithValue(platform),
-            localStoreProvider.overrideWith((ref) async => store),
-          ],
-        );
-        addTearDown(container.dispose);
+        Future<void> start(String org) async {
+          // A new session each time: nothing but the durable prefs survives.
+          final container = ProviderContainer(
+            overrides: [
+              organizationProvider.overrideWith(
+                () => _FakeOrganizationController(_org(org)),
+              ),
+              authPlatformProvider.overrideWithValue(_FakeSessionPlatform()),
+              localPrefsProvider.overrideWithValue(prefs),
+              localStoreProvider.overrideWith((ref) async => store),
+            ],
+          );
+          addTearDown(container.dispose);
+          container.listen(membershipLossPurgeProvider, (_, _) {});
+          await container.read(organizationProvider.future);
+          await Future<void>.delayed(Duration.zero);
+        }
 
-        container.listen(membershipLossPurgeProvider, (_, _) {});
-        await container.read(organizationProvider.future);
-        await Future<void>.delayed(Duration.zero);
+        await start('org-1');
+        expect(store.clearCalls, 0);
+        await start(second);
 
-        controller.resolveTo(_org('org-2'));
-        await Future<void>.delayed(Duration.zero);
-
-        expect(
-          store.clearCalls,
-          0,
-          reason: 'switching to a resolved org is not a loss',
-        );
-        expect(platform.readSession('bk.last_org_id'), 'org-2');
-      },
-    );
+        expect(store.clearCalls, purges);
+        expect(prefs.values[kLocalStoreOrgKey], second);
+      });
+    }
   });
 }

@@ -610,9 +610,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'This record was deleted, so your change was not saved.';
 
   @override
-  String get syncNeedsFixRuleDeleted => 'this was deleted.';
-
-  @override
   String get syncNeedsFixParentApiaryFirst =>
       'Fix the apiary first: it has not been saved yet.';
 
@@ -632,6 +629,26 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncNeedsFixDismissCancelAction => 'Cancel';
+
+  @override
+  String get syncNeedsFixApiaryDeleted => 'The apiary was deleted.';
+
+  @override
+  String get syncNeedsFixJourneyDeleted => 'The journey was deleted.';
+
+  @override
+  String get syncNeedsFixCreatedAgain => 'Created again.';
+
+  @override
+  String get syncNeedsFixApiaryNotRecreated =>
+      'Activities, to-dos and journey plans are not created again.';
+
+  @override
+  String get syncNeedsFixJourneyNotRecreated =>
+      'Planned apiaries and activities are not linked again.';
+
+  @override
+  String get syncNeedsFixValueUnknown => 'not available';
 
   @override
   String get syncNeedsFixGenericProblem =>

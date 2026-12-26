@@ -113,6 +113,14 @@ String? localizedFieldIssueMessage(
     };
   }
   final field = _normalizeField(issue.field);
+  // A deleted parent, named in a sentence of its own (gender in PT).
+  if (issue.code == 'deleted') {
+    return switch (field) {
+      'apiary_id' => l10n.syncNeedsFixApiaryDeleted,
+      'journey_id' => l10n.syncNeedsFixJourneyDeleted,
+      _ => null,
+    };
+  }
   final label = _fieldLabel(l10n, field);
   if (label == null) return null;
   final rule = _ruleMessage(l10n, field, issue.code);
@@ -247,8 +255,6 @@ String? _ruleMessage(AppLocalizations l10n, String field, String code) {
     'invalid' => l10n.syncNeedsFixRuleInvalid,
     'too_long' => l10n.syncNeedsFixRuleTooLong,
     'not_found' => l10n.syncNeedsFixRuleNotFound,
-    'deleted' when field == 'apiary_id' || field == 'journey_id' =>
-      l10n.syncNeedsFixRuleDeleted,
     _ => null,
   };
 }

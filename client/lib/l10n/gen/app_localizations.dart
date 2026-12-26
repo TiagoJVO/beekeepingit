@@ -1042,12 +1042,6 @@ abstract class AppLocalizations {
   /// Needs-fix list, edits of records the server does not have (#990)
   ///
   /// In en, this message translates to:
-  /// **'this was deleted.'**
-  String get syncNeedsFixRuleDeleted;
-
-  /// Needs-fix list, edits of records the server does not have (#990)
-  ///
-  /// In en, this message translates to:
   /// **'Fix the apiary first: it has not been saved yet.'**
   String get syncNeedsFixParentApiaryFirst;
 
@@ -1080,6 +1074,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cancel'**
   String get syncNeedsFixDismissCancelAction;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'The apiary was deleted.'**
+  String get syncNeedsFixApiaryDeleted;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'The journey was deleted.'**
+  String get syncNeedsFixJourneyDeleted;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Created again.'**
+  String get syncNeedsFixCreatedAgain;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Activities, to-dos and journey plans are not created again.'**
+  String get syncNeedsFixApiaryNotRecreated;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Planned apiaries and activities are not linked again.'**
+  String get syncNeedsFixJourneyNotRecreated;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'not available'**
+  String get syncNeedsFixValueUnknown;
 
   /// Needs-fix list row fallback message when the server returned no field-level detail, or none of it could be mapped to safe localized copy (#426/#443)
   ///
