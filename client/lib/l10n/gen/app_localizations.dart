@@ -142,6 +142,12 @@ abstract class AppLocalizations {
   /// **'Couldn\'t sign in — check your connection and try again.'**
   String get loginError;
 
+  /// Shown on the login screen after signing out without a connection, until the server confirms that the signed-out session's stored credential has been revoked (#830)
+  ///
+  /// In en, this message translates to:
+  /// **'You\'re signed out on this device, but its saved access couldn\'t be cancelled on the server yet. Open the app again when you\'re online to finish.'**
+  String get loginRevocationPending;
+
   /// Sign-out action in the app bar
   ///
   /// In en, this message translates to:

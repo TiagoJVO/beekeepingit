@@ -144,6 +144,7 @@ func changeMemberRoleHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 			return
 		}
 
+		r.Body = http.MaxBytesReader(w, r.Body, maxWriteBodyBytes)
 		var body memberRoleUpdateRequest
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			problem.Write(w, r, problem.ValidationFailed("request body must be valid JSON"))

@@ -5,7 +5,7 @@
 # install/upgrade/uninstall, ad-hoc kubectl apply, etc.) — see infra/README.md.
 #
 # Usage: infra/cluster/with-lock.sh <command> [args...]
-# Example: infra/cluster/with-lock.sh helm install beekeepingit infra/helm/beekeepingit \
+# Example: infra/cluster/with-lock.sh helm --kube-context k3d-beekeeping install beekeepingit infra/helm/beekeepingit \
 #            -f infra/helm/beekeepingit/environments/dev.yaml --namespace beekeepingit-dev --create-namespace
 set -euo pipefail
 
