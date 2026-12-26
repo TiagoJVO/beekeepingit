@@ -19,6 +19,11 @@ global:
   adminOrigin: https://admin.beekeepingit-rc.melargil.pt
 
 gateway:
+  # Per-IP limits on the login and registration API (#416, #882). They need Traefik to see real
+  # client addresses, which infra/cluster/scw-cluster-prereqs.sh sets up
+  # (docs/architecture/auth.md §8.21). Without them, all users share one limit.
+  authRateLimits:
+    enabled: true
   appHost: beekeepingit-rc.melargil.pt
   authHost: auth.beekeepingit-rc.melargil.pt
   adminHost: admin.beekeepingit-rc.melargil.pt
