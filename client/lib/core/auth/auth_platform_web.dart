@@ -76,17 +76,29 @@ class _WebAuthPlatform implements AuthPlatform {
       }
     }
 
+    // The browser calls back outside Dart's zone, where an uncaught error would
+    // be printed with its text (#849).
+    final zone = Zone.current;
+
     try {
       await web.window.navigator.locks
           .request(
             name,
             web.LockOptions(signal: abort.signal),
             ((web.Lock? _) {
-              deadline.cancel();
-              return run().toJS;
+              JSPromise? held;
+              zone.runGuarded(() {
+                deadline.cancel();
+                held = run().toJS;
+              });
+              return held;
             }).toJS,
           )
           .toDart;
+      // Only if the callback threw before it could run [body].
+      if (!result.isCompleted) {
+        throw TimeoutException('lock "$name" not used', wait);
+      }
     } catch (_) {
       // What the browser throws is a JS object, not a Dart type.
       if (!result.isCompleted) {

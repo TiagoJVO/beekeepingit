@@ -2507,7 +2507,9 @@ discovery, takes the `bk.refresh` [Web Lock](https://developer.mozilla.org/en-US
 and reads storage again before it sends anything. A lock that is not free within 10 s is
 treated as a network failure: the session is kept and the refresh is tried again later.
 This also covers a second refresh in one tab while an earlier one hangs. The holder aborts a
-token request with no answer after 60 s, which frees the lock and signs nobody out. A browser
+token request with no answer after 60 s, which frees the lock; the abort itself signs nobody
+out. If the provider had already rotated the token by then, the next try is rejected and the
+person signs in again, with their local data kept. A browser
 without the API refreshes as before. A start that gives up on a refresh resolves signed out,
 not stale, when the stored refresh token is gone by then.
 

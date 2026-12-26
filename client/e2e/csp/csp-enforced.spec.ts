@@ -213,9 +213,7 @@ test.describe("field app", () => {
 
     // Neither tab may have revoked the token they now share.
     await page.reload();
-    await expect
-      .poll(() => gateway.grants.length - before, { timeout: 30_000 })
-      .toBe(3);
+    await expect.poll(() => gateway.grants.length - before, { timeout: 30_000 }).toBe(3);
     await expect(async () => {
       await enableSemantics(page);
       await expect(page.getByRole("heading", { name: "Home" })).toBeVisible({ timeout: 1_000 });
