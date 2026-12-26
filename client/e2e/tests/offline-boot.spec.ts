@@ -261,6 +261,7 @@ test("the shell is precached online, and the app renders from it with the networ
       "/sw_register.js",
       "/assets/fonts/Roboto/Roboto-Regular.ttf", // text has to render (#620)
       "/assets/AssetManifest.bin",
+      "/assets/AssetManifest.bin.json", // the web engine needs it for images (#948)
       "/sqlite3.wasm", // PowerSync's local store (EPIC-06)
       "/powersync_db.worker.js",
     ]),
@@ -373,6 +374,11 @@ test("the shell is precached online, and the app renders from it with the networ
   // nginx's `try_files` fallback, which handles this online, is unreachable. So
   // this covers both "the app opens offline" and "an offline deep link still
   // opens the app", which `/` alone does not.
+  // A bundled image must show too (#948): the login screen's brand mark. The
+  // screen's labels appear without it, so wait for the image's own response.
+  const brandMark = page.waitForResponse((response) => response.url().endsWith("app-icon-512.png"), {
+    timeout: 120_000,
+  });
   await page.goto("/apiaries", { waitUntil: "domcontentloaded" });
 
   await page.waitForSelector("flt-glass-pane, flutter-view", { timeout: 120_000 });
@@ -381,6 +387,7 @@ test("the shell is precached online, and the app renders from it with the networ
     page.getByRole("button", { name: /sign in/i }),
     "the shell document came back, but Flutter never rendered its login screen",
   ).toBeVisible({ timeout: 120_000 });
+  expect((await brandMark).ok(), "the brand mark did not load offline").toBe(true);
 
   const offline = await page.evaluate(() => ({
     controller: navigator.serviceWorker.controller?.scriptURL ?? null,

@@ -279,7 +279,10 @@ Two tiers, because the shell is not small:
 | Tier                  | Contents                                                                                           | Size                |
 | --------------------- | -------------------------------------------------------------------------------------------------- | ------------------- |
 | Precached (`install`) | `index.html`, `main.dart.js`, the loader scripts, fonts, icons, `sqlite3.wasm`, PowerSync's worker | ~6.6 MB             |
-| Stored lazily         | `canvaskit/*`, `assets/NOTICES`, `assets/AssetManifest.bin.json`                                   | ~5.9 MB in practice |
+| Stored lazily         | `canvaskit/*`, `assets/NOTICES`                                                                    | ~5.9 MB in practice |
+
+`assets/AssetManifest.bin.json` is precached: the web build reads it before it shows any bundled
+image, so without it the app opens offline with every image missing (#948).
 
 The build ships **six mutually exclusive CanvasKit variants** (~38 MB) of which a browser
 downloads exactly one pair. `install` has no browser to ask, so precaching them all would make
