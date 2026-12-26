@@ -341,8 +341,11 @@ entries:
         #     localhost dev; a strict entry is what actually grants it.
         # Guarded by scripts/check-authorization-redirect-posture.sh, which
         # rejects `[`, `]` and `\d` in ANY redirect URI on either provider.
+        # The localhost entries, here and below, exist in dev only (#835, NFR-SEC-1).
+        # {{- if eq .Values.global.environment "dev" }}
         - { matching_mode: strict, url: "http://localhost:5175" }
         - { matching_mode: strict, url: "http://localhost:5174" }
+        # {{- end }}
         - { matching_mode: regex, url: '{{ .Values.global.appOrigin | replace "." "\\." }}/.*' }
         # The PWA sends the bare origin (no path) as its redirect_uri, and Authentik derives
         # CORS-allowed origins from redirect_uris — an Origin has no path, so the regex above
@@ -439,12 +442,14 @@ entries:
         - matching_mode: strict
           url: "{{ .Values.global.adminOrigin }}"
           redirect_uri_type: logout
+        # {{- if eq .Values.global.environment "dev" }}
         - matching_mode: strict
           url: "http://localhost:5175"
           redirect_uri_type: logout
         - matching_mode: strict
           url: "http://localhost:5174"
           redirect_uri_type: logout
+        # {{- end }}
       property_mappings:
         - !Find [
             authentik_providers_oauth2.scopemapping,
@@ -651,7 +656,9 @@ entries:
         # authenticates here — its dev port (5175) is on the PWA provider.
         # Guarded by scripts/check-authorization-redirect-posture.sh, which
         # rejects `[`, `]` and `\d` in ANY redirect URI on either provider.
+        # {{- if eq .Values.global.environment "dev" }}
         - { matching_mode: strict, url: "http://localhost:5174" }
+        # {{- end }}
         - { matching_mode: regex, url: '{{ .Values.global.adminOrigin | replace "." "\\." }}/.*' }
         - { matching_mode: strict, url: "{{ .Values.global.adminOrigin }}" }
         # #237's logout allow-list, admin side. The admin app signs out through
@@ -667,9 +674,11 @@ entries:
         - matching_mode: strict
           url: "{{ .Values.global.adminOrigin }}"
           redirect_uri_type: logout
+        # {{- if eq .Values.global.environment "dev" }}
         - matching_mode: strict
           url: "http://localhost:5174"
           redirect_uri_type: logout
+        # {{- end }}
       property_mappings:
         - !Find [
             authentik_providers_oauth2.scopemapping,
