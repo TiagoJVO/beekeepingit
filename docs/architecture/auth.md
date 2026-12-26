@@ -668,10 +668,20 @@ admin-only routes and one accept-on-login step:
   from re-reaching org creation, but that's not a server-side guarantee by itself). The
   accept-on-login path only ever runs from the "caller has **no** active membership" branch,
   so it can't create a second membership for an already-a-member caller either.
-- Member **removal**, invitation **expiry/re-invite**, and admin **transfer** are explicitly
-  **not** built — D-3 and FR-ONB-3 both flag these as open detail beyond "implement the core
-  invite/join now." `DELETE .../invitations/{id}` only revokes a still-**pending** invitation
-  (not a way to remove an active member).
+- Member **removal**, invitation **expiry**, and admin **transfer** were **not** built here
+  (removal landed with #290, re-invite with #459, below). `DELETE .../invitations/{id}` only
+  revokes a still-**pending** invitation (not a way to remove an active member).
+- **Re-inviting a removed member (#459).** Removal keeps the membership row
+  (`status = 'removed'`), so accepting a later invitation **reactivates** that row at the
+  invitation's role, with an `update` history row, instead of inserting a second one. Only a
+  `removed` row is reactivated; an `active` one is returned unchanged.
+  - **An invitation older than the removal never reactivates anyone.** An active member can
+    hold a pending invitation (creating one does not check membership, and removal does not
+    touch invitations), and accepting it would undo the removal. Both the pending-invitation
+    lookup and the accept transaction, under the organization lock, ignore an invitation
+    created at or before the removal (`memberships.updated_at`, stamped with
+    `clock_timestamp()`). Such an invitation stays `pending`, so inviting the address again
+    answers **409** until an admin revokes it; a resend does not refresh it.
 - History recording (FR-HIS-1) for invite/accept/revoke landed with #165 (closed) — audit
   rows are written for these events; the deferral this bullet originally recorded is done.
 

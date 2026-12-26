@@ -112,7 +112,7 @@ _Last updated: 2026-08-31._
   additionally **warns** that creating an organization blocks a later invitation until #506 lands,
   so the one-way choice is made knowingly. Net effect: the dead end stays a dead end and stays
   recorded — it is simply no longer the default destination. _(FR-ONB-2 amended to match.)_
-- **Still open:** invitation expiry, re-invite (minor — for planning detail).
+- **Still open:** invitation expiry (minor — for planning detail).
 
 ## D-4 — v1 scope deferrals
 

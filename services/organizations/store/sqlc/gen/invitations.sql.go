@@ -265,9 +265,22 @@ SELECT id, organization_id, email, role, status, delivery_status, delivery_error
        delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
 FROM organizations.invitations
 WHERE lower(email) = lower($1) AND status = 'pending'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM organizations.memberships m
+    WHERE m.organization_id = invitations.organization_id
+      AND m.user_id = $2
+      AND m.status = 'removed'
+      AND m.updated_at >= invitations.created_at
+  )
 ORDER BY created_at
 LIMIT 1
 `
+
+type GetPendingInvitationByEmailParams struct {
+	Email  string      `json:"email"`
+	UserID pgtype.UUID `json:"user_id"`
+}
 
 // The accept-on-login lookup (FR-ONB-3 AC 2): does this verified profile
 // email have a pending invitation anywhere? v1 is single-org-per-user (C-1),
@@ -279,8 +292,13 @@ LIMIT 1
 // invitee learns of it another way (the admin phones them) they must still be
 // able to join. Delivery state drives what the ADMIN sees, never who may
 // accept.
-func (q *Queries) GetPendingInvitationByEmail(ctx context.Context, email string) (OrganizationsInvitation, error) {
-	row := q.db.QueryRow(ctx, getPendingInvitationByEmail, email)
+//
+// An invitation made before this user was removed from its organization never
+// matches (#459): it must not bring them back. The test belongs here, not only
+// in the accept transaction: the oldest invitation wins, so a stale one would
+// otherwise hide a valid one from another organization.
+func (q *Queries) GetPendingInvitationByEmail(ctx context.Context, arg GetPendingInvitationByEmailParams) (OrganizationsInvitation, error) {
+	row := q.db.QueryRow(ctx, getPendingInvitationByEmail, arg.Email, arg.UserID)
 	var i OrganizationsInvitation
 	err := row.Scan(
 		&i.ID,

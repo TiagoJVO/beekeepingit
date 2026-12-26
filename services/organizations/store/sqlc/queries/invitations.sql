@@ -54,10 +54,23 @@ RETURNING id, organization_id, email, role, status, delivery_status, delivery_er
 -- invitee learns of it another way (the admin phones them) they must still be
 -- able to join. Delivery state drives what the ADMIN sees, never who may
 -- accept.
+--
+-- An invitation made before this user was removed from its organization never
+-- matches (#459): it must not bring them back. The test belongs here, not only
+-- in the accept transaction: the oldest invitation wins, so a stale one would
+-- otherwise hide a valid one from another organization.
 SELECT id, organization_id, email, role, status, delivery_status, delivery_error,
        delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
 FROM organizations.invitations
 WHERE lower(email) = lower(sqlc.arg(email)) AND status = 'pending'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM organizations.memberships m
+    WHERE m.organization_id = invitations.organization_id
+      AND m.user_id = sqlc.arg(user_id)
+      AND m.status = 'removed'
+      AND m.updated_at >= invitations.created_at
+  )
 ORDER BY created_at
 LIMIT 1;
 
