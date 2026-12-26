@@ -15,6 +15,9 @@
 > per upstream chart, **pinned `releaseName`**, and a wrapper subchart for the generated
 > Secrets/ConfigMap — is **unchanged** and now governs **Authentik** and **MinIO**. The MinIO half is
 > unaffected. Read `keycloak` below as `authentik` for the mechanics.
+>
+> **Amended (2026-12-26, #900):** the MinIO chart is unchanged, but its default images are replaced.
+> See the [addendum](#addendum-2026-12-26-minio-runs-chainguards-image).
 
 ## Context
 
@@ -176,3 +179,43 @@ further migration is ever needed — the names are pinned.
   longer the risk — a per-org fan-out would be).
 - **`dev` release-name migration: done (2026-07-05)** — see the runbook above. Re-run it per new
   environment when `staging`/`prod` are added.
+
+## Addendum (2026-12-26): MinIO runs Chainguard's image
+
+**Requirements:** NFR-ARC-2, NFR-SEC-1 · **Issue:** #900
+
+MinIO, Inc. archived the open-source server and stopped distributing it. The images that chart 5.4.0
+uses by default, `quay.io/minio/minio` and `quay.io/minio/mc`, answer `401` without an account, and
+so does Docker Hub. A node with a cached copy keeps working; a new node cannot start MinIO, which is
+how staging failed on 2026-12-26. The chart itself is still served from `charts.min.io`.
+
+**Decision:** keep the chart, and in every environment set both `image` and `mcImage` to
+`cgr.dev/chainguard/minio`, pinned by digest. One image serves both roles because it contains `mc`
+and a shell; Chainguard's own client image has no `/bin/sh`, which the chart's bucket and user jobs
+need.
+
+Candidates, checked on 2026-12-26 (vulnerability counts from Trivy):
+
+| Image                      | Maintained                                                   | Anonymous pull | Critical / high | Outcome                                                                           |
+| -------------------------- | ------------------------------------------------------------ | -------------- | --------------- | --------------------------------------------------------------------------------- |
+| `quay.io/minio/minio`      | No, archived upstream                                        | No (`401`)     | not scanned     | Cannot be used                                                                    |
+| `cgr.dev/chainguard/minio` | Yes, a fork that takes security fixes on a best-effort basis | Yes            | 0 / 0           | **Chosen**; the object-storage test in `services/shared` already uses it (#888)   |
+| `pgsty/silo`               | Yes, a community fork with its own name and features         | Yes            | 0 / 4           | Fallback: it publishes permanent release tags, but depends on a much smaller team |
+| `bitnamilegacy/minio`      | No, frozen in 2025                                           | Yes            | 34 / 436        | Rejected                                                                          |
+
+All of them are AGPL-3.0, like MinIO.
+
+- **Existing data stays in place.** The chart still runs the server as user and group 1000, whatever
+  user the image declares, so the volume's ownership is unchanged. The gitops repo's
+  `minio-image.yml` workflow tests the move with the real chart and values: it writes data with the
+  old release, upgrades, and reads everything back.
+- **The upgrade is one-way.** MinIO releases from January 2025 on write a newer object metadata
+  version, which the December 2024 release cannot read. This applies to every maintained candidate.
+  After the upgrade, only move to an image built from a 2025 or later release; going back to the old
+  one needs a copy of the volume made before the upgrade.
+- **The digest may stop being served.** Chainguard's free tier promises only the moving `latest` tag.
+  Digests found in public repositories, some four years old, could all still be pulled, but that is
+  not a guarantee. The same workflow tries an anonymous pull every week, so a loss shows up in CI
+  within about a week.
+- **Updates are manual.** Nothing proposes a newer digest; change it in all three
+  `apps/<env>/minio-helmrelease.yaml` files together.
