@@ -56,8 +56,7 @@ updates:
       - dependency-name: "intl"
 
   # React admin app (#72). Only the npm ecosystem here; the admin/ Dockerfile's base-image
-  # bumps are tracked with the other Docker ecosystems (below is per-service; admin's is
-  # deferred to the same follow-up that env-templates its nginx config, #89).
+  # bumps are tracked with the other Docker ecosystems below.
   - package-ecosystem: "npm"
     directory: "/admin"
     schedule:

@@ -78,6 +78,11 @@ hard-coded, so swapping the identity provider is just changing `OIDC_ISSUER`
 | `OIDC_REGISTRATION_URL` | `https://auth.beekeepingit.local:8443/if/flow/beekeepingit-enrollment/` | Provider self-service **account-creation** entry point behind the login screen's "Create account" action (`#647`). Must be on the **same origin as `OIDC_ISSUER`** — the pending authorize request rides there in an origin-relative `next`. Empty hides the action |
 | `OIDC_REDIRECT_URI`     | _(empty → the app's own origin)_                                        | Post-login redirect URI                                                                                                                                                                                                                                             |
 
+**Building the image needs the auth host again.** The nginx Content-Security-Policy is enforcing, so
+`docker build` requires `--build-arg CSP_OIDC_ORIGIN=https://<auth host>` and fails if that origin
+appears nowhere in the bundle. Pass the origin of the `OIDC_ISSUER` it was built with
+([how it works](../docs/architecture/platform.md#web-images-content-security-policy), #462).
+
 **Leave `OIDC_REDIRECT_URI` empty unless you also edit the IdP.** Since
 [#237](https://github.com/TiagoJVO/beekeepingit/issues/237) the provider validates
 `post_logout_redirect_uri` **strictly**, against a separate logout allow-list that holds only the
