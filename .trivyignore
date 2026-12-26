@@ -19,32 +19,16 @@
 # ignored per file (see the CAVEAT below), so review any new ConfigMap by eye.
 KSV-0109
 
-# DS-0002 (image user should not be 'root') — client/Dockerfile (the pwa's
-# nginx image). Deferred to #235: making stock nginx run non-root reliably
-# under a read-only root filesystem in the CI k3d job proved fragile and cost
-# ~5 iterations on PR #224 (pidfile/temp-dir writes, then a liveness-probe
-# crash-loop). The substantive #89 security work — CSP headers, NetworkPolicy,
-# blocking trivy-config, securityContext on all Go services — is done and
-# valuable; this one vendored-web-image hardening item was deferred rather than
-# hold #89/M0 hostage. The Go service images (services/*/Dockerfile) already
-# run non-root, so this is scoped to the nginx web image alone. Tracked in
-# #235 (Harden pwa container) — fix and delete this entry then.
-DS-0002
-
 # KSV-0014 (root filesystem not read-only) + KSV-0118 (default security
-# context) — fire on two Deployments, both DEFERRED for the same "fragile
-# vendored-image hardening" reason:
+# context) — fire on two Deployments of third-party images (#972):
 #   - powersync (charts/powersync/templates/deployment.yaml): `journeyapps/
-#     powersync-service` is a third-party image with no in-repo Dockerfile;
-#     its runtime user / on-disk writes aren't verified against a live cluster,
-#     so runAsNonRoot/readOnlyRootFilesystem risk a silent crash-loop. The
-#     safe container-level bits (allowPrivilegeEscalation: false, drop ALL
-#     caps) ARE applied there.
-#   - pwa (charts/pwa/templates/deployment.yaml): the nginx web image — same
-#     defer decision as DS-0002 above (#235). Reverted to the stock-nginx
-#     config main proved green after the readOnlyRootFilesystem hardening
-#     crash-looped repeatedly in CI.
-# The Go domain services (charts/services/*) DO set a full securityContext
+#     powersync-service` has no in-repo Dockerfile; its runtime user and on-disk
+#     writes aren't verified against a live cluster, so runAsNonRoot/
+#     readOnlyRootFilesystem risk a silent crash-loop. The safe container-level
+#     bits (allowPrivilegeEscalation: false, drop ALL caps) ARE applied there.
+#   - mailpit (the dev/CI mail sink chart): the same, for its vendored image.
+# The Go domain services (charts/services/*) and the two web pods (charts/pwa,
+# charts/admin, held by helm-ci.yml) DO set a full securityContext
 # (readOnlyRootFilesystem included), so that hardening is real and tested.
 #
 # CAVEAT (trivy's .trivyignore has no per-resource scoping for misconfig
@@ -52,7 +36,7 @@ DS-0002
 # FUTURE Deployment added without its own securityContext would also be
 # silently ignored by these two IDs rather than caught by CI. Kept narrow at
 # review time by convention (new charts copy the services pattern); tracked to
-# close on #235 (pwa) and #89 (powersync) — fix both, then delete this entry
-# to restore full KSV-0014/KSV-0118 coverage.
+# close on #972 — fix powersync and mailpit, then delete this entry to
+# restore full KSV-0014/KSV-0118 coverage.
 KSV-0014
 KSV-0118

@@ -165,6 +165,89 @@ expect 1 provider-renamed
 awk '!/^      redirect_uris:[[:space:]]*$/ || ++n != 1' "${blueprint}" >"${tmp}/first-list-unparsed.yaml"
 expect 1 first-list-unparsed
 
+# --- the admin session ends 8 hours after sign-in (#891) ---------------------
+# Edits one line of the admin provider only; the PWA has lifetimes of its own.
+sub_admin() {
+  awk -v from="$2" -v to="$3" '/^    id: / { admin = ($0 == "    id: provider-beekeepingit-admin") }
+    admin && $0 == "      " from { if (to != "") print "      " to; next } { print }' \
+    "${blueprint}" >"${tmp}/$1.yaml"
+  if cmp -s "${blueprint}" "${tmp}/$1.yaml"; then
+    printf '✗ [authorization-redirect-test] %s: the fixture changed nothing\n' "$1" >&2
+    failures=$((failures + 1))
+  fi
+}
+validity='refresh_token_validity: hours=7;minutes=45'
+threshold='refresh_token_threshold: seconds=-60'
+sub_admin refresh-window-longer "${validity}" 'refresh_token_validity: hours=8'
+expect 1 refresh-window-longer
+sub_admin threshold-left-to-default "${threshold}" ''
+expect 1 threshold-left-to-default
+sub_admin threshold-rotates-every-time "${threshold}" 'refresh_token_threshold: seconds=0'
+expect 1 threshold-rotates-every-time
+sub_admin threshold-rotates-near-expiry "${threshold}" 'refresh_token_threshold: seconds=1'
+expect 1 threshold-rotates-near-expiry
+sub_admin threshold-overridden "${threshold}" "${threshold}
+      refresh_token_threshold: seconds=0"
+expect 1 threshold-overridden
+sub_admin access-token-longer 'access_token_validity: minutes=15' 'access_token_validity: minutes=30'
+expect 1 access-token-longer
+
+# --- the login session at authentik ends 8 hours after sign-in ----------------
+# Edits one line of one login stage's entry. An empty <to> deletes the line.
+sub_stage() {
+  awk -v stage="    identifiers: { name: $2 }" -v from="$3" -v to="$4" '
+    /^  - / { here = 0 } $0 == stage { here = 1 }
+    here && $0 == from { if (to != "") print to; next } { print }' \
+    "${blueprint}" >"${tmp}/$1.yaml"
+  changed "$1"
+}
+changed() {
+  if cmp -s "${blueprint}" "${tmp}/$1.yaml"; then
+    printf '✗ [authorization-redirect-test] %s: the fixture changed nothing\n' "$1" >&2
+    failures=$((failures + 1))
+  fi
+}
+duration='      session_duration: hours=8'
+for stage in default-authentication-login beekeepingit-source-authentication-login; do
+  sub_stage "${stage}-no-duration" "${stage}" "${duration}" ''
+  expect 1 "${stage}-no-duration"
+  sub_stage "${stage}-session-cookie" "${stage}" "${duration}" '      session_duration: seconds=0'
+  expect 1 "${stage}-session-cookie"
+  sub_stage "${stage}-longer" "${stage}" "${duration}" '      session_duration: days=8'
+  expect 1 "${stage}-longer"
+  sub_stage "${stage}-overridden" "${stage}" "${duration}" "${duration}
+      session_duration: seconds=0"
+  expect 1 "${stage}-overridden"
+  sub_stage "${stage}-second-attrs" "${stage}" "${duration}" "${duration}
+    attrs: {}"
+  expect 1 "${stage}-second-attrs"
+  sub_stage "${stage}-never-updated" "${stage}" "    identifiers: { name: ${stage} }" \
+    "    identifiers: { name: ${stage} }
+    state: created"
+  expect 1 "${stage}-never-updated"
+  # YAML reads a quoted key as the same key.
+  sub_stage "${stage}-second-attrs-quoted" "${stage}" "${duration}" "${duration}
+    \"attrs\": {}"
+  expect 1 "${stage}-second-attrs-quoted"
+  sub_stage "${stage}-never-updated-quoted" "${stage}" "    identifiers: { name: ${stage} }" \
+    "    identifiers: { name: ${stage} }
+    'state': created"
+  expect 1 "${stage}-never-updated-quoted"
+  sub_stage "${stage}-remember-me" "${stage}" "${duration}" "${duration}
+      remember_me_offset: days=30"
+  expect 1 "${stage}-remember-me"
+  # The entry is gone, or names another stage.
+  sub_stage "${stage}-not-set" "${stage}" "    identifiers: { name: ${stage} }" \
+    '    identifiers: { name: some-other-login }'
+  expect 1 "${stage}-not-set"
+  {
+    cat "${blueprint}"
+    printf '  - model: authentik_stages_user_login.userloginstage\n'
+    printf '    identifiers: { name: %s }\n    attrs:\n%s\n' "${stage}" "${duration}"
+  } >"${tmp}/${stage}-twice.yaml"
+  expect 1 "${stage}-twice"
+done
+
 if [ "${failures}" -ne 0 ]; then
   printf '✗ [authorization-redirect-test] %d of %d case(s) failed\n' "${failures}" "${cases}" >&2
   exit 1

@@ -94,6 +94,11 @@ because the interactive authorize flow resolves the application via the provider
 relation (a `backchannel` provider has none and gets no issuer; `issuer_mode: global` would move
 _both_ providers off the frozen per-app issuer).
 
+Its session differs from the PWA's ([#891](https://github.com/TiagoJVO/beekeepingit/issues/891),
+[auth.md §7](auth.md)): the app requests `offline_access` and uses the `refresh_token` grant, with
+`access_token_validity: minutes=15`, `refresh_token_validity: hours=7;minutes=45` and
+`refresh_token_threshold: seconds=-60` (no rotation), so it ends 8 hours after sign-in.
+
 > **Why a distinct client at all** (the override is its _price_, not a technical necessity): a
 > distinct `beekeepingit-admin` client is a **decided requirement** ([auth.md §3.2](auth.md) client
 > table, NFR-ROL-2) — it gives privileged admin logins their own IdP audit/event trail and

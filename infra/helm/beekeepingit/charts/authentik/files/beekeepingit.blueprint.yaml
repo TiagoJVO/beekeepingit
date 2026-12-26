@@ -616,13 +616,16 @@ entries:
       include_claims_in_id_token: true
       access_code_validity: minutes=1
       access_token_validity: minutes=15
-      # Shorter than the PWA's 30d: the admin app is ONLINE-ONLY (NFR-ROL-2) and renews via a
-      # silent iframe (it doesn't request offline_access, so no refresh token is issued today),
-      # but a privileged admin session shouldn't carry a 30-day offline credential if that ever
-      # changes — keep the refresh window tight (security review, #456).
-      refresh_token_validity: hours=8
+      # The admin session ends 8 hours after sign-in (NFR-ROL-2, #891): the app is ONLINE-ONLY
+      # and privileged, so it gets no 30-day credential like the PWA's. The refresh token lives
+      # 7h45 and the last access token it buys 15 minutes more. It renews the access token and is
+      # not rotated, because each rotated token would start a new 7h45: authentik rotates when the
+      # threshold is zero (its default) or the token has less than that left, which a negative
+      # value never matches. Held by scripts/check-authorization-redirect-posture.sh.
+      refresh_token_validity: hours=7;minutes=45
+      refresh_token_threshold: seconds=-60
       # Explicit grant types — Authentik 2026.5.x defaults to [] (no grants). Admin app uses
-      # auth-code + PKCE; refresh_token kept for parity (admin app renews via silent iframe).
+      # auth-code + PKCE and renews with the refresh token.
       grant_types: [authorization_code, refresh_token]
       # Admin host by convention mirrors the PWA's app host: admin.beekeepingit.local:8443 in
       # dev, {{ .Values.global.adminOrigin }} per environment. Same three-entry shape as the
@@ -1821,10 +1824,9 @@ entries:
   #     /if/flow/beekeepingit-source-authentication/.
   # The login stage is owned here too, for the same reason the flow is — an
   # upstream-owned stage reached by `!Find` would put the very race this fixes
-  # back into the fix. It carries no attrs, so it is behaviourally identical to
-  # the stage upstream creates with none (`session_duration: seconds=0`, i.e. a
-  # session cookie): the SSO session a federated login creates stays the same
-  # session object shape a password login creates.
+  # back into the fix. Its one setting is `session_duration: hours=8`, the same
+  # as the password login stage (last entry of this file): the SSO session a
+  # federated login creates ends like the one a password login creates.
   #
   # Verified by: scripts/check-federation-source-posture.sh (static — every
   # source references THIS flow by `!KeyOf`, and the flow carries its login
@@ -1863,6 +1865,7 @@ entries:
     identifiers: { name: beekeepingit-source-authentication-login }
     attrs:
       name: beekeepingit-source-authentication-login
+      session_duration: hours=8
   - model: authentik_flows.flowstagebinding
     id: binding-source-authentication-login
     identifiers:
@@ -2589,3 +2592,22 @@ entries:
       target: !Find [authentik_flows.flow, [slug, default-password-change]]
       stage: !KeyOf stage-password-change-prompt
       order: 0
+
+  # === The login session ends 8 hours after sign-in (NFR-SEC-1, D-7) ==========
+  #
+  # Authentik's own login stage, used by the default login flow and both
+  # enrollment flows. Upstream leaves it at `seconds=0`, a session that lasts as
+  # long as the browser stays open. With a fixed duration the end is set at
+  # sign-in and nothing extends it; the cookie also survives closing the browser.
+  # The apps' own refresh tokens keep their own lifetimes (auth.md §7).
+  #
+  # Keep this entry LAST, never above `flow-default-authentication`. Authentik's
+  # `flow-oobe.yaml` writes this stage too and saves the whole row, so we take
+  # its lock as late as we can. No `state: created` and no condition: the value
+  # must also reach a cluster where the stage already exists.
+  # scripts/check-authorization-redirect-posture.sh holds the value, not the
+  # position.
+  - model: authentik_stages_user_login.userloginstage
+    identifiers: { name: default-authentication-login }
+    attrs:
+      session_duration: hours=8

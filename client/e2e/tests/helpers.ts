@@ -167,21 +167,24 @@ export async function gotoAppRoot(page: Page) {
 // cluster the gateway really does answer Traefik's own 502 page for a short
 // window, and we must not measure THAT origin's headers.
 //
+// `origin` is for a spec that measures a second app (the admin bundle); without
+// it the document is the PWA's, resolved against `baseURL`.
+//
 // Returns the document's own response, so a caller that needs a header off the
 // PWA container itself (map-tiles-csp.spec.ts reads the CSP it must enforce)
 // does not have to re-navigate to get one. Existing callers ignore it.
-export async function gotoSameOriginDocument(page: Page) {
+export async function gotoSameOriginDocument(page: Page, origin = "") {
   const deadline = Date.now() + 60_000;
   let lastStatus: number | null = null;
   for (;;) {
-    const resp = await page.goto("/", { waitUntil: "domcontentloaded" }).catch(() => null);
+    const resp = await page.goto(`${origin}/`, { waitUntil: "domcontentloaded" }).catch(() => null);
     lastStatus = resp?.status() ?? lastStatus;
     if (resp != null && resp.status() < 500) return resp;
     if (Date.now() > deadline) {
       throw new Error(
         `the app origin never answered below 5xx (last HTTP status ${
           lastStatus ?? "unknown"
-        }) — the gateway/PWA route is not ready, so no header here would be the PWA container's`,
+        }) — the gateway route is not ready, so no header here would be the app container's`,
       );
     }
     await page.waitForTimeout(3_000);
@@ -711,4 +714,29 @@ export async function loginAndCaptureToken(
   await page.waitForURL(APP_ORIGIN_RE, { timeout: 60_000 });
   await expect.poll(() => token, { timeout: 30_000 }).not.toBe("");
   return { context, page, token };
+}
+
+export interface RefreshCredential {
+  token: string;
+  tokenEndpoint: string;
+  clientId: string;
+}
+
+/**
+ * What the provider answers to the stored refresh token. Runs the request inside the page, which
+ * uses the browser's host-resolver rule, unlike Playwright's Node-side request context.
+ */
+export async function redeemRefreshToken(page: Page, credential: RefreshCredential) {
+  return page.evaluate(async ({ token, tokenEndpoint, clientId }) => {
+    const res = await fetch(tokenEndpoint, {
+      method: "POST",
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: token,
+        client_id: clientId,
+      }),
+    });
+    const body = await res.json();
+    return { status: res.status, error: body.error as string | undefined };
+  }, credential);
 }

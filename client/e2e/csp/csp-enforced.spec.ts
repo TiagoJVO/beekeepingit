@@ -301,6 +301,17 @@ test.describe("admin app", () => {
     expect(hits).toContain(`GET ${APP_ORIGIN}/v1/organizations/me`);
   });
 
+  // A hidden iframe, the library's other way, is refused by the policy (#891).
+  test("renews the session with its refresh token, in no iframe", async ({ page }) => {
+    const before = gateway.grants.length;
+    await signInToAdmin(page);
+    await expect
+      .poll(() => gateway.grants.slice(before), { timeout: 20_000 })
+      .toContain("beekeepingit-admin refresh_token");
+    await expect(page.getByRole("heading", { name: "Organization details" })).toBeVisible();
+    expect(page.frames()).toHaveLength(1);
+  });
+
   test("answers a missing bundle chunk with an uncached 404 and every security header", async ({
     page,
   }) => {

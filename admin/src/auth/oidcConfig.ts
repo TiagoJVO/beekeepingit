@@ -19,8 +19,9 @@ export function buildOidcConfig(config: AppConfig): AuthProviderNoUserManagerPro
     redirect_uri: config.oidcRedirectUri,
     post_logout_redirect_uri: config.oidcRedirectUri,
     response_type: "code",
-    scope: "openid profile email",
-    // Keep the browser session across reloads; renew access tokens silently before expiry.
+    scope: "openid profile email offline_access",
+    // Keep the browser session across reloads. `offline_access` asks for the refresh token that
+    // renews the access token before it expires (see `AdminUserManager`).
     automaticSilentRenew: true,
     userStore: new WebStorageStateStore({ store: window.localStorage }),
     // Strip the `?code=&state=` query the IdP appended, so a reload doesn't re-trigger the

@@ -76,8 +76,10 @@ locally, build both bundles with their dev URLs, then:
 docker build --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 -t csp-pwa client
 docker build --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 \
   --build-arg CSP_API_ORIGIN=https://app.beekeepingit.local:8443 -t csp-admin admin
-docker run -d -p 127.0.0.1:18080:80 csp-pwa
-docker run -d -p 127.0.0.1:18081:80 csp-admin
+# As restricted as their pods, as helm-e2e.yml runs them (#235).
+restricted="--read-only --cap-drop ALL --user 101 --tmpfs /tmp --sysctl net.ipv4.ip_unprivileged_port_start=0"
+docker run -d $restricted -p 127.0.0.1:18080:80 csp-pwa
+docker run -d $restricted -p 127.0.0.1:18081:80 csp-admin
 cd client/e2e && CSP_PWA_UPSTREAM=http://127.0.0.1:18080 CSP_ADMIN_UPSTREAM=http://127.0.0.1:18081 \
   npm run test:csp
 ```
@@ -89,6 +91,11 @@ It needs port 8443 free (no local cluster running) and `openssl` on the `PATH`.
 **`tests/sign-out-after-account.spec.ts`** (#958, NFR-SEC-1) opens the provider's account page and
 then signs out, in both apps, and expects the password to be asked for again. The admin half needs
 `E2E_ADMIN_ORIGIN`.
+
+**`tests/admin-session.spec.ts`** (#891, NFR-ROL-2/NFR-SEC-1) logs into the admin app once, makes its
+access token look expired, and expects a reload to renew it with the **same** refresh token (no
+rotation, so the 8-hour session is not extended), then signs out and requires the provider to refuse
+that token. It needs `E2E_ADMIN_ORIGIN`. The stub suite under `csp/` covers the renewal timer.
 
 **`tests/cache-headers.spec.ts`** (#621, FR-PL-1) is the cheap one — no login,
 and it deliberately does **not** wait for the Flutter app to boot (it only needs
@@ -116,6 +123,12 @@ nginx's `add_header` **inheritance trap** (#89): an `add_header` inside a
 `Cross-Origin-Embedder-Policy: require-corp` still arrive — COOP/COEP named
 explicitly because they break first: losing cross-origin isolation takes
 `SharedArrayBuffer`, and with it PowerSync's wasm/OPFS sync worker.
+
+**`tests/admin-cache-headers.spec.ts`** (#706, NFR-SEC-1/NFR-PER-1) is the same kind of login-free
+check for the admin app, and self-skips without `E2E_ADMIN_ORIGIN`. Vite hashes its asset names, so
+the document and every client-side route must be `no-cache` while each script and stylesheet the
+document names must be `immutable`; all carry their own `Content-Type`, and the security headers,
+with an enforcing CSP, must still arrive.
 
 **`tests/compression.spec.ts`** (#670/#688, NFR-PER-1/FR-OF-1/C-2) is the second
 login-free header spec, and it exists because the bundle used to be served with

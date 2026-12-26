@@ -56,8 +56,19 @@ Login is **Authorization Code + PKCE** against the platform OIDC provider, drive
   client in auth.md §3.2). It must match a client provisioned in the IdP; blueprint
   provisioning of that client is an **infra concern**, not app code.
 - **Token storage** — access/refresh tokens in `localStorage` via oidc-client-ts
-  (`WebStorageStateStore`); silent renew keeps the access token fresh.
-- **Sign-out** — an RP-initiated logout at the provider, but only while the shared store still
+  (`WebStorageStateStore`), shared by the browser's tabs and kept across restarts.
+- **Session** — 8 hours from sign-in ([#891](https://github.com/TiagoJVO/beekeepingit/issues/891),
+  auth.md §7). The app asks for `offline_access` and renews the 15-minute access token with the
+  refresh token, which is not rotated, so renewing does not extend it. It never renews in an iframe
+  (`src/auth/adminUserManager.ts`): without a refresh token, or once the provider refuses it (such
+  as `invalid_grant`), the login screen shows. A return after the access token expired renews before
+  the guard decides. A renewal that fails for any other reason is retried every 5 s while the access
+  token lasts, and at least twice. After that the error screen's Retry signs in again, and reloading
+  the page renews; at startup the login screen shows instead. Timeouts alone never reach the error
+  screen: the library keeps retrying them. Signing in over an earlier session revokes its refresh
+  token.
+- **Sign-out** — the browser forgets the user, then revokes the refresh token, best effort and for
+  at most 5 s, then an RP-initiated logout at the provider, but only while the shared store still
   holds an `id_token` (`src/auth/signOut.ts`). A second tab signing out after the first has none
   to send, and the provider answers that with a `400` (auth.md §8.18), so that tab clears its own
   copy and shows the login screen ([#831](https://github.com/TiagoJVO/beekeepingit/issues/831)).
@@ -366,9 +377,9 @@ public-client + PKCE design means there is no client secret to hold.
 `connect-src` names the auth host and the app host, which `admin/render-csp.sh` fills in while the
 image is built. The [web images' CSP](platform.md#web-images-content-security-policy) section covers
 how, for this app and the PWA together. One consequence is specific to this app: with no `frame-src`,
-an iframe to the auth host is refused, so `oidc-client-ts` cannot renew a session through a hidden
-iframe. That never worked here anyway, because `X-Frame-Options: DENY` blocks the callback page in
-the same frame ([#891](https://github.com/TiagoJVO/beekeepingit/issues/891)).
+an iframe to the auth host is refused, and `X-Frame-Options: DENY` would block the callback page in
+it anyway, so the session is renewed with a refresh token (§2,
+[#891](https://github.com/TiagoJVO/beekeepingit/issues/891)).
 
 **Component tests wait for requests, not for a clock** (#707). `findBy*` and `waitFor` give up after
 one second, which includes the cost of their own first role lookup, so on a busy machine they failed
@@ -395,9 +406,9 @@ built admin image the way it already does for the client's.
 the SPA's `index.html`, which a browser would try to run as a script. The map keys on the status as
 well as the path, so that `404` is `no-cache`: during a release an old pod can give it for a chunk
 the new one has, and `immutable` would keep it for a year. `client/e2e/csp/csp-enforced.spec.ts`
-checks the served headers of both cases against the built image. What the admin app does **not** yet
-have is a live probe through the cluster's gateway like `client/e2e/tests/cache-headers.spec.ts`
-([#706](https://github.com/TiagoJVO/beekeepingit/issues/706)).
+checks the served headers of both cases against the built image.
+`client/e2e/tests/admin-cache-headers.spec.ts` reads the same cache policy and the security headers
+through the cluster's gateway ([#706](https://github.com/TiagoJVO/beekeepingit/issues/706)).
 
 CI wiring:
 
