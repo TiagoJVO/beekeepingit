@@ -26,11 +26,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/widgets/tap_target.dart';
 import 'map_tile_sources.dart';
 
-/// How every map surface responds to input: flutter_map's defaults, except that
-/// the mouse wheel still zooms in steps. flutter_map 8.4 made it glide by
-/// default, and the update was not meant to change how the maps feel (#909).
+/// How every map surface responds to input: as it did before flutter_map 8.4,
+/// which was not meant to change how the maps feel (#909). That version made the
+/// mouse wheel glide instead of stepping, and made two-finger rotation wait for
+/// a 20 degree turn before it starts.
 const mapInteractionOptions = InteractionOptions(
   scrollZoomOptions: ScrollZoomOptions.snap(),
+  rotationThreshold: 0,
 );
 
 /// What shows behind tiles that have not loaded: the plain background only.

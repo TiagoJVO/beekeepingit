@@ -237,6 +237,14 @@ class _JourneyQuickCreateSheetState
                           ),
                           initialValue: widget.mainActivityType,
                           isExpanded: true,
+                          // `material_ui` draws a disabled field with a fainter
+                          // border. This one is locked, not irrelevant, so it
+                          // keeps the border of the fields around it (#909).
+                          decoration: InputDecoration(
+                            disabledBorder: Theme.of(context)
+                                .inputDecorationTheme
+                                .enabledBorder,
+                          ),
                           items: [
                             DropdownMenuItem(
                               value: widget.mainActivityType,

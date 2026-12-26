@@ -2128,6 +2128,12 @@ void main() {
           isNull,
           reason: 'the main activity type must be locked on inline create',
         );
+        // Locked, but drawn like the fields around it (#909).
+        final fieldBorder = Theme.of(tester.element(find.byWidget(typeField)))
+            .inputDecorationTheme
+            .enabledBorder;
+        expect(fieldBorder, isNotNull);
+        expect(typeField.decoration.disabledBorder, fieldBorder);
 
         // Creating the journey still works and carries the matching type.
         await tester.enterText(
