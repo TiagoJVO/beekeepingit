@@ -40,16 +40,17 @@ merge it.
 
 ## What the person reviews
 
-Never the whole diff. The comment from step 5 lists every change that matches the list above, grouped
-into as few points as possible, and nothing else. For each point:
+Never the whole diff. When a person is needed, the agent from step 5 also writes a review document:
+it copies [`.claude/templates/human-review.md`](../templates/human-review.md) to
+`.reviews/pr-<number>.md`, in the checkout where the work was done. Git ignores that folder.
 
-- what changes, in plain words, and what could go wrong
-- a link to the exact lines, for whoever wants to check
-- the question to answer, with a recommendation
+The document has a short introduction and then one point for every change that matches the list
+above, grouped into as few points as possible. Each point shows only the relevant lines of the diff,
+with notes next to them, a question and a recommendation.
 
-It ends with what the agents checked and what they could not. Ask the user these points one at a
-time; ask again about any point whose code changes after approval. Once all are approved and the
-Definition of Done holds, merge.
+Check that the diff in it is the real one, then ask the user to review the document. They answer in
+it or in the chat. Ask again about any point whose code changes after approval. Once all are approved
+and the Definition of Done holds, merge.
 
 ## One PR, several issues
 
