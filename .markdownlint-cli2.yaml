@@ -17,4 +17,5 @@ ignores:
   - "**/node_modules/**"
   - "**/vendor/**"
   - ".claude/worktrees/**"
+  - ".reviews/**"
   - "CHANGELOG.md"
