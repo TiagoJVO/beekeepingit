@@ -311,7 +311,7 @@ credentials, #361), which `scaleway-up.sh` creates when the variables below are 
 | --------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `SCW_ACCESS_KEY` / `SCW_SECRET_KEY`                             | environment secret       | Scaleway API auth (`scaleway-up.sh`/`scaleway-down.sh`)                                                                                        |
 | `SCW_DEFAULT_PROJECT_ID` / `SCW_DEFAULT_ORGANIZATION_ID`        | environment secret       | Scaleway project/org scoping                                                                                                                   |
-| `CF_API_TOKEN` / `CF_ZONE_ID`                                   | environment secret       | Cloudflare dynamic DNS on bring-up (optional)                                                                                                  |
+| `CF_API_TOKEN` / `CF_ZONE_ID`                                   | environment secret       | Cloudflare dynamic DNS: A records pushed on bring-up, removed on pause/destroy (optional)                                                      |
 | `AUTHENTIK_EMAIL_USERNAME` / `AUTHENTIK_EMAIL_PASSWORD`         | environment secret       | out-of-band SMTP relay Secret (optional, #361)                                                                                                 |
 | `AUTHENTIK_GOOGLE_CLIENT_ID` / `AUTHENTIK_GOOGLE_CLIENT_SECRET` | environment secret       | out-of-band Google federation Secret (optional, #363/#364)                                                                                     |
 | `APP_HOST` / `AUTH_HOST` / `ADMIN_HOST`                         | environment **variable** | per-environment public hostnames, scoped to each gate environment — `ADMIN_HOST` is **optional** (unset skips the admin host's A record; #556) |
@@ -446,12 +446,62 @@ Two things this design does **not** have a documented answer for, so don't treat
   pauses without checking directly with Scaleway first — for that horizon, `scaleway-down.sh` (full
   teardown) is the safer, better-understood choice.
 
+Both teardown scripts also remove the environment's DNS records — see the next section.
+
 | Script                   | Effect                                                         | Data          |
 | ------------------------ | -------------------------------------------------------------- | ------------- |
 | `scaleway-up.sh`         | create the cluster (or reconcile an existing one)              | n/a (fresh)   |
 | `scaleway-down.sh`       | **permanently destroy** the cluster + volumes + Load Balancers | **destroyed** |
 | `scaleway-scale-down.sh` | delete the node pool; cluster/control plane keep running       | **kept**      |
 | `scaleway-scale-up.sh`   | recreate the node pool; fails if the cluster doesn't exist     | **kept**      |
+
+### DNS records on teardown (#614)
+
+Bring-up points the A records of `APP_HOST`, `AUTH_HOST` and (optional) `ADMIN_HOST` at Traefik's
+Load Balancer. No static IP is reserved (cost), so pausing or destroying the environment returns
+that IP to Scaleway's shared pool; a record left behind would let its next holder serve on our
+names and obtain certificates for them. `scaleway-scale-down.sh` and `scaleway-down.sh` therefore
+delete those records **first**, while the IP is still ours, and the next `up`/`scale-up` creates
+them again. They are deleted rather than switched to `proxied: true` because a proxied record breaks
+cert-manager's HTTP-01 self-check. The code is
+[`scw-cloudflare-dns.sh`](cluster/scw-cloudflare-dns.sh); its behaviour is pinned, with a stubbed
+Cloudflare/Scaleway/Kubernetes, by `scripts/test-scaleway-dns-teardown.sh` (part of `task lint`).
+
+| Situation                                                                           | What happens                                                                                                                                                       |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Record points at this cluster's Load Balancer                                       | deleted, before the IP is released                                                                                                                                 |
+| Record points somewhere else                                                        | **kept**; the teardown completes, then the run **fails** so somebody checks it — check **before** re-running, which would delete it                                |
+| Another name in the zone points at the IP (e.g. `ADMIN_HOST` missing from this run) | the run **fails before releasing the IP** and names the record                                                                                                     |
+| Cluster already paused or gone (no IP to compare with)                              | deleted by name — unless it points at a Load Balancer IP the Scaleway API key can still see: then kept, and the run fails                                          |
+| No such record                                                                      | nothing to do; re-running is safe                                                                                                                                  |
+| Cloudflare unreachable, or the token is rejected                                    | the run **fails before pausing/destroying anything** — the environment keeps running (and billing); records already deleted by then come back with `scale-up`/`up` |
+| `CF_API_TOKEN` unset                                                                | DNS is skipped with a warning; the teardown proceeds — remove the records by hand                                                                                  |
+
+Failing a pause over DNS is deliberate: a few more hours of compute costs cents and a re-run fixes
+it. After a Cloudflare failure, re-run the same action — on an already paused cluster it only checks
+DNS. That check lists Load Balancer IPs, so the Scaleway API key needs read access to Load Balancers;
+without it that run fails and deletes nothing. It sees only what the key sees: running `prod` with
+staging's hostnames (or the reverse) is caught only when the key covers both. If it reports a
+still-allocated IP because the node pool was deleted by hand, `scale-up` and then `scale-down` clears
+both the Load Balancer and the records.
+
+After a resume, a resolver that looked a name up during the pause may keep answering "does not exist"
+for up to the zone's negative-cache time (typically 30 minutes).
+
+**To pause or destroy without the DNS step** (Cloudflare down for long, or a cluster too broken to
+report its IP), run the script locally with an empty token, which wins over `infra/cluster/.env`,
+and then remove the records by hand:
+
+```sh
+CF_API_TOKEN= infra/cluster/scaleway-scale-down.sh
+```
+
+**To remove the records by hand:** Cloudflare dashboard → the zone → _DNS → Records_ → delete the
+**A** records named exactly `APP_HOST`, `AUTH_HOST` and `ADMIN_HOST` (for staging
+`beekeepingit-rc`, `auth.beekeepingit-rc` and `admin.beekeepingit-rc`), and nothing else in the
+zone. Do it **before** the pause when you can. Check with
+`dig +short beekeepingit-rc.melargil.pt @1.1.1.1`, which must print nothing once the 120-second TTL
+has passed.
 
 ### Enabling "Continue with Google" on an environment (#363, #365)
 

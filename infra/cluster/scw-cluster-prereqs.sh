@@ -16,6 +16,9 @@
 # the optional Cloudflare DNS push), optionally admin_host (empty simply skips
 # that one A record — #556), and kubectl/helm/flux already checked on PATH.
 
+# shellcheck source=infra/cluster/scw-cloudflare-dns.sh
+. "$(dirname "${BASH_SOURCE[0]}")/scw-cloudflare-dns.sh"
+
 install_cluster_prereqs() {
   # OCI registry, not the classic `https://cloudnative-pg.github.io/charts` Helm
   # repo — that URL 301s to a domain whose DNS delegation is currently dead, so
@@ -63,19 +66,11 @@ install_cluster_prereqs() {
     fi
     echo "Traefik LoadBalancer IP: $lb_ip"
 
-    cf_api="https://api.cloudflare.com/client/v4"
-    # Authenticated curl with the token fed via a header FILE (`-H @path`, a
-    # process substitution of the printf *builtin* — no extra process, nothing
-    # on any argv), not `-H "Authorization: ..."`: a plain -H would expose the
-    # token to `ps`/`/proc/*/cmdline` on a shared machine for the call's duration.
-    cf_curl() {
-      curl -fsS -H @<(printf 'Authorization: Bearer %s\n' "$CF_API_TOKEN") "$@"
-    }
     # Create the A record if absent, else PATCH its content to the current IP.
     cf_upsert_a() {
       local fqdn="$1" ip="$2" rec_id
       rec_id="$(cf_curl "$cf_api/zones/$CF_ZONE_ID/dns_records?type=A&name=$fqdn" |
-        jq -r '.result[0].id // empty')"
+        jq -r '.result[0].id // empty' | tr -d '\r')"
       if [ -n "$rec_id" ]; then
         cf_curl -X PATCH -H "Content-Type: application/json" \
           "$cf_api/zones/$CF_ZONE_ID/dns_records/$rec_id" \
