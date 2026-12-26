@@ -135,7 +135,9 @@ Widget announcedFieldError(BuildContext context, String errorText) {
 /// With the built-in counter, a value over `maxLength` (loaded from storage,
 /// since typing is capped) that also has an error trips an assertion in
 /// `InputDecorator`: the SDK adds its own `errorText` next to the error
-/// widget (#803). A counter built here skips that path.
+/// widget (#803). A counter built here skips that path. It also skips the
+/// SDK's over-limit styling: a value over the limit with no other error turns
+/// only the counter red, not the field's border.
 Widget? fieldCounter(
   BuildContext context, {
   required int currentLength,

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:beekeepingit_client/core/api/api_client.dart';
@@ -45,6 +46,9 @@ class _FakeOrganizationController extends OrganizationController {
   /// When true, [saveDetails] throws — the offline / 403 / 422 path.
   bool failSave = false;
 
+  /// When set, [saveDetails] parks on this, so a test can act mid-save.
+  Completer<void>? holdSave;
+
   @override
   Future<Organization?> build() async => Organization(
     id: 'org-1',
@@ -73,6 +77,8 @@ class _FakeOrganizationController extends OrganizationController {
     required String address,
     required String registrationNumber,
   }) async {
+    final hold = holdSave;
+    if (hold != null) await hold.future;
     if (failSave) throw Exception('offline');
     savedFrom = from;
     saved = (
@@ -587,6 +593,40 @@ void main() {
       expect(find.text('Organization details saved'), findsNothing);
       expect(find.text('No changes to save'), findsOneWidget);
     });
+  });
+
+  testWidgets('an organization arriving mid-save does not overwrite the typed '
+      'text when the save then fails (#829)', (tester) async {
+    final hold = Completer<void>();
+    final controller = _FakeOrganizationController(name: 'Apiário Velho')
+      ..holdSave = hold
+      ..failSave = true;
+    await tester.pumpWidget(_buildScreen(controller));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(_nameField), 'Apiário Novo');
+    await tester.tap(find.byKey(_saveButton));
+    await tester.pump();
+
+    controller.emit(
+      Organization(
+        id: 'org-1',
+        name: 'Renomeado por outro',
+        address: '',
+        createdBy: 'user-1',
+        role: 'admin',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 2),
+      ),
+    );
+    await tester.pump();
+    hold.complete();
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<TextFormField>(find.byKey(_nameField)).controller!.text,
+      'Apiário Novo',
+    );
   });
 
   // #601: with `If-Match` now on the save, the server can answer 409 for the
