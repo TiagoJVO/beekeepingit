@@ -34,6 +34,11 @@ global:
   adminOrigin: https://admin.beekeepingit.example # TODO: real domain
 
 gateway:
+  # Per-IP limits on the login and registration API (#416, #882). Configured but not tested
+  # live: there is no prod cluster. When one exists, confirm it sees real client addresses
+  # (docs/architecture/auth.md §8.21); without them, all users share one limit.
+  authRateLimits:
+    enabled: true
   appHost: app.beekeepingit.example # TODO: real domain
   authHost: auth.beekeepingit.example # TODO: real domain
   adminHost: admin.beekeepingit.example # TODO: real domain
