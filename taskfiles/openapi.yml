@@ -42,6 +42,10 @@ tasks:
         # requirements/decisions.md for the policy this implements.
         ignore="$(git rev-parse --show-toplevel)/contracts/openapi/.oasdiff-ignore"
         changed=$(git diff --name-only "$base"...HEAD -- 'contracts/openapi/*.openapi.yaml' | grep -v '/_shared/' || true)
+        # Every spec $refs _shared/, so a change there is a change to all of them.
+        if ! git diff --quiet "$base"...HEAD -- contracts/openapi/_shared/; then
+          changed=$(printf '%s\n' $changed $({{.FIND_SPECS}}) | sort -u)
+        fi
         if [ -z "$changed" ]; then echo "› [openapi] no service spec changed vs $base — skipping"; exit 0; fi
 
         fail=0
