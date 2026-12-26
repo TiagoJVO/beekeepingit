@@ -931,7 +931,7 @@ void main() {
         tester
             .getSemantics(find.byKey(const Key('organization-name-field')))
             .label,
-        'Organization name',
+        'Organisation name',
       );
       expect(
         tester.getSemantics(find.text(_organizationNameRequired)).label,
@@ -980,7 +980,7 @@ void main() {
 /// The localized `profileNameRequired` / `organizationNameRequired` strings,
 /// spelled out so the assertions can compare the announced label with `==`.
 const _profileNameRequired = 'Enter your name.';
-const _organizationNameRequired = 'Enter an organization name.';
+const _organizationNameRequired = 'Enter an organisation name.';
 
 Future<void> _pumpProfileForm(WidgetTester tester) async {
   await tester.pumpWidget(
