@@ -226,7 +226,7 @@ components:
           uniqueItems: true
           items:
             $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
-          description: Replaces the plan; omitted or null EMPTIES it.
+          description: Replaces the plan; an empty list empties it.
         status:
           type: [string, 'null']
           enum: [open, closed, null]
@@ -234,4 +234,4 @@ components:
         default_attributes:
           type: [object, 'null']
           description: Omitted keeps the stored ones, null clears them, an object replaces them.
-      required: [name, main_activity_type]
+      required: [name, main_activity_type, apiary_ids]

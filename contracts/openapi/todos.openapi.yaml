@@ -217,7 +217,7 @@ components:
         description:
           type: [string, 'null']
           maxLength: 10000
-          description: Omitted, null or empty means none.
+          description: Omitted, null or empty means none. The service counts UTF-8 bytes.
         due_date:
           type: [string, 'null']
           description: A YYYY-MM-DD date; omitted, null or empty means none.
@@ -244,7 +244,7 @@ components:
         description:
           type: [string, 'null']
           maxLength: 10000
-          description: Omitted, null or empty means none.
+          description: Omitted, null or empty means none. The service counts UTF-8 bytes.
         due_date:
           type: [string, 'null']
           description: A YYYY-MM-DD date; omitted, null or empty means none.

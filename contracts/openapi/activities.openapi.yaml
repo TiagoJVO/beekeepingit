@@ -36,7 +36,9 @@ paths:
               $ref: '#/components/schemas/ActivityCreate'
       responses:
         '201':
-          description: Recorded. A re-send with the same id and content gets the first result.
+          description: >-
+            Recorded. A re-send with the same id and content, `journey_id` included, gets the
+            first result; with other content it gets 409.
           headers:
             Location:
               $ref: './_shared/components.openapi.yaml#/components/headers/Location'
@@ -162,11 +164,16 @@ components:
             attributes:
               type: object
               description: >-
-                Keys depend on `type` (FR-AC-1); an unknown key or a wrong value is refused. `harvest`:
-                `honey_supers` (required), `honey_kg`, `hives_involved`, `lot_batch`. `feeding`:
-                `feed_type` and `feed_amount` (required), `hives_involved`. `treatment`:
-                `treatment_context` (required), `treatment_type`, `disease`, `hives_involved`. All
-                types: `notes`.
+                Keys depend on `type` (FR-AC-1); an unknown key or a wrong value is refused. Every
+                type takes `notes`; `harvest`, `feeding` and `treatment` take `hives_involved` (integer, 0
+                or more). `harvest`: `honey_supers` (required, integer, 0 or more), `honey_kg`, `lot_batch`
+                (at most 100 bytes). `feeding`: `feed_type` (required: `Xarope 1:1`, `Xarope 2:1`, `Candi`
+                or `Pólen`) and `feed_amount` (required, 0 or more). `treatment`: `treatment_context`
+                (required: `general_preventive`, `disease_specific` or `detection_only`); `treatment_type`
+                (`Apivar/amitraz`, `Ácido oxálico`, `Timol` or `Outro`), required unless the context is
+                `detection_only`; `disease`, required for `disease_specific` and `detection_only`
+                (`Varroose`, `Loque americana`, `Loque europeia`, `Nosemose`, `Acariose`,
+                `Aethina tumida (pequeno besouro da colmeia)`, `Tropilaelaps spp.` or `Outro`).
           required: [id, organization_id, apiary_id, performed_by, type, occurred_at, attributes, created_at, updated_at]
 
     ActivityCreate:
@@ -189,11 +196,16 @@ components:
         attributes:
           type: object
           description: >-
-            Keys depend on `type` (FR-AC-1); an unknown key or a wrong value is refused. `harvest`:
-            `honey_supers` (required), `honey_kg`, `hives_involved`, `lot_batch`. `feeding`:
-            `feed_type` and `feed_amount` (required), `hives_involved`. `treatment`:
-            `treatment_context` (required), `treatment_type`, `disease`, `hives_involved`. All
-            types: `notes`.
+            Keys depend on `type` (FR-AC-1); an unknown key or a wrong value is refused. Every
+            type takes `notes`; `harvest`, `feeding` and `treatment` take `hives_involved` (integer, 0
+            or more). `harvest`: `honey_supers` (required, integer, 0 or more), `honey_kg`, `lot_batch`
+            (at most 100 bytes). `feeding`: `feed_type` (required: `Xarope 1:1`, `Xarope 2:1`, `Candi`
+            or `Pólen`) and `feed_amount` (required, 0 or more). `treatment`: `treatment_context`
+            (required: `general_preventive`, `disease_specific` or `detection_only`); `treatment_type`
+            (`Apivar/amitraz`, `Ácido oxálico`, `Timol` or `Outro`), required unless the context is
+            `detection_only`; `disease`, required for `disease_specific` and `detection_only`
+            (`Varroose`, `Loque americana`, `Loque europeia`, `Nosemose`, `Acariose`,
+            `Aethina tumida (pequeno besouro da colmeia)`, `Tropilaelaps spp.` or `Outro`).
       required: [id, apiary_id, type, occurred_at]
 
     ActivityUpdate:
@@ -213,9 +225,14 @@ components:
         attributes:
           type: object
           description: >-
-            Keys depend on `type` (FR-AC-1); an unknown key or a wrong value is refused. `harvest`:
-            `honey_supers` (required), `honey_kg`, `hives_involved`, `lot_batch`. `feeding`:
-            `feed_type` and `feed_amount` (required), `hives_involved`. `treatment`:
-            `treatment_context` (required), `treatment_type`, `disease`, `hives_involved`. All
-            types: `notes`. Replaces the stored ones; omitted means none.
+            Keys depend on `type` (FR-AC-1); an unknown key or a wrong value is refused. Every
+            type takes `notes`; `harvest`, `feeding` and `treatment` take `hives_involved` (integer, 0
+            or more). `harvest`: `honey_supers` (required, integer, 0 or more), `honey_kg`, `lot_batch`
+            (at most 100 bytes). `feeding`: `feed_type` (required: `Xarope 1:1`, `Xarope 2:1`, `Candi`
+            or `Pólen`) and `feed_amount` (required, 0 or more). `treatment`: `treatment_context`
+            (required: `general_preventive`, `disease_specific` or `detection_only`); `treatment_type`
+            (`Apivar/amitraz`, `Ácido oxálico`, `Timol` or `Outro`), required unless the context is
+            `detection_only`; `disease`, required for `disease_specific` and `detection_only`
+            (`Varroose`, `Loque americana`, `Loque europeia`, `Nosemose`, `Acariose`,
+            `Aethina tumida (pequeno besouro da colmeia)`, `Tropilaelaps spp.` or `Outro`). Replaces the stored ones; omitted means none.
       required: [type, occurred_at]

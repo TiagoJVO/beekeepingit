@@ -224,12 +224,13 @@ components:
           type: array
           items:
             type: string
-          description: Absent on `superseded` entries.
+          description: The fields an `update` changed; absent on every other kind.
         change:
           type: object
           description: >-
-            Shape depends on `event_kind`: the changed fields' old and new values, or, for
-            `superseded`, `winning_payload`, `losing_payload` and `winner`.
+            Shape depends on `event_kind`. `create`: the starting values, by field name.
+            `update`: each changed field's `from` and `to`. `delete`: `{"deleted": true}`.
+            `superseded`: `winning_payload`, `losing_payload` and `winner`.
       required: [id, entity_type, entity_id, event_kind, recorded_at, change]
 
     HistoryList:
