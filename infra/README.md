@@ -694,7 +694,9 @@ screen + bot detection). Run this by hand after step 3, and record the result on
 `scaleway-up.sh` ends fully **GitOps-bootstrapped** (it applies the
 [`beekeepingit-gitops`](https://github.com/TiagoJVO/beekeepingit-gitops) repo's `clusters/<env>/`
 — Flux sources + the cert-manager `ClusterIssuer`), so a fresh cluster converges on its own;
-`SKIP_GITOPS_BOOTSTRAP=1` opts out. This is the opposite of `dev-up.sh`, which deliberately skips
+`SKIP_GITOPS_BOOTSTRAP=1` opts out. With the bootstrap on, it then waits (up to 15 minutes) for
+Authentik to apply our blueprint, and applies it once more if a first-run deadlock stopped it (#956).
+It never fails on this: it prints a `::warning::` with the command to run. This is the opposite of `dev-up.sh`, which deliberately skips
 bootstrap so the local checkout (not `main`) is what gets deployed.
 
 ## Outbound email (#417)

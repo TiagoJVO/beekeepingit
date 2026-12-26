@@ -248,7 +248,7 @@ run() {
   shift 2
   env -i PATH="${tmp}/bin:${PATH}" HOME="${tmp}/home" FAKE="${FAKE}" \
     SCW_K8S_CLUSTER_NAME=dns-teardown-test \
-    CF_API_TOKEN=s3cret-token CF_ZONE_ID=zone1 \
+    CF_API_TOKEN=s3cret-token CF_ZONE_ID=zone1 BK_BLUEPRINT_WAIT_SECONDS=0 \
     APP_HOST="${app}" AUTH_HOST="${auth}" ADMIN_HOST="${admin}" \
     "$@" bash "${tmp}/cluster/${script}" >"${FAKE}/out" 2>&1 || got=fail
   if [ "${got}" != "${want}" ]; then

@@ -3,10 +3,14 @@
 # Authentik applies its own files and ours as independent tasks, two at a time, in no fixed
 # order. Runs in `ak shell` against an empty, migrated database with NO worker, so nothing but
 # this script applies anything: see authentik-blueprint-order-test.sh.
+import os
 import sys
 import threading
+import time
 
 from django.apps import apps
+from django.contrib.auth.models import AnonymousUser
+from django.core.cache import cache
 from django.db import connection
 from django.db.models.signals import post_save
 
@@ -14,21 +18,28 @@ from authentik.blueprints.models import BlueprintInstance
 from authentik.blueprints.v1.importer import Importer, transaction_rollback
 from authentik.blueprints.v1.tasks import blueprints_find
 from authentik.brands.models import Brand
+from authentik.core.api.applications import user_app_cache_key
 from authentik.core.management.commands.shell import Command as Shell
 from authentik.flows.models import Flow, FlowStageBinding
+from authentik.flows.planner import cache_key
+from authentik.policies.expression.models import ExpressionPolicy
 from authentik.policies.models import PolicyBinding
+from authentik.policies.types import PolicyRequest
 from authentik.providers.oauth2.models import OAuth2Provider
 from authentik.stages.user_login.models import UserLoginStage
 
 OURS = "mounted/ours/beekeepingit.yaml"
 BRAND = "default/default-brand.yaml"
 CHANGE_FILE = "default/flow-password-change.yaml"
+OOBE = "default/flow-oobe.yaml"
 LOGIN_FILE = "default/flow-default-authentication-flow.yaml"
 CHANGE = "default-password-change"
 LOGIN = "default-authentication-flow"
+BRAND_FLOWS = [LOGIN, "default-invalidation-flow", "default-user-settings-flow"]
 # Password and enrollment sign-ins, and a returning Google user.
 LOGIN_STAGES = ("default-authentication-login", "beekeepingit-source-authentication-login")
 
+SCENARIO = os.environ.get("SCENARIO", "main")
 failed = []
 
 
@@ -63,7 +74,7 @@ def wiring():
     if [b.branding_title for b in brands] != ["BeekeepingIT"]:
         return f"default brands are {[b.branding_title for b in brands]}"
     flows = (brands[0].flow_authentication, brands[0].flow_invalidation, brands[0].flow_user_settings)
-    if not all(flows) or flows[0].slug != LOGIN:
+    if [flow and flow.slug for flow in flows] != BRAND_FLOWS:
         return f"the brand's flows are {flows}"
     prompts = FlowStageBinding.objects.filter(target__slug=CHANGE, order=0)
     names = sorted(p.stage.name for p in prompts)
@@ -88,6 +99,183 @@ def ours_then(label, paths):
         if problem:
             check(f"{label}: {path} applies afterwards", problem)
     check(f"{label}: still complete after authentik's own files", wiring())
+
+
+def broken_brand():
+    """The row staging has (#957): not the default, and two flows empty."""
+    Brand.objects.update_or_create(
+        domain="authentik-default",
+        defaults={"default": False, "flow_invalidation": None, "flow_user_settings": None},
+    )
+
+
+def another_default_brand():
+    """An operator's own default brand stays the default, unchanged."""
+    other = Brand.objects.create(domain="other.example", default=True, branding_title="Other")
+    check("another default brand: ours applies", apply(OURS))
+    other.refresh_from_db()
+    check(
+        "another default brand: it stays the default, unchanged",
+        None if (other.default, other.branding_title) == (True, "Other") else "it changed",
+    )
+    ours = Brand.objects.get(domain="authentik-default")
+    check("another default brand: ours is not the default", "it is" if ours.default else None)
+
+
+def login_title():
+    """Authentik's login file rewrites the title; a policy on the sign-in page sets it back (#955)."""
+    check("login title: ours applies", apply(OURS))
+    check("login title: authentik's login file applies", apply(LOGIN_FILE))
+    policy = ExpressionPolicy.objects.filter(name="beekeepingit-login-title").first()
+    if policy is None:
+        check("login title: the policy exists", "it does not")
+        return
+    bound = PolicyBinding.objects.filter(
+        policy=policy,
+        enabled=True,
+        target_id__in=FlowStageBinding.objects.filter(
+            stage__name="beekeepingit-idp-hint-redirect"
+        ).values("policybindingmodel_ptr_id"),
+    ).exists()
+    check("login title: the policy runs on the sign-in page", None if bound else "it is not bound")
+    result = policy.passes(PolicyRequest(AnonymousUser()))
+    check("login title: the policy never decides", "it passed" if result.passing else None)
+    title = Flow.objects.get(slug=LOGIN).title
+    check("login title: ours again", None if title == "Sign in" else f"it is {title!r}")
+
+
+def together(first, second):
+    """Run two files at once, each in its own thread, and return what went wrong per file."""
+    results = {}
+
+    def run(path, after):
+        if after:
+            after[1].wait(60)
+        try:
+            results[path] = apply(path)
+        finally:
+            connection.close()
+
+    threads = [
+        threading.Thread(target=run, args=(path, after), name=path, daemon=True)
+        for path, after in (first, second)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(300)
+    return results
+
+
+def someone_waits_for_a_lock():
+    for _ in range(600):
+        with connection.cursor() as cursor:
+            cursor.execute("select count(*) from pg_locks where not granted")
+            if cursor.fetchone()[0]:
+                return True
+        time.sleep(0.1)
+    return False
+
+
+def first_run_deadlock(label, other):
+    """The first-run file takes the login stage and then the password-change write stage;
+    `other` takes them the other way round (#956). Forced: both hold their first one."""
+    other_has_write, oobe_has_login = threading.Event(), threading.Event()
+
+    def on_save(sender, instance, **_):
+        who = threading.current_thread().name
+        name = getattr(instance, "name", None)
+        if who == other and name == "default-password-change-write":
+            other_has_write.set()
+            oobe_has_login.wait(60)
+        if who == OOBE and name == "default-authentication-login":
+            oobe_has_login.set()
+
+    post_save.connect(on_save, weak=False)
+    results = together((other, None), (OOBE, (other, other_has_write)))
+    post_save.disconnect(on_save)
+    failures = {path: why for path, why in results.items() if why}
+    print("     reported as:", failures)
+    check(
+        f"{label}: one of the two is a deadlock victim",
+        None
+        if len(failures) == 1 and "deadlock detected" in next(iter(failures.values()))
+        else f"{results}",
+    )
+    for path in failures:
+        check(f"{label}: {path} applies again", apply(path))
+
+
+def brand_file_first():
+    """Authentik's brand file, with ours started while it holds the password-change flow."""
+    brand_has_change = threading.Event()
+    overlapped = []
+
+    def on_save(sender, instance, **_):
+        if (
+            threading.current_thread().name == BRAND
+            and isinstance(instance, FlowStageBinding)
+            and instance.target.slug == CHANGE
+            and not brand_has_change.is_set()
+        ):
+            brand_has_change.set()
+            overlapped.append(someone_waits_for_a_lock())
+
+    post_save.connect(on_save, weak=False)
+    results = together((BRAND, None), (OURS, (BRAND, brand_has_change)))
+    post_save.disconnect(on_save)
+    label = "empty database, the brand file before ours"
+    check(f"{label}: they really ran together", None if overlapped == [True] else "they did not")
+    for path in (OURS, BRAND):
+        check(f"{label}: {path} applies", results.get(path, "did not finish"))
+    check(f"{label}: the result is complete", wiring())
+
+
+def cache_rows():
+    """Authentik's cache is rows too, and saving a flow or a policy binding deletes some (#956).
+
+    Ours and the login file, as an upgrade applies them: ours waits after saving the login flow
+    until the other one blocks. With warm caches one of them is a deadlock victim; with empty
+    ones neither is, so the cache rows are what collides.
+    """
+    for warm in (True, False):
+        cache.clear()
+        if warm:
+            for flow in Flow.objects.all():
+                cache.set(f"{cache_key(flow)}probe", "x", 600)
+            cache.set(user_app_cache_key("probe"), "x", 600)
+        saved = threading.Event()
+
+        def on_save(sender, instance, **_):
+            if (
+                threading.current_thread().name == OURS
+                and isinstance(instance, Flow)
+                and instance.slug == LOGIN
+                and not saved.is_set()
+            ):
+                saved.set()
+                someone_waits_for_a_lock()
+
+        post_save.connect(on_save, weak=False)
+        results = together((OURS, None), (LOGIN_FILE, (OURS, saved)))
+        post_save.disconnect(on_save)
+        failures = {path: why for path, why in results.items() if why}
+        print("     reported as:", failures)
+        if warm:
+            check(
+                "warm caches: one of the two is a deadlock victim",
+                None
+                if len(failures) == 1 and "deadlock detected" in next(iter(failures.values()))
+                else f"{results}",
+            )
+            for path in failures:
+                check(f"warm caches: {path} applies again", apply(path))
+        else:
+            check(
+                "empty caches: both apply",
+                None if results == {OURS: None, LOGIN_FILE: None} else f"{results}",
+            )
+    check("cache rows: the result is complete", wiring())
 
 
 def race(label, stop):
@@ -140,6 +328,31 @@ assert OURS in files and {BRAND, CHANGE_FILE} <= set(upstream), sorted(files)
 
 post_save.disconnect(Shell.post_save_handler)  # `ak shell` logs an event per save: slow, not needed
 
+def finish():
+    if failed:
+        sys.exit(f"{len(failed)} blueprint-order check(s) failed")
+    print(f"blueprint order ({SCENARIO}): all checks passed")
+
+
+# Files that commit from two threads need an empty database each: the .sh gives them a copy.
+if SCENARIO == "brand-first":
+    brand_file_first()
+    finish()
+    sys.exit()
+if SCENARIO == "cache-rows":
+    for path in [OURS, *upstream]:
+        problem = apply(path)
+        if problem:
+            check(f"setup: {path}", problem)
+    cache_rows()
+    finish()
+    sys.exit()
+if SCENARIO in ("oobe-ours", "oobe-brand"):
+    first_run_deadlock(SCENARIO, OURS if SCENARIO == "oobe-ours" else BRAND)
+    check(f"{SCENARIO}: ours applies afterwards", apply(OURS) or wiring())
+    finish()
+    sys.exit()
+
 # A dependency that cannot be met must be an error, never a half-applied file (#599).
 with transaction_rollback():
     BlueprintInstance.objects.filter(path__in=upstream).delete()
@@ -159,6 +372,13 @@ with transaction_rollback():
     row.save(force_insert=True)
     ours_then("ours before the password-change file", [CHANGE_FILE, LOGIN_FILE, BRAND])
 
+with transaction_rollback():
+    broken_brand()
+    check("a half-made brand on an empty database: ours applies", apply(OURS) or wiring())
+
+with transaction_rollback():
+    another_default_brand()
+
 race("empty database, ours and the brand file together", stop=False)
 for path in upstream:
     problem = apply(path)
@@ -166,6 +386,15 @@ for path in upstream:
         check(f"setup: {path}", problem)
 race("everything applied, ours and the brand file together", stop=True)
 
-if failed:
-    sys.exit(f"{len(failed)} blueprint-order check(s) failed")
-print("blueprint order: all checks passed")
+with transaction_rollback():
+    broken_brand()
+    check("a half-made brand with everything applied: ours applies", apply(OURS) or wiring())
+
+with transaction_rollback():
+    Brand.objects.all().delete()
+    another_default_brand()
+
+with transaction_rollback():
+    login_title()
+
+finish()
