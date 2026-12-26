@@ -8,10 +8,13 @@
 #   - up          create the cluster (or reconcile an existing one) — the
 #                 original, unchanged bring-up
 #   - down        PERMANENTLY destroy the cluster, its volumes, and its Load
-#                 Balancers — the original, unchanged full teardown
+#                 Balancers — the original full teardown
 #   - scale-down  the routine "stop paying for compute between sessions" op:
 #                 scales the node pool to 0, keeps the cluster (and every
 #                 PersistentVolumeClaim) alive — nothing is destroyed
+#                 (`down` and `scale-down` both delete the environment's
+#                 Cloudflare A records first, #614, so they need the same
+#                 CF_*/*_HOST values bring-up does)
 #   - scale-up    resumes a scale-down'd cluster; fails clearly if the
 #                 cluster doesn't exist rather than silently creating one
 #
@@ -130,8 +133,11 @@ jobs:
       APP_HOST: ${{ vars.APP_HOST }}
       AUTH_HOST: ${{ vars.AUTH_HOST }}
       # Optional (#556): unset resolves to "", and the scripts then skip the
-      # admin host's A record rather than failing the bring-up.
+      # admin host's A record rather than failing the run.
       ADMIN_HOST: ${{ vars.ADMIN_HOST }}
+      # Optional (#416, #882): the Load Balancer passes real client addresses to Traefik
+      # unless this is "false". See infra/cluster/scw-cluster-prereqs.sh.
+      TRAEFIK_PROXY_PROTOCOL: ${{ vars.TRAEFIK_PROXY_PROTOCOL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -140,7 +146,7 @@ jobs:
       - name: Set up toolchains from mise.toml (infra tools only)
         id: mise
         continue-on-error: true
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
         with:
           install_args: kubectl helm aqua:scaleway/scaleway-cli
 
@@ -154,13 +160,13 @@ jobs:
       # again. A second failure fails the job, as it should.
       - name: Set up toolchains from mise.toml (infra tools only) (retry)
         if: steps.mise.outcome == 'failure'
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
         with:
           install_args: kubectl helm aqua:scaleway/scaleway-cli
 
       # flux isn't in mise.toml — same dedicated action helm-e2e.yml uses.
       - name: Install the flux CLI
-        uses: fluxcd/flux2/action@dd233c4fadef306a62b7893204f8e3817fecc2b2 # v2.9.5
+        uses: fluxcd/flux2/action@b9c17924adb533d3617ec7de97a7b0f4acc07b39 # v2.9.6
 
       - name: Run scaleway-${{ inputs.action }}.sh
         env:

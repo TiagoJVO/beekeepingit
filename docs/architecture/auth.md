@@ -1029,6 +1029,8 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
   stays untouched. Known upstream caveat, watch-listed in [oidc-integration.md §8](oidc-integration.md):
   with duplicate emails, identification by email resolves first-match; accounts registered here
   always have a unique username to identify by.
+- **Abuse posture (#416).** Registration is throttled per mailbox and, where the gateway sees real
+  client addresses, per IP. Limits, behavior and residual risks: §8.21.
 - **Onboarding (AC 4).** After verification, the ordinary first-sign-in path takes
   over: `identity` creates the profile row on first sight (FR-ONB-1), and the org gate
   auto-claims a pending invitation for the now-verified address (FR-ONB-3, §8.7) or routes to
@@ -1099,9 +1101,8 @@ D-3). What bounds the surface is what already ships:
 - **Abuse response is the platform tier, not a new gate** — an operator lists every organization
   with its member count (#467, D-32) and disables the offending account at the IdP (D-7).
   Per-address organization caps and disposable-address policy are NFR-RL-1's mechanism, deferred
-  by D-4; revisit at public launch. Throttling the **sign-up endpoint** itself is a separate,
-  already-tracked concern — [#416](https://github.com/TiagoJVO/beekeepingit/issues/416) under
-  EPIC-14, whose §8.11 abuse-posture AC this decision does not displace.
+  by D-4; revisit at public launch. Throttling the **sign-up endpoint** itself is a separate
+  concern, built in [#416](https://github.com/TiagoJVO/beekeepingit/issues/416) (§8.21).
 - **The single-active-membership dead end is now recorded, not emergent.** A user who already has
   an active membership and is **then** invited elsewhere never joins: §8.7's accept-on-login
   fallback only runs for a caller with **no** active membership, there is no self-service accept
@@ -2001,7 +2002,8 @@ CORS, stayed green.
   "simple" request and needs no preflight.
 - **Confirmed.** The gateway adds CORS headers for the app origin on that one route
   ([`revoke-route.yaml`](../../infra/helm/beekeepingit/charts/gateway/templates/revoke-route.yaml)),
-  so the app can read the answer. Only a `200` counts as revoked.
+  so the app can read the answer. Only a `200` counts as revoked. The route is separate from the
+  rate-limited flow executor paths (§8.21), so a throttled address can still revoke.
 - **Durable.** The token is recorded in `localStorage` (`bk.pending_revocations`) before the
   session's copy is deleted, attempted before the end-session redirect, and otherwise retried when
   the browser reports it is back online and on every later start.
@@ -2268,6 +2270,103 @@ path this repo cannot confirm without a live cluster: the media root is
 the image's `web/dist`. A guess that is merely _unresolvable_ costs a 404 icon; the guard now makes a
 guess that is _invalid_ — the class that takes the whole blueprint down with it — a lint failure
 instead of an outage. #859 carries the full mechanism and the one live check it needs.
+
+## 8.21 As built (#416) — abuse controls on sign-in, registration and verification mail
+
+Abuse protection for the unauthenticated flows (NFR-SEC-1). It is not usage quotas: NFR-RL-1 stays
+deferred by D-4.
+
+**What Authentik already did, read from the source at 2026.5.4.** Less than its settings suggest:
+
+| Surface           | Built in                                                                                                                                                  | Gap                                                                                                                                                                                                                   |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Failed sign-in    | Lowers a reputation score, writes a `login_failed` event, and `failed_attempts_before_cancel` (5) restarts the flow                                       | No default policy reads the score. A restart is not a lock. The restart check compares score _drops_ while the score is clamped at −5, so after five failures from an address it stops firing: guessing was unlimited |
+| Verification mail | The **resend** button is limited to 5 per 5 minutes per address (`EmailStage`)                                                                            | The first send of each new flow is not, so restarting registration or sign-in mailed without limit                                                                                                                    |
+| Registration      | Nothing                                                                                                                                                   | Unlimited accounts                                                                                                                                                                                                    |
+| Password reset    | **No such flow exists**: neither the brand nor the identification stage has a recovery flow ([#883](https://github.com/TiagoJVO/beekeepingit/issues/883)) | Nothing to attack today; the guard below makes the mail throttle mandatory when one is added                                                                                                                          |
+| API               | Django REST throttle at 1000 requests per second                                                                                                          | Too high to matter                                                                                                                                                                                                    |
+
+**The controls.** The first two live in the blueprint and never limit by IP address alone, so an
+unknown client address cannot lock everybody out. The third needs real addresses.
+
+| Control         | Limit                                                                                                                                                      | Effect when hit                                                        |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Sign-in lockout | 10 failures for one account from one address in 15 minutes                                                                                                 | That account is refused from that address, correct password included   |
+|                 | 30 failures for one account from all addresses in 15 minutes                                                                                               | Refused from every address the owner has **not** signed in from before |
+| Mail throttle   | 5 unexpired one-time links (about 31 minutes), and 10 mails in 24 hours, per **mailbox** (case and `+tag` ignored), across all accounts, flows and resends | No mail is sent and, at registration, no account is created            |
+| Gateway, per IP | Flow API: bursts of 100 requests, at most about 195 a minute. Registration flow, own bucket: bursts of 50, at most about 50 a minute                       | `429` from Traefik; the rest of the auth host is unaffected            |
+
+- **Every lock ends by itself.** Counts are sliding windows over Authentik's event log and flow
+  tokens. Refused attempts are not counted, so a lock does not extend itself. The lockout also covers
+  the MFA stage, where only the per-address rule applies.
+- **Checked on every attempt.** The policies run on each request to the password, MFA and email
+  stages, so prompts opened before a lock are locked too. How they deny without ever being able to
+  _skip_ a stage is explained in the blueprint section's header.
+- **Traefik's limit is a burst limit.** It forgets a client that stays idle for 1 + 1/rate seconds,
+  so the configured average alone does not bound anyone; the numbers above include that. The
+  reverse also holds: an address that never goes quiet for 31s (61s for registration), such as a
+  busy shared network, gets only 2 requests a minute (1 for registration) once its burst is spent.
+- **Superusers are not exempt**, because the admin account is the one most worth guessing. The
+  guards against locking an operator out are the short window, the known-address exemption (only where
+  client addresses are real, see below), and a
+  break-glass link that bypasses the sign-in flow:
+  `kubectl exec deploy/authentik-worker -- ak create_recovery_key 10 akadmin`.
+- **If a policy errors, the stage runs normally.** Sign-in then works without the limit rather than
+  failing for everyone, and Authentik logs a `policy_exception` event.
+- **No CAPTCHA**: the sign-in page loads nothing from third parties (§8.19).
+
+**Real client addresses.** The gateway limit keys on the peer address Traefik sees, never on a
+client-supplied header, and the lockout uses the address Authentik records. Kapsule's Load Balancer is
+a TCP proxy, so without help both would be one internal address for every visitor: one person could use
+up everyone's sign-ins, and ten wrong passwords would lock an account for everybody. Three settings
+carry the real address through, and all three are needed
+([#882](https://github.com/TiagoJVO/beekeepingit/issues/882)):
+
+| Hop                      | Setting                                                                                                                                                                                  | Where                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Load Balancer to Traefik | PROXY protocol v2 on the Load Balancer                                                                                                                                                   | `infra/cluster/scw-cluster-prereqs.sh`, on for every Scaleway cluster |
+| Traefik                  | Reads it only from private and CGNAT peers (`proxyProtocol.trustedIPs`)                                                                                                                  | same                                                                  |
+| Traefik to Authentik     | `AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS` must cover the pod network. Authentik's default list has no `100.64.0.0/10`, which Kapsule allows for pods, and it then ignores Traefik's header | gitops, `apps/{staging,prod}/authentik-helmrelease.yaml`              |
+
+- **In-cluster calls to the public hosts** (cert-manager's HTTP-01 self-check) keep working. With PROXY
+  protocol on every port, Scaleway's controller publishes the address with `ipMode: Proxy`, so those calls
+  go through the Load Balancer; Traefik also accepts connections that carry no PROXY header.
+- **Forging an address** takes a connection from inside the cluster or its private network. Kapsule's
+  default security group blocks the node ports from the internet; opening them would let anyone forge.
+- **Order on a cluster**: real addresses first, limits second. Run `cluster-ops`, confirm that a failed
+  login's event shows a public address, then release the chart with the limits.
+- **Switching it off**: `TRAEFIK_PROXY_PROTOCOL=false` on the gate environment, then `cluster-ops`. Turn
+  `gateway.authRateLimits` off first. On a running cluster either direction can drop connections for a
+  moment, while the Load Balancer and Traefik disagree.
+- **People behind one address** share the gateway limit: about 12 sign-ins in quick succession use up the
+  burst. The numbers were kept for staging; raise `burst` if a real shared network hits them.
+
+**Where the gateway limit is on.** In every environment, by its own overlay; the chart default stays off,
+because a gateway that cannot see real addresses must not have it.
+
+- **dev/CI**: k3d hides client addresses, so all local browsers share one bucket.
+- **staging**: on, and checked live on 2026-12-26 with v0.0.1-rc19 (#882). Failed logins from two networks
+  recorded two public addresses, and while one network got `429`, a login from the other succeeded.
+- **prod**: configuration only. There is no prod cluster, so it is **not tested live**. When one is
+  brought up, confirm that a failed login's event shows a public address before real users arrive.
+
+**Residual risks.**
+
+- Someone can deliberately trip the limits for a victim: block their sign-in from unfamiliar
+  addresses, or use up a mailbox's daily mail, so
+  that an account not yet verified gets no link for up to 24 hours. They can repeat both. Google
+  sign-in and existing sessions are unaffected by the first; verified accounts by the second.
+- Failing through an account's email address also locks its username, so someone who knows both can
+  confirm they belong together.
+- One guess against each of many accounts is only slowed by the gateway limit.
+- Provider-specific aliases, such as dots in Gmail addresses, count as separate mailboxes.
+- Requests in flight at the same instant can overshoot a limit by a few.
+- A network that shares one public address shares the gateway limit.
+
+**Tests.** `scripts/test-auth-abuse-posture.py` (in `task lint`) guards the wiring and runs the policy
+code against in-memory data. In `helm-e2e.yml`, `infra/ci/authentik-abuse-probe.py` drives the live
+server from several client addresses, and a last step checks the gateway's `429` after the browser
+specs have passed under the same limits.
 
 ## 9. Acceptance-criteria traceability (#109)
 

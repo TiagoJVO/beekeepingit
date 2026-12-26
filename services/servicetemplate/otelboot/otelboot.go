@@ -1,9 +1,8 @@
 // Package otelboot bootstraps the OpenTelemetry SDK — traces, metrics, and
 // logs — exporting via OTLP/gRPC to the in-cluster OTel Collector
 // (docs/adr/0013-observability-stack.md, "otel-collector:4317"). The OTel Go
-// Logs SDK (go.opentelemetry.io/otel/sdk/log, v0.x) is still pre-1.0 at the
-// time this package was written; it is otherwise functionally complete and
-// is what the collector's OTLP logs receiver already expects.
+// Logs SDK (go.opentelemetry.io/otel/sdk/log) is stable as of v1.47.0; its
+// OTLP/gRPC exporter (otlploggrpc) and the otelslog bridge are still v0.x.
 package otelboot
 
 import (

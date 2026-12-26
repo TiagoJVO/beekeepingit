@@ -103,6 +103,14 @@ recreates it (and therefore a fresh LB) by reinstalling Traefik.
   after the last pool is deleted fails on DNS — the scale-down script's own closing summary did
   exactly that and reported failure for a successful run (fixed; the summary now tolerates the
   unreachable endpoint and says why).
+- **Addendum (#614, NFR-SEC-1, 2026-12-26): teardown owns the DNS records too.** Because no static
+  IP is reserved, both `scale-down` and `down` release an address that bring-up's Cloudflare A
+  records still point at — a subdomain-takeover risk. Both scripts now delete those records _before_
+  releasing the IP. Deleting was chosen over `proxied: true` (which breaks cert-manager's HTTP-01
+  self-check), and a Cloudflare failure **stops the teardown before it starts**: a short extra
+  compute bill was judged cheaper than a hostname, with OIDC and CORS trust attached, resolving to
+  somebody else's machine. Behaviour table and manual procedure:
+  [`infra/README.md`](../../infra/README.md#dns-records-on-teardown-614).
 
 ## Alternatives considered
 

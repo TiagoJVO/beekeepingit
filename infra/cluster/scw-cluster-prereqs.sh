@@ -16,20 +16,48 @@
 # the optional Cloudflare DNS push), optionally admin_host (empty simply skips
 # that one A record — #556), and kubectl/helm/flux already checked on PATH.
 
+# shellcheck source=infra/cluster/scw-cloudflare-dns.sh
+. "$(dirname "${BASH_SOURCE[0]}")/scw-cloudflare-dns.sh"
+
 install_cluster_prereqs() {
   # OCI registry, not the classic `https://cloudnative-pg.github.io/charts` Helm
   # repo — that URL 301s to a domain whose DNS delegation is currently dead, so
   # `helm repo add` fails outright. See the longer note in up.sh; keep both call
   # sites on the same source.
+  # Pinned like up.sh: chart 0.30.0 breaks newly created databases (#890).
   echo "installing/upgrading the CloudNativePG operator"
   helm upgrade --install cnpg-operator oci://ghcr.io/cloudnative-pg/charts/cloudnative-pg \
+    --version 0.29.2 \
     --namespace cnpg-system --create-namespace --wait
 
   echo "installing/upgrading Traefik (ingress controller — k3d bundles this, Kapsule doesn't)"
   helm repo add traefik https://traefik.github.io/charts >/dev/null
   helm repo update traefik >/dev/null
+  # Real client addresses (#416, #882). Kapsule's Load Balancer is a TCP proxy, so on its own
+  # Traefik, and authentik behind it, see one internal address for every visitor, and the
+  # per-IP limits (`gateway.authRateLimits`) would put everybody in one bucket. So PROXY
+  # protocol v2 is on for every Scaleway cluster: the Load Balancer sends the client address
+  # along and Traefik reads it, from private/CGNAT (in-cluster and VPC) peers only. Traefik
+  # still accepts connections without the header, so in-cluster calls to the public hosts work.
+  # TRAEFIK_PROXY_PROTOCOL=false is the way back; turn the per-IP limits off with it.
+  local traefik_args
+  case "${TRAEFIK_PROXY_PROTOCOL:-true}" in
+    true)
+      local peers='{10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10}'
+      traefik_args=(
+        --set "ports.web.proxyProtocol.trustedIPs=$peers"
+        --set "ports.websecure.proxyProtocol.trustedIPs=$peers"
+        --set-string 'service.annotations.service\.beta\.kubernetes\.io/scw-loadbalancer-proxy-protocol-v2=true'
+      )
+      ;;
+    false) traefik_args=(--reset-values) ;;
+    *)
+      echo "error: TRAEFIK_PROXY_PROTOCOL must be 'true', 'false' or unset, not '$TRAEFIK_PROXY_PROTOCOL'" >&2
+      exit 1
+      ;;
+  esac
   helm upgrade --install traefik traefik/traefik \
-    --namespace traefik --create-namespace --wait
+    --namespace traefik --create-namespace --wait "${traefik_args[@]}"
 
   # Dynamic DNS. Kapsule assigns Traefik's LoadBalancer a fresh IP on every
   # (re)install (we don't reserve a static one — see scaleway-up.sh's header),
@@ -63,19 +91,11 @@ install_cluster_prereqs() {
     fi
     echo "Traefik LoadBalancer IP: $lb_ip"
 
-    cf_api="https://api.cloudflare.com/client/v4"
-    # Authenticated curl with the token fed via a header FILE (`-H @path`, a
-    # process substitution of the printf *builtin* — no extra process, nothing
-    # on any argv), not `-H "Authorization: ..."`: a plain -H would expose the
-    # token to `ps`/`/proc/*/cmdline` on a shared machine for the call's duration.
-    cf_curl() {
-      curl -fsS -H @<(printf 'Authorization: Bearer %s\n' "$CF_API_TOKEN") "$@"
-    }
     # Create the A record if absent, else PATCH its content to the current IP.
     cf_upsert_a() {
       local fqdn="$1" ip="$2" rec_id
       rec_id="$(cf_curl "$cf_api/zones/$CF_ZONE_ID/dns_records?type=A&name=$fqdn" |
-        jq -r '.result[0].id // empty')"
+        jq -r '.result[0].id // empty' | tr -d '\r')"
       if [ -n "$rec_id" ]; then
         cf_curl -X PATCH -H "Content-Type: application/json" \
           "$cf_api/zones/$CF_ZONE_ID/dns_records/$rec_id" \

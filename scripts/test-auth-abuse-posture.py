@@ -1,0 +1,423 @@
+#!/usr/bin/env python3
+"""Guard + behavior test for the auth abuse controls (#416, NFR-SEC-1).
+
+Offline and stdlib-only:
+
+1. POSTURE. The two policies in the authentik blueprint only do anything while they are bound
+   to the right stage bindings with the right flags, and every way of losing that is silent:
+   the login still works, nothing is throttled. Worse, the throttle always answers False, so
+   on a binding with no other policy it would SKIP the email stage instead of guarding it:
+   the enrollment email binding needs its always-true companion.
+2. BEHAVIOR. The policy expressions are lifted out of the blueprint and executed against
+   in-memory stand-ins for authentik's event log and flow tokens, so thresholds, windows and
+   exemptions are tested as written. The stand-ins cannot prove that authentik calls the
+   policies the way we think: infra/ci/authentik-abuse-probe.py proves that live in CI.
+3. CLIENT ADDRESSES. The per-IP gateway limits put everyone in one bucket unless the Scaleway
+   bring-up asks for PROXY protocol, so the Traefik install runs here with `helm` stubbed (#882).
+
+Run by `task repo:auth-abuse-posture` -> `task repo:lint`.
+"""
+
+import re
+import subprocess
+import sys
+import types
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BLUEPRINT = ROOT / "infra/helm/beekeepingit/charts/authentik/files/beekeepingit.blueprint.yaml"
+LOCKOUT = "policy-login-lockout"
+THROTTLE = "policy-email-send-throttle"
+ALWAYS = "policy-always-run"
+NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+
+
+# --- blueprint reading (no YAML parser: the file carries Helm and !Tags) -----
+
+
+def entries(text):
+    """Every blueprint entry as comment-free text, in file order."""
+    live = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    return re.split(r"^  - (?=model:)", live, flags=re.M)[1:]
+
+
+def field(entry, key):
+    found = re.search(rf"^\s+{key}: (.+)$", entry, flags=re.M)
+    return found.group(1).strip() if found else None
+
+
+def expression(text, policy_id):
+    for entry in entries(text):
+        if field(entry, "id") == policy_id:
+            body = re.search(r"^      expression: \|\n((?:        .*\n?|\s*\n)+)", entry, flags=re.M)
+            return re.sub(r"^        ", "", body.group(1), flags=re.M)
+    raise AssertionError(f"no `{policy_id}` entry in the blueprint")
+
+
+def problems(text):
+    """Everything wrong with the abuse-control wiring in this blueprint text."""
+    found = []
+    all_entries = entries(text)
+    by_id = {field(e, "id"): e for e in all_entries if field(e, "id")}
+    bound = {}
+    for entry in all_entries:
+        if entry.startswith("model: authentik_policies.policybinding"):
+            policy = (field(entry, "policy") or "").removeprefix("!KeyOf ")
+            target = (field(entry, "target") or "").removeprefix("!KeyOf ")
+            bound[(policy, target)] = entry
+
+    def live(entry):
+        return "state: absent" not in entry and "enabled: false" not in entry
+
+    def require(policy, target, stage_time=True):
+        entry = bound.get((policy, target))
+        if entry is None or not live(entry):
+            found.append(f"{policy} is not bound to {target}")
+            return
+        host = by_id.get(target, "")
+        if stage_time and field(host, "re_evaluate_policies") != "true":
+            found.append(f"{target} must set re_evaluate_policies: true")
+        if field(host, "evaluate_on_plan") != "false":
+            found.append(f"{target} must set evaluate_on_plan: false")
+
+    for policy in (LOCKOUT, THROTTLE):
+        if policy not in by_id or not live(by_id[policy]):
+            found.append(f"{policy} is missing")
+    require(LOCKOUT, "binding-auth-password")
+    require(LOCKOUT, "binding-auth-mfa")
+    require(THROTTLE, "binding-enrollment-user-write")
+
+    # Every binding that can send mail carries the throttle — including any added later, such
+    # as a password-reset flow.
+    email_stages = {
+        i for i, e in by_id.items() if e.startswith("model: authentik_stages_email.emailstage")
+    }
+    for ident, entry in by_id.items():
+        if not entry.startswith("model: authentik_flows.flowstagebinding"):
+            continue
+        if (field(entry, "stage") or "").removeprefix("!KeyOf ") not in email_stages:
+            continue
+        require(THROTTLE, ident)
+        if not [p for (p, t), e in bound.items() if t == ident and p != THROTTLE and live(e)]:
+            found.append(f"{ident}: with no other policy, the throttle SKIPS the email stage")
+    # Registration must ALWAYS verify, so its companion policy may not depend on anything.
+    require(ALWAYS, "binding-enrollment-email")
+    if ALWAYS in by_id and expression(text, ALWAYS).strip() != "return True":
+        found.append(f"{ALWAYS} must be exactly `return True`")
+    # And neither policy may ever decide that a stage runs.
+    for (policy, target), entry in bound.items():
+        for flag in ("negate", "failure_result"):
+            if policy in (LOCKOUT, THROTTLE, ALWAYS) and field(entry, flag) == "true":
+                found.append(f"{policy} -> {target} must not set {flag}: true")
+    return found
+
+
+# --- in-memory authentik ----------------------------------------------------
+
+
+class Rows(list):
+    def filter(self, **lookups):
+        def value(row, path):
+            for part in path:
+                row = row.get(part) if isinstance(row, dict) else getattr(row, part, None)
+            return row
+
+        def matches(row):
+            for lookup, wanted in lookups.items():
+                path = lookup.split("__")
+                op = path.pop() if path[-1] in ("gte", "startswith", "iregex", "iexact") else "exact"
+                got = value(row, path)
+                ok = {
+                    "exact": lambda: got == wanted,
+                    "iexact": lambda: str(got).lower() == wanted.lower(),
+                    "gte": lambda: got >= wanted,
+                    "startswith": lambda: str(got).startswith(wanted),
+                    "iregex": lambda: re.search(wanted, str(got or ""), re.I) is not None,
+                }[op]()
+                if not ok:
+                    return False
+            return True
+
+        return Rows(row for row in self if matches(row))
+
+    def count(self, *args):
+        return super().count(*args) if args else len(self)
+
+    def exists(self):
+        return bool(self)
+
+
+class DenyStage:
+    def __init__(self, name="", deny_message=""):
+        self.name, self.deny_message = name, deny_message
+
+
+class Obj(types.SimpleNamespace):
+    pass
+
+
+EVENTS, TOKENS = Rows(), Rows()
+
+
+def install_stubs():
+    modules = {
+        "django.utils.timezone": {"now": lambda: NOW},
+        "authentik.events.models": {"Event": Obj(objects=EVENTS)},
+        "authentik.flows.models": {"FlowToken": Obj(objects=TOKENS)},
+        "authentik.stages.deny.models": {"DenyStage": DenyStage},
+    }
+    for name, attrs in modules.items():
+        parts = name.split(".")
+        for depth in range(1, len(parts) + 1):
+            sys.modules.setdefault(".".join(parts[:depth]), types.ModuleType(parts[depth - 1]))
+        vars(sys.modules[name]).update(attrs)
+
+
+class PolicyCase(unittest.TestCase):
+    policy = ""
+
+    def setUp(self):
+        install_stubs()
+        EVENTS.clear()
+        TOKENS.clear()
+
+    def run_policy(self, context, ip="203.0.113.1", method="GET", lang="en"):
+        """Evaluate the policy the way authentik does; return the resulting deny message.
+
+        None means the original stage still runs. The policy's own result must always be
+        False: it shares its binding with the policy that decides whether the stage runs.
+        """
+        stage = object()
+        plan = Obj(context=context, bindings=[Obj(stage=stage)])
+        http = Obj(method=method, LANGUAGE_CODE=lang)
+        code = "def handler(request, http_request, ak_client_ip, ak_logger):\n" + re.sub(
+            r"^", "    ", expression(BLUEPRINT.read_text(encoding="utf-8"), self.policy), flags=re.M
+        )
+        scope = {}
+        exec(compile(code, self.policy, "exec"), scope)  # noqa: S102 - our own blueprint
+        request = Obj(context={"flow_plan": plan, **context}, http_request=http)
+        logger = Obj(warning=lambda *a, **k: None)
+        self.assertIs(scope["handler"](request, http, ip, logger), False)
+        after = plan.bindings[0].stage
+        return None if after is stage else after.deny_message
+
+
+class LoginLockout(PolicyCase):
+    policy = LOCKOUT
+
+    def failures(self, username="ana", ip="203.0.113.1", times=1, minutes_ago=1):
+        for _ in range(times):
+            EVENTS.append(
+                Obj(
+                    action="login_failed",
+                    created=NOW - timedelta(minutes=minutes_ago),
+                    context={"username": username},
+                    client_ip=ip,
+                )
+            )
+
+    def attempt(self, ip="203.0.113.1", username="ana", pk=7, authenticated=False, lang="en"):
+        user = Obj(username=username, pk=pk)
+        if authenticated:
+            user.backend = "x"
+        return self.run_policy({"pending_user": user}, ip=ip, lang=lang)
+
+    def test_ten_failures_from_one_source_lock_that_source(self):
+        self.failures(times=9)
+        self.assertIsNone(self.attempt())
+        self.failures()
+        self.assertIn("Too many failed", self.attempt())
+
+    def test_lock_is_per_account_not_per_ip(self):
+        self.failures(times=10)
+        self.assertIsNone(self.attempt(username="rui", pk=8))
+        self.assertIsNone(self.attempt(ip="203.0.113.2"))
+
+    def test_lock_expires_by_itself(self):
+        self.failures(times=30, minutes_ago=16)
+        self.assertIsNone(self.attempt())
+
+    def test_unknown_username_locks_identically(self):
+        self.failures(username="nobody", times=10)
+        self.assertIsNotNone(self.attempt(username="nobody", pk=None))
+        # A real account matches in any case; an unknown one must too, or the lock would
+        # reveal which of them exists.
+        self.assertIsNotNone(self.attempt(username="NOBODY", pk=None))
+
+    def spread(self, total):
+        for i in range(total):
+            self.failures(ip=f"198.51.100.{i}")
+
+    def test_distributed_guessing_locks_new_sources_only(self):
+        self.spread(29)
+        self.assertIsNone(self.attempt())
+        self.spread(1)
+        self.assertIsNotNone(self.attempt())
+        EVENTS.append(
+            Obj(action="login", created=NOW, user={"pk": 7}, client_ip="203.0.113.1", context={})
+        )
+        self.assertIsNone(self.attempt(), "the owner's known address must stay usable")
+        self.assertIsNotNone(self.attempt(ip="203.0.113.9"))
+
+    def test_distributed_guessing_does_not_block_an_authenticated_user_at_mfa(self):
+        self.spread(30)
+        self.assertIsNone(self.attempt(authenticated=True))
+        self.failures(times=10)
+        self.assertIsNotNone(self.attempt(authenticated=True))
+
+    def test_portuguese(self):
+        self.failures(times=10)
+        self.assertIn("Demasiadas", self.attempt(lang="pt"))
+
+    def test_no_pending_user(self):
+        self.assertIsNone(self.run_policy({}))
+
+
+class EmailThrottle(PolicyCase):
+    policy = THROTTLE
+
+    def token(self, email="ana@example.org", times=1):
+        for _ in range(times):
+            TOKENS.append(Obj(identifier="ak-email-stage-x", user=Obj(email=email)))
+
+    def sent(self, to, times=1, hours_ago=1):
+        for _ in range(times):
+            EVENTS.append(
+                Obj(
+                    action="email_sent",
+                    created=NOW - timedelta(hours=hours_ago),
+                    # What Postgres' ->> yields for the JSON list authentik stores.
+                    context={"to_email": f'["{to}"]'},
+                )
+            )
+
+    def send(self, email="ana@example.org", method="GET", **context):
+        return self.run_policy({"pending_user": Obj(email=email), **context}, method=method)
+
+    def test_sixth_live_link_is_refused(self):
+        self.token(times=4)
+        self.assertIsNone(self.send())
+        self.token()
+        self.assertIn("Too many", self.send())
+
+    def test_other_addresses_are_unaffected(self):
+        self.token(times=5)
+        self.sent("ana@example.org", times=10)
+        self.assertIsNone(self.send("rui@example.org"))
+        self.assertIsNone(self.send("a@example.org"))
+        self.assertIsNone(self.send("joana@example.org"))
+        self.assertIsNone(self.send("ana@example.org.uk"))
+
+    def test_case_and_plus_tags_share_one_budget(self):
+        for i in range(5):
+            self.token(f"Ana+{i}@Example.org")
+        self.assertIsNotNone(self.send("ana@example.org"))
+        self.assertIsNotNone(self.send("ANA+new@example.org"))
+
+    def test_quoted_addresses_are_refused(self):
+        self.assertIsNotNone(self.send('"ana"@example.org'))
+        self.assertIsNotNone(self.send('"a\\na"@example.org'))
+
+    def test_daily_cap(self):
+        self.sent("ana@example.org", times=5)
+        self.sent("Ana Silva <ana+x@example.org>", times=4)
+        self.assertIsNone(self.send())
+        self.sent("ana@example.org")
+        self.assertIsNotNone(self.send())
+
+    def test_daily_cap_expires(self):
+        self.sent("ana@example.org", times=20, hours_ago=25)
+        self.assertIsNone(self.send())
+
+    def test_opening_the_link_or_waiting_is_never_blocked(self):
+        self.token(times=9)
+        self.assertIsNone(self.send(is_restored=object()))
+        self.assertIsNone(self.send(email_sent=True))
+
+    def test_resend_button_counts(self):
+        self.token(times=5)
+        self.assertIsNotNone(self.send(email_sent=True, method="POST"))
+        self.assertIsNotNone(self.send(is_restored=object(), method="POST"))
+
+    def test_checked_before_the_account_is_created(self):
+        self.token(times=5)
+        self.assertIsNotNone(self.run_policy({"prompt_data": {"email": "ana@example.org"}}))
+        self.assertIsNone(self.run_policy({"prompt_data": {}}))
+
+
+class Posture(unittest.TestCase):
+    def setUp(self):
+        self.text = BLUEPRINT.read_text(encoding="utf-8")
+
+    def test_blueprint_is_wired(self):
+        self.assertEqual(problems(self.text), [])
+
+    def drop(self, policy, target):
+        out = []
+        for part in re.split(r"^(?=  - model:)", self.text, flags=re.M):
+            if f"policy: !KeyOf {policy}" in part and f"target: !KeyOf {target}" in part:
+                continue
+            out.append(part)
+        return "".join(out)
+
+    def test_guard_rejects_each_lost_binding(self):
+        for policy, target in (
+            (LOCKOUT, "binding-auth-password"),
+            (LOCKOUT, "binding-auth-mfa"),
+            (THROTTLE, "binding-auth-email-verification"),
+            (THROTTLE, "binding-enrollment-user-write"),
+            (THROTTLE, "binding-enrollment-email"),
+        ):
+            with self.subTest(target=target):
+                self.assertTrue(problems(self.drop(policy, target)))
+
+    def test_guard_rejects_the_verification_bypass(self):
+        self.assertTrue(problems(self.drop(ALWAYS, "binding-enrollment-email")))
+        self.assertTrue(problems(self.text.replace("        return True\n", "        return False\n")))
+
+    def test_guard_rejects_an_unthrottled_new_email_flow(self):
+        recovery = (
+            "\n  - model: authentik_flows.flowstagebinding\n    id: binding-recovery-email\n"
+            "    identifiers:\n      stage: !KeyOf stage-email-verification\n      order: 20\n"
+        )
+        self.assertTrue(problems(self.text + recovery))
+
+
+class ClientAddresses(unittest.TestCase):
+    """The Traefik arguments scw-cluster-prereqs.sh really passes, with the CLIs stubbed."""
+
+    def install(self, setting):
+        script = (
+            f"set -euo pipefail; unset CF_API_TOKEN TRAEFIK_PROXY_PROTOCOL; {setting}\n"
+            "helm() { echo \"helm $*\"; }; flux() { :; }\n"
+            ". infra/cluster/scw-cluster-prereqs.sh; install_cluster_prereqs"
+        )
+        return subprocess.run(["bash", "-c", script], cwd=ROOT, capture_output=True, text=True)
+
+    def traefik(self, setting):
+        run = self.install(setting)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return next(x for x in run.stdout.splitlines() if "--install traefik" in x)
+
+    def test_real_addresses_are_the_default(self):
+        # An unset GitHub variable reaches the script as an empty string.
+        for setting in ("", "TRAEFIK_PROXY_PROTOCOL=", "TRAEFIK_PROXY_PROTOCOL=true"):
+            with self.subTest(setting=setting):
+                args = self.traefik(setting)
+                self.assertIn("scw-loadbalancer-proxy-protocol-v2=true", args)
+                self.assertIn("ports.web.proxyProtocol.trustedIPs={", args)
+                self.assertIn("ports.websecure.proxyProtocol.trustedIPs={", args)
+
+    def test_can_be_switched_off_on_both_ends(self):
+        args = self.traefik("TRAEFIK_PROXY_PROTOCOL=false")
+        self.assertNotIn("proxy", args.lower())
+        self.assertIn("--reset-values", args)
+
+    def test_a_typo_fails_instead_of_picking_a_side(self):
+        self.assertNotEqual(self.install("TRAEFIK_PROXY_PROTOCOL=off").returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
