@@ -1,6 +1,3 @@
-import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { test, expect, Page } from "@playwright/test";
 import {
   apiJson,
@@ -18,6 +15,9 @@ import {
   submitButton,
   submitIdpCredentials,
 } from "./helpers";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 // Anchored to the origin — see helpers.ts's APP_ORIGIN_RE note for why the
 // unanchored form is a trap (encoded redirect_uri substrings).
@@ -249,6 +249,12 @@ test("every PowerSync query is limited to the token's organization", () => {
 });
 
 test.describe("self-service registration (#366)", () => {
+  // The seed admin's bearer from the first test, reused by the second: a sign-in
+  // spends about 8 of the 100 requests the gateway's per-address limit (#416)
+  // lets this whole suite burst through, and a drained bucket hangs whichever
+  // spec signs in next. Empty in a retry's fresh worker, which signs in instead.
+  let seedAdminToken = "";
+
   test.skip(
     !MAILPIT_URL,
     "E2E_MAILPIT_URL not set — needs a fresh blueprint-seeded stack + the Mailpit sink port-forwarded (helm-e2e.yml)",
@@ -268,6 +274,7 @@ test.describe("self-service registration (#366)", () => {
     // (FR-ONB-3/#170: the accept-on-login gate this spec integrates with —
     // the invitation exists BEFORE the account does.)
     const admin = await loginAndCaptureToken(browser, ADMIN_USER, ADMIN_PASS);
+    seedAdminToken = admin.token;
     try {
       const me = await apiJson(admin.page, admin.token, "GET", "/organizations/me");
       expect(me.status).toBe(200);
@@ -371,7 +378,7 @@ test.describe("self-service registration (#366)", () => {
     request,
     browser,
   }) => {
-    // One extra admin login over the plain registration journey.
+    // The sync check adds a few API calls, and an admin login on a retry.
     test.setTimeout(480_000);
 
     let userToken = "";
@@ -413,26 +420,30 @@ test.describe("self-service registration (#366)", () => {
     expect(mine.json.role).toBe("admin");
 
     // ── FR-TEN-2: PowerSync keeps the two organizations apart (#897) ──────
-    const admin = await loginAndCaptureToken(browser, ADMIN_USER, ADMIN_PASS);
+    if (!seedAdminToken) {
+      const admin = await loginAndCaptureToken(browser, ADMIN_USER, ADMIN_PASS);
+      seedAdminToken = admin.token;
+      await admin.context.close();
+    }
     const cleanups: Array<() => Promise<unknown>> = [];
     try {
-      const seedOrg = await apiJson(admin.page, admin.token, "GET", "/organizations/me");
+      const seedOrg = await apiJson(page, seedAdminToken, "GET", "/organizations/me");
       expect(seedOrg.status).toBe(200);
       const devices = [
-        { page: admin.page, token: () => admin.token, orgId: seedOrg.json.id as string },
-        { page, token: () => userToken, orgId: mine.json.id as string },
+        { token: () => seedAdminToken, orgId: seedOrg.json.id as string },
+        { token: () => userToken, orgId: mine.json.id as string },
       ].map((device) => ({ ...device, apiaryId: randomUUID() }));
       expect(devices[0].orgId).not.toBe(devices[1].orgId);
 
       for (const device of devices) {
-        const created = await apiJson(device.page, device.token(), "POST", "/apiaries", {
+        const created = await apiJson(page, device.token(), "POST", "/apiaries", {
           id: device.apiaryId,
           name: `Isolation ${RUN}`,
           location: { type: "Point", coordinates: [-8.0, 39.5] },
         });
         expect(created.status).toBe(201);
         cleanups.push(() =>
-          apiJson(device.page, device.token(), "DELETE", `/apiaries/${device.apiaryId}`),
+          apiJson(page, device.token(), "DELETE", `/apiaries/${device.apiaryId}`),
         );
       }
 
@@ -440,13 +451,13 @@ test.describe("self-service registration (#366)", () => {
       // absent, or a leaked row could simply not have been replicated yet.
       for (const device of devices) {
         await expect(async () => {
-          const rows = await downloadSyncedRows(device.page, device.token());
+          const rows = await downloadSyncedRows(page, device.token());
           expect(rows.map((row) => row.id)).toContain(device.apiaryId);
         }).toPass({ timeout: 90_000 });
       }
 
       for (const device of devices) {
-        const rows = await downloadSyncedRows(device.page, device.token());
+        const rows = await downloadSyncedRows(page, device.token());
         expect(rows.map((row) => row.id)).toContain(device.apiaryId);
         const foreign = rows
           .filter((row) => {
@@ -458,7 +469,6 @@ test.describe("self-service registration (#366)", () => {
       }
     } finally {
       for (const cleanup of cleanups) await cleanup().catch(() => {});
-      await admin.context.close();
     }
   });
 
