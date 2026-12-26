@@ -162,4 +162,6 @@ admin:
 
 # Default-deny + explicit-allow NetworkPolicies (EPIC-14 #89, NFR-SEC-1).
 networkpolicy:
+  # Keep on while `services.smtp.tls` is not `none`: the relay's egress rule would then be the only
+  # policy on organizations, and block its database and DNS traffic.
   enabled: true
