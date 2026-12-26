@@ -120,6 +120,11 @@ def problems(text):
         bound[NEVER, "binding-password-change-stock-prompt"]
     ):
         found.append(f"{NEVER} is not bound to authentik's own password-change prompt")
+    # Either one the wrong way round brings authentik's prompt back, or drops ours.
+    if (ALWAYS, "binding-password-change-stock-prompt") in bound:
+        found.append(f"{ALWAYS} must not be bound to authentik's own password-change prompt")
+    if (NEVER, "binding-password-change-prompt") in bound:
+        found.append(f"{NEVER} must not be bound to our password-change prompt")
     # Writing to that row deadlocks with authentik's own files (#953).
     stock = by_id.get("binding-password-change-stock-prompt", "")
     if field(stock, "state") != "created" or "attrs:" in stock:
@@ -429,6 +434,18 @@ class Posture(unittest.TestCase):
             with self.subTest(old=old):
                 self.assertEqual(self.text.count(old), 1)
                 self.assertTrue(problems(self.text.replace(old, new)))
+
+    def test_guard_rejects_the_password_prompt_policies_swapped(self):
+        for policy, target in (
+            (ALWAYS, "binding-password-change-stock-prompt"),
+            (NEVER, "binding-password-change-prompt"),
+        ):
+            with self.subTest(policy=policy):
+                extra = (
+                    "\n  - model: authentik_policies.policybinding\n    identifiers:\n"
+                    f"      policy: !KeyOf {policy}\n      target: !KeyOf {target}\n      order: 5\n"
+                )
+                self.assertTrue(problems(self.text + extra))
 
     def test_guard_rejects_an_unthrottled_new_email_flow(self):
         recovery = (
