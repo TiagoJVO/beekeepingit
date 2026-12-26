@@ -1,6 +1,7 @@
 # Dependency updates for what Dependabot understands; Renovate (../renovate.json) covers the rest:
 # mise.toml, image and chart pins (#155, #996, NFR-SEC-1). Libraries and Actions are monthly and
-# grouped, base images weekly; security updates ignore the schedule. Nothing merges by itself.
+# grouped, base images weekly. Nothing merges by itself. Security updates skip the schedule only
+# once "Dependabot alerts" and "Dependabot security updates" are on; both are off today.
 #
 # `commit-message.prefix` keeps PR titles passing the "PR Title Semantics" check.
 version: 2

@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   // Renovate watches what Dependabot (.github/dependabot.yml) cannot: mise.toml, image and chart
-  // pins, and the charts the cluster scripts install. Nothing merges by itself (#996, NFR-SEC-1).
+  // pins, and versions named in the cluster scripts and workflows. Nothing merges by itself (#996, NFR-SEC-1).
   // Docs: docs/development/tooling.md#dependency-updates.
   "extends": ["config:recommended"],
   "enabledManagers": ["mise", "helmv3", "helm-values", "custom.regex"],
@@ -13,7 +13,7 @@
   "labels": ["type/chore"],
   // No "Dependency Dashboard" issue: it is outside the backlog's epic/story taxonomy.
   "dependencyDashboard": { "enabled": false },
-  // A version pinned in a shell script, named by the "# renovate:" comment above the command.
+  // A version pinned in a script or workflow, named by the "# renovate:" comment above it.
   "customManagers": [
     {
       "customType": "regex",
@@ -21,11 +21,21 @@
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: registryUrl=(?<registryUrl>\\S+))?[\\s\\S]*?--version \\D*?(?<currentValue>v?\\d+\\.\\d+\\.\\d+)"
       ]
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/.+\\.yml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s*\\n[^\\n]*?(?<currentValue>v?\\d+(?:\\.\\d+)*)"
+      ]
     }
   ],
   "packageRules": [
     { "matchManagers": ["mise"], "groupName": "tools" },
+    { "matchFileNames": [".github/workflows/**"], "groupName": "tools" },
     { "matchManagers": ["helmv3"], "groupName": "observability charts" },
+    // A new Flutter needs a manual change (#680), so it is on its own.
+    { "matchDepNames": ["flutter"], "groupName": null },
     // The Go toolchain and images carry security fixes no alert reports, so they are weekly.
     {
       "matchManagers": ["mise"],
@@ -34,15 +44,11 @@
       "schedule": ["before 6am on monday"]
     },
     { "matchManagers": ["helm-values"], "schedule": ["before 6am on monday"] },
-    // The CloudNativePG Postgres tag, e.g. 18.4-3.6.4-system-trixie.
+    // Held until #92: a new image restarts the database, and there is no backup. The versioning
+    // reads tags like 18.4-3.6.4-system-trixie.
     {
       "matchPackageNames": ["ghcr.io/cloudnative-pg/postgis"],
-      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)-(?<patch>\\d+)\\.(?<build>\\d+)\\.(?<revision>\\d+)-(?<compatibility>.+)$"
-    },
-    // A new major of Postgres needs a plan and a backup (#92).
-    {
-      "matchPackageNames": ["ghcr.io/cloudnative-pg/postgis"],
-      "matchUpdateTypes": ["major"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)-(?<patch>\\d+)\\.(?<build>\\d+)\\.(?<revision>\\d+)-(?<compatibility>.+)$",
       "enabled": false
     },
     // Held until #890: a new operator restarts the database, and staging has no backup.

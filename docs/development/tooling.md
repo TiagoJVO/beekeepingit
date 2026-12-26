@@ -128,17 +128,22 @@ Two bots open pull requests, assigned to the repository owner. Nothing merges by
 | ------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------- |
 | GitHub Actions, Go modules, Flutter pub, npm                  | [Dependabot](../../.github/dependabot.yml)                             | Monthly, grouped |
 | Docker base images                                            | Dependabot                                                             | Weekly           |
-| `mise.toml` tools                                             | [Renovate](../../renovate.json)                                        | Monthly, grouped |
+| `mise.toml` tools, tools pinned in workflows                  | [Renovate](../../renovate.json)                                        | Monthly, grouped |
+| Flutter                                                       | Renovate                                                               | Monthly          |
 | Go toolchain (`mise.toml`), third-party images in Helm values | Renovate                                                               | Weekly           |
 | Observability charts, Traefik and cert-manager charts         | Renovate                                                               | Monthly          |
 | CloudNativePG operator                                        | Held until [#890](https://github.com/TiagoJVO/beekeepingit/issues/890) | —                |
+| Postgres image                                                | Held until [#92](https://github.com/TiagoJVO/beekeepingit/issues/92)   | —                |
 
-Security updates skip the schedule; they need GitHub's Dependabot alerts turned on (Settings →
-Advanced Security). Renovate runs only where the
+No bot watches test images, `NEXT_CNPG_*`, the distroless tag, the Authentik `appVersion` or the
+tools in the gitops repository's `minio-image.yml`.
+
+Security updates skip the schedule only once both **Dependabot alerts** and **Dependabot security
+updates** are on (Settings → Advanced Security); both are off today. Renovate runs only where the
 [Renovate GitHub App](https://github.com/apps/renovate) is installed.
 
-A version a cluster script installs has a `# renovate:` comment above its command; add one for any
-new pin.
+A version pinned in a cluster script or a workflow has a `# renovate:` comment above it; add one for
+any new pin.
 
 ## Infra toolchain
 
