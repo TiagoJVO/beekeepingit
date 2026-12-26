@@ -28,6 +28,7 @@ import (
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/logging"
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/problem"
 	"github.com/TiagoJVO/beekeepingit/services/shared/history"
+	"github.com/TiagoJVO/beekeepingit/services/shared/ownership"
 	"github.com/TiagoJVO/beekeepingit/services/shared/synctime"
 )
 
@@ -140,6 +141,23 @@ func journeyIDKeyPresent(raw json.RawMessage) bool {
 	return present
 }
 
+// lookupTimeout is the deadline of one request's ownership lookups; a variable
+// so tests can shorten it.
+var lookupTimeout = ownership.Timeout
+
+// resolveOwnership runs both kinds of lookup under one deadline (#318).
+func resolveOwnership(ctx context.Context, verifier *ApiaryVerifier, journeyVerifier *JourneyVerifier, bearer string, batch Batch) (owned, ownedJourneys map[string]bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
+	if owned, err = resolveApiaryOwnership(ctx, verifier, bearer, batch); err != nil {
+		return nil, nil, fmt.Errorf("apiaries: %w", err)
+	}
+	if ownedJourneys, err = resolveJourneyOwnership(ctx, journeyVerifier, bearer, batch); err != nil {
+		return nil, nil, fmt.Errorf("journeys: %w", err)
+	}
+	return owned, ownedJourneys, nil
+}
+
 // resolveApiaryOwnership verifies every DISTINCT, well-formed apiary_id in
 // the batch up front — **de-duplicated** (HIGH/MEDIUM review fix: N ops
 // against the same apiary cost exactly ONE upstream call, not N) and
@@ -158,7 +176,7 @@ func journeyIDKeyPresent(raw json.RawMessage) bool {
 // whose apiary_id is missing or malformed are skipped here (structural
 // validation rejects them independently, and there is nothing to look up).
 func resolveApiaryOwnership(ctx context.Context, verifier *ApiaryVerifier, bearer string, batch Batch) (map[string]bool, error) {
-	owned := map[string]bool{}
+	var ids []string
 	for _, op := range batch.Ops {
 		var data activityData
 		if len(op.Data) > 0 {
@@ -178,17 +196,11 @@ func resolveApiaryOwnership(ctx context.Context, verifier *ApiaryVerifier, beare
 		// validateActivityOp/applyActivityOp, which both normalize via
 		// uuid.Parse(...).String() — a mismatched key here silently no-ops
 		// an op that WAS actually verified as owned.
-		apiaryID := parsed.String()
-		if _, done := owned[apiaryID]; done {
-			continue // already resolved this distinct id — the de-dup
-		}
-		belongs, err := verifier.BelongsToOrg(ctx, bearer, apiaryID)
-		if err != nil {
-			return nil, err // fail closed: whole batch aborts
-		}
-		owned[apiaryID] = belongs
+		ids = append(ids, parsed.String())
 	}
-	return owned, nil
+	return ownership.Check(ctx, ids, func(ctx context.Context, id string) (bool, error) {
+		return verifier.BelongsToOrg(ctx, bearer, id)
+	})
 }
 
 // resolveJourneyOwnership is resolveApiaryOwnership's #46 counterpart:
@@ -200,7 +212,7 @@ func resolveApiaryOwnership(ctx context.Context, verifier *ApiaryVerifier, beare
 // skipped (structural validation handles those independently) — journey_id
 // is optional, so most ops resolve nothing here at all.
 func resolveJourneyOwnership(ctx context.Context, verifier *JourneyVerifier, bearer string, batch Batch) (map[string]bool, error) {
-	owned := map[string]bool{}
+	var ids []string
 	for _, op := range batch.Ops {
 		var data activityData
 		if len(op.Data) > 0 {
@@ -215,18 +227,16 @@ func resolveJourneyOwnership(ctx context.Context, verifier *JourneyVerifier, bea
 		if err != nil {
 			continue // malformed id — structural validation handles it
 		}
-		// Canonical form, same rationale as resolveApiaryOwnership above.
-		journeyID := parsed.String()
-		if _, done := owned[journeyID]; done {
-			continue // already resolved this distinct id — the de-dup
-		}
-		belongs, err := verifier.BelongsToOrg(ctx, bearer, journeyID)
-		if err != nil {
-			return nil, err // fail closed: whole batch aborts
-		}
-		owned[journeyID] = belongs
+		// Keyed by the canonical form (not the raw client string) so a
+		// non-canonically-cased but valid UUID still matches the lookups in
+		// validateActivityOp/applyActivityOp, which both normalize via
+		// uuid.Parse(...).String() — a mismatched key here silently no-ops
+		// an op that WAS actually verified as owned.
+		ids = append(ids, parsed.String())
 	}
-	return owned, nil
+	return ownership.Check(ctx, ids, func(ctx context.Context, id string) (bool, error) {
+		return verifier.BelongsToOrg(ctx, bearer, id)
+	})
 }
 
 // validateActivityBatch dry-runs every op against the same rules
@@ -250,15 +260,9 @@ func validateActivityBatch(verifier *ApiaryVerifier, journeyVerifier *JourneyVer
 		}
 
 		bearer := r.Header.Get("Authorization")
-		owned, err := resolveApiaryOwnership(r.Context(), verifier, bearer, batch)
+		owned, ownedJourneys, err := resolveOwnership(r.Context(), verifier, journeyVerifier, bearer, batch)
 		if err != nil {
-			logging.FromContext(r.Context()).ErrorContext(r.Context(), "validate activity batch: verify apiary ownership failed", slog.Any("error", err))
-			problem.Write(w, r, problem.Internal())
-			return
-		}
-		ownedJourneys, err := resolveJourneyOwnership(r.Context(), journeyVerifier, bearer, batch)
-		if err != nil {
-			logging.FromContext(r.Context()).ErrorContext(r.Context(), "validate activity batch: verify journey ownership failed", slog.Any("error", err))
+			logging.FromContext(r.Context()).ErrorContext(r.Context(), "validate activity batch: verify ownership failed", slog.Any("error", err))
 			problem.Write(w, r, problem.Internal())
 			return
 		}
@@ -437,15 +441,9 @@ func applyActivityBatch(pool *pgxpool.Pool, verifier *ApiaryVerifier, journeyVer
 		// error: the whole batch aborts and heals on PowerSync's idempotent
 		// forward-retry.
 		bearer := r.Header.Get("Authorization")
-		owned, err := resolveApiaryOwnership(r.Context(), verifier, bearer, batch)
+		owned, ownedJourneys, err := resolveOwnership(r.Context(), verifier, journeyVerifier, bearer, batch)
 		if err != nil {
-			logging.FromContext(r.Context()).ErrorContext(r.Context(), "apply activity sync batch: verify apiary ownership failed", slog.Any("error", err))
-			problem.Write(w, r, problem.Internal())
-			return
-		}
-		ownedJourneys, err := resolveJourneyOwnership(r.Context(), journeyVerifier, bearer, batch)
-		if err != nil {
-			logging.FromContext(r.Context()).ErrorContext(r.Context(), "apply activity sync batch: verify journey ownership failed", slog.Any("error", err))
+			logging.FromContext(r.Context()).ErrorContext(r.Context(), "apply activity sync batch: verify ownership failed", slog.Any("error", err))
 			problem.Write(w, r, problem.Internal())
 			return
 		}
