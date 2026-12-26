@@ -606,7 +606,6 @@ jobs:
       # would need tar in the container) and no nested `sh -c`. `ak shell -c`
       # rather than stdin so the script's SystemExit sets the exit code.
       - name: Verify federation posture (authentik SourceFlowManager)
-        continue-on-error: true # confirmation run for #895, removed with the fix
         if: steps.changes.outputs.e2e == 'true'
         run: |
           WORKER=$(kubectl -n beekeepingit-dev get pod \
