@@ -11,6 +11,8 @@ import type { AppConfig } from "../config/env";
 import * as organizations from "../api/organizations";
 import * as members from "../api/members";
 import * as profile from "../api/profile";
+import i18n from "../i18n";
+import { settleQueries } from "../test/settleQueries";
 
 // --- Mock the OIDC auth context. Each test sets the return value of useAuth. ---
 const useAuthMock = vi.fn<() => Partial<AuthContextProps>>();
@@ -29,34 +31,52 @@ const config: AppConfig = {
 
 const signinRedirect = vi.fn();
 const signoutRedirect = vi.fn();
+const removeUser = vi.fn();
 
 function authenticatedAs(name: string): Partial<AuthContextProps> {
+  return authenticatedWith({ name });
+}
+
+function authenticatedWith(profile: Record<string, string>): Partial<AuthContextProps> {
   return {
     isLoading: false,
     error: undefined,
     isAuthenticated: true,
     // Minimal User shape the guard reads.
-    user: { access_token: "tok", profile: { name } } as AuthContextProps["user"],
+    user: { access_token: "tok", profile } as unknown as AuthContextProps["user"],
     signinRedirect,
     signoutRedirect,
+    removeUser,
   };
 }
 
-function renderGuard(): RenderResult {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+let queryClient: QueryClient;
+/** Wait for the requests an action started, as the render helper does for the first ones. */
+const settle = () => settleQueries(queryClient);
+
+async function renderGuard({ settle = true } = {}): Promise<RenderResult> {
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <AdminGuard config={config} />
     </QueryClientProvider>,
   );
+  if (settle) await settleQueries(queryClient);
+  return view;
 }
 
 const ensureProfile = vi.spyOn(profile, "ensureProfile");
 beforeEach(() => {
   ensureProfile.mockResolvedValue(undefined);
+  vi.spyOn(members, "listMemberNames").mockResolvedValue({
+    data: [],
+    page: { next_cursor: null, limit: 50 },
+  });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await i18n.changeLanguage("en-GB");
+  window.localStorage.clear();
   vi.clearAllMocks();
 });
 
@@ -69,7 +89,7 @@ describe("AdminGuard", () => {
       signoutRedirect,
     });
 
-    renderGuard();
+    await renderGuard();
 
     expect(screen.getByRole("heading", { name: /sign in to the admin app/i })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /sign in/i }));
@@ -88,7 +108,7 @@ describe("AdminGuard", () => {
       etag: '"v1"',
     });
 
-    renderGuard();
+    await renderGuard();
 
     expect(
       await screen.findByText(/signed in as ana admin · apiário central/i),
@@ -108,7 +128,7 @@ describe("AdminGuard", () => {
       role: "user",
     });
 
-    renderGuard();
+    await renderGuard();
 
     expect(
       await screen.findByRole("heading", { name: /admin access required/i }),
@@ -127,7 +147,7 @@ describe("AdminGuard", () => {
       new ApiError("forbidden", 403, "not a platform operator"),
     );
 
-    renderGuard();
+    await renderGuard();
 
     expect(await screen.findByText(/not a member of any organization/i)).toBeInTheDocument();
     expect(ensureProfile).not.toHaveBeenCalled();
@@ -151,7 +171,7 @@ describe("AdminGuard", () => {
       );
       vi.spyOn(organizations, "listOrganizations").mockResolvedValue(operatorOrgs());
 
-      renderGuard();
+      await renderGuard();
 
       expect(
         await screen.findByRole("heading", { name: /choose an organization to administer/i }),
@@ -179,9 +199,10 @@ describe("AdminGuard", () => {
         page: { next_cursor: null, limit: 50 },
       });
 
-      renderGuard();
+      await renderGuard();
 
       await userEvent.click(await screen.findByRole("button", { name: /apiário beta/i }));
+      await settle();
 
       // The banner names the SELECTED org and is visible alongside the detail screens.
       const banner = await screen.findByRole("status");
@@ -205,7 +226,7 @@ describe("AdminGuard", () => {
       let finish = (): void => undefined;
       ensureProfile.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
 
-      renderGuard();
+      await renderGuard({ settle: false });
 
       await waitFor(() => expect(ensureProfile).toHaveBeenCalledOnce());
       expect(screen.queryByRole("button", { name: /apiário alfa/i })).not.toBeInTheDocument();
@@ -221,9 +242,10 @@ describe("AdminGuard", () => {
       vi.spyOn(organizations, "listOrganizations").mockResolvedValue(operatorOrgs());
       ensureProfile.mockRejectedValueOnce(new ApiError("network", 0, "offline"));
 
-      renderGuard();
+      await renderGuard();
 
       await userEvent.click(await screen.findByRole("button", { name: /try again|retry/i }));
+      await settle();
       expect(await screen.findByRole("button", { name: /apiário alfa/i })).toBeInTheDocument();
       expect(ensureProfile).toHaveBeenCalledTimes(2);
     });
@@ -243,12 +265,14 @@ describe("AdminGuard", () => {
         page: { next_cursor: null, limit: 50 },
       });
 
-      renderGuard();
+      await renderGuard();
 
       await userEvent.click(await screen.findByRole("button", { name: /apiário beta/i }));
+      await settle();
       await screen.findByText(/platform operator view/i);
 
       await userEvent.click(screen.getByRole("button", { name: /switch organization/i }));
+      await settle();
 
       expect(
         await screen.findByRole("heading", { name: /choose an organization to administer/i }),
@@ -264,7 +288,7 @@ describe("AdminGuard", () => {
         new ApiError("network", 0, "offline"),
       );
 
-      renderGuard();
+      await renderGuard();
 
       expect(
         await screen.findByRole("heading", { name: /could not verify your access/i }),
@@ -279,12 +303,10 @@ describe("AdminGuard", () => {
       );
       vi.spyOn(organizations, "listOrganizations").mockResolvedValue(operatorOrgs());
 
-      const { container } = renderGuard();
+      const { container } = await renderGuard();
       await screen.findByRole("heading", { name: /choose an organization to administer/i });
 
-      await waitFor(async () => {
-        expect(await axe(container)).toHaveNoViolations();
-      });
+      expect(await axe(container)).toHaveNoViolations();
     });
 
     it("the operator-context banner + detail screens have no automatically-detectable accessibility violations", async () => {
@@ -302,29 +324,91 @@ describe("AdminGuard", () => {
         page: { next_cursor: null, limit: 50 },
       });
 
-      const { container } = renderGuard();
+      const { container } = await renderGuard();
       await userEvent.click(await screen.findByRole("button", { name: /apiário beta/i }));
+      await settle();
       await screen.findByText(/platform operator view/i);
 
-      await waitFor(async () => {
-        expect(await axe(container)).toHaveNoViolations();
-      });
+      expect(await axe(container)).toHaveNoViolations();
     });
   });
 
-  it("signs the denied user out on request", async () => {
-    useAuthMock.mockReturnValue(authenticatedAs("Uwe User"));
-    vi.spyOn(organizations, "getMyOrganization").mockResolvedValue({
-      id: "o1",
-      name: "Org",
-      role: "user",
+  describe("signing out", () => {
+    beforeEach(() => {
+      vi.spyOn(organizations, "getMyOrganization").mockResolvedValue({
+        id: "o1",
+        name: "Org",
+        role: "user",
+      });
     });
 
-    renderGuard();
+    it("signs the denied user out on request", async () => {
+      window.localStorage.setItem(
+        `oidc.user:${config.oidcIssuer}:${config.oidcClientId}`,
+        JSON.stringify({ id_token: "id-token" }),
+      );
+      useAuthMock.mockReturnValue(authenticatedAs("Uwe User"));
 
-    await screen.findByRole("heading", { name: /admin access required/i });
-    await userEvent.click(screen.getByRole("button", { name: /sign out/i }));
-    expect(signoutRedirect).toHaveBeenCalledOnce();
+      await renderGuard();
+      await userEvent.click(screen.getByRole("button", { name: /sign out/i }));
+
+      expect(signoutRedirect).toHaveBeenCalledOnce();
+    });
+
+    // The provider answers 400 to a sign-out it cannot match to a session (#831).
+    it("signs out locally when another tab already ended the session", async () => {
+      useAuthMock.mockReturnValue(authenticatedAs("Uwe User"));
+
+      await renderGuard();
+      await userEvent.click(screen.getByRole("button", { name: /sign out/i }));
+
+      expect(removeUser).toHaveBeenCalledOnce();
+      expect(signoutRedirect).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the signed-in person's name (#838)", () => {
+    beforeEach(() => {
+      vi.spyOn(organizations, "getMyOrganization").mockResolvedValue({
+        id: "o1",
+        name: "Org",
+        role: "admin",
+      });
+      vi.spyOn(organizations, "getOrganization").mockResolvedValue({
+        data: { id: "o1", name: "Org", address: "1 Main St", role: "admin" },
+        etag: '"v1"',
+      });
+      vi.spyOn(members, "listMembers").mockResolvedValue({
+        data: [],
+        page: { next_cursor: null, limit: 50 },
+      });
+    });
+
+    const preferred_username = "federated-0123456789abcdef0123456789abcdef";
+
+    it.each([
+      ["no name", { preferred_username, email: "ana@hive.example" }],
+      ["a blank name", { preferred_username, name: " ", email: "ana@hive.example" }],
+    ])("greets a person with %s by email, never by username", async (_case, claims) => {
+      useAuthMock.mockReturnValue(authenticatedWith(claims));
+
+      const { container } = await renderGuard();
+
+      expect(screen.getByText("Signed in as ana@hive.example · Org")).toBeInTheDocument();
+      expect(container).not.toHaveTextContent(/federated-/);
+    });
+
+    it.each([
+      ["en-GB", "Signed in as unnamed account · Org"],
+      ["pt-PT", "Sessão iniciada como conta sem nome · Org"],
+    ])("has a localized text when there is no email either (%s)", async (locale, expected) => {
+      useAuthMock.mockReturnValue(authenticatedWith({ preferred_username }));
+      await i18n.changeLanguage(locale);
+
+      await renderGuard();
+
+      expect(screen.getByText(expected)).toBeInTheDocument();
+    });
   });
 
   it("shows an auth error with a retry that restarts sign-in", async () => {
@@ -336,7 +420,7 @@ describe("AdminGuard", () => {
       signoutRedirect,
     });
 
-    renderGuard();
+    await renderGuard();
 
     expect(await screen.findByRole("heading", { name: /sign-in failed/i })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /try again/i }));
@@ -349,7 +433,7 @@ describe("AdminGuard", () => {
       new ApiError("network", 0, "offline"),
     );
 
-    renderGuard();
+    await renderGuard();
 
     expect(
       await screen.findByRole("heading", { name: /could not verify your access/i }),
@@ -369,11 +453,9 @@ describe("AdminGuard", () => {
       etag: '"v1"',
     });
 
-    const { container } = renderGuard();
+    const { container } = await renderGuard();
     await screen.findByRole("heading", { name: /organization details/i });
 
-    await waitFor(async () => {
-      expect(await axe(container)).toHaveNoViolations();
-    });
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

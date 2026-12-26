@@ -30,8 +30,8 @@ sqlc = "1.31.1"                                          # typed SQL query codeg
 "go:golang.org/x/vuln/cmd/govulncheck" = "latest"        # Go vuln scanner (`task go:vuln`, CI #88)
 
 # --- Repo-hygiene linters/formatters (run today, no code packages needed) ---
-actionlint = "latest"        # GitHub Actions workflow linter
-shellcheck = "0.11.0"        # shell script linter. Pinned: 0.12.0 adds SC2337, which existing workflow scripts still trip (#887)
+actionlint = "1.7.12"        # GitHub Actions workflow linter
+shellcheck = "0.12.0"        # shell script linter. Pinned like actionlint: a new release can add checks that fail every PR (#887); Renovate proposes the bump
 gitleaks = "latest"          # secret scanning
 yq = "4"                     # YAML query/extraction (scripts/check-deploy-url-drift.sh — #369)
 "npm:prettier" = "3"                 # Markdown / YAML / JSON formatter
@@ -43,7 +43,7 @@ yq = "4"                     # YAML query/extraction (scripts/check-deploy-url-d
 "go:github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen" = "2.9.0"  # Go server-stub + models codegen (no-ops until a service adds internal/api/oapi-codegen.yaml)
 
 # --- Infra toolchain (infra/ — single-cluster k8s platform, #83/EPIC-13) ---
-helm = "4.3.3"     # pinned to match .github/workflows/helm-ci.yml
+helm = "4.3.3"     # helm-ci.yml reads this line
 kubectl = "latest"
 k3d = "latest"
 "aqua:scaleway/scaleway-cli" = "2.69.0"   # `scw` — Kapsule staging/prod cluster ops (D-26; infra/cluster/scaleway-*.sh, cluster-ops.yml)

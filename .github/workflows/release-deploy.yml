@@ -135,7 +135,7 @@ jobs:
       - name: Set up toolchains from mise.toml
         id: mise
         continue-on-error: true
-        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
       # Retried once. The mise setup downloads a release binary from GitHub and
       # has failed transiently in CI: release-deploy run 33490109770 lost an
@@ -147,7 +147,7 @@ jobs:
       # again. A second failure fails the job, as it should.
       - name: Set up toolchains from mise.toml (retry)
         if: steps.mise.outcome == 'failure'
-        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
       - name: Lint, test & build artifact (release can be cut from any commit)
         env:
@@ -189,7 +189,7 @@ jobs:
           exit-code: "1"
 
       - name: Log in to ghcr.io
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -217,7 +217,7 @@ jobs:
       - name: Set up toolchains from mise.toml
         id: mise
         continue-on-error: true
-        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
       # Retried once. The mise setup downloads a release binary from GitHub and
       # has failed transiently in CI: release-deploy run 33490109770 lost an
@@ -229,7 +229,7 @@ jobs:
       # again. A second failure fails the job, as it should.
       - name: Set up toolchains from mise.toml (retry)
         if: steps.mise.outcome == 'failure'
-        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
       - name: Compute image ref (ghcr requires a lowercased owner)
         id: img
@@ -322,7 +322,7 @@ jobs:
           exit-code: "1"
 
       - name: Log in to ghcr.io
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -352,7 +352,7 @@ jobs:
       - name: Set up toolchains from mise.toml
         id: mise
         continue-on-error: true
-        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
       # Retried once. The mise setup downloads a release binary from GitHub and
       # has failed transiently in CI: release-deploy run 33490109770 lost an
@@ -364,7 +364,7 @@ jobs:
       # again. A second failure fails the job, as it should.
       - name: Set up toolchains from mise.toml (retry)
         if: steps.mise.outcome == 'failure'
-        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
       - name: Compute image ref (ghcr requires a lowercased owner)
         id: img
@@ -445,7 +445,7 @@ jobs:
           exit-code: "1"
 
       - name: Log in to ghcr.io
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -505,7 +505,7 @@ jobs:
           done
 
       - name: Open the promotion PR
-        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           token: ${{ secrets.GITOPS_PR_TOKEN }}
           branch: deploy/${{ github.event.release.tag_name }}

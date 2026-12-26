@@ -1066,6 +1066,25 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
   accepted posture rather than re-audited per release. The app-side changes are copy plus a
   non-visual org-state refresh (no new tap targets; the login screen's single 56px primary
   action stands).
+- **Account page (#895).** Authentik creates enrolled users as `external` by default and refuses them
+  `/if/user/`, the page behind the app's "Manage account". Both enrollment stages (this one and
+  §8.15's) therefore create `internal` users, like the seed users. Someone who registered before that
+  becomes `internal` at their next sign-in, by password or Google. Read from the source at 2026.5.4,
+  `internal` opens three things and grants no permission: Authentik's user pages, including its list
+  of applications (which shows the admin app to everyone, #940; the admin app still refuses them),
+  `/if/admin/`, which sends anyone without admin permissions back to the user pages, and a link to
+  those user pages after sign-out. With an enterprise licence, which we do not have, these users would
+  count as internal seats.
+- **Changing a password (#941).** Behind "Manage account" the new password needs 12 characters, the
+  registration rule. Authentik's own prompt accepts 8 if they are hard to guess; ours, like
+  registration, checks only the length. The blueprint therefore always skips authentik's and puts one
+  with registration's fields and rule in its place (`beekeepingit-password-change-prompt`). An
+  operator who sets somebody's password in Authentik's admin interface is not held to the rule. The
+  **current password is not asked for**: people who only use Google have none, and somebody who forgot
+  theirs could not set a new one, because there is no password reset yet
+  ([#883](https://github.com/TiagoJVO/beekeepingit/issues/883)). The risk is that whoever holds an
+  open session can change the password (#947). Live check:
+  [`infra/ci/authentik-abuse-probe.py`](../../infra/ci/authentik-abuse-probe.py).
 - **Tests (NFR-TST-1).** Live e2e
   ([`client/e2e/tests/registration.spec.ts`](../../client/e2e/tests/registration.spec.ts), run
   by `helm-e2e.yml` with the Mailpit port-forward; shared plumbing extracted to
@@ -1820,6 +1839,24 @@ and its two guards changed — no Go service, no client, no token, no requiremen
   comes from a `reconcile_tenant` hook that runs in-process at app-ready, ahead of the startup
   discovery task the worker picks up.
 
+- **Applied in any order (#953).** Two things could still leave a fresh cluster without a login for up
+  to an hour:
+  - _A file applied too early._ The blueprint now starts by applying those of authentik's own files that
+    it builds on, when what they create is missing (`authentik_blueprints.metaapplyblueprint` under a
+    `!Condition`). Only when missing: applying a file locks its rows until ours has finished.
+  - _A deadlock._ Since #941 our file updated the login flow first and a binding of
+    `default-password-change` last; authentik's brand file updates the same two in the opposite order,
+    and PostgreSQL cancelled ours. That binding is now `state: created`, so it is looked up and never
+    written.
+
+  `infra/ci/authentik-blueprint-order-test.sh` (Helm CI) forces these cases with the real image, and
+  checks that a dependency which cannot be met is still an error. Known limits, from reading the source
+  at 2026.5.4: authentik's first-run file (`flow-oobe.yaml`) takes two of these locks in the opposite
+  order from authentik's own login files, so on an empty database it can deadlock with them, and with
+  ours when ours applies them. Cached policy results are rows too, so an upgrade that re-applies
+  authentik's files together with ours could also collide. Either way the losing file is retried within
+  the hour. The title of the sign-in page still depends on which file ran last (#955).
+
 - **A second-order benefit, now structural.** Both providers reference **one** pin entry for the
   signing key. [oidc-integration.md §8](oidc-integration.md) records that the shared key is
   load-bearing — the admin app overrides `iss` to the beekeepingit issuer, so its tokens only
@@ -2016,6 +2053,10 @@ CORS, stayed green.
 - **Race-free.** A token refresh in flight during sign-out can no longer complete it backwards: the
   rotated token it returns is revoked instead of persisted. The same holds for a refresh in
   **another tab**, which sees the sign-out through the shared storage.
+- **One refresh at a time (#889).** Callers in a tab share one refresh. A tab holding an older token
+  revokes it and uses the newer stored one if that belongs to the same user; signing in over an
+  existing session revokes the token it replaces; and a rejection never deletes a token other than
+  the rejected one. A refresh that outlives the 5s boot limit still stores its result.
 - **Honest offline.** If the provider is unreachable the app skips the end-session redirect and stays
   on the login screen. It used to navigate to the browser's error page.
 
@@ -2034,11 +2075,11 @@ run when the browser reaches end-session, so it does nothing for the offline cas
 sign-out also leaves the provider's SSO cookie in place, because the end-session redirect cannot
 run ([#856](https://github.com/TiagoJVO/beekeepingit/issues/856) tracks one consequence). The **admin app** needs none of this: it does not request
 `offline_access`, so it is never issued a refresh token. A second consequence of the strict
-validation this section introduces: a **second admin tab** signing out after the first sends
-`post_logout_redirect_uri` with no `id_token_hint` (oidc-client-ts sends the former
-unconditionally and the latter only when the shared `localStorage` user store still holds a user,
-which the first tab cleared), so it 400s instead of returning to `/login` — fail-closed, but
-user-visible: [#831](https://github.com/TiagoJVO/beekeepingit/issues/831).
+validation this section introduces: a **second admin tab** signing out after the first has no
+`id_token` left to send (the first tab cleared the shared `localStorage` user store), and a
+`post_logout_redirect_uri` without a hint is a 400. The admin app therefore skips the provider in
+that case and only clears its own state
+([#831](https://github.com/TiagoJVO/beekeepingit/issues/831), `admin/src/auth/signOut.ts`).
 
 **Verified by.** [`scripts/check-logout-invalidation-posture.sh`](../../scripts/check-logout-invalidation-posture.sh)
 (offline, `task repo:lint` → `task ci`) asserts the stage, its `!KeyOf` binding onto the pinned
@@ -2372,7 +2413,7 @@ because a gateway that cannot see real addresses must not have it.
 
 **Tests.** `scripts/test-auth-abuse-posture.py` (in `task lint`) guards the wiring and runs the policy
 code against in-memory data. In `helm-e2e.yml`, `infra/ci/authentik-abuse-probe.py` drives the live
-server from several client addresses, and a last step checks the gateway's `429` after the browser
+server from several client addresses (and checks the password rule of §8.11), and a last step checks the gateway's `429` after the browser
 specs have passed under the same limits.
 
 ## 9. Acceptance-criteria traceability (#109)

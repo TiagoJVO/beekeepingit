@@ -86,7 +86,7 @@ func newProfileFixtureWithLogger(t *testing.T, logger *slog.Logger) *profileFixt
 		Host: host, Port: port.Port(), User: dbUser, Password: dbPass, Database: dbName, SSLMode: "disable",
 	}
 	createSchema(ctx, t, dbCfg, "identity")
-	if err := dbaccess.Migrate(ctx, dbCfg.DSN(), store.MigrationsFS()); err != nil {
+	if err := dbaccess.Migrate(ctx, dbCfg, store.MigrationsFS()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	pool, err := dbaccess.Connect(ctx, dbCfg)

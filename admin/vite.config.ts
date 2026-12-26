@@ -13,6 +13,9 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./vitest.setup.ts"],
     css: false,
+    // Only a guard against a hang. The slowest tests take 0.5s alone but over 5s, the default, on a
+    // machine 15 times slower. Waiting for data is not covered by this: see src/test/settleQueries.ts.
+    testTimeout: 20_000,
     coverage: {
       provider: "v8",
       reportsDirectory: "./coverage",

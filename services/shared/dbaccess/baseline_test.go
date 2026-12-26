@@ -38,10 +38,10 @@ func TestBaseline_AppliesOverAnAlreadyMigratedLedger(t *testing.T) {
 		"00002_baseline.sql": &fstest.MapFile{Data: []byte("-- +goose Up\nCREATE TABLE " + auditFixtureSchema + ".thing (id int, note text);\n")},
 	}
 
-	if err := dbaccess.Migrate(ctx, f.ownerDSN, stepwise); err != nil {
+	if err := dbaccess.Migrate(ctx, f.ownerConfig, stepwise); err != nil {
 		t.Fatalf("stepwise migrate: %v", err)
 	}
-	if err := dbaccess.Migrate(ctx, f.ownerDSN, baseline); err != nil {
+	if err := dbaccess.Migrate(ctx, f.ownerConfig, baseline); err != nil {
 		t.Fatalf("baseline over an already-migrated ledger: want a no-op, got %v — squashing is unsafe if this ever fails, because every deployed cluster hits this path on the next release", err)
 	}
 

@@ -301,6 +301,29 @@ test.describe("admin app", () => {
     expect(hits).toContain(`GET ${APP_ORIGIN}/v1/organizations/me`);
   });
 
+  test("answers a missing bundle chunk with an uncached 404 and every security header", async ({
+    page,
+  }) => {
+    const document = await page.goto(ADMIN_ORIGIN);
+    const chunk = /\/assets\/[^"]+\.js/.exec(await document!.text())![0];
+    const served = (await page.goto(`${ADMIN_ORIGIN}${chunk}`))!;
+    const missing = (await page.goto(`${ADMIN_ORIGIN}/assets/index-STALEHASH.js`))!;
+
+    expect(served.status()).toBe(200);
+    expect(served.headers()["cache-control"]).toBe("max-age=31536000, immutable");
+    expect(missing.status()).toBe(404);
+    expect(missing.headers()["cache-control"]).toBe("no-cache");
+    for (const name of [
+      "content-security-policy",
+      "x-content-type-options",
+      "referrer-policy",
+      "x-frame-options",
+    ]) {
+      expect(missing.headers()[name], name).toBeTruthy();
+      expect(missing.headers()[name], name).toBe(served.headers()[name]);
+    }
+  });
+
   test("blocks injected scripts and connections", async ({ page, csp }) => {
     await signInToAdmin(page);
     await expectAttacksBlocked(page, csp);

@@ -73,7 +73,7 @@ func TestIdentityService_ResolveBySub(t *testing.T) {
 	// Migrations no longer create the schema (that's infra's job in-cluster);
 	// provision it here as the postgres chart's bootstrap would.
 	createSchema(ctx, t, dbCfg, "identity")
-	if err := dbaccess.Migrate(ctx, dbCfg.DSN(), store.MigrationsFS()); err != nil {
+	if err := dbaccess.Migrate(ctx, dbCfg, store.MigrationsFS()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	pool, err := dbaccess.Connect(ctx, dbCfg)
@@ -213,7 +213,7 @@ func TestIdentityService_ResolveByEmail(t *testing.T) {
 		Host: host, Port: port.Port(), User: dbUser, Password: dbPass, Database: dbName, SSLMode: "disable",
 	}
 	createSchema(ctx, t, dbCfg, "identity")
-	if err := dbaccess.Migrate(ctx, dbCfg.DSN(), store.MigrationsFS()); err != nil {
+	if err := dbaccess.Migrate(ctx, dbCfg, store.MigrationsFS()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	pool, err := dbaccess.Connect(ctx, dbCfg)
@@ -319,7 +319,7 @@ func TestGetUserByOidcSub_ResolvesOnRenamedColumn(t *testing.T) {
 		Host: host, Port: port.Port(), User: dbUser, Password: dbPass, Database: dbName, SSLMode: "disable",
 	}
 	createSchema(ctx, t, dbCfg, "identity")
-	if err := dbaccess.Migrate(ctx, dbCfg.DSN(), store.MigrationsFS()); err != nil {
+	if err := dbaccess.Migrate(ctx, dbCfg, store.MigrationsFS()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	pool, err := dbaccess.Connect(ctx, dbCfg)
@@ -395,7 +395,7 @@ func TestIdentitySchema_UsersIsTheDocumentedTenancyException(t *testing.T) {
 		Host: host, Port: port.Port(), User: dbUser, Password: dbPass, Database: dbName, SSLMode: "disable",
 	}
 	createSchema(ctx, t, dbCfg, "identity")
-	if err := dbaccess.Migrate(ctx, dbCfg.DSN(), store.MigrationsFS()); err != nil {
+	if err := dbaccess.Migrate(ctx, dbCfg, store.MigrationsFS()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	pool, err := dbaccess.Connect(ctx, dbCfg)

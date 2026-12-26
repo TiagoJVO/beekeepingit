@@ -1,0 +1,157 @@
+name: CNPG operator
+
+# Database privileges and data across CloudNativePG operator versions (#890, D-6, NFR-TST-1).
+# Operator 1.31 no longer lets every role connect to the databases it creates, which broke every
+# service on a new cluster while the pinned version, the one helm-e2e.yml runs, kept working.
+# So this job runs the postgres chart, alone, against both:
+#   1. a database created by the pinned operator (infra/cluster/up.sh), then paused and resumed
+#      onto NEXT_CNPG_CHART_VERSION in the same order as scaleway-scale-down.sh/-scale-up.sh;
+#   2. a database created by NEXT_CNPG_CHART_VERSION.
+# Not a required check, so the path filter can sit on the trigger.
+
+on:
+  pull_request:
+    paths:
+      - "infra/helm/beekeepingit/charts/postgres/**"
+      - "infra/helm/beekeepingit/charts/networkpolicy/**"
+      - "infra/helm/beekeepingit/templates/**"
+      - "infra/cluster/up.sh"
+      - "infra/cluster/k3d-config.yaml"
+      - "infra/cluster/scw-cluster-prereqs.sh"
+      - "infra/ci/cnpg-connect-probe.sh"
+      - ".github/workflows/cnpg-operator.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  operator-versions:
+    name: postgres chart across operator versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Chart 0.30.0 is operator 1.31.0.
+      NEXT_CNPG_CHART_VERSION: "0.30.0"
+      NEXT_CNPG_OPERATOR_VERSION: "1.31.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up toolchains from mise.toml (infra tools only)
+        id: mise
+        continue-on-error: true
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: kubectl helm k3d
+
+      # Retried once, for the reason given in helm-e2e.yml.
+      - name: Set up toolchains from mise.toml (infra tools only) (retry)
+        if: steps.mise.outcome == 'failure'
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: kubectl helm k3d
+
+      - name: Bring up the cluster with the pinned operator
+        run: infra/cluster/up.sh
+
+      - name: Install the postgres chart (existing database)
+        run: |
+          helm dependency build infra/helm/beekeepingit
+          cat > /tmp/install.sh <<'SCRIPT'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          off=()
+          for chart in authentik mailpit minio gateway powersync services pwa admin; do
+            off+=(--set "$chart.enabled=false")
+          done
+          helm upgrade --install beekeepingit infra/helm/beekeepingit \
+            -f infra/helm/beekeepingit/environments/dev.yaml \
+            --set "global.namespace=$1" "${off[@]}" \
+            --namespace "$1" --create-namespace --timeout 10m
+          SCRIPT
+          chmod +x /tmp/install.sh
+          /tmp/install.sh existing
+
+      - name: Every role connects (existing database, pinned operator)
+        run: infra/ci/cnpg-connect-probe.sh existing public
+
+      - name: Pause and resume onto the next operator
+        run: |
+          set -euo pipefail
+          sql() {
+            kubectl -n existing exec beekeepingit-postgres-1 -c postgres -- \
+              psql -U postgres -d beekeepingit -tAX -v ON_ERROR_STOP=1 -c "$1"
+          }
+          # In `public`, not in a service's schema: table-grants would fail on a table its migrator
+          # does not own.
+          sql "CREATE TABLE public.resume_marker (id int); INSERT INTO public.resume_marker VALUES (890)"
+          before="$(sql 'SELECT system_identifier FROM pg_control_system()')"
+          uid="$(kubectl -n existing get pod beekeepingit-postgres-1 -o jsonpath='{.metadata.uid}')"
+
+          # As scaleway-scale-down.sh does it. On a real resume the old operator can bring the
+          # database back before the new one is installed, so wait for that: the new operator then
+          # has to replace a running instance, the harder of the two orders.
+          node="$(kubectl get nodes -o name)"
+          kubectl cordon "$node"
+          kubectl drain "$node" --ignore-daemonsets --delete-emptydir-data --disable-eviction --timeout=300s
+          kubectl uncordon "$node"
+          kubectl -n cnpg-system rollout status deployment --timeout=300s
+          for _ in $(seq 1 60); do
+            now="$(kubectl -n existing get pod beekeepingit-postgres-1 -o jsonpath='{.metadata.uid}' 2>/dev/null || true)"
+            if [ -n "$now" ] && [ "$now" != "$uid" ]; then break; fi
+            sleep 5
+          done
+          if [ -z "$now" ] || [ "$now" = "$uid" ]; then
+            echo "::error::the pinned operator did not recreate the instance after the pause"
+            exit 1
+          fi
+          kubectl -n existing wait --for=condition=ready pod/beekeepingit-postgres-1 --timeout=300s
+          CNPG_CHART_VERSION="$NEXT_CNPG_CHART_VERSION" infra/cluster/up.sh
+
+          # Done when the instance runs the new instance manager, which the operator injects through
+          # an init container that uses its own image.
+          for i in $(seq 1 60); do
+            images="$(kubectl -n existing get pod beekeepingit-postgres-1 \
+              -o jsonpath='{.spec.initContainers[*].image}' 2>/dev/null || true)"
+            case "$images" in *":$NEXT_CNPG_OPERATOR_VERSION"*) break ;; esac
+            if [ "$i" = 60 ]; then
+              echo "::error::the instance never moved to operator $NEXT_CNPG_OPERATOR_VERSION (init images: $images)"
+              exit 1
+            fi
+            sleep 5
+          done
+          kubectl -n existing wait --for=condition=ready pod/beekeepingit-postgres-1 --timeout=300s
+
+          after="$(sql 'SELECT system_identifier FROM pg_control_system()')"
+          marker="$(sql 'SELECT id FROM public.resume_marker')"
+          echo "system identifier: $before -> $after, marker row: $marker"
+          if [ "$before" != "$after" ] || [ "$marker" != 890 ]; then
+            echo "::error::the data did not survive the resume"
+            exit 1
+          fi
+
+      # A release after the resume runs the grants again.
+      - name: Every role connects (existing database, next operator, grants re-applied)
+        run: |
+          infra/ci/cnpg-connect-probe.sh existing public
+          /tmp/install.sh existing
+          infra/ci/cnpg-connect-probe.sh existing public
+
+      - name: Every role connects (new database, next operator)
+        run: |
+          /tmp/install.sh fresh
+          infra/ci/cnpg-connect-probe.sh fresh restricted
+
+      - name: Diagnostics (on failure)
+        if: failure()
+        run: |
+          kubectl get pods,pvc,jobs -A -o wide || true
+          for ns in existing fresh; do
+            kubectl -n "$ns" describe cluster.postgresql.cnpg.io,pods || true
+            kubectl -n "$ns" logs -l app.kubernetes.io/name=postgres --tail=100 --prefix || true
+            kubectl -n "$ns" logs -l cnpg.io/cluster=beekeepingit-postgres --all-containers --tail=100 --prefix || true
+          done
+          kubectl -n cnpg-system logs -l app.kubernetes.io/name=cloudnative-pg --tail=200 || true
+
+      - name: Tear down the cluster
+        if: always()
+        run: infra/cluster/down.sh

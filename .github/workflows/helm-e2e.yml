@@ -155,7 +155,7 @@ jobs:
         id: mise
         if: steps.changes.outputs.e2e == 'true'
         continue-on-error: true
-        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
       # Retried once. The mise setup downloads a release binary from GitHub and
       # has failed transiently in CI: release-deploy run 33490109770 lost an
@@ -167,7 +167,7 @@ jobs:
       # again. A second failure fails the job, as it should.
       - name: Set up toolchains from mise.toml (retry)
         if: steps.changes.outputs.e2e == 'true' && steps.mise.outcome == 'failure'
-        uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
       # Build the PWA image from THIS checkout (#236). The pwa subchart defaults
       # to `client:latest`, which build-publish.yml only publishes on push to
@@ -370,7 +370,7 @@ jobs:
           for attempt in 1 2 3; do
             echo "k3d image import attempt ${attempt}/3: $PWA_IMAGE"
             k3d image import "$PWA_IMAGE" -c beekeeping
-            if docker exec "$node" ctr -n k8s.io images ls -q | grep -qxF "$PWA_IMAGE"; then
+            if grep -qxF "$PWA_IMAGE" < <(docker exec "$node" ctr -n k8s.io images ls -q); then
               echo "verified: $PWA_IMAGE present in $node's containerd"
               exit 0
             fi
@@ -394,7 +394,7 @@ jobs:
           for attempt in 1 2 3; do
             echo "k3d image import attempt ${attempt}/3: $ADMIN_IMAGE"
             k3d image import "$ADMIN_IMAGE" -c beekeeping
-            if docker exec "$node" ctr -n k8s.io images ls -q | grep -qxF "$ADMIN_IMAGE"; then
+            if grep -qxF "$ADMIN_IMAGE" < <(docker exec "$node" ctr -n k8s.io images ls -q); then
               echo "verified: $ADMIN_IMAGE present in $node's containerd"
               exit 0
             fi
@@ -426,7 +426,7 @@ jobs:
             k3d image import $SERVICE_IMAGES -c beekeeping
             missing=0
             for image in $SERVICE_IMAGES; do
-              if ! docker exec "$node" ctr -n k8s.io images ls -q | grep -qxF "$image"; then
+              if ! grep -qxF "$image" < <(docker exec "$node" ctr -n k8s.io images ls -q); then
                 echo "warning: $image missing from $node's containerd after attempt ${attempt}"
                 missing=1
               fi
@@ -498,7 +498,7 @@ jobs:
       # above already created the config/Postgres Secrets + blueprint ConfigMap it needs).
       - name: Set up Flux CLI
         if: steps.changes.outputs.e2e == 'true'
-        uses: fluxcd/flux2/action@b9c17924adb533d3617ec7de97a7b0f4acc07b39 # v2.9.6
+        uses: fluxcd/flux2/action@efb8df68d7ecc2ad693d86f8472d27f6b65236ac # v2.10.2
       - name: Bring up Authentik (Flux HelmRelease)
         if: steps.changes.outputs.e2e == 'true'
         run: |
@@ -576,8 +576,28 @@ jobs:
           # in time. Nothing about `todos` itself is different from its siblings (same
           # servicetemplate bootstrap, same probes/resources) — this is margin, not a
           # code fix.
-          kubectl -n beekeepingit-dev wait --for=condition=available deployment \
-            -l app.kubernetes.io/part-of=beekeepingit --timeout=900s
+          #
+          # `rollout status`, not `wait --for=condition=available` (#209): right after the
+          # restart above, a Deployment is still Available through its OLD pod, so a new pod
+          # that crash-loops would pass. Retried until the shared deadline because
+          # `rollout status` also gives up at the Deployment's own 600s progress deadline.
+          set -euo pipefail
+          deadline=$((SECONDS + 900))
+          deployments="$(kubectl -n beekeepingit-dev get deployment \
+            -l app.kubernetes.io/part-of=beekeepingit -o name)"
+          if [ -z "$deployments" ]; then
+            echo "::error::no application deployment found, nothing was checked"
+            exit 1
+          fi
+          for deployment in $deployments; do
+            until kubectl -n beekeepingit-dev rollout status "$deployment" --timeout=60s; do
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "::error::$deployment is not ready within 900s"
+                exit 1
+              fi
+              sleep 5
+            done
+          done
 
       # The AC: the postgres PostGIS smoke-query hook AND the authentik readiness hook run
       # automatically. As minio/gateway grow their own `helm test` liveness hooks, they run
@@ -608,8 +628,8 @@ jobs:
             --field-selector=status.phase=Running \
             -o jsonpath='{.items[0].metadata.name}')
           for i in $(seq 1 12); do
-            if kubectl -n beekeepingit-dev exec "$SERVER" -- \
-                 curl -sf http://mailpit:8025/api/v1/messages | grep -q "helm-e2e smtp probe"; then
+            if grep -q "helm-e2e smtp probe" < <(kubectl -n beekeepingit-dev exec "$SERVER" -- \
+                 curl -sf http://mailpit:8025/api/v1/messages); then
               echo "probe email delivered after ~$((i*5))s"
               exit 0
             fi
@@ -656,9 +676,10 @@ jobs:
           kubectl -n beekeepingit-dev exec -i "$WORKER" -- \
             ak shell -c "$(cat infra/ci/authentik-federation-probe.py)"
 
-      # Login lockout + verification-mail throttle (#416, NFR-SEC-1), against the live
+      # Login lockout + verification-mail throttle (#416, NFR-SEC-1) and the rule for changing a
+      # password (#941), against the live
       # server. Runs in the SERVER pod over its own loopback port; see the script header.
-      - name: Verify auth abuse controls (lockout + mail throttle)
+      - name: Verify auth abuse controls (lockout, mail throttle, password rule)
         if: steps.changes.outputs.e2e == 'true'
         run: |
           SERVER=$(kubectl -n beekeepingit-dev get pod \
@@ -667,6 +688,14 @@ jobs:
             -o jsonpath='{.items[0].metadata.name}')
           kubectl -n beekeepingit-dev exec -i "$SERVER" -- \
             python - < infra/ci/authentik-abuse-probe.py
+
+      # Users who registered before #895 have type `external`. Give one seed user that type, so
+      # registration.spec.ts proves that signing in is enough to open the account page.
+      - name: Make a seed user look like one that registered before the account-page fix
+        if: steps.changes.outputs.e2e == 'true'
+        run: |
+          kubectl -n beekeepingit-dev exec deploy/authentik-worker -- \
+            ak change_user_type --type external test.beekeeper@beekeepingit.local
 
       # Warm the gateway before the browser test. The domain-service readiness gate
       # above asserts the pods are Available, but Traefik's route to the PWA can still
@@ -928,8 +957,8 @@ jobs:
           # logs) — the apply task finishes with exc:null and the sole outward
           # symptom is OIDC discovery 404ing forever (exactly how PR #414's
           # missing-user_fields regression presented). Dump every instance's
-          # path/status so an invalid blueprint names itself here; second
-          # query best-effort surfaces the stored per-task messages.
+          # path/status so an invalid blueprint names itself here; the second
+          # query prints why, from the task's own log, with start and end times.
           AK_WORKER=$(kubectl -n beekeepingit-dev get pod \
             -l app.kubernetes.io/name=authentik,app.kubernetes.io/component=worker \
             --field-selector=status.phase=Running \
@@ -937,8 +966,10 @@ jobs:
           if [ -n "$AK_WORKER" ]; then
             kubectl -n beekeepingit-dev exec "$AK_WORKER" -- ak shell -c \
               "from authentik.blueprints.models import BlueprintInstance; [print('blueprint:', i.path, '| status:', i.status, '| last_applied:', i.last_applied) for i in BlueprintInstance.objects.all().order_by('path')]" || true
+            # Only the event text: `attributes` can hold a whole entry, password hash included.
             kubectl -n beekeepingit-dev exec "$AK_WORKER" -- ak shell -c \
-              "from authentik.tasks.models import Task; [print('task:', t.actor_name, '|', str(getattr(t, '_messages', ''))[:1500]) for t in Task.objects.filter(actor_name__icontains='blueprint').order_by('-mtime')[:10]]" || true
+              "from authentik.tasks.models import TaskLog; [print('blueprint task:', l.task.uid, l.timestamp, l.log_level, l.event[:1500]) for l in TaskLog.objects.filter(task__actor_name__endswith='.apply_blueprint').select_related('task').order_by('timestamp')]" || true
+            kubectl -n beekeepingit-dev logs -l app.kubernetes.io/name=postgresql --tail=-1 --prefix | grep -iE 'deadlock|waits for|CONTEXT:' || true
           fi
           # Crashlooping containers keep their crash output on the PREVIOUS instance;
           # plain `logs` on a just-restarted container is usually empty.

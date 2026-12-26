@@ -23,6 +23,7 @@ spec:
         {{- include "beekeepingit.labels" . | nindent 8 }}
         app.kubernetes.io/name: mailpit
     spec:
+      automountServiceAccountToken: false
       # Partial hardening only, mirroring charts/powersync's stance: axllent/mailpit
       # is a third-party image with no in-repo Dockerfile, so
       # `runAsNonRoot`/`readOnlyRootFilesystem` stay deferred (issue #89's constraint)
