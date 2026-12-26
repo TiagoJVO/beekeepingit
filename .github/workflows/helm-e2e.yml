@@ -145,6 +145,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: TiagoJVO/beekeepingit-gitops
+          ref: fix/authentik-2026.5.10 # temporary, until gitops 43 merges
           path: beekeepingit-gitops
 
       # helm/kubectl/k3d at the versions pinned in mise.toml — the same toolchain
