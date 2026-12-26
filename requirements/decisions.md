@@ -1196,7 +1196,7 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   Claude or on somebody remembering it. It runs through GitHub: scheduled workflows, update bots,
   and the issues they open.
 - **Patch deadlines.** A critical fix is deployed within **7 days** and a high one within **30**,
-  counted from the first weekly check that sees a fix. Everything else waits for the monthly update.
+  counted from the first scheduled check that sees a fix. Everything else waits for the monthly update.
 - The issue that lists what must be fixed, and by when, **may be public**.
 - **Mostly not built yet.** The weekly scan of our own images opens that issue, with those deadlines
   ([platform.md](../docs/architecture/platform.md)). Still missing: third-party images (#994),
