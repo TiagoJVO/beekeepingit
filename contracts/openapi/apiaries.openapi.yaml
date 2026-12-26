@@ -175,6 +175,25 @@ paths:
         '409':
           $ref: './_shared/components.openapi.yaml#/components/responses/Conflict'
 
+  /apiaries/{apiaryId}/history:
+    parameters:
+      - $ref: '#/components/parameters/ApiaryId'
+    get:
+      operationId: getApiaryHistory
+      summary: Change history of an apiary and its counters (FR-HIS-1)
+      tags: [Apiaries]
+      responses:
+        '200':
+          $ref: './_shared/components.openapi.yaml#/components/responses/History'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './_shared/components.openapi.yaml#/components/responses/NotFound'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+
   /apiaries/{apiaryId}/distance:
     parameters:
       - $ref: '#/components/parameters/ApiaryId'

@@ -171,6 +171,11 @@ def operator():
     recovery_link(ip, name)
 
 
+def shell(code):
+    run = subprocess.run(["ak", "shell", "-c", code], capture_output=True, text=True, check=False)
+    return run.stdout
+
+
 def recovery_link(ip, name):
     """Sign in with a one-time link. None if that failed."""
     out = subprocess.run(
@@ -197,11 +202,23 @@ def change_password():
         return
 
     # Authentik may apply its own file after ours (an upgrade does). Our rule must survive that.
+    # `ak apply_blueprint` exits 0 even when the final write fails, so change a value that file
+    # owns first, and see it come back.
+    stock = (
+        "from authentik.policies.password.models import PasswordPolicy as P;"
+        "q = P.objects.filter(name='default-password-change-password-policy');"
+    )
+    shell(stock + "q.update(error_message='changed by the probe')")
     again = subprocess.run(
         ["ak", "apply_blueprint", "default/flow-password-change.yaml"],
         capture_output=True, text=True, check=False,
     )
-    check("authentik's own blueprint is applied again", again.returncode == 0, again.stderr[-500:])
+    out = shell(stock + "print('STOCK=' + q.get().error_message)")
+    check(
+        "authentik's own blueprint is applied again",
+        again.returncode == 0 and "STOCK=Password needs to be" in out,
+        again.stderr[-500:] + out[-200:],
+    )
 
     def change(password):
         return Browser(ip, CHANGE_PASSWORD, http).post(password=password, password_repeat=password)

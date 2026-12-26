@@ -11,6 +11,7 @@ import '../../core/widgets/field_error.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../../routing/branch_local_navigation.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_tokens.dart';
 import '../../theming/brand_widgets.dart';
@@ -265,7 +266,8 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
   /// onto the same "denied/unavailable" UI state.
   Future<void> _useCurrentLocation() async {
     final result = await ref.read(deviceLocationServiceProvider).current();
-    if (!mounted) return;
+    // A tab keeps this form mounted after it is left (#968).
+    if (!mounted || !isLiveLocation(context)) return;
     setState(() {
       switch (result) {
         case DeviceLocationAvailable(:final lon, :final lat):

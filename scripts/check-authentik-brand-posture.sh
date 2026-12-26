@@ -145,6 +145,38 @@ done
 grep -qE '^[[:space:]]*branding_title:[[:space:]]*["'\'']?BeekeepingIT["'\'']?[[:space:]]*$' <<<"${brand_block}" || fail \
   "\`branding_title\` is not BeekeepingIT — the browser tab and page title name the IdP instead."
 
+# --- (1b) ours is the default unless an operator chose another, with all three flows (#957) -----
+# Without `default` a row that already exists stays a non-default brand, and authentik serves
+# its built-in one. Each line is compared whole, and set once.
+brand_line() {
+  local key="$1" want="$2" got
+  got="$(grep -E "^      ${key}:" <<<"${brand_block}" || true)"
+  [ "${got}" = "      ${key}: ${want}" ] || fail "the brand entry must set \`${key}: ${want}\` once."
+}
+# `default` spans several lines: joined, with single spaces.
+got="$(awk '/^      default:/ { on = 1; printf "%s", $0; next }
+  on && /^        / { printf " %s", $0; next } { on = 0 }' <<<"${brand_block}" | tr -s ' ')"
+[ "${got}" = ' default: !Condition [ OR, !Condition [NOR, !Find [authentik_brands.brand, [default, true]]], !Find [authentik_brands.brand, [domain, authentik-default], [default, true]], ]' ] ||
+  fail "the brand entry must make ours the default only when no other brand is."
+brand_line flow_authentication '!KeyOf flow-default-authentication'
+brand_line flow_invalidation '!KeyOf flow-default-invalidation'
+brand_line flow_user_settings '!KeyOf flow-default-user-settings'
+# The two flows are authentik's: looked up (`state: created`), never written.
+for flow in invalidation user-settings; do
+  entry="$(awk -v id="    id: flow-default-${flow}" '
+    /^  - model:/ { if (hit) print block; block = ""; hit = 0 }
+    /^  - / || /^    / { block = block $0 "\n" }
+    $0 == id { hit = 1 }
+    END { if (hit) print block }
+  ' "${blueprint}")"
+  want="  - model: authentik_flows.flow
+    id: flow-default-${flow}
+    state: created
+    identifiers: { slug: default-${flow}-flow }"
+  [ "$(grep -vE '^[[:space:]]*(#|$)' <<<"${entry}")" = "${want}" ] ||
+    fail "the lookup of default-${flow}-flow must be exactly:" "${want}"
+done
+
 # --- the CSS block scalar, isolated by indentation ----------------------------------------
 css="$(printf '%s\n' "${brand_block}" | awk '
   /^[[:space:]]*branding_custom_css:[[:space:]]*\|[[:space:]]*$/ {

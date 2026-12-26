@@ -4,6 +4,7 @@ import 'package:beekeepingit_client/app.dart';
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/geo/device_location.dart';
 import 'package:beekeepingit_client/core/sync/local_store.dart';
+import 'package:beekeepingit_client/core/widgets/unsaved_changes.dart';
 import 'package:beekeepingit_client/features/activities/activities_repository.dart';
 import 'package:beekeepingit_client/features/apiaries/apiaries_repository.dart';
 import 'package:beekeepingit_client/features/journeys/journeys_repository.dart';
@@ -254,6 +255,9 @@ Future<({_Organization organization, _Profile profile})> _open(
   WidgetTester tester,
   _Form form, {
   _Store? store,
+  DeviceLocationService location = const FakeDeviceLocationService(
+    DeviceLocationAvailable(lon: -8.6, lat: 41.1),
+  ),
 }) async {
   tester.view.physicalSize = const Size(800, 2000);
   tester.view.devicePixelRatio = 1.0;
@@ -270,11 +274,7 @@ Future<({_Organization organization, _Profile profile})> _open(
     ProviderScope(
       overrides: [
         isAuthenticatedProvider.overrideWith((ref) => ref.watch(_signedIn)),
-        deviceLocationServiceProvider.overrideWithValue(
-          const FakeDeviceLocationService(
-            DeviceLocationAvailable(lon: -8.6, lat: 41.1),
-          ),
-        ),
+        deviceLocationServiceProvider.overrideWithValue(location),
         profileProvider.overrideWith(() => profile),
         organizationProvider.overrideWith(() => organization),
         apiariesStreamProvider.overrideWith((ref) => Stream.value(apiaries)),
@@ -392,6 +392,14 @@ final _records = [
     'Record t1 v1',
   ),
 ];
+
+/// A position that arrives when the test says so.
+class _SlowLocation implements DeviceLocationService {
+  final answer = Completer<DeviceLocation>();
+
+  @override
+  Future<DeviceLocation> current() => answer.future;
+}
 
 typedef _Exit = Future<void> Function(WidgetTester tester);
 
@@ -658,6 +666,27 @@ void main() {
 
     expect(_location(tester), '/apiaries/a2');
     expect(find.byKey(const Key('apiary-counter-edit-field')), findsNothing);
+  });
+
+  testWidgets('a position that arrives after leaving changes nothing', (
+    tester,
+  ) async {
+    final location = _SlowLocation();
+    await _open(tester, _newApiary, location: location);
+    await tester.tap(find.byKey(const Key('apiary-toggle-map-button')));
+    await tester.pumpAndSettle();
+    final button = find.byKey(const Key('apiary-use-current-location-button'));
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump();
+    await _switchToHome(tester);
+
+    location.answer.complete(
+      const DeviceLocationAvailable(lon: -8.6, lat: 41.1),
+    );
+    await tester.pumpAndSettle();
+
+    expect(_container(tester).read(unsavedChangesProvider), isFalse);
   });
 
   testWidgets('a change of query keeps what was typed', (tester) async {

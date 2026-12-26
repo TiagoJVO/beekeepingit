@@ -52,7 +52,7 @@ the Authentik blueprint) but services still validate `OIDC_AUDIENCE=beekeepingit
 - **Client** `beekeepingit-pwa` — **public**, **Authorization Code + PKCE (S256)**, **RS256**.
 - **Grant types** — `authorization_code`, `refresh_token`. **Set explicitly** — on Authentik 2026.5.x this defaults to `[]` (no grants), which rejects the authorize request with `invalid_request`.
 - **Token validity** — access **15m**, refresh **30d** (blueprint uses Django-timedelta strings: `minutes=15`, `days=30`).
-- **Redirect URIs** — `http://localhost:5175` (**strict**), `http://localhost:5174` (**strict**), `https://app\.beekeepingit\.local:8443/.*` (regex), **and** `https://app.beekeepingit.local:8443` (**strict**). The strict bare-origin entry is required because the PWA sends the bare origin as its `redirect_uri`, and Authentik derives **CORS**-allowed origins from `redirect_uris` — an `Origin` has no path, so the `…/.*` regex never matches it.
+- **Redirect URIs** — `http://localhost:5175` (**strict**) and `http://localhost:5174` (**strict**), both only where `global.environment` is `dev` (#835), `https://app\.beekeepingit\.local:8443/.*` (regex), **and** `https://app.beekeepingit.local:8443` (**strict**). The strict bare-origin entry is required because the PWA sends the bare origin as its `redirect_uri`, and Authentik derives **CORS**-allowed origins from `redirect_uris` — an `Origin` has no path, so the `…/.*` regex never matches it.
 
   The localhost dev origins are **strict literals, one per real dev port** — no regex — per the owner decision on [#822](https://github.com/TiagoJVO/beekeepingit/issues/822). Matching is `re.fullmatch`, so the original `http://localhost:.*` also accepted `http://localhost:@evil.example`, a URL the browser resolves to host `evil.example` with `localhost:` as **userinfo**, leaking the `?code=` to an attacker origin that could redeem it (no client secret on a public client, PKCE not mandatory). Both narrower regexes proposed to replace it are unsafe on their own axis:
 
@@ -133,7 +133,7 @@ Its session differs from the PWA's ([#891](https://github.com/TiagoJVO/beekeepin
   only because it is signed with the key the beekeepingit discovery/JWKS advertises — the two
   providers' signing keys must **stay shared**, per §8).
 - **Redirect URIs** — `http://localhost:5174` (**strict**, the Vite dev server pinned by
-  `admin/vite.config.ts`; a strict literal per real dev port since #822, same
+  `admin/vite.config.ts`, rendered in dev only, #835; a strict literal per real dev port since #822, same
   reason as the pwa provider above), `https://admin\.beekeepingit\.local:8443/.*`
   (regex), **and** `https://admin.beekeepingit.local:8443` (**strict**, for the redirect-URIs-derived
   CORS origin — same reason as the pwa's strict entry). The admin host is
