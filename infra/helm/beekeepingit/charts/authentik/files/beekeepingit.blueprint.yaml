@@ -997,6 +997,11 @@ entries:
         if not flow_plan:
             return False
         user = flow_plan.context.get("pending_user")
+        # A link of another account: the email stage refuses it (NFR-SEC-1). The login stage
+        # refuses it too, but the plan of a link sent before that check existed skips it there.
+        restored = flow_plan.context.get("is_restored")
+        if restored and (not user or restored.user_id != user.pk):
+            return True
         if not user or not user.pk or user.is_superuser:
             return False
         return user.attributes.get("email_verified", False) is not True

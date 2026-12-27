@@ -499,6 +499,25 @@ class VerifiedEmailWrite(PolicyCase):
         self.assertIs(self.decide(token_user=8)[0], False)
 
 
+class NeedsVerification(PolicyCase):
+    def test_a_link_of_another_account_reaches_the_stage_that_refuses_it(self):
+        code = expression(
+            BLUEPRINT.read_text(encoding="utf-8"), "policy-needs-email-verification"
+        )
+        scope = {}
+        exec("def handler(request):\n" + re.sub(r"^", "    ", code, flags=re.M), scope)  # noqa: S102
+        verified = Obj(pk=7, is_superuser=False, attributes={"email_verified": True})
+        superuser = Obj(pk=8, is_superuser=True, attributes={})
+        for user in (verified, superuser):
+            for token_user, runs in ((9, True), (user.pk, False), (None, False)):
+                with self.subTest(user=user.pk, token_user=token_user):
+                    context = {"pending_user": user}
+                    if token_user:
+                        context["is_restored"] = Obj(user_id=token_user)
+                    plan = Obj(context=context)
+                    self.assertIs(scope["handler"](Obj(context={"flow_plan": plan})), runs)
+
+
 class LoginOwnAccount(PolicyCase):
     policy = OWN_ACCOUNT
 
