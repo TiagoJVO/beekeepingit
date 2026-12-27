@@ -1,5 +1,4 @@
 -- +goose Up
-SELECT no_such_column_1023;
 -- FR-AP-10 (#298, triaged from D-19): stock declarations — a point-in-time
 -- record of the hive stock a beekeeper declared to their authority (Portugal's
 -- "Declaração de Existências" to DGAV is the motivating example).
