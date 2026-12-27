@@ -882,5 +882,13 @@
   "notFoundHomeAction": "Ir para o Início",
   "@notFoundHomeAction": {
     "description": "Primary action on the not-found screen (#638) — the in-body exit, beside the shell's own back control"
+  },
+  "otherVersionTitle": "Feche os outros separadores para continuar",
+  "@otherVersionTitle": {
+    "description": "Title of the message over the app while another tab has it open with another version of the sync library (#1067)"
+  },
+  "otherVersionBody": "Há outro separador ou janela com uma versão diferente do BeekeepingIT. Guarde o que estiver a fazer lá e feche-o, ou recarregue este separador. Depois, este abre sozinho. As alterações que já guardou estão seguras neste dispositivo.",
+  "@otherVersionBody": {
+    "description": "Body of that message; the waiting tab may itself be the old one"
   }
 }

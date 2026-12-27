@@ -117,6 +117,10 @@ an install that succeeds and then boots offline into nothing.
 - The cost of that: a page still running the old build can be handed a newer asset for a stable
   name. That is byte-for-byte what nginx already does with `Cache-Control: no-cache` and no worker
   at all, so it is not a regression — #678 (content-hashed filenames) closes it properly.
+- Two tabs can therefore run different builds. When the builds also differ in the sync library,
+  they cannot share its worker, so the tab that finds the other one asks for it to be closed
+  before it opens the local data (#1067,
+  [`sync.md` §3.5](../architecture/sync.md#35-local-data-lifecycle--purge-on-logout-membership-loss--subject-change-125-664)).
 - The bundle must be hashed **after** the build, so `flutter build web` alone is no longer a
   complete client build. That duplication across four build sites is guarded by
   `scripts/check-app-shell-precache-wired.sh` in `task lint`. A build that skips the generator
