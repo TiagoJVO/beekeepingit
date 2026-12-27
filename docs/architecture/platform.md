@@ -365,8 +365,3 @@ certManager.enabled`, cert-manager + Let's Encrypt, ADR-0017) and live on `stagi
 - PowerSync's real org-scoped Sync Rules and per-org sync-token connector (`docs/architecture/sync.md`,
   ADR-0006) — `#22` ships a placeholder sync-config and an IdP-JWKS stopgap since
   `apiaries`/`organizations` don't exist until `#23`/`#106`.
-- End-to-end **release→deploy** — the release-triggered PR-based promotion (D-27,
-  [ADR-0018](../adr/0018-release-triggered-deploy-pipeline.md)) is designed but **not yet exercised
-  end-to-end**: `release-deploy.yml`'s tag-bump-PR step and the `beekeepingit-gitops` repo split are
-  in progress. Note the `postgres` subchart's `helm test` smoke-query hook _does_ now run against a
-  live cluster in CI (`helm-e2e.yml`, `#154`) — it's no longer local-only.
