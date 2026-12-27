@@ -95,7 +95,7 @@ global:
 
 postgres:
   enabled: true
-  image: ghcr.io/cloudnative-pg/postgis:18.4-3.6.4-system-trixie
+  image: ghcr.io/cloudnative-pg/postgis:18.7-3.7.0-system-trixie
   instances: 1
   storageSize: 1Gi
   resourceTier: medium

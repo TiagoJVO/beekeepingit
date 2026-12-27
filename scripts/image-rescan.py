@@ -1,19 +1,27 @@
 #!/usr/bin/env python3
 """List the images each environment runs, and turn their Trivy reports into ONE GitHub issue
-(#540, NFR-SEC-1). Used by .github/workflows/image-rescan.yml; tested by test-image-rescan.py.
+(#540, #994, NFR-SEC-1). Used by .github/workflows/image-rescan.yml; tested by test-image-rescan.py.
 
     image-rescan.py images <registry> <env>=<helm values as JSON> ...   prints the list as JSON
+    image-rescan.py third-party <registry> <images.json> <env>=<rendered charts> ...
+                                        prints that list with the third-party images added
+    image-rescan.py newer <folder>      prints the newer versions to scan too, as "<name> <ref>"
     image-rescan.py report <folder>    images.json + one <env>-<component>.json per image
 
 `report` exits 1 when there is something to do, after the issue was written. An image without a
 readable report is "not scanned", never clean. Everything read from a scan is untrusted text.
 """
 
+import functools
+import http.client
 import json
 import os
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -50,6 +58,142 @@ def images(env, values, registry):
     return [{"env": env, "component": c, "ref": f"{registry}/{c}:{tag}"} for c, tag in tags.items()]
 
 
+# --- the third-party images ---
+
+# Held: listed without a deadline. The CloudNativePG operator stays where it is until #890 (raising
+# it to 1.31), as in renovate.json; remove the line when that issue is done.
+HOLDS = {"ghcr.io/cloudnative-pg/cloudnative-pg": "#890"}
+# Databases: a new major needs its data converted, so "newer" stays inside the major that runs.
+SAME_MAJOR = {"docker.io/library/postgres", "ghcr.io/cloudnative-pg/postgis"}
+# `image:`, a CloudNativePG `imageName:`, and images passed to an operator as `--...-image=`.
+IMAGE_LINE = re.compile(
+    r"""(?:^\s*(?:-\s+)?(?:image|imageName):[ \t]*|-image=)["']?(\w[\w./:@-]*)""", re.M)
+
+
+def parts(ref):
+    """(repository, tag, digest); the tag and the digest may be empty."""
+    name, _, digest = ref.partition("@")
+    tag = name.rsplit("/", 1)[-1].partition(":")[2]
+    return (name[:-len(tag) - 1] if tag else name), tag, digest
+
+
+def location(repo):
+    """(registry, path) of a repository, with Docker Hub's short names spelled out."""
+    host, _, path = repo.partition("/")
+    if not path or not ("." in host or ":" in host):
+        host, path = "docker.io", repo
+    return host, path if host != "docker.io" or "/" in path else f"library/{path}"
+
+
+def rendered(env, folder):
+    """What one environment's rendered charts run. A chart that failed, or that shows no image,
+    is listed without a ref, so that it is reported as not scanned."""
+    folder = Path(folder)
+    refs, failed = {}, [p.stem for p in folder.glob("*.failed")]
+    for path in sorted(folder.glob("*.yaml")):
+        here = IMAGE_LINE.findall(path.read_text(encoding="utf-8"))
+        if not here:
+            failed.append(path.stem)
+        refs.update(dict.fromkeys(here))
+    if not refs and not failed:
+        failed = ["third-party"]
+    return list(refs), sorted(failed)
+
+
+def third_party(own_registry, listed, folders, find_newest):
+    """The entries to add to `listed`, for the environments that are in it."""
+    found = []
+    for env, folder in folders.items():
+        if not any(image["env"] == env for image in listed):
+            continue  # never released: nothing runs there
+        refs, failed = rendered(env, folder)
+        refs = [r for r in refs if not r.lower().startswith(f"{own_registry}/")]
+        names = {r: "-".join(location(parts(r)[0])[1].split("/")).lower() for r in refs}
+        names = {r: n.removeprefix("library-") for r, n in names.items()}
+        for ref in sorted(refs, key=lambda r: (names[r], r)):
+            name, (repo, tag, digest) = names[ref], parts(ref)
+            entry = {"env": env, "component": name, "ref": ref, "third_party": True}
+            if list(names.values()).count(name) > 1:  # two versions of one image
+                suffix = digest.rpartition(":")[2][:12] or re.sub(r"[^\w.-]", "-", tag)
+                entry.update(component=f"{name}-{suffix}", base=name)  # the dates go by `base`
+            if repo in HOLDS:
+                entry["hold"] = HOLDS[repo]
+            else:
+                entry["newest"] = find_newest(ref)
+            found.append(entry)
+        found += [{"env": env, "component": name, "ref": "", "third_party": True} for name in failed]
+    return found
+
+
+def registry_get(url, method="GET", token=None):
+    """(headers, body) of a registry request, with the anonymous token the registry asks for."""
+    headers = {"Accept": ", ".join(f"application/vnd.{kind}+json" for kind in (
+        "oci.image.index.v1", "docker.distribution.manifest.list.v2",
+        "oci.image.manifest.v1", "docker.distribution.manifest.v2"))}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        request = urllib.request.Request(url, headers=headers, method=method)
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.headers, response.read()
+    except urllib.error.HTTPError as error:
+        ask = dict(re.findall(r'(\w+)="([^"]*)"', error.headers.get("WWW-Authenticate", "")))
+        if error.code != 401 or token or not ask.get("realm", "").startswith("https://"):
+            raise
+        query = urllib.parse.urlencode({k: ask[k] for k in ("service", "scope") if k in ask})
+        with urllib.request.urlopen(f"{ask['realm']}?{query}", timeout=30) as response:
+            answer = json.load(response)
+        return registry_get(url, method, answer.get("token") or answer["access_token"])
+
+
+def api(host):
+    return "https://" + ("registry-1.docker.io" if host == "docker.io" else host)
+
+
+def list_tags(host, path):
+    url, tags = f"{api(host)}/v2/{path}/tags/list?n=1000", []
+    while url:
+        headers, body = registry_get(url)
+        tags += json.loads(body)["tags"]
+        more = re.match(r'<([^>]+)>;\s*rel="next"', headers.get("Link") or "")
+        url = urllib.parse.urljoin(url, more.group(1)) if more else None
+    return tags
+
+
+def tag_digest(host, path, tag):
+    return registry_get(f"{api(host)}/v2/{path}/manifests/{tag}", "HEAD")[0]["Docker-Content-Digest"]
+
+
+def newest(ref, tags=list_tags, digest=tag_digest):
+    """The newest version of this image as a ref, "" if it runs it, None if that cannot be told."""
+    repo, tag, pinned = parts(ref)
+
+    def kind(text):  # 17.10-bookworm compares with 17.11-bookworm, not with 18.0-alpine or an rc
+        return re.sub(r"\d+", "0", text)
+
+    def numbers(text):
+        return [int(n) for n in re.findall(r"\d+", text)]
+
+    try:
+        if pinned:
+            now = digest(*location(repo), tag or "latest")
+            if not now:
+                return None
+            return "" if now == pinned else f"{repo}:{tag or 'latest'}@{now}"
+        if not numbers(tag):
+            return None
+        found = tags(*location(repo))
+        if tag not in found:  # an empty or partial answer would read as "nothing newer"
+            return None
+        fixed = 1 if "/".join(location(repo)) in SAME_MAJOR else 0
+        higher = [t for t in found if kind(t) == kind(tag) and numbers(t) > numbers(tag)
+                  and numbers(t)[:fixed] == numbers(tag)[:fixed]]
+        return f"{repo}:{max(higher, key=numbers)}" if higher else ""
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
+        print(f"{ref}: could not look for a newer version: {error!r}", file=sys.stderr)
+        return None
+
+
 # --- reading the reports ---
 
 
@@ -84,6 +228,23 @@ def read_report(path, ref):
 
 def key(row):
     return f"{row['id']} {row['pkg']}"
+
+
+def report_file(image):
+    return f"{image['env']}-{image['component']}"
+
+
+def actionable(image, read):
+    """A vendor's image with something that moving to a newer version could put right."""
+    return bool(image.get("third_party") and not image.get("hold") and read and any(read))
+
+
+def to_compare(folder):
+    """(report name, ref) of each newer version whose scan decides what has a deadline."""
+    folder = Path(folder)
+    listed = json.loads((folder / "images.json").read_text(encoding="utf-8"))
+    return [(f"{report_file(i)}.newer", i["newest"]) for i in listed if i.get("newest")
+            and actionable(i, read_report(folder / f"{report_file(i)}.json", i["ref"]))]
 
 
 # --- the dates kept in the issue ---
@@ -143,6 +304,44 @@ def tables(rows, limit):
     return "".join(sections.values())
 
 
+def totals(rows):
+    return (f"{sum(r['severity'] == 'CRITICAL' for r in rows)} critical, "
+            f"{sum(r['severity'] == 'HIGH' for r in rows)} high")
+
+
+def version(ref):
+    _, tag, digest = parts(ref)
+    return f"{tag}@{digest.rpartition(':')[2][:12]}" if digest else tag
+
+
+def move_lines(rows, moves):
+    """One line per vendor image: the action, how much it is worth and by when."""
+    images = {}
+    for row in rows:
+        images.setdefault(row["image"], []).append(row)
+    lines = []
+    urgency = {image: min((not r["late"], r["due"]) for r in here) for image, here in images.items()}
+    for image, here in sorted(images.items(), key=lambda i: urgency[i[0]]):
+        old, new = moves[image]
+        late = " **PAST DEADLINE**" if any(r["late"] for r in here) else ""
+        lines.append(f"- {cell(image)}: move from {cell(old)} to {cell(new)}: {totals(here)}, "
+                     f"earliest deadline {min(r['due'] for r in here)}{late}\n")
+    head = "\nThird-party images to move (the run lists each finding):\n\n"
+    return head + "".join(lines) if lines else ""
+
+
+def waiting_lines(rows, stale):
+    """What has no deadline, per image. `stale`: {image: why} for the end-of-life systems that no
+    newer version would put right."""
+    images = {(image, why): [] for image, why in stale.items()}
+    for row in rows:
+        images.setdefault((row["image"], row["due"]), []).append(row)
+    lines = [f"- {cell(image)}: {totals(here)}, "
+             f"{'end-of-life system, ' if image in stale else ''}{why}\n"
+             for (image, why), here in sorted(images.items())]
+    return "\nNo deadline (the run lists each finding):\n\n" + "".join(lines) if lines else ""
+
+
 def report(folder, env, today, gh):
     folder, run = Path(folder), env["RUN_URL"]
     try:
@@ -162,39 +361,71 @@ def report(folder, env, today, gh):
     unreadable, before = before is None, before or {}
     reopened = "Reopened: it is not clean yet. " if issue and issue["state"] == "closed" else ""
 
-    # An image that was not scanned keeps the dates it had; without a list, they all do.
-    dates, new = {} if listed else dict(before), 0
-    missing, old_systems, fixable, unfixed = [], [], [], []
+    dates, new = {}, 0
+    missing, old_systems, fixable, unfixed, waiting = [], [], [], [], []
+    stale, moves, scanned, unscanned = {}, {}, set(), set()
     for image in listed:
         name = f"{image['env']}/{image['component']}"
-        read = read_report(folder / f"{image['env']}-{image['component']}.json", image["ref"])
-        if read is None:
-            missing.append(name)
-            if name in before:
-                dates[name] = before[name]
+        # One record for all the versions of an image, so that a second one does not restart it.
+        record = f"{image['env']}/{image.get('base', image['component'])}"
+        read = read_report(folder / f"{report_file(image)}.json", image["ref"])
+        theirs, hold, unchecked = image.get("third_party"), image.get("hold"), False
+        # What the newest version still has, and whether its system is end-of-life. None: there
+        # is no newer version to compare with.
+        after = None
+        if actionable(image, read):
+            newer = image.get("newest")
+            if newer:
+                after = read_report(folder / f"{report_file(image)}.newer.json", newer)
+                unchecked = after is None
+            else:
+                unchecked = newer is None and not hold
+        if read is None or unchecked:
+            missing.append(name if read is None else f"{name} (its newer version)")
+            unscanned.add(record)
             continue
         rows, end_of_life = read
+        scanned.add(record)
+        why = f"held until {hold}" if hold else "waiting for the vendor"
+        # By CVE alone: a package that only changed its name has not been corrected.
+        still = {r["id"] for r in after[0]} if after else set()
         if end_of_life:
-            old_systems.append(name)
+            if not theirs or (after and not after[1]):
+                old_systems.append(name)
+            else:
+                stale[name] = why
         for row in rows:
             row["image"] = name
-            if not row["fixable"]:
+            # A vendor's finding is ours to act on only once a newer version no longer has it.
+            if theirs and (after is None or row["id"] in still):
+                row["due"] = why
+                waiting.append(row)
+                continue
+            if not row["fixable"] and not theirs:
                 unfixed.append(row)
                 continue
-            since = before.get(name, {}).get(key(row))
+            since = before.get(record, {}).get(key(row))
             new += since is None
             since = since or today.isoformat()
-            dates.setdefault(name, {})[key(row)] = since
+            dates.setdefault(record, {})[key(row)] = since
             due = date.fromisoformat(since) + timedelta(DEADLINE_DAYS.get(row["severity"], 30))
             # The day itself counts: the scan is weekly, so "after" would show a week late.
-            row.update(due=due.isoformat(), late=today >= due)
+            row.update(due=due.isoformat(), late=today >= due, theirs=theirs)
+            if theirs:
+                moves[name] = (version(image["ref"]), version(image["newest"]))
             fixable.append(row)
+    # What was not scanned keeps its dates. Without a list, or with a chart that did not render
+    # and so hides its images, that is everything not scanned.
+    if not listed or any(not image["ref"] for image in listed):
+        unscanned |= set(before) - scanned
+    for record in unscanned & set(before):
+        dates[record] = {**before[record], **dates.get(record, {})}
     broken = bool(missing) or not listed
     late = sum(row["late"] for row in fixable)
 
     counts = (f"{len(fixable)} findings with a fix ({new} new, {late} past their deadline), "
-              f"{len(unfixed)} without a fix, {len(listed) - len(missing)} of {len(listed)} images "
-              f"scanned on {today.isoformat()}. [Run]({run})")
+              f"{len(unfixed) + len(waiting)} without a fix we can take, "
+              f"{len(listed) - len(missing)} of {len(listed)} images scanned on {today.isoformat()}. [Run]({run})")
     notes = ""
     if broken:
         notes += (f"\n**Not scanned: {', '.join(missing) or 'every image'}.** Nothing is known about "
@@ -206,7 +437,8 @@ def report(folder, env, today, gh):
         notes += "\nThe dates in this issue could not be read, so the deadlines start again today.\n"
 
     with open(env["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-        summary.write(f"{counts}\n{notes}{tables(fixable + unfixed, 900_000)}")
+        summary.write(f"{counts}\n{notes}{waiting_lines(waiting, stale)}"
+                      f"{tables(fixable + unfixed + waiting, 900_000)}")
     print(counts, notes)
 
     if not fixable and not broken and not old_systems:
@@ -223,18 +455,21 @@ def report(folder, env, today, gh):
 {notes}
 **What to do:** update the base image or the module on `main`, then release to the environment. If
 the release's own scan still reports an Alpine package, its `apk upgrade` layer came from the build
-cache: move the base image. To accept a risk, add it to `.trivyignore` with the reason.
+cache: move the base image. To accept a risk, add it to `.trivyignore` with the reason. For a
+third-party image, move to its newest version (chart values, cluster script or gitops repository).
 
-**Deadlines**, from the first scan that saw a fix: critical {DEADLINE_DAYS['CRITICAL']} days, high \
-{DEADLINE_DAYS['HIGH']} days.
+**Deadlines**, from the first scan that saw a fix (for a third-party image: that no longer found it \
+in the newest version): critical {DEADLINE_DAYS['CRITICAL']} days, high {DEADLINE_DAYS['HIGH']} days.
 
 The next scan rewrites this text and closes the issue when it is clean.
-"""
+{move_lines([r for r in fixable if r["theirs"]], moves)}{waiting_lines(waiting, stale)}"""
+    room = MAX_BODY - len(head) - MIN_TABLES
     state = dump_dates(dates)
-    if len(head) + len(state) + MIN_TABLES > MAX_BODY:
+    if len(state) > room:
         state = NO_DATES
         head += "\n**The dates do not fit in this issue**, so the deadlines start again every scan.\n"
-    body = head + tables(fixable, MAX_BODY - len(head) - len(state)) + f"\n{state}\n"
+    ours_to_fix = [r for r in fixable if not r["theirs"]]
+    body = head + tables(ours_to_fix, MAX_BODY - len(head) - len(state)) + f"\n{state}\n"
     if not issue:
         gh("POST", issues, {"title": TITLE, "body": body, "labels": LABELS,
                             "assignees": [env["GITHUB_REPOSITORY_OWNER"]]})
@@ -266,6 +501,16 @@ def main(argv):
         if not found:
             sys.exit("no environment runs a release")
         print(json.dumps(found, indent=2))
+        return 0
+    if len(argv) >= 4 and argv[0] == "third-party":
+        listed = json.loads(Path(argv[2]).read_text(encoding="utf-8"))
+        folders = dict(arg.split("=", 1) for arg in argv[3:])
+        known = functools.cache(newest)  # the environments mostly run the same images
+        print(json.dumps(listed + third_party(argv[1], listed, folders, known), indent=2))
+        return 0
+    if len(argv) == 2 and argv[0] == "newer":
+        for name, ref in to_compare(argv[1]):
+            print(name, ref)
         return 0
     if len(argv) == 2 and argv[0] == "report":
         return report(argv[1], os.environ, date.today(), call_gh)
