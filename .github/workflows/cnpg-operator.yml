@@ -59,7 +59,8 @@ jobs:
           cat > /tmp/install.sh <<'SCRIPT'
           #!/usr/bin/env bash
           set -euo pipefail
-          off=()
+          # Authentik's own database (#92, on in dev.yaml) needs the authentik chart's Secret.
+          off=(--set global.authentikCnpgCluster=false)
           for chart in authentik mailpit minio gateway powersync services pwa admin; do
             off+=(--set "$chart.enabled=false")
           done

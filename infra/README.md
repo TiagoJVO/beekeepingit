@@ -70,6 +70,8 @@ helm dependency build infra/helm/beekeepingit
 #                           migrations as its own `<schema>_migrator`
 #      3. table-grants      one Job per schema, as that schema's migrator: table
 #                           DML grants, history-table and goose-ledger REVOKEs
+#      4. authentik-db-grants  who may connect to Authentik's own database (#92), where
+#                           `global.authentikCnpgCluster` is on, as in dev
 #    Weight 0 is deliberately kept independent of migrations: it is what unblocks
 #    PowerSync (see step 7), so a slow or stuck migration must never stall it.
 infra/cluster/with-lock.sh helm --kube-context k3d-beekeeping upgrade --install beekeepingit infra/helm/beekeepingit \
