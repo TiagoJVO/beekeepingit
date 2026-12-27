@@ -15,9 +15,10 @@ import { APP_ORIGIN, startStubGateway, type StubGateway } from "./stub-gateway";
  * Two tabs share one local database and one sync worker, and a change made in
  * either is sent at once, and only once (#1064, FR-OF-1, NFR-TST-1).
  *
- * The worker learns of changes from the tab that opened the stream first. The
- * stream is never dropped here, so a change from the other tab that goes out was
- * announced to the worker, not swept up by a reconnect.
+ * The shared worker holds the stream and works through one tab's database, and
+ * that tab also uploads. Every tab's writes have to be announced to the worker.
+ * The stream is never dropped here, so a change from the other tab that goes out
+ * was announced, not swept up by a reconnect.
  */
 const pwaUpstream = process.env.CSP_PWA_UPSTREAM;
 const adminUpstream = process.env.CSP_ADMIN_UPSTREAM;

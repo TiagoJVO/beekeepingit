@@ -74,7 +74,9 @@ Chromium (through `blob:` URLs) and a policy can blank the map there alone.
 The same suite holds two specs that need a real image and no cluster, in Chromium only:
 `two-tabs.spec.ts` (#1064) requires a change made in either of two tabs to be sent at once and only
 once, and `update.spec.ts` (#1067) requires an apiary saved but not sent under main's published
-image to survive the switch to the new one and be sent exactly once.
+image to survive the switch to the new one and be sent exactly once. So the helpers in `csp/pwa.ts`
+must work on both main's image and this build: a rename in the UI accepts the old and the new text
+until it is on main.
 
 To run it locally, build both bundles with their dev URLs, then:
 

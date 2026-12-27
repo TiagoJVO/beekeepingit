@@ -252,9 +252,10 @@ nothing. A store disposed while it is still opening is closed once it is open. T
 check is skipped, and the store not handed out, when the session ended meanwhile or the stored
 id token names another user: the store on disk may already be theirs.
 
-**Tabs share the upload (#1064).** Where the browser has a shared sync worker, one tab holds its
-stream and every tab announces its writes to it (`sqlite_async` 0.14.6 or later in the page and in
-the worker), so a change made in any tab is sent at once. `client/e2e/csp/two-tabs.spec.ts` checks it.
+**Tabs share the upload (#1064).** Where the browser has a shared sync worker, the worker holds the
+sync stream and works through one tab's database, and that tab also uploads. Every tab's writes are
+announced to the worker (`sqlite_async` 0.14.6 or later in the page and in the worker), so a change
+made in any tab is sent at once. `client/e2e/csp/two-tabs.spec.ts` checks it.
 
 ---
 

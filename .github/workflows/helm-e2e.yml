@@ -351,7 +351,18 @@ jobs:
             --sysctl net.ipv4.ip_unprivileged_port_start=0)
           docker run -d --name csp-pwa "${restricted[@]}" -p 127.0.0.1:18080:80 "$PWA_IMAGE"
           docker run -d --name csp-admin "${restricted[@]}" -p 127.0.0.1:18081:80 "$ADMIN_IMAGE"
-          docker run -d --name csp-pwa-old "${restricted[@]}" -p 127.0.0.1:18082:80 "${PWA_IMAGE%:*}:latest"
+          # A registry blip must not fail the job: three attempts.
+          old_image="${PWA_IMAGE%:*}:latest"
+          for attempt in 1 2 3; do
+            docker pull -q "$old_image" && break
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::could not pull $old_image after 3 attempts"
+              exit 1
+            fi
+            echo "warning: pull of $old_image failed (attempt ${attempt}/3) — retrying"
+            sleep 5
+          done
+          docker run -d --name csp-pwa-old "${restricted[@]}" -p 127.0.0.1:18082:80 "$old_image"
           trap 'docker rm -f csp-pwa csp-admin csp-pwa-old' EXIT
           cd client/e2e
           CSP_PWA_UPSTREAM=http://127.0.0.1:18080 \

@@ -3,7 +3,10 @@ import { expect } from "../tests/fixtures";
 import { apiariesTab, enableSemantics, gotoAppRoot, scrollFlutterViewTo } from "../tests/helpers";
 import type { StubGateway } from "./stub-gateway";
 
-/** What the stub-gateway specs do in the field app. */
+/**
+ * What the stub-gateway specs do in the field app. update.spec.ts also runs these
+ * on main's image: a renamed label has to match the old and the new text.
+ */
 export async function expectHome(page: Page) {
   // Wait for the screen, not the address: in Firefox the address has been seen
   // to stay at `/?` with Home on screen. The redirect loads a new document, so
