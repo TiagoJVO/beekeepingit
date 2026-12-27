@@ -940,6 +940,7 @@ jobs:
           old_key="$(field beekeepingit-authentik-config AUTHENTIK_SECRET_KEY | sha256sum)"
 
           echo "== the documented steps"
+          # shellcheck disable=SC2016
           awk '/^## Replace the cluster.s passwords/{f=1;next} /^## /{f=0} f' docs/operations/backups.md |
             awk '/^ *```bash$/{c=1;next} /^ *```$/{c=0} c' | sed 's/^   //' |
             sed -e 's/<env>/dev/' \
