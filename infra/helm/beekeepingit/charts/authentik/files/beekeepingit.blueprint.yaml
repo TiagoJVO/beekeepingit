@@ -1138,7 +1138,7 @@ entries:
   # --- An emailed link signs in its own account only (NFR-SEC-1) --------------
   # And a sign-in that passed a password since changed or reset does not finish (#883): the plan's
   # account carries the hash it was checked against. A sign-in that checked none (Google) carries
-  # none.
+  # none. One made with an app password carries that password's id, which must still exist.
   # On the login stage itself, because every other check before it can be skipped: the email
   # stage only runs for an account that still needs it. It decides, so a refusal puts a deny page
   # in the stage's place, and an error returns False, which skips the stage: no session either way.
@@ -1149,6 +1149,7 @@ entries:
     attrs:
       name: beekeepingit-login-own-account
       expression: |
+        from authentik.core.models import Token, TokenIntents
         from authentik.stages.deny.models import DenyStage
         from authentik.stages.password.models import PasswordDevice
 
@@ -1159,14 +1160,29 @@ entries:
         token = flow_plan.context.get("is_restored")
         user = flow_plan.context.get("pending_user")
         checked = user._state.fields_cache.get("password_device") if user and user.pk else None
+        # An app password signs in through the password stage too, with no password device.
+        app_password = None
+        if flow_plan.context.get("auth_method") == "token":
+            args = flow_plan.context.get("auth_method_args") or {}
+            app_password = (args.get("token") or {}).get("pk")
+        gone = flow_plan.context.get("auth_method") == "token" and not (
+            app_password
+            and user
+            and Token.objects.filter(
+                pk=app_password, user_id=user.pk, intent=TokenIntents.INTENT_APP_PASSWORD
+            ).exists()
+        )
         message = None
         if token and (not user or token.user_id != user.pk):
             message = "This link belongs to another account. Please sign in again."
             if portuguese:
                 message = "Esta ligação pertence a outra conta. Inicie sessão novamente."
-        elif checked and not PasswordDevice.objects.filter(
-            user_id=user.pk, password=checked.password
-        ).exists():
+        elif gone or (
+            checked
+            and not PasswordDevice.objects.filter(
+                user_id=user.pk, password=checked.password
+            ).exists()
+        ):
             message = "Your password has changed. Please sign in again."
             if portuguese:
                 message = "A sua palavra-passe mudou. Inicie sessão novamente."

@@ -985,6 +985,28 @@ def old_password_left_unfinished():
         else:
             check(f"held sign-in, {label}: it signs in", None if browser.signed_in() else f"{page}")
 
+    # An app password signs in on the same page, and a reset deletes it.
+    for label, reset in (("kept", False), ("deleted by a reset", True)):
+        user = account(f"reset-app-password-{int(reset)}")
+        app_password = Token.objects.create(
+            identifier=f"held-{user.pk}", user=user, intent=TokenIntents.INTENT_APP_PASSWORD
+        )
+        browser = Browser()
+        browser.flow(LOGIN)
+        browser.flow(LOGIN, data={"component": "ak-stage-identification", "uid_field": user.username})
+        answer(browser, LOGIN, {"component": "ak-stage-password", "password": app_password.key})
+        check(f"held app password, {label}: setup", "signed in" if browser.signed_in() else None)
+        if reset:
+            other_reset(user, NEW_PASSWORD)
+        page = browser.flow(LOGIN)
+        if reset:
+            check(
+                f"held app password, {label}: it does not sign in",
+                None if not browser.signed_in() and "sign in again" in refusal(page) else f"{page}",
+            )
+        else:
+            check(f"held app password, {label}: it signs in", None if browser.signed_in() else f"{page}")
+
     # The same after an emailed link was opened: the write has loaded the account again.
     user = account("reset-held-link")
     user.attributes = {"upn": "upn-reset-held-link"}

@@ -359,6 +359,7 @@ class User(Obj):
 
 
 EVENTS, TOKENS, USERS, DELETED, DEVICES = Rows(), Rows(), Rows(), [], Rows()
+APP_PASSWORDS = Rows()
 User.objects = USERS
 
 
@@ -369,7 +370,10 @@ class Table:
         self.name = name
 
     def filter(self, **lookups):
-        return Obj(delete=lambda: DELETED.append((self.name, lookups)))
+        return Obj(
+            delete=lambda: DELETED.append((self.name, lookups)),
+            exists=lambda: bool(APP_PASSWORDS.filter(**lookups)),
+        )
 
 
 OWNED = ("Session", "Token", "AuthorizationCode", "AccessToken", "RefreshToken", "DeviceToken")
@@ -390,6 +394,7 @@ def install_stubs():
             "User": User,
             "Session": model("Session"),
             "Token": model("Token"),
+            "TokenIntents": Obj(INTENT_APP_PASSWORD="app_password"),
         },
         "authentik.providers.oauth2.models": {n: model(n) for n in OWNED[2:]},
         "authentik.stages.password.models": {"PasswordDevice": Obj(objects=DEVICES)},
@@ -407,7 +412,7 @@ class PolicyCase(unittest.TestCase):
 
     def setUp(self):
         install_stubs()
-        for rows in (EVENTS, TOKENS, USERS, DELETED, DEVICES):
+        for rows in (EVENTS, TOKENS, USERS, DELETED, DEVICES, APP_PASSWORDS):
             rows.clear()
 
     daily_ceiling = 0
@@ -962,6 +967,19 @@ class LoginOwnAccount(PolicyCase):
         old = self.person(password_device=Obj(password="old"))
         for lang, words in (("en", "sign in again"), ("pt", "Inicie")):
             self.assertIn(words, self.login({"pending_user": old}, lang))
+
+    def test_only_an_app_password_that_still_exists_finishes(self):
+        APP_PASSWORDS.append(Obj(pk="aa", user_id=7, intent="app_password"))
+        for pk, refused in (("aa", False), ("bb", True), (None, True)):
+            with self.subTest(pk=pk):
+                args = {"token": {"pk": pk}} if pk else {}
+                context = {
+                    "pending_user": self.person(),
+                    "auth_method": "token",
+                    "auth_method_args": args,
+                }
+                message = self.login(context)
+                self.assertEqual(message is not None, refused, message)
 
     def test_google_and_accounts_without_a_password_are_left_alone(self):
         DEVICES.append(Obj(user_id=7, password="new"))
