@@ -22,8 +22,8 @@ pins the value for that reason. Getting the mount wrong is silent in the safe di
 built-in template keeps rendering, so mail still goes out, just unbranded. Verify with a
 captured mail, not with a running pod.
 
-`.Files.Glob` rather than a hardcoded list so a second template (a future password-reset or
-notification mail) is shipped by dropping the file in `files/email/`, with no template edit.
+`.Files.Glob` rather than a hardcoded list so another template (or the text/plain part of one,
+such as password_reset.txt) is shipped by dropping the file in `files/email/`.
 `AsConfig` renders the whole glob as `key: |`-style data entries keyed by BASE NAME, which is
 exactly the flat-key shape above.
 */}}
@@ -37,5 +37,5 @@ metadata:
     {{- include "beekeepingit.labels" . | nindent 4 }}
     app.kubernetes.io/name: authentik
 data:
-  {{- (.Files.Glob "files/email/*.html").AsConfig | nindent 2 }}
+  {{- (.Files.Glob "files/email/*").AsConfig | nindent 2 }}
 {{- end }}
