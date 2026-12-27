@@ -939,6 +939,32 @@ def reset_write():
         )
 
 
+def reset_with_the_page_skipped():
+    """If the new-password page were skipped, a password left in the session must not be written."""
+    person = account("reset-page-skipped")
+    browser = Browser()
+    with outbox():
+        ask_reset(browser, person.email)
+    key = link_of(person)
+    browser.flow(ENROLL)
+    form = {"component": "ak-stage-prompt", "username": "left-behind", "email": "l@example.test"}
+    form["password"] = form["password_repeat"] = "a-password-left-behind"
+    answer(browser, ENROLL, form)
+    page_policy = PolicyBinding.objects.filter(
+        target_id__in=FlowStageBinding.objects.filter(
+            target__slug=RECOVERY, stage__name="beekeepingit-password-change-prompt"
+        ).values("policybindingmodel_ptr_id"),
+    )
+    proof = page_policy.get().policy_id
+    page_policy.update(policy=ExpressionPolicy.objects.get(name="beekeepingit-never-run"))
+    try:
+        page = open_link(browser, key)
+        check("skipped password page: refused", None if NOT_VALID in refusal(page) else f"{page}")
+        check("skipped password page: unchanged", None if works(person, PASSWORD) else "changed")
+    finally:
+        page_policy.update(policy=proof)
+
+
 def old_password_left_unfinished():
     """A sign-in that passed the password, left before its last step, ends with a reset."""
     for label, reset in (("unchanged password", False), ("password reset since", True)):
@@ -958,6 +984,25 @@ def old_password_left_unfinished():
             )
         else:
             check(f"held sign-in, {label}: it signs in", None if browser.signed_in() else f"{page}")
+
+    # The same after an emailed link was opened: the write has loaded the account again.
+    user = account("reset-held-link")
+    user.attributes = {"upn": "upn-reset-held-link"}
+    user.save()
+    browser = Browser()
+    key = emailed_link(browser, user)
+    page = browser.flow(LOGIN, urlencode({"flow_token": key}))
+    check("held link: setup", None if page["component"] == "ak-stage-consent" else f"{page}")
+    answer(browser, LOGIN, {"component": "ak-stage-consent", "token": page["token"]})
+    for _stage in ("email", "write"):
+        browser.get(f"/api/v3/flows/executor/{LOGIN}/?query=")
+    check("held link: not signed in yet", "signed in" if browser.signed_in() else None)
+    other_reset(user, NEW_PASSWORD)
+    page = browser.flow(LOGIN)
+    check(
+        "held link, password reset since: it does not sign in",
+        None if not browser.signed_in() and "sign in again" in refusal(page) else f"{page}",
+    )
 
 
 def change_password():
@@ -1214,6 +1259,7 @@ for scenario in (
     reset_password,
     reset_refusals,
     reset_write,
+    reset_with_the_page_skipped,
     old_password_left_unfinished,
     registration_after_resets,
     change_password,

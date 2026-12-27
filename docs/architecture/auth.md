@@ -2591,9 +2591,11 @@ because a gateway that cannot see real addresses must not have it.
 **Residual risks.**
 
 - Someone can deliberately trip the limits for a victim: block their sign-in from unfamiliar
-  addresses, or use up a mailbox's daily mail, so
-  that an account not yet verified gets no link for up to 24 hours. They can repeat both. Google
-  sign-in and existing sessions are unaffected by the first; verified accounts by the second.
+  addresses, or use up a mailbox's daily mail. They can repeat both. Google sign-in and existing
+  sessions are unaffected. A blocked mailbox leaves an unverified account without its link, and
+  anybody, verified or not, without a password reset, for up to 24 hours.
+- Reset mails are not counted when a sign-up or a sign-in decides (§8.24), so a mailbox and the
+  daily ceiling can see up to twice their limit: resets first, then the other mails.
 - Failing through an account's email address also locks its username, so someone who knows both can
   confirm they belong together.
 - One guess against each of many accounts is only slowed by the gateway limit.
@@ -2675,8 +2677,12 @@ password page carries none, and ends on Authentik's own page.
 | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The answer never says whether an account exists                                              | `pretend_user_exists` with no password stage; for an account that must not get mail, `policy-recovery-send` swaps in an unsaved account, which Authentik never mails      |
 | No reset by mail for disabled, superuser, `platform-operator` or service accounts            | the same swap, checked again when the link is used; operators keep the [kubectl route](../../infra/README.md#the-platform-operator-account-899)                           |
-| A full mailbox or the daily ceiling answers the same                                         | the mail throttle swaps instead of refusing                                                                                                                               |
-| The new password needs the link's proof, for that account, as it is now                      | `policy-recovery-proof`, the only policy on the prompt and write stages; it reads the account again                                                                       |
+| A full mailbox or the daily ceiling answers the same                                         | the mail throttle swaps instead of refusing                                                                                                                              |
+| Asking for a reset cannot show later whether the address has an account                      | a sign-up or sign-in does not count reset links or reset mails                                                                                                                               |
+| The new password needs the link's proof, for that account, as it is now                      | `policy-recovery-proof`, the only policy on the prompt and write stages; it reads the account again                                                                      |
+| The write holds the new password and nothing else                                            | the same policy: the page starts empty, the write keeps `password` only, and only after the page was asked for this link                                                 |
+| A password changed since the link was made ends the link, open or not                        | the same policy                                                                                                                                                          |
+| A sign-in that passed the old password, left unfinished, does not finish                     | `policy-login-own-account`, on the login stage of sign-in and sign-up                                                                       |
 | The reset ends login sessions, both apps' refresh and access tokens, app passwords and links | the same policy, just before the write (the rows `authentik-end-sessions.py` deletes). Authentik itself would keep them                                                   |
 | Signed out only, and the refusal says to sign out first                                      | a policy on the flow, and on the email and new-password stages for a link opened in a signed-in browser (a restored plan is not planned again). That link is then used up |
 | A later request in the same browser does not spoil an earlier link                           | the link sets the pending account back to its own                                                                                                                         |
@@ -2692,6 +2698,9 @@ found: to reach the other, enter its username.
 - A linked Google account and second factors stay.
 - An access token already issued works until it expires (15 minutes; about 20 for sync).
 - A sign-in lockout already running still ends only by itself.
+- A sign-in left unfinished since before this release is not rechecked: its plan was made without
+  the check.
+- With the mail limit reached, a reset still says "Email sent" and sends nothing.
 - A recovery link made in Authentik's admin interface now goes through this flow (not tested).
 
 **Tests.** The wiring and the policy code: `scripts/test-auth-abuse-posture.py`. Against a real

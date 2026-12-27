@@ -1076,6 +1076,11 @@ entries:
         sent_to = restore_token.plan.context.get("pending_user")
         if not sent_to or user.email != sent_to.email:
             return False
+        # Keeps the password the sign-in checked, for policy-login-own-account.
+        if "password_device" in pending._state.fields_cache:
+            user._state.fields_cache["password_device"] = pending._state.fields_cache[
+                "password_device"
+            ]
         flow_plan.context["pending_user"] = user
 
         for key in ("groups", "user_type", "user_path", PLAN_CONTEXT_SOURCES_CONNECTION):
@@ -1131,6 +1136,9 @@ entries:
       order: 0
 
   # --- An emailed link signs in its own account only (NFR-SEC-1) --------------
+  # And a sign-in that passed a password since changed or reset does not finish (#883): the plan's
+  # account carries the hash it was checked against. A sign-in that checked none (Google) carries
+  # none.
   # On the login stage itself, because every other check before it can be skipped: the email
   # stage only runs for an account that still needs it. It decides, so a refusal puts a deny page
   # in the stage's place, and an error returns False, which skips the stage: no session either way.
@@ -1142,16 +1150,27 @@ entries:
       name: beekeepingit-login-own-account
       expression: |
         from authentik.stages.deny.models import DenyStage
+        from authentik.stages.password.models import PasswordDevice
 
         flow_plan = request.context.get("flow_plan")
         if not flow_plan or not flow_plan.bindings:
             return False
+        portuguese = (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt")
         token = flow_plan.context.get("is_restored")
         user = flow_plan.context.get("pending_user")
+        checked = user._state.fields_cache.get("password_device") if user and user.pk else None
+        message = None
         if token and (not user or token.user_id != user.pk):
             message = "This link belongs to another account. Please sign in again."
-            if (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt"):
+            if portuguese:
                 message = "Esta ligação pertence a outra conta. Inicie sessão novamente."
+        elif checked and not PasswordDevice.objects.filter(
+            user_id=user.pk, password=checked.password
+        ).exists():
+            message = "Your password has changed. Please sign in again."
+            if portuguese:
+                message = "A sua palavra-passe mudou. Inicie sessão novamente."
+        if message:
             flow_plan.bindings[0].stage = DenyStage(
                 name="beekeepingit-login-own-account", deny_message=message
             )
@@ -2581,31 +2600,33 @@ entries:
             return False
         mailbox = re.escape(local) + r"(\+[^@]*)?@" + re.escape(domain)
 
+        links = FlowToken.objects.filter(
+            identifier__startswith="ak-email-stage-", user__email__iregex="^" + mailbox + "$"
+        )
+        sent_today = Event.objects.filter(
+            action="email_sent", created__gte=now() - timedelta(hours=24)
+        )
+        # A reset is mailed only to a real account: counted against a sign-up or a sign-in, it
+        # would tell which addresses have one (#883). A reset itself counts everything.
+        if not flow_plan.bindings[0].stage.name.startswith("beekeepingit-recovery"):
+            links = links.exclude(flow__slug="beekeepingit-recovery")
+            # `icontains` is the text search: on a JSON field, `contains` means containment.
+            sent_today = sent_today.exclude(
+                context__body__icontains="/if/flow/beekeepingit-recovery/"
+            )
+
         # Quoted local parts ("ana"@…) are aliases that would dodge the count; nobody needs one.
         throttled = '"' in local or "\\" in local
         if not throttled:
-            throttled = (
-                FlowToken.objects.filter(
-                    identifier__startswith="ak-email-stage-",
-                    user__email__iregex="^" + mailbox + "$",
-                ).count()
-                >= MAX_LIVE_LINKS
-            )
+            throttled = links.count() >= MAX_LIVE_LINKS
         if not throttled:
             # `to_email` is a JSON list of `addr` or `Name <addr>`; match whole addresses.
             throttled = (
-                Event.objects.filter(
-                    action="email_sent",
-                    created__gte=now() - timedelta(hours=24),
-                    context__to_email__iregex='["<]' + mailbox + '[">]',
-                ).count()
+                sent_today.filter(context__to_email__iregex='["<]' + mailbox + '[">]').count()
                 >= MAX_PER_DAY
             )
         full = False
         if not throttled and MAX_ALL_PER_DAY:
-            sent_today = Event.objects.filter(
-                action="email_sent", created__gte=now() - timedelta(hours=24)
-            )
             full = sent_today.count() >= MAX_ALL_PER_DAY
         if not throttled and not full:
             return False
@@ -2893,7 +2914,11 @@ entries:
         ):
             flow_plan.context["pending_user"] = User(username=user.username, email=user.email)
         return False
-  # The proof, and the only policy that opens the new-password page and the write. It decides,
+  # The proof, and the only policy that opens the new-password page and the write. The write holds
+  # the new password and nothing else: the page starts empty, as a restored plan can carry data
+  # from elsewhere in the browser session (see policy-mark-email-verified). A password changed
+  # since the link was made ends it (it expires 31 minutes after: keep `token_expiry` in step).
+  # It decides,
   # so a refusal puts a deny page in the stage's place (False would skip it without a word), and
   # an error returns False, which skips: nothing is written either way. The account is read
   # again, as the link carries it as it was when asked for. Before the write it ends everything
@@ -2904,9 +2929,12 @@ entries:
     attrs:
       name: beekeepingit-recovery-proof
       expression: |
+        from datetime import timedelta
+
         from django.utils.timezone import now
 
         from authentik.core.models import Session, Token, User
+        from authentik.core.sources.stage import PLAN_CONTEXT_SOURCES_CONNECTION
         from authentik.providers.oauth2.models import (
             AccessToken,
             AuthorizationCode,
@@ -2927,6 +2955,9 @@ entries:
         if token and pending and pending.pk == token.user_id and token.expires > now():
             user = User.objects.filter(pk=token.user_id, is_active=True).first()
 
+        writing = isinstance(flow_plan.bindings[0].stage, UserWriteStage)
+        password = (flow_plan.context.get("prompt_data") or {}).get("password")
+
         message = None
         if http_request.user.is_authenticated:
             message = "You are signed in. Sign out first, then ask for a new link."
@@ -2934,6 +2965,10 @@ entries:
                 message = "Tem a sessão iniciada. Termine a sessão primeiro e peça uma nova ligação."
         elif (
             not user
+            or user.password_change_date > token.expires - timedelta(minutes=31)
+            # Written only what the new-password page, shown for this link, collected.
+            or (writing and not password)
+            or (writing and flow_plan.context.get("password_asked") != token.identifier)
             or user.is_superuser
             or user.type not in ("internal", "external")
             or ak_is_group_member(user, name="platform-operator")
@@ -2948,7 +2983,12 @@ entries:
             return True
 
         flow_plan.context["pending_user"] = user
-        if isinstance(flow_plan.bindings[0].stage, UserWriteStage):
+        for key in ("groups", "user_type", "user_path", PLAN_CONTEXT_SOURCES_CONNECTION):
+            flow_plan.context.pop(key, None)
+        flow_plan.context["prompt_data"] = {"password": password} if writing else {}
+        if not writing:
+            flow_plan.context["password_asked"] = token.identifier
+        if writing:
             # The same rows as infra/cluster/authentik-end-sessions.py.
             Session.objects.filter(authenticatedsession__user=user).delete()
             for model in (AuthorizationCode, AccessToken, RefreshToken, DeviceToken):

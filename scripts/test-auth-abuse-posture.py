@@ -294,13 +294,14 @@ class Rows(list):
         def matches(row):
             for lookup, wanted in lookups.items():
                 path = lookup.split("__")
-                ops = ("gte", "startswith", "iregex", "iexact", "contains")
+                # No "contains": on a JSON field that is containment, not a text search.
+                ops = ("gte", "startswith", "iregex", "iexact", "icontains")
                 op = path.pop() if path[-1] in ops else "exact"
                 got = value(row, path)
                 ok = {
                     "exact": lambda: got == wanted,
                     "iexact": lambda: str(got).lower() == wanted.lower(),
-                    "contains": lambda: wanted in str(got or ""),
+                    "icontains": lambda: wanted.lower() in str(got or "").lower(),
                     "gte": lambda: got >= wanted,
                     "startswith": lambda: str(got).startswith(wanted),
                     "iregex": lambda: re.search(wanted, str(got or ""), re.I) is not None,
@@ -718,13 +719,15 @@ class ResetProof(PolicyCase):
     policy = PROOF
 
     def link(self, user, minutes=5):
-        return Obj(user=user, user_id=user.pk, expires=NOW + timedelta(minutes=minutes))
+        expires = NOW + timedelta(minutes=minutes)
+        return Obj(user=user, user_id=user.pk, expires=expires, identifier="link")
 
     def write(self, user, data, **context):
         context = {
             "pending_user": user,
             "is_restored": self.link(user),
             "prompt_data": data,
+            "password_asked": "link",
             **context,
         }
         return context, self.check(context, stage=UserWriteStage(name="write"))
@@ -735,6 +738,13 @@ class ResetProof(PolicyCase):
         self.assertIsNone(message)
         self.assertEqual(context["prompt_data"], {"password": "n"})
         self.assertFalse({"groups", "user_path", "user_type"} & set(context))
+
+    def test_no_write_unless_the_new_password_page_was_shown_for_this_link(self):
+        for asked in (None, "another link"):
+            with self.subTest(asked=asked):
+                _, message = self.write(account(), {"password": "n"}, password_asked=asked)
+                self.assertIn("no longer valid", message)
+        self.assertEqual(DELETED, [])
 
     def test_no_password_no_write(self):
         _, message = self.write(account(), {"email": "other@example.org"})
@@ -810,6 +820,7 @@ class ResetProof(PolicyCase):
             "pending_user": user,
             "is_restored": self.link(user),
             "prompt_data": {"password": "n"},
+            "password_asked": "link",
         }
         self.assertIsNone(self.check(context, stage=UserWriteStage(name="write")))
         self.assertEqual(sorted(name for name, _ in DELETED), sorted(OWNED))
@@ -882,9 +893,12 @@ class VerifiedEmailWrite(PolicyCase):
     """The write after an emailed link holds only what the link proved (NFR-SEC-1)."""
 
     def decide(self, stored_email="ana@example.org", token_user=7, **context):
-        stored = Obj(pk=7, is_superuser=False, email=stored_email, attributes={})
+        stored = Obj(
+            pk=7, is_superuser=False, email=stored_email, attributes={}, _state=Obj(fields_cache={})
+        )
         USERS.append(stored)
-        older = Obj(pk=7, email="ana@example.org")
+        checked = {"password_device": "as checked at sign-in"}
+        older = Obj(pk=7, email="ana@example.org", _state=Obj(fields_cache=checked))
         token = Obj(user_id=token_user, plan=Obj(context={"pending_user": older}))
         context = {"pending_user": older, "is_restored": token, **context}
         code = expression(BLUEPRINT.read_text(encoding="utf-8"), "policy-mark-email-verified")
@@ -905,6 +919,7 @@ class VerifiedEmailWrite(PolicyCase):
         self.assertIs(result, True)
         self.assertEqual(sorted(context), ["is_restored", "pending_user", "prompt_data"])
         self.assertIs(context["pending_user"], stored)
+        self.assertEqual(stored._state.fields_cache, {"password_device": "as checked at sign-in"})
         self.assertEqual(
             context["prompt_data"],
             {"attributes.email_verified": True, "attributes.known_emails": ["ana@example.org"]},

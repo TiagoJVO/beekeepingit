@@ -214,7 +214,7 @@ def reset():
     out = shell(
         "from authentik.events.models import Event;"
         "print('SENT=', Event.objects.filter(action='email_sent',"
-        f" context__body__contains='/if/flow/{RECOVERY}/').exists())"
+        f" context__body__icontains='/if/flow/{RECOVERY}/').exists())"
     )
     check("reset: a sent reset mail is told apart in the event log", "SENT= True" in out, out[-200:])
     forget_authentik_limit()

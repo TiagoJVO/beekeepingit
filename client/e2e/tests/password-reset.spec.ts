@@ -69,12 +69,6 @@ async function askForReset(page: Page, name: string) {
 test.describe("password reset (#883)", () => {
   test.skip(!MAILPIT_URL, "E2E_MAILPIT_URL not set — needs the Mailpit sink (helm-e2e.yml)");
 
-  // Hands the gateway's per-address limit (#416) back to the specs that follow: the whole suite
-  // shares one address, and Traefik gives a client idle for 61 seconds its full burst again.
-  test.afterAll(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 65_000));
-  });
-
   test("forgot → emailed link → new password → sign in; the old session ends", async ({
     page,
     request,
