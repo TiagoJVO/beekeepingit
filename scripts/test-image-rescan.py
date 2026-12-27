@@ -6,7 +6,7 @@ Run by `task repo:image-rescan` -> `task repo:lint`.
 """
 
 import contextlib
-import hashlib
+import http.client
 import importlib.util
 import io
 import json
@@ -312,8 +312,7 @@ class Report(unittest.TestCase):
         self.assertIn("CVE-2026-00699", body)  # every date is kept
 
     def test_dates_that_do_not_fit_are_left_out_and_it_says_so(self):
-        many = {"client": [vuln(f"CVE-2026-{n:05}", pkg=hashlib.sha256(str(n).encode()).hexdigest())
-                           for n in range(1500)]}  # names that do not compress
+        many = {"client": [vuln(f"CVE-2026-{n:05}", pkg="long-name" * 5) for n in range(1500)]}
         for _ in range(2):  # the next scan must cope with an issue without dates
             self.assertEqual(self.run_report(many), 1)
             [issue] = self.github.issues.values()
@@ -358,8 +357,10 @@ class ThirdPartyReport(unittest.TestCase):
             self.github = GitHub()
             self.assertEqual(self.run_report(found), 1)
             [issue] = self.github.open
-            self.assertRegex(visible(issue["body"]), r"CVE-2026-1\b.*2026-12-31")
-            self.assertIn("staging/vendor-server", visible(issue["body"]))
+            self.assertRegex(visible(issue["body"]), r"staging/vendor-server.*move from `1.0` to "
+                             r"`1.1`: 0 critical, 1 high, earliest deadline 2026-12-31")
+            self.assertNotIn("CVE-2026-1", visible(issue["body"]))
+            self.assertRegex(self.summary, r"CVE-2026-1\b.*2026-12-31")
 
     def test_still_in_the_newer_version_it_waits_and_the_run_stays_green(self):
         for after in ([vuln()], [vuln(fixed="")], [vuln(pkg="musl-renamed")]):
@@ -371,9 +372,18 @@ class ThirdPartyReport(unittest.TestCase):
         found = [vuln(), vuln("CVE-2026-2")]
         self.assertEqual(self.run_report(found, after=[vuln("CVE-2026-2")]), 1)
         body = visible(self.github.open[0]["body"])
-        self.assertIn("CVE-2026-1", body)
-        self.assertNotIn("CVE-2026-2", body)
         self.assertIn("1 findings with a fix", body)
+        self.assertRegex(self.summary, r"CVE-2026-1\b.*2026-12-31")
+        self.assertRegex(self.summary, r"CVE-2026-2\b.*waiting for the vendor")
+
+    def test_one_line_per_image_with_the_earliest_deadline_and_what_is_late(self):
+        self.run_report([vuln()])
+        found = [vuln(), vuln("CVE-2026-2", "CRITICAL"), vuln("CVE-2026-3", "CRITICAL")]
+        self.run_report(found, date(2026, 12, 31))
+        body = visible(self.github.open[0]["body"])
+        [line] = [x for x in body.splitlines() if "move from" in x]
+        self.assertIn("2 critical, 1 high, earliest deadline 2026-12-31 **PAST DEADLINE**", line)
+        self.assertNotIn("###", body)
 
     def test_without_a_newer_version_it_waits(self):
         self.assertEqual(self.run_report([vuln()], newest=""), 0)
@@ -404,8 +414,40 @@ class ThirdPartyReport(unittest.TestCase):
 
     def test_an_end_of_life_system_counts_only_if_the_newer_version_left_it(self):
         old = {"Metadata": {"OS": {"EOSL": True}}}
-        self.assertEqual(self.run_report([], newest="", **old), 0)
+        for nothing_better in ({"newest": ""}, {"hold": "#92"}):
+            with self.subTest(nothing_better):
+                self.assertEqual(self.run_report([], **nothing_better, **old), 0)
+                self.assertRegex(self.summary, r"(?i)staging/vendor-server.*end-of-life")
         self.assertEqual(self.run_report([], **old), 1)
+
+    def test_a_waiting_end_of_life_system_is_named_in_the_issue(self):
+        other = {"env": "staging", "component": "client", "ref": REF.format("client")}
+        old = {"Metadata": {"OS": {"EOSL": True}}}
+        self.run_report([], newest="", extra=[other], **old)  # client has no report: an issue
+        self.assertRegex(visible(self.github.open[0]["body"]),
+                         r"(?i)staging/vendor-server.*end-of-life.*waiting for the vendor")
+
+    def test_a_second_version_of_an_image_keeps_its_dates(self):
+        def scan(components, today):
+            images = [{"env": "staging", "component": c, "ref": f"q/{c}:1", "third_party": True,
+                       "newest": "q/s:9", **({"base": "server"} if c != "server" else {})}
+                      for c in components]
+            with tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / "images.json").write_text(json.dumps(images))
+                for i in images:
+                    for suffix, ref, found in (("", i["ref"], [vuln()]), (".newer", "q/s:9", [])):
+                        (Path(tmp) / f"staging-{i['component']}{suffix}.json").write_text(
+                            json.dumps({"ArtifactName": ref,
+                                        "Results": [{"Vulnerabilities": found}]}))
+                env = {**ENV, "GITHUB_STEP_SUMMARY": str(Path(tmp) / "summary.md")}
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rescan.report(tmp, env, today, self.github)
+
+        scan(["server"], DAY1)
+        scan(["server-1", "server-2"], date(2026, 12, 8))
+        self.assertEqual(visible(self.github.open[0]["body"]).count("deadline 2026-12-31"), 2)
+        scan(["server"], date(2026, 12, 15))
+        self.assertIn("deadline 2026-12-31", visible(self.github.open[0]["body"]))
 
     def test_could_not_be_scanned_is_never_clean(self):
         self.assertEqual(self.run_report(None, newest=""), 1)
@@ -445,16 +487,6 @@ class ThirdPartyReport(unittest.TestCase):
             self.assertEqual(rescan.to_compare(tmp), [("staging-vulnerable.newer",
                                                        "q/vulnerable:2")])
 
-    def test_thousands_of_dates_are_kept(self):
-        many = [vuln(f"CVE-2026-{n:05}", pkg="package-with-a-long-name") for n in range(3000)]
-        self.run_report(many)
-        self.run_report(many, date(2026, 12, 8))
-        [issue] = self.github.open
-        self.assertLess(len(issue["body"]), 65536)
-        self.assertNotIn("do not fit", issue["body"])
-        self.assertEqual(self.github.comments, [])  # nothing new, nothing late
-        self.assertIn("2026-12-31", visible(issue["body"]))
-
 
 class ThirdPartyImages(unittest.TestCase):
     MANIFEST = """
@@ -489,7 +521,14 @@ class ThirdPartyImages(unittest.TestCase):
 
     def test_two_tags_of_one_image_are_both_listed(self):
         found = self.listed({"a.yaml": "image: busybox:1.36\nimage: busybox:1.37\n"})
-        self.assertEqual(len({i["component"] for i in found}), 2)
+        self.assertEqual([(i["component"], i["base"]) for i in found],
+                         [("busybox-1.36", "busybox"), ("busybox-1.37", "busybox")])
+
+    def test_two_digests_of_one_tag_do_not_share_a_name(self):
+        found = self.listed({"a.yaml": f"image: q.test/minio:latest@sha256:{'a' * 64}\n"
+                                       f"image: q.test/minio:latest@sha256:{'b' * 64}\n"})
+        self.assertEqual([i["component"] for i in found],
+                         [f"minio-{'a' * 12}", f"minio-{'b' * 12}"])
 
     def test_the_holds_are_marked(self):
         found = self.listed({"a.yaml": "imageName: ghcr.io/cloudnative-pg/postgis:18.4\n"
@@ -522,8 +561,23 @@ class Newest(unittest.TestCase):
         self.assertEqual(self.newest("quay.test/a/b:v1.2.3", ["v1.10.0", "v1.2.3", "v1.9.9"]),
                          "quay.test/a/b:v1.10.0")
         self.assertEqual(self.asked, [("quay.test", "a/b")])
-        self.assertEqual(self.newest("x/y:17.10-bookworm", ["17.11-bookworm"]),
-                         "x/y:17.11-bookworm")
+        self.assertEqual(self.newest("x/y:17.10-bookworm", ["17.10-bookworm", "18.0-bookworm"]),
+                         "x/y:18.0-bookworm")
+
+    def test_postgres_stays_in_its_major(self):
+        for repo, tags, expected in (
+                ("docker.io/library/postgres", ["17.10-bookworm", "17.12-bookworm",
+                                                "19.0-bookworm"], "17.12-bookworm"),
+                ("ghcr.io/cloudnative-pg/postgis", ["18.4-3.6.4-system-trixie",
+                                                    "19.0-3.6.4-system-trixie"], "")):
+            with self.subTest(repo):
+                self.assertEqual(self.newest(f"{repo}:{tags[0]}", tags),
+                                 expected and f"{repo}:{expected}")
+
+    def test_an_answer_without_the_running_tag_is_not_trusted(self):
+        for tags in ([], ["1.0.0"], ["1.3.0"]):
+            with self.subTest(tags):
+                self.assertIsNone(self.newest("x/y:1.2.3", tags))
 
     def test_other_tags_do_not_count(self):
         self.assertEqual(self.newest("x/y:1.2.3", [
@@ -546,6 +600,10 @@ class Newest(unittest.TestCase):
         def broken(*_):
             raise OSError("registry down")
         self.assertIsNone(rescan.newest("x/y:1.0", broken, broken))
+
+        def cut_short(*_):
+            raise http.client.IncompleteRead(b"")
+        self.assertIsNone(rescan.newest("x/y:1.0", cut_short, cut_short))
         self.assertIsNone(self.newest("x/y:latest", ["1.0"]))
         self.assertIsNone(self.newest("x/y:1.0@sha256:aaa"))
 

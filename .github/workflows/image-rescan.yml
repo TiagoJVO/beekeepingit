@@ -11,8 +11,9 @@
 #
 # The third-party images come from rendering that environment's charts, without a cluster
 # (scripts/render-third-party.sh). Where a running one has findings, the newest version of that
-# image is scanned too: only what it no longer has gets a deadline. The rest is listed as waiting
-# for the vendor. Images on hold (the database, #92, and its operator, #890) get none.
+# image is scanned too (Postgres and PostGIS: of the same major): only what it no longer has gets a
+# deadline, and the issue has one line per image to move. The rest is listed as waiting for the
+# vendor, end-of-life systems with nothing newer included. Images on hold (the database, #92, and its operator, #890) get none.
 # Not covered: Flux's controllers and what Scaleway runs in the cluster.
 #
 # What happens with the result (scripts/image-rescan.py):
@@ -20,7 +21,8 @@
 #     owner, or updates it, with a deadline per finding (critical 7 days, high 30, from
 #     the first scan that saw a fix). New or late findings also add a comment, because an edited
 #     issue notifies nobody.
-#   * An image that could not be scanned, or on an end-of-life system: the same. Never clean.
+#   * An image that could not be scanned, or on an end-of-life system (a vendor's: one that its
+#     newest version has left): the same. Never clean.
 #   * No fix published yet, or none we can take: run summary, and a count in the issue when there
 #     is one. There is nothing to act on.
 #   * All clean: closes the issue.

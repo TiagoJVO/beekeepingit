@@ -12,8 +12,8 @@
 readable report is "not scanned", never clean. Everything read from a scan is untrusted text.
 """
 
-import base64
 import functools
+import http.client
 import json
 import os
 import re
@@ -22,7 +22,6 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-import zlib
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -64,6 +63,8 @@ def images(env, values, registry):
 # Images that a newer version does not help with yet: moving them restarts the database, and there
 # is no backup. The same holds as in renovate.json; remove the line when the issue is done.
 HOLDS = {"ghcr.io/cloudnative-pg/postgis": "#92", "ghcr.io/cloudnative-pg/cloudnative-pg": "#890"}
+# Databases: a new major needs its data converted, so "newer" stays inside the major that runs.
+SAME_MAJOR = {"docker.io/library/postgres", "ghcr.io/cloudnative-pg/postgis"}
 # `image:`, a CloudNativePG `imageName:`, and images passed to an operator as `--...-image=`.
 IMAGE_LINE = re.compile(
     r"""(?:^\s*(?:-\s+)?(?:image|imageName):[ \t]*|-image=)["']?(\w[\w./:@-]*)""", re.M)
@@ -110,10 +111,11 @@ def third_party(own_registry, listed, folders, find_newest):
         names = {r: "-".join(location(parts(r)[0])[1].split("/")).lower() for r in refs}
         names = {r: n.removeprefix("library-") for r, n in names.items()}
         for ref in sorted(refs, key=lambda r: (names[r], r)):
-            name, repo = names[ref], parts(ref)[0]
-            if list(names.values()).count(name) > 1:  # two versions of one image
-                name += "-" + re.sub(r"[^\w.-]", "-", parts(ref)[1] or parts(ref)[2][-12:])
+            name, (repo, tag, digest) = names[ref], parts(ref)
             entry = {"env": env, "component": name, "ref": ref, "third_party": True}
+            if list(names.values()).count(name) > 1:  # two versions of one image
+                suffix = digest.rpartition(":")[2][:12] or re.sub(r"[^\w.-]", "-", tag)
+                entry.update(component=f"{name}-{suffix}", base=name)  # the dates go by `base`
             if repo in HOLDS:
                 entry["hold"] = HOLDS[repo]
             else:
@@ -180,10 +182,14 @@ def newest(ref, tags=list_tags, digest=tag_digest):
             return "" if now == pinned else f"{repo}:{tag or 'latest'}@{now}"
         if not numbers(tag):
             return None
-        higher = [t for t in tags(*location(repo))
-                  if kind(t) == kind(tag) and numbers(t) > numbers(tag)]
+        found = tags(*location(repo))
+        if tag not in found:  # an empty or partial answer would read as "nothing newer"
+            return None
+        fixed = 1 if "/".join(location(repo)) in SAME_MAJOR else 0
+        higher = [t for t in found if kind(t) == kind(tag) and numbers(t) > numbers(tag)
+                  and numbers(t)[:fixed] == numbers(tag)[:fixed]]
         return f"{repo}:{max(higher, key=numbers)}" if higher else ""
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
         print(f"{ref}: could not look for a newer version: {error!r}", file=sys.stderr)
         return None
 
@@ -244,14 +250,11 @@ def to_compare(folder):
 # --- the dates kept in the issue ---
 
 
-def dump_dates(dates, packed=False):
-    """As JSON in an HTML comment that no text inside it can end, and that mentions nobody.
-    Packed (compressed, base64) when a vendor's images bring too many to fit as they are."""
+def dump_dates(dates):
+    """As JSON in an HTML comment that no text inside it can end, and that mentions nobody."""
     text = json.dumps(dates, separators=(",", ":"))
     for char in "<>&@#":
         text = text.replace(char, f"\\u{ord(char):04x}")
-    if packed:
-        text = base64.b64encode(zlib.compress(text.encode(), 9)).decode()
     return f"<!-- image-rescan {text} -->"
 
 
@@ -259,15 +262,12 @@ def load_dates(body):
     """{"env/component": {"id package": "YYYY-MM-DD"}}, or None if it cannot be read."""
     match = re.search(r"<!-- image-rescan (.*?) -->", body or "", re.S)
     try:
-        text = match.group(1)
-        if not text.startswith("{"):
-            text = zlib.decompress(base64.b64decode(text, validate=True))
-        dates = json.loads(text)
+        dates = json.loads(match.group(1))
         for rows in dates.values():
             for day in rows.values():
                 date.fromisoformat(day)
         return dates
-    except (AttributeError, ValueError, TypeError, zlib.error):
+    except (AttributeError, ValueError, TypeError):
         return None
 
 
@@ -304,15 +304,42 @@ def tables(rows, limit):
     return "".join(sections.values())
 
 
-def waiting_counts(rows):
-    """What waits, per image; the run lists each finding."""
-    counts = {}
+def totals(rows):
+    return (f"{sum(r['severity'] == 'CRITICAL' for r in rows)} critical, "
+            f"{sum(r['severity'] == 'HIGH' for r in rows)} high")
+
+
+def version(ref):
+    _, tag, digest = parts(ref)
+    return f"{tag}@{digest.rpartition(':')[2][:12]}" if digest else tag
+
+
+def move_lines(rows, moves):
+    """One line per vendor image: the action, how much it is worth and by when."""
+    images = {}
     for row in rows:
-        here = counts.setdefault((row["image"], row["due"]), {"CRITICAL": 0, "HIGH": 0})
-        here[row["severity"]] = here.get(row["severity"], 0) + 1
-    lines = [f"- {cell(image)}: {found['CRITICAL']} critical, {found['HIGH']} high, {why}\n"
-             for (image, why), found in sorted(counts.items())]
-    return "\nNo deadline yet (the run lists each finding):\n\n" + "".join(lines) if lines else ""
+        images.setdefault(row["image"], []).append(row)
+    lines = []
+    urgency = {image: min((not r["late"], r["due"]) for r in here) for image, here in images.items()}
+    for image, here in sorted(images.items(), key=lambda i: urgency[i[0]]):
+        old, new = moves[image]
+        late = " **PAST DEADLINE**" if any(r["late"] for r in here) else ""
+        lines.append(f"- {cell(image)}: move from {cell(old)} to {cell(new)}: {totals(here)}, "
+                     f"earliest deadline {min(r['due'] for r in here)}{late}\n")
+    head = "\nThird-party images to move (the run lists each finding):\n\n"
+    return head + "".join(lines) if lines else ""
+
+
+def waiting_lines(rows, stale):
+    """What has no deadline, per image. `stale`: {image: why} for the end-of-life systems that no
+    newer version would put right."""
+    images = {(image, why): [] for image, why in stale.items()}
+    for row in rows:
+        images.setdefault((row["image"], row["due"]), []).append(row)
+    lines = [f"- {cell(image)}: {totals(here)}, "
+             f"{'end-of-life system, ' if image in stale else ''}{why}\n"
+             for (image, why), here in sorted(images.items())]
+    return "\nNo deadline (the run lists each finding):\n\n" + "".join(lines) if lines else ""
 
 
 def report(folder, env, today, gh):
@@ -334,14 +361,13 @@ def report(folder, env, today, gh):
     unreadable, before = before is None, before or {}
     reopened = "Reopened: it is not clean yet. " if issue and issue["state"] == "closed" else ""
 
-    # An image that was not scanned keeps the dates it had; without a list, they all do.
-    dates, new = {} if listed else dict(before), 0
+    dates, new = {}, 0
     missing, old_systems, fixable, unfixed, waiting = [], [], [], [], []
-    # A chart that did not render hides its images: keep every date until it does.
-    if any(not image["ref"] for image in listed):
-        dates = dict(before)
+    stale, moves, scanned, unscanned = {}, {}, set(), set()
     for image in listed:
         name = f"{image['env']}/{image['component']}"
+        # One record for all the versions of an image, so that a second one does not restart it.
+        record = f"{image['env']}/{image.get('base', image['component'])}"
         read = read_report(folder / f"{report_file(image)}.json", image["ref"])
         theirs, hold, unchecked = image.get("third_party"), image.get("hold"), False
         # What the newest version still has, and whether its system is end-of-life. None: there
@@ -353,42 +379,53 @@ def report(folder, env, today, gh):
                 after = read_report(folder / f"{report_file(image)}.newer.json", newer)
                 unchecked = after is None
             else:
-                unchecked = newer is None
+                unchecked = newer is None and not hold
         if read is None or unchecked:
             missing.append(name if read is None else f"{name} (its newer version)")
-            if name in before:
-                dates[name] = before[name]
+            unscanned.add(record)
             continue
         rows, end_of_life = read
-        dates.pop(name, None)
+        scanned.add(record)
+        why = f"held until {hold}" if hold else "waiting for the vendor"
         # By CVE alone: a package that only changed its name has not been corrected.
         still = {r["id"] for r in after[0]} if after else set()
-        if end_of_life and (not theirs or (after and not after[1])):
-            old_systems.append(name)
+        if end_of_life:
+            if not theirs or (after and not after[1]):
+                old_systems.append(name)
+            else:
+                stale[name] = why
         for row in rows:
             row["image"] = name
             # A vendor's finding is ours to act on only once a newer version no longer has it.
             if theirs and (after is None or row["id"] in still):
-                row["due"] = f"held until {hold}" if hold else "waiting for the vendor"
+                row["due"] = why
                 waiting.append(row)
                 continue
             if not row["fixable"] and not theirs:
                 unfixed.append(row)
                 continue
-            since = before.get(name, {}).get(key(row))
+            since = before.get(record, {}).get(key(row))
             new += since is None
             since = since or today.isoformat()
-            dates.setdefault(name, {})[key(row)] = since
+            dates.setdefault(record, {})[key(row)] = since
             due = date.fromisoformat(since) + timedelta(DEADLINE_DAYS.get(row["severity"], 30))
             # The day itself counts: the scan is weekly, so "after" would show a week late.
-            row.update(due=due.isoformat(), late=today >= due)
+            row.update(due=due.isoformat(), late=today >= due, theirs=theirs)
+            if theirs:
+                moves[name] = (version(image["ref"]), version(image["newest"]))
             fixable.append(row)
+    # What was not scanned keeps its dates. Without a list, or with a chart that did not render
+    # and so hides its images, that is everything not scanned.
+    if not listed or any(not image["ref"] for image in listed):
+        unscanned |= set(before) - scanned
+    for record in unscanned & set(before):
+        dates[record] = {**before[record], **dates.get(record, {})}
     broken = bool(missing) or not listed
     late = sum(row["late"] for row in fixable)
 
     counts = (f"{len(fixable)} findings with a fix ({new} new, {late} past their deadline), "
-              f"{len(unfixed) + len(waiting)} without a fix we can take, {len(listed) - len(missing)} of {len(listed)} images "
-              f"scanned on {today.isoformat()}. [Run]({run})")
+              f"{len(unfixed) + len(waiting)} without a fix we can take, "
+              f"{len(listed) - len(missing)} of {len(listed)} images scanned on {today.isoformat()}. [Run]({run})")
     notes = ""
     if broken:
         notes += (f"\n**Not scanned: {', '.join(missing) or 'every image'}.** Nothing is known about "
@@ -400,7 +437,8 @@ def report(folder, env, today, gh):
         notes += "\nThe dates in this issue could not be read, so the deadlines start again today.\n"
 
     with open(env["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-        summary.write(f"{counts}\n{notes}{tables(fixable + unfixed + waiting, 900_000)}")
+        summary.write(f"{counts}\n{notes}{waiting_lines(waiting, stale)}"
+                      f"{tables(fixable + unfixed + waiting, 900_000)}")
     print(counts, notes)
 
     if not fixable and not broken and not old_systems:
@@ -424,15 +462,14 @@ third-party image, move to its newest version (chart values, cluster script or g
 in the newest version): critical {DEADLINE_DAYS['CRITICAL']} days, high {DEADLINE_DAYS['HIGH']} days.
 
 The next scan rewrites this text and closes the issue when it is clean.
-{waiting_counts(waiting)}"""
+{move_lines([r for r in fixable if r["theirs"]], moves)}{waiting_lines(waiting, stale)}"""
     room = MAX_BODY - len(head) - MIN_TABLES
     state = dump_dates(dates)
     if len(state) > room:
-        state = dump_dates(dates, packed=True)
-    if len(state) > room:
         state = NO_DATES
         head += "\n**The dates do not fit in this issue**, so the deadlines start again every scan.\n"
-    body = head + tables(fixable, MAX_BODY - len(head) - len(state)) + f"\n{state}\n"
+    ours_to_fix = [r for r in fixable if not r["theirs"]]
+    body = head + tables(ours_to_fix, MAX_BODY - len(head) - len(state)) + f"\n{state}\n"
     if not issue:
         gh("POST", issues, {"title": TITLE, "body": body, "labels": LABELS,
                             "assignees": [env["GITHUB_REPOSITORY_OWNER"]]})

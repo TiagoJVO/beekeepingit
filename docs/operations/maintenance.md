@@ -35,11 +35,13 @@ started from a workstation is not seen.
 
 ## A third-party image is vulnerable
 
-What runs is scanned, and where it has findings, the newest version of the same image too. A
-finding gets a deadline only if that newest version no longer has it. Move to it where it is pinned:
-the chart values here, the cluster script, or `beekeepingit-gitops`. Everything else is listed as
-waiting for the vendor. The database (`#92`) and its operator (`#890`) are listed as held, with no
-deadline. When a hold ends, remove it from `HOLDS` in `scripts/image-rescan.py`.
+What runs is scanned, and where it has findings, the newest version of the same image too (for
+Postgres and PostGIS, the newest of the same major). A finding gets a deadline only if that newest
+version no longer has it. The issue has one line per image to move; the run summary lists each
+finding. Move the version where it is pinned: the chart values here, the cluster script, or
+`beekeepingit-gitops`. Everything else is listed as waiting for the vendor, end-of-life systems
+with nothing newer included. The database (`#92`) and its operator (`#890`) are listed as held,
+with no deadline. When a hold ends, remove it from `HOLDS` in `scripts/image-rescan.py`.
 
 ## Merge the updates
 
