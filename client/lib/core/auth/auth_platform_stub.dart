@@ -42,6 +42,9 @@ class _StubAuthPlatform implements AuthPlatform {
   Stream<void> get storageChanges => _unsupported();
 
   @override
+  Stream<void> get pageRestored => _unsupported();
+
+  @override
   Future<T> withLock<T>(
     String name,
     Duration wait,

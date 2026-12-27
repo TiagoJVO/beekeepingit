@@ -24,6 +24,23 @@
   "@loginCreateAccountButton": {
     "description": "The login screen's second entry point (#647, FR-ONB-1), secondary emphasis next to the primary \"Sign in\". Starts the same OIDC authorize request and sends the browser to the provider's self-service enrolment entry point (OIDC_REGISTRATION_URL), which returns to that pending request once the account exists"
   },
+  "leavingSigningOut": "Signing out",
+  "@leavingSigningOut": {
+    "description": "Full-screen progress message from the press of \"Sign out\" until the browser has left for the identity provider (#1106)"
+  },
+  "leavingSigningIn": "Signing you in",
+  "@leavingSigningIn": {
+    "description": "Full-screen progress message while the browser leaves to sign in again, after an emailed link opened in another tab (#1105)"
+  },
+  "loginActionBusy": "{action}, please wait",
+  "@loginActionBusy": {
+    "description": "Spoken label of the pressed sign-in page button while the app is working on it (#1108). {action} is the button's own label",
+    "placeholders": {
+      "action": {
+        "type": "String"
+      }
+    }
+  },
   "loginError": "Couldn't sign in — check your connection and try again.",
   "@loginError": {
     "description": "Shown on the login screen when starting sign-in fails (e.g. OIDC discovery unreachable while offline); tapping \"Sign in\" again retries"

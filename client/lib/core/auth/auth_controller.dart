@@ -90,6 +90,15 @@ const _kRefreshLockWait = Duration(seconds: 10);
 /// The holder's own limit: a token request still unanswered is aborted.
 const _kTokenRequestLimit = Duration(seconds: 60);
 
+/// The longest [leavingForProviderProvider] stays set on a page that is still
+/// there, so a navigation that never happens does not lock the sign-in page.
+const _kLeavingLimit = Duration(seconds: 20);
+
+/// Starts the `state` of the sign-in that replaces a callback this tab did not
+/// start (#1105). Such a `state` is never answered with another one, so it
+/// cannot loop.
+const _kRestartState = 'restart.';
+
 /// Cached OIDC discovery: fetches the provider's `.well-known` document once
 /// (its endpoints — authorize, token, end-session, JWKS — are read from here,
 /// never hard-coded) and memoizes the resulting [Issuer] for the app's
@@ -190,6 +199,28 @@ final loginErrorProvider = StateProvider<Object?>((ref) => null);
 /// [LoginScreen] says so rather than implying the sign-out was complete.
 final revocationPendingProvider = StateProvider<bool>((ref) => false);
 
+/// Why the browser is on its way to the provider.
+enum Leaving {
+  signingOut,
+
+  /// In place of a callback this tab did not start (#1105).
+  restartingSignIn,
+
+  /// A press on one of the sign-in page's actions (#1108).
+  signIn,
+  googleSignIn,
+  createAccount;
+
+  /// Whether it takes over the whole screen. The sign-in page's own actions
+  /// show their progress on that page instead.
+  bool get takesOverScreen => this == signingOut || this == restartingSignIn;
+}
+
+/// Set from a press on a sign-in or sign-out action until the browser has left
+/// (#1105, #1106, #1108). No other sign-in may start meanwhile: it would replace
+/// that navigation. In memory only.
+final leavingForProviderProvider = StateProvider<Leaving?>((ref) => null);
+
 /// Drives the OIDC Authorization Code + PKCE flow (auth.md §3.2) for the PWA
 /// public client via `package:openid_client` (discovery-driven, so no provider
 /// URL scheme lives here — oidc-integration.md §7), entirely client-side (no
@@ -269,6 +300,18 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   Client _client(Issuer issuer, {http.Client? httpClient}) =>
       Client(issuer, AppConfig.oidcClientId, httpClient: httpClient ?? _http);
 
+  Timer? _leavingTimer;
+
+  void _setLeaving(Leaving? leaving) {
+    _leavingTimer?.cancel();
+    _leavingTimer = leaving == null
+        ? null
+        : Timer(_kLeavingLimit, () => _setLeaving(null));
+    if (ref.mounted) {
+      ref.read(leavingForProviderProvider.notifier).state = leaving;
+    }
+  }
+
   TokenRevocationQueue? _revocationQueue;
 
   TokenRevocationQueue _revocations(AuthPlatform platform) =>
@@ -307,6 +350,12 @@ class AuthController extends AsyncNotifier<AuthSession?> {
         (_) => _endIfReplaced(platform),
       );
       ref.onDispose(() => unawaited(otherTabs.cancel()));
+      // Back from the provider's page with "Back": nothing is leaving any more.
+      final shownAgain = platform.pageRestored.listen((_) => _setLeaving(null));
+      ref.onDispose(() {
+        _leavingTimer?.cancel();
+        unawaited(shownAgain.cancel());
+      });
       // Finish any sign-out that could not reach the provider: now, and
       // whenever the device comes back online (#830). Never awaited — it must
       // not delay boot.
@@ -317,12 +366,21 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       ref.onDispose(() => unawaited(restored.cancel()));
       unawaited(_flushRevocations(platform));
       final code = uri.queryParameters['code'];
-      if (code != null) {
+      final startedHere =
+          code != null &&
+          (platform.readSession(_kVerifier) != null ||
+              platform.readSession(_kState) != null);
+      if (startedHere) {
         final session = await _exchangeCallback(platform, uri.queryParameters);
         // The current address, not the one read at boot: the router may have
         // added its route since (#912).
         platform.replaceLocation(withoutCallbackParams(platform.currentUri));
         return session;
+      }
+      // An emailed link opens in another tab or browser, which cannot finish
+      // the sign-in that sent it (#1105). Its code is never sent anywhere.
+      if (code != null) {
+        platform.replaceLocation(withoutCallbackParams(platform.currentUri));
       }
       // Durable storage (localStorage, #390) is the primary source; a
       // one-time migration fallback restores (and rewrites) a refresh token
@@ -362,6 +420,10 @@ class AuthController extends AsyncNotifier<AuthSession?> {
           return _staleSession(platform, refresh);
         }
       }
+      final state = uri.queryParameters['state'] ?? '';
+      if (code != null && !state.startsWith(_kRestartState)) {
+        await _restartSignIn();
+      }
     } catch (e, st) {
       // Deliberately catch-all (not narrowed to Exception): the non-web
       // stub AuthPlatform (widget tests) throws UnsupportedError — an
@@ -377,6 +439,26 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       );
     }
     return null;
+  }
+
+  /// Starts one ordinary sign-in in place of a callback this tab cannot finish.
+  /// The provider's session, which the emailed link made, answers it without a
+  /// question; without one, the provider shows its sign-in form.
+  Future<void> _restartSignIn() async {
+    // [build] may not touch another provider's state while it is still running.
+    await Future<void>.value();
+    if (!ref.mounted) return;
+    _setLeaving(Leaving.restartingSignIn);
+    var left = false;
+    try {
+      left = await _startAuthorize(
+        forRegistration: false,
+        state: '$_kRestartState${randomVerifier()}',
+        discoveryLimit: _authNetworkTimeout,
+      );
+    } finally {
+      if (!left) _setLeaving(null);
+    }
   }
 
   /// A restored-but-unrefreshable session (#390): an expired-by-construction
@@ -427,8 +509,10 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   /// exchange in [_exchangeCallback] — is identical either way, which is why a
   /// federated sign-in yields exactly the same token shape from our own issuer
   /// (D-7; docs/architecture/auth.md §8.13).
-  Future<void> login({String? idpHint}) =>
-      _startAuthorize(forRegistration: false, idpHint: idpHint);
+  Future<void> login({String? idpHint}) => _authorizeUnlessLeaving(
+    idpHint == kIdpHintGoogle ? Leaving.googleSignIn : Leaving.signIn,
+    idpHint: idpHint,
+  );
 
   /// Starts **account creation** (#647, FR-ONB-1, FR-UX-1) — the login
   /// screen's second, distinct entry point, replacing the instructional copy
@@ -447,24 +531,48 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   ///
   /// No [kIdpHintParam] — creating a local account is not a federated
   /// sign-in.
-  Future<void> register() => _startAuthorize(forRegistration: true);
+  Future<void> register() => _authorizeUnlessLeaving(Leaving.createAccount);
+
+  Future<void> _authorizeUnlessLeaving(
+    Leaving action, {
+    String? idpHint,
+  }) async {
+    if (ref.read(leavingForProviderProvider) != null) return;
+    _setLeaving(action);
+    var left = false;
+    try {
+      left = await _startAuthorize(
+        forRegistration: action == Leaving.createAccount,
+        idpHint: idpHint,
+      );
+    } finally {
+      if (!left) _setLeaving(null);
+    }
+  }
 
   /// The ONE authorize-request builder both entry points share — so "Create
-  /// account" can never drift into a weaker request than "Sign in".
-  Future<void> _startAuthorize({
+  /// account" can never drift into a weaker request than "Sign in". Returns
+  /// whether the browser is now leaving.
+  Future<bool> _startAuthorize({
     required bool forRegistration,
     String? idpHint,
+    String? state,
+    Duration? discoveryLimit,
   }) async {
     // Reset any previous failure at the start of every attempt — tapping
     // "Sign in" again is the retry affordance.
     ref.read(loginErrorProvider.notifier).state = null;
     try {
       final platform = _platform ??= _injectedPlatform ?? createAuthPlatform();
-      final issuer = await _issuer();
+      final discovery = _issuer();
+      final issuer = await (discoveryLimit == null
+          ? discovery
+          : discovery.timeout(discoveryLimit));
       final verifier = randomVerifier();
       final flow = Flow.authorizationCodeWithPKCE(
         _client(issuer),
         codeVerifier: verifier,
+        state: state,
         // Federation hint (#363): asks the provider to send the user straight
         // to one upstream identity provider instead of showing its own login
         // form. It is an extra parameter on the STANDARD authorize request —
@@ -492,6 +600,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
             ? _registrationEntryPointFor(flow.authenticationUri)
             : flow.authenticationUri.toString(),
       );
+      return true;
     } on Exception catch (e, st) {
       // Most commonly OIDC discovery failing while offline (tapping "Sign
       // in" with no signal) — surface it through state so LoginScreen can
@@ -505,6 +614,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
         stackTrace: st,
       );
       ref.read(loginErrorProvider.notifier).state = e;
+      return false;
     }
   }
 
@@ -631,6 +741,10 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   /// itself is the confirmation. (Membership-loss purges, by contrast, are
   /// not a user action; see `local_data_purge.dart`'s own note on the same
   /// question for that path.)
+  ///
+  /// From the first step until the browser has left, the app shows only the
+  /// "Signing out" screen and no new sign-in can start (#1106,
+  /// [leavingForProviderProvider]).
   Future<void> logout() async {
     final session = state.value;
     final platform = _platform;
@@ -644,6 +758,23 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       _endIfReplaced(platform!);
       return;
     }
+    final leaves = session != null && platform != null;
+    if (leaves) _setLeaving(Leaving.signingOut);
+    var left = false;
+    try {
+      left = await _signOut(session, platform, replaced);
+    } finally {
+      // Every way out but a navigation shows the app again.
+      if (leaves && !left) _setLeaving(null);
+    }
+  }
+
+  /// Returns whether the browser is now leaving.
+  Future<bool> _signOut(
+    AuthSession? session,
+    AuthPlatform? platform,
+    bool Function() replaced,
+  ) async {
     _signingOut = true;
     _sessionEpoch++;
 
@@ -708,7 +839,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     if (replaced()) {
       _signingOut = false;
       _endIfReplaced(platform!);
-      return;
+      return false;
     }
 
     // Clear local session state — the redirect below may never complete
@@ -716,11 +847,21 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     _clearLocalSession(session);
     state = const AsyncData(null);
     _signingOut = false;
+    // The bound counts from here: before this, every step has its own.
+    if (session != null && platform != null) _setLeaving(Leaving.signingOut);
 
     if (platform != null) await _flushRevocations(platform);
 
-    if (session == null || platform == null) return;
+    if (session == null || platform == null) return false;
+    return _leaveToEndSession(platform, session);
+  }
 
+  /// Sends the browser to end the provider's session. Returns whether it is
+  /// leaving.
+  Future<bool> _leaveToEndSession(
+    AuthPlatform platform,
+    AuthSession session,
+  ) async {
     try {
       // Something is still unrevoked, perhaps because the provider is
       // unreachable. Discover afresh to find out: if that fails, stay here —
@@ -765,6 +906,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
                     ))
               .toString(),
         );
+        return true;
       } else {
         // The one path that logs the user out locally while leaving the
         // SERVER-SIDE SSO session alive — the exact guarantee auth.md §7 makes
@@ -792,6 +934,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
         stackTrace: st,
       );
     }
+    return false;
   }
 
   /// Defensive sweep of every local-storage key this controller ever writes —

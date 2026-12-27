@@ -34,6 +34,10 @@ abstract interface class AuthPlatform {
   /// An event each time another tab of this origin changes its storage.
   Stream<void> get storageChanges;
 
+  /// An event each time the browser shows this page again from its back-forward
+  /// cache, with its memory as it was when it left.
+  Stream<void> get pageRestored;
+
   /// Runs [body] while no other tab of this origin runs one under [name] (Web
   /// Locks). Throws [TimeoutException], and never runs [body], when the lock is
   /// not free within [wait]. A browser without the API just runs [body].
