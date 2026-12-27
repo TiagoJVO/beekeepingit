@@ -157,7 +157,7 @@ web) until something explicitly clears it. This is the offline mirror of the ten
 (FR-TEN-1, FR-TEN-2, NFR-SEC-1): local cached data must not outlive the right to see it, on a
 shared, lost, or re-assigned field device.
 
-**Mechanism.** All three paths below go through the same seam:
+**Mechanism.** All the paths below go through the same seam:
 [`LocalStoreEngine.clear()`](../../client/lib/core/sync/local_store.dart) (#55), implemented by
 `PowerSyncLocalStore.clear()` → `PowerSyncDatabase.disconnectAndClear()` — wipes every
 locally-replicated row **and** the upload queue in one call. No caller reaches into
@@ -174,13 +174,17 @@ PowerSync types directly.
   returns **404 for both** "never onboarded" and "was a member, removed" (by design, so a
   brand-new signup reaches onboarding — services/organizations/api), so the client can't tell
   these apart from the status code alone. It tracks its own marker instead: the last-resolved org
-  id is written to session storage whenever `organizationProvider` resolves an org; a **subsequent**
-  resolution in the same session that comes back with no org while that marker is still set is
-  unambiguous — the caller had access and now doesn't — and triggers the same `clear()`. A
-  first-time "no org yet" (no prior marker) never purges. Firing from `organizationProvider`
+  id is written to session storage, and to a durable marker (below), whenever `organizationProvider`
+  resolves an org; a **subsequent** resolution with no org while either is still set means the
+  caller had access and now doesn't, and triggers the same `clear()`. A first-time "no org yet"
+  (no prior marker) never purges. **Only a fresh, successful answer counts** (#990): not an error,
+  not the offline cache, and "no org" only as the service's own `404` `resource.not_found`. Firing from `organizationProvider`
   itself means this runs both **at next app start** (the router's onboarding gate reads that
   provider immediately on every authenticated load) and **at next connectivity** (any later
   re-fetch), matching the AC.
+- **Organization change (#990)** — the same provider keeps a durable marker of the organization
+  the store was filled for (`bk.local_store_org`, `localStorage`) and clears when another one
+  resolves, even after a restart with no "no organization" in between.
 - **Subject change on a shared device (D-38, #664)** —
   `client/lib/core/sync/local_store_owner.dart`'s `ensureLocalStoreBelongsTo`, called by
   `powerSyncProvider` the moment the database is opened and **before** the connector/gate wiring,
@@ -209,7 +213,7 @@ PowerSync types directly.
   question of whose rows are on this disk — a forged value can only cause a purge of the forger's
   own device.
 
-**Pending writes at purge time: discarded, not blocked-and-warned**, in all three paths.
+**Pending writes at purge time: discarded, not blocked-and-warned**, on all these paths.
 `disconnectAndClear` drops the upload queue along with the replicated rows. This is a deliberate
 trade-off, not an oversight:
 
@@ -236,10 +240,9 @@ latency" risk into a bounded one on the _local-data_ dimension: once the client 
 `organizations/me` read — at the next app start or reconnect — the stale replica is cleared even
 though the cached-token grace window (a separate mechanism) may not have expired yet.
 
-**Multi-org on one device — v1 scope note.** A user in more than one org (C-1, future) and
-active-org switching are **out of v1 scope** for this purge. v1 is single-active-org per device;
-the purge above fires on "the org disappeared," not "switched to another org." Org-switch
-purge/repartitioning is deferred to when multi-org lands.
+**Multi-org on one device — v1 scope note.** v1 is single-active-org per device. A move to
+another organization purges (above); keeping a slice per organization for a user in more than one
+(C-1) is deferred to when multi-org lands.
 
 **The store follows the session (#842, #694).** Signed out, the local database is not opened,
 so nothing can read it. When the session ends, for example because a renewal is rejected, the
@@ -386,6 +389,24 @@ Each owning service exposes an **internal sync-apply endpoint** that accepts a b
 - **captures prior state** so the apply is **reversible** — not used in v1, but it is the hook
   that keeps compensation (§6, §10) a later change rather than a rewrite;
 - returns a **per-op result**: `applied` · `superseded` (lost LWW) · `rejected` (+ reason `code`).
+
+**Edits of a record the server does not have (#990).** A restore, or a delete elsewhere, can
+leave a device editing a record that is not there. `validate` refuses it with a `422`:
+
+| Op                                                      | Field                                 | Code        |
+| ------------------------------------------------------- | ------------------------------------- | ----------- |
+| `patch` of a record with no row in the organization     | `id`                                  | `not_found` |
+| `patch` of a deleted record                             | `id`                                  | `deleted`   |
+| counter `put`/`patch` or plan item `put`, parent absent | `data.apiary_id` or `data.journey_id` | `not_found` |
+| the same, parent deleted                                | the same                              | `deleted`   |
+
+- Another organization's row, deleted or not, answers exactly as an unknown id.
+- A `patch` after a `put` of the same record in the batch passes, as does one on a deleted record
+  that a later op of the batch deletes (a person's own edit and delete, sent again).
+- A delete of a missing or deleted row and a `put` stay accepted as before.
+- `apply` checks the same again inside its transaction, with the rows locked, and also the
+  references held by another service. A delete, or a reference that goes away, between `validate`
+  and `apply` fails the apply instead of reporting `applied`; the retry is refused by `validate`.
 
 **The `ai` service is not exempt from ownership** — it never has a sync-apply endpoint for
 another schema. A confirmed AI action executes through the _owning_ service's normal API and then
@@ -663,6 +684,24 @@ therefore, on a **validation-class `4xx`** (`422`, or a `400` malformed op — R
 3. **then** `complete()`s the CRUD transaction, so the poison op leaves the queue and it **can't
    wedge** — the earlier walking-skeleton behavior _dropped_ the op here to avoid a wedge, losing
    the edit; retention removes that trade-off.
+
+**Records the server does not have (#990, §5.2).** What the needs-fix entry keeps:
+
+- a re-rejected record **merges** into its entry, and a refused create stays a `put`; its next edit
+  goes out as a full `put` built from the entry, because the server never got it. A later `patch`
+  that succeeds takes out only the fields it carried;
+- on `not_found` or `deleted` for the record's own `id`, the entry takes a copy of the **whole
+  local row**, if it is still there, and an apiary's counters. The card shows the kept values and
+  offers **Create again** and **Dismiss**; nothing is sent without that tap. Create again writes
+  the record and counters back locally in one transaction, which queues them as `put`s, offline
+  too, with the same id, or a new one if the record was deleted (the old local row then goes);
+- an entry without the whole record (an older app, or a row already gone) has no Create again, nor
+  does a record of another organization;
+- what else hangs from the record is **not** created again: activities, todos, journey plans, and a
+  refused create's counters or plan items are not resent on their own.
+
+Dismiss asks first, except for a refused delete. The entries do not outlive the local store: it is
+purged on logout, membership loss, a change of user and a change of organization (§3.5).
 
 A **corrected re-save clears** its dead-letter row automatically (`clear-on-success`), or the user
 can **Dismiss** it. The dead-letter is **local-only** so it never syncs and is wiped with the rest

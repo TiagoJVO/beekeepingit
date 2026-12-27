@@ -132,7 +132,7 @@ const supersededEventKind = 'superseded';
 /// apiary id for an `apiary` op and `"<apiary_id>:<counter_type>"` for an
 /// `apiary_counter` op (a counter's local row id isn't stable across a
 /// reject→fix cycle — `_upsertCounter` may re-INSERT after a down-sync). The
-/// connector REPLACEs by that key (delete-then-insert; PowerSync's local schema
+/// connector merges into that key (delete-then-insert; PowerSync's local schema
 /// has no unique constraints, same as the counters table), so one live entry
 /// per record. `fix_apiary_id` is the apiary the needs-fix "Fix" action
 /// deep-links to (the apiary id for both op kinds).

@@ -115,7 +115,7 @@ type ApplyResponse struct {
 // "/internal/sync" behind the OIDC authn + org-resolver middleware.
 func InternalSyncRouter(pool *pgxpool.Pool, verifier *MemberVerifier, apiaryVerifier *ApiaryVerifier) http.Handler {
 	r := chi.NewRouter()
-	r.Post("/validate", validateTodoBatch(verifier, apiaryVerifier))
+	r.Post("/validate", validateTodoBatch(pool, verifier, apiaryVerifier))
 	r.Post("/apply", applyTodoBatch(pool, verifier, apiaryVerifier))
 	return r
 }
@@ -230,7 +230,7 @@ func resolveApiaryOwnership(ctx context.Context, verifier *ApiaryVerifier, beare
 // The ownership HTTP calls are made ONCE per distinct assignee_id/apiary_id,
 // up front (resolveAssigneeOwnership/resolveApiaryOwnership); the per-op
 // check below is then a pure in-memory map lookup.
-func validateTodoBatch(verifier *MemberVerifier, apiaryVerifier *ApiaryVerifier) http.HandlerFunc {
+func validateTodoBatch(pool *pgxpool.Pool, verifier *MemberVerifier, apiaryVerifier *ApiaryVerifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		org, _, ok := requireOrg(w, r)
 		if !ok {
@@ -258,6 +258,13 @@ func validateTodoBatch(verifier *MemberVerifier, apiaryVerifier *ApiaryVerifier)
 		for i, op := range batch.Ops {
 			fieldErrs = append(fieldErrs, validateTodoOp(i, op, owned, ownedApiaries)...)
 		}
+		refused, err := refusedEdits(r.Context(), sqlcgen.New(pool), org, batch)
+		if err != nil {
+			logging.FromContext(r.Context()).ErrorContext(r.Context(), "validate todo batch: look up records failed", slog.Any("error", err))
+			problem.Write(w, r, problem.Internal())
+			return
+		}
+		fieldErrs = append(fieldErrs, refused...)
 		if len(fieldErrs) > 0 {
 			problem.Write(w, r, problem.ValidationFailed("one or more ops are invalid", fieldErrs...))
 			return
@@ -432,6 +439,14 @@ func applyTodoBatch(pool *pgxpool.Pool, verifier *MemberVerifier, apiaryVerifier
 		var results []OpResult
 		capped := 0
 		err = withTx(r.Context(), pool, func(q *sqlcgen.Queries) error {
+			// Again, with the rows locked: one may have been deleted since validate.
+			refused, err := refusedEdits(r.Context(), q, org, batch)
+			if err != nil {
+				return err
+			}
+			if len(refused) > 0 {
+				return errMissingRecord
+			}
 			results = make([]OpResult, 0, len(batch.Ops))
 			for _, op := range batch.Ops {
 				if capOp(&op, time.Now().UTC()) {
@@ -482,19 +497,15 @@ func applyTodoOp(ctx context.Context, q *sqlcgen.Queries, owned, ownedApiaries m
 
 	// Tenancy guard (D-23, CRITICAL) — a pure in-memory lookup against the
 	// up-front ownership resolution, only when this op's data actually
-	// carries a non-empty assignee_id: an unknown/foreign assignee_id, when
-	// one IS present, is a no-op (mirrors activities' applyActivityOp's
-	// "missing row ⇒ nothing to do" convention, ADR-0002 scope-hiding),
-	// never a distinguishable error.
+	// carries a non-empty assignee_id: an unknown or foreign one fails the
+	// apply.
 	if data.AssigneeID != nil && *data.AssigneeID != "" && !owned[*data.AssigneeID] {
-		return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
+		return OpResult{}, errMissingRecord
 	}
 
-	// Tenancy guard (#51, CRITICAL) — the apiary_id counterpart of the
-	// assignee_id guard directly above: an unknown/foreign apiary_id, when
-	// one IS present, is a no-op, never a distinguishable error.
+	// Tenancy guard (#51, CRITICAL) — the same for apiary_id.
 	if data.ApiaryID != nil && *data.ApiaryID != "" && !ownedApiaries[*data.ApiaryID] {
-		return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
+		return OpResult{}, errMissingRecord
 	}
 
 	existing, err := q.GetTodoForUpdate(ctx, sqlcgen.GetTodoForUpdateParams{OrganizationID: org, ID: pgID})
@@ -506,6 +517,9 @@ func applyTodoOp(ctx context.Context, q *sqlcgen.Queries, owned, ownedApiaries m
 	if missing {
 		if op.Op == "delete" {
 			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil // nothing to tombstone
+		}
+		if op.Op == "patch" {
+			return OpResult{}, errMissingRecord
 		}
 		// put or patch against a row the server has never seen. Materializing
 		// a brand-new row needs at least title + priority — validateTodoOp
@@ -534,11 +548,16 @@ func applyTodoOp(ctx context.Context, q *sqlcgen.Queries, owned, ownedApiaries m
 			return OpResult{}, err
 		}
 
+		completedAtParam, err := timestampParam(want.completedAt)
+		if err != nil {
+			return OpResult{}, err
+		}
+
 		if _, err := q.InsertTodo(ctx, sqlcgen.InsertTodoParams{
 			ID: pgID, OrganizationID: org, Title: want.title,
 			Description: textParam(want.description), DueDate: dueDateParam,
-			Priority: want.priority, Status: want.status, AssigneeID: assigneeParam,
-			ApiaryID: apiaryParam, UpdatedAt: incomingTS,
+			Priority: want.priority, Status: want.status, CompletedAt: completedAtParam,
+			AssigneeID: assigneeParam, ApiaryID: apiaryParam, UpdatedAt: incomingTS,
 		}); err != nil {
 			return OpResult{}, err
 		}

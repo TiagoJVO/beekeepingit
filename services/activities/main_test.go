@@ -1016,6 +1016,9 @@ func TestActivitiesSync_ValidateAcceptsPartialPatch(t *testing.T) {
 	apiaryID := uuid.NewString()
 	f := newActivitiesFixture(t, apiaryID)
 	id := uuid.NewString()
+	if rec := f.do(t, http.MethodPost, "/internal/sync/apply", map[string]any{"ops": []any{syncOp(id, apiaryID)}}); rec.Code != http.StatusOK {
+		t.Fatalf("create apply status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
 
 	empty := map[string]any{
 		"op": "patch", "entity_type": "activity", "id": id,
@@ -1176,19 +1179,19 @@ func TestActivitiesSync_Validate_RejectsCrossOrgApiaryId(t *testing.T) {
 	}
 }
 
-// TestActivitiesSync_Apply_CrossOrgApiaryIdIsNoOp proves the apply endpoint
+// TestActivitiesSync_Apply_CrossOrgApiaryIdFails proves the apply endpoint
 // re-checks ownership independently of validate (zero-trust, sync.md §6.2 —
 // apply is a separate request) rather than trusting that validate already
 // ran for this exact op, and that a rejected op writes nothing.
-func TestActivitiesSync_Apply_CrossOrgApiaryIdIsNoOp(t *testing.T) {
+func TestActivitiesSync_Apply_CrossOrgApiaryIdFails(t *testing.T) {
 	foreignApiaryID := uuid.NewString()
 	f := newActivitiesFixture(t) // no known apiary ids
 	id := uuid.NewString()
 	batch := map[string]any{"ops": []any{syncOp(id, foreignApiaryID)}}
 
 	rec := f.do(t, http.MethodPost, "/internal/sync/apply", batch)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("apply status = %d, want 200 (unknown/foreign apiary_id is a no-op, not an error), body = %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("apply status = %d, want 500 (a foreign reference fails the apply), body = %s", rec.Code, rec.Body.String())
 	}
 
 	q := sqlcgen.New(f.pool)
@@ -1196,7 +1199,7 @@ func TestActivitiesSync_Apply_CrossOrgApiaryIdIsNoOp(t *testing.T) {
 		OrganizationID: pgtype.UUID{Bytes: uuid.MustParse(devseed.OrganizationID), Valid: true},
 		ID:             pgtype.UUID{Bytes: uuid.MustParse(id), Valid: true},
 	}); err == nil {
-		t.Fatalf("GetActivity found a row for a cross-org apiary_id op — it must have been a no-op")
+		t.Fatalf("GetActivity found a row for a cross-org apiary_id op — nothing must be written")
 	}
 }
 
@@ -1344,11 +1347,11 @@ func TestActivitiesSync_Validate_RejectsCrossOrgJourneyId(t *testing.T) {
 	}
 }
 
-// TestActivitiesSync_Apply_CrossOrgJourneyIdIsNoOp is applyActivityOp's #46
-// journey_id counterpart of TestActivitiesSync_Apply_CrossOrgApiaryIdIsNoOp:
+// TestActivitiesSync_Apply_CrossOrgJourneyIdFails is applyActivityOp's #46
+// journey_id counterpart of TestActivitiesSync_Apply_CrossOrgApiaryIdFails:
 // apply re-checks ownership independently of validate, and a rejected op
 // writes NOTHING — not even an activity row with journey_id dropped to null.
-func TestActivitiesSync_Apply_CrossOrgJourneyIdIsNoOp(t *testing.T) {
+func TestActivitiesSync_Apply_CrossOrgJourneyIdFails(t *testing.T) {
 	apiaryID := uuid.NewString()
 	foreignJourneyID := uuid.NewString()
 	f := newActivitiesFixtureWithJourneys(t, []string{apiaryID}, nil)
@@ -1356,8 +1359,8 @@ func TestActivitiesSync_Apply_CrossOrgJourneyIdIsNoOp(t *testing.T) {
 	batch := map[string]any{"ops": []any{syncOpWithJourney(id, apiaryID, foreignJourneyID)}}
 
 	rec := f.do(t, http.MethodPost, "/internal/sync/apply", batch)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("apply status = %d, want 200 (unknown/foreign journey_id is a no-op, not an error), body = %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("apply status = %d, want 500 (a foreign reference fails the apply), body = %s", rec.Code, rec.Body.String())
 	}
 
 	q := sqlcgen.New(f.pool)
@@ -1365,7 +1368,7 @@ func TestActivitiesSync_Apply_CrossOrgJourneyIdIsNoOp(t *testing.T) {
 		OrganizationID: pgtype.UUID{Bytes: uuid.MustParse(devseed.OrganizationID), Valid: true},
 		ID:             pgtype.UUID{Bytes: uuid.MustParse(id), Valid: true},
 	}); err == nil {
-		t.Fatalf("GetActivity found a row for a cross-org journey_id op — it must have been a no-op")
+		t.Fatalf("GetActivity found a row for a cross-org journey_id op — nothing must be written")
 	}
 }
 
@@ -2067,11 +2070,11 @@ func TestActivitiesSync_Apply_Patch_UpdatesActivity(t *testing.T) {
 	}
 }
 
-// TestActivitiesSync_Apply_Patch_CrossOrgApiaryIdIsNoOp proves the ownership
+// TestActivitiesSync_Apply_Patch_CrossOrgApiaryIdFails proves the ownership
 // guard still fires on an EDIT that DOES carry an apiary_id (#40's own
 // review note: "re-verify apiary ownership"), even though the common edit
 // case never sends one at all.
-func TestActivitiesSync_Apply_Patch_CrossOrgApiaryIdIsNoOp(t *testing.T) {
+func TestActivitiesSync_Apply_Patch_CrossOrgApiaryIdFails(t *testing.T) {
 	apiaryID := uuid.NewString()
 	foreignApiaryID := uuid.NewString()
 	f := newActivitiesFixture(t, apiaryID) // foreignApiaryID deliberately not known
@@ -2089,8 +2092,8 @@ func TestActivitiesSync_Apply_Patch_CrossOrgApiaryIdIsNoOp(t *testing.T) {
 		},
 	}
 	rec := f.do(t, http.MethodPost, "/internal/sync/apply", map[string]any{"ops": []any{patchOp}})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("apply status = %d, want 200 (cross-org apiary_id on patch is a no-op, not an error), body = %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("apply status = %d, want 500 (a foreign reference fails the apply), body = %s", rec.Code, rec.Body.String())
 	}
 
 	q := sqlcgen.New(f.pool)
@@ -2384,12 +2387,12 @@ func TestActivitiesSync_Apply_Patch_JourneyIdSetRelinks(t *testing.T) {
 	}
 }
 
-// TestActivitiesSync_Apply_Patch_RelinkToForeignJourneyIsNoOp proves a
-// re-link to an unowned/unknown journey no-ops the WHOLE op (mirrors
-// TestActivitiesSync_Apply_CrossOrgJourneyIdIsNoOp's create-time
+// TestActivitiesSync_Apply_Patch_RelinkToForeignJourneyFails proves a
+// re-link to an unowned/unknown journey fails the WHOLE apply (mirrors
+// TestActivitiesSync_Apply_CrossOrgJourneyIdFails's create-time
 // counterpart) — not just journey_id silently dropped while the rest of
 // the patch (type/occurred_at) still lands.
-func TestActivitiesSync_Apply_Patch_RelinkToForeignJourneyIsNoOp(t *testing.T) {
+func TestActivitiesSync_Apply_Patch_RelinkToForeignJourneyFails(t *testing.T) {
 	apiaryID, journeyA := uuid.NewString(), uuid.NewString()
 	foreignJourneyID := uuid.NewString()
 	f := newActivitiesFixtureWithJourneys(t, []string{apiaryID}, []string{journeyA}) // foreignJourneyID deliberately not known
@@ -2407,8 +2410,8 @@ func TestActivitiesSync_Apply_Patch_RelinkToForeignJourneyIsNoOp(t *testing.T) {
 		},
 	}
 	rec := f.do(t, http.MethodPost, "/internal/sync/apply", map[string]any{"ops": []any{patchOp}})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("apply status = %d, want 200 (cross-org journey_id on patch is a no-op, not an error), body = %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("apply status = %d, want 500 (a foreign reference fails the apply), body = %s", rec.Code, rec.Body.String())
 	}
 
 	row := getActivityRow(t, f, id)

@@ -145,7 +145,7 @@ def cluster_state(env, name, gh):
         for job in gh("GET", f"{repo}/runs/{run['id']}/jobs")["jobs"]:
             found = re.fullmatch(rf"(up|down|scale-up|scale-down) {name} cluster", job["name"])
             ran = job["conclusion"] not in ("skipped", "cancelled") or (
-                job["conclusion"] == "cancelled" and job["steps"])  # no steps: it never started
+                job["conclusion"] == "cancelled" and job["runner_id"])  # no runner: it never started
             if found and ran:
                 off = found[1] in ("down", "scale-down") and job["conclusion"] == "success"
                 return "paused" if off else "running"
