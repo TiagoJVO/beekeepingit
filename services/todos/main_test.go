@@ -1406,7 +1406,7 @@ func TestTodosSync_Validate_RejectsCrossOrgAssignee(t *testing.T) {
 	}
 }
 
-func TestTodosSync_Apply_CrossOrgAssigneeIsNoOp(t *testing.T) {
+func TestTodosSync_Apply_CrossOrgAssigneeFails(t *testing.T) {
 	assignee := uuid.NewString()
 	f := newTodosFixture(t, map[string]string{assignee: "b0000000-0000-7000-8000-000000000099"})
 	id := uuid.NewString()
@@ -1414,8 +1414,8 @@ func TestTodosSync_Apply_CrossOrgAssigneeIsNoOp(t *testing.T) {
 		"title": "x", "priority": api.PriorityMedium, "assignee_id": assignee,
 	})
 	rec := f.do(t, http.MethodPost, "/internal/sync/apply", map[string]any{"ops": []any{op}})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("apply status = %d, want 200 (cross-org assignee_id is a no-op, not an error), body = %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("apply status = %d, want 500 (a foreign reference fails the apply), body = %s", rec.Code, rec.Body.String())
 	}
 
 	q := sqlcgen.New(f.pool)
@@ -1423,7 +1423,7 @@ func TestTodosSync_Apply_CrossOrgAssigneeIsNoOp(t *testing.T) {
 		OrganizationID: pgtype.UUID{Bytes: uuid.MustParse(devseed.OrganizationID), Valid: true},
 		ID:             pgtype.UUID{Bytes: uuid.MustParse(id), Valid: true},
 	}); err == nil {
-		t.Fatalf("GetTodo found a row for a cross-org assignee_id op — it must have been a no-op")
+		t.Fatalf("GetTodo found a row for a cross-org assignee_id op — nothing must be written")
 	}
 }
 
@@ -1478,7 +1478,7 @@ func TestTodosSync_Validate_RejectsCrossOrgApiary(t *testing.T) {
 	}
 }
 
-func TestTodosSync_Apply_CrossOrgApiaryIsNoOp(t *testing.T) {
+func TestTodosSync_Apply_CrossOrgApiaryFails(t *testing.T) {
 	apiaryID := uuid.NewString()
 	f := newTodosFixtureWithApiaries(t, nil, nil) // apiaryID deliberately NOT known
 	id := uuid.NewString()
@@ -1486,8 +1486,8 @@ func TestTodosSync_Apply_CrossOrgApiaryIsNoOp(t *testing.T) {
 		"title": "x", "priority": api.PriorityMedium, "apiary_id": apiaryID,
 	})
 	rec := f.do(t, http.MethodPost, "/internal/sync/apply", map[string]any{"ops": []any{op}})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("apply status = %d, want 200 (cross-org apiary_id is a no-op, not an error), body = %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("apply status = %d, want 500 (a foreign reference fails the apply), body = %s", rec.Code, rec.Body.String())
 	}
 
 	q := sqlcgen.New(f.pool)
@@ -1495,7 +1495,7 @@ func TestTodosSync_Apply_CrossOrgApiaryIsNoOp(t *testing.T) {
 		OrganizationID: pgtype.UUID{Bytes: uuid.MustParse(devseed.OrganizationID), Valid: true},
 		ID:             pgtype.UUID{Bytes: uuid.MustParse(id), Valid: true},
 	}); err == nil {
-		t.Fatalf("GetTodo found a row for a cross-org apiary_id op — it must have been a no-op")
+		t.Fatalf("GetTodo found a row for a cross-org apiary_id op — nothing must be written")
 	}
 }
 

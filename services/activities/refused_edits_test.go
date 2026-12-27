@@ -1,0 +1,147 @@
+package main
+
+// A patch of a record the server does not have is refused, never applied in
+// silence and never turned into a new row (#990, FR-OF-2, D-12).
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+)
+
+func (f *activitiesFixture) refusedEditRows(t *testing.T) int {
+	t.Helper()
+	var n int
+	if err := f.pool.QueryRow(context.Background(), `SELECT
+		(SELECT count(*) FROM activities.activities) +
+		(SELECT count(*) FROM activities.audit_log) +
+		(SELECT count(*) FROM activities.sync_conflict_log)`).Scan(&n); err != nil {
+		t.Fatalf("count rows: %v", err)
+	}
+	return n
+}
+
+func (f *activitiesFixture) sync(t *testing.T, caller, phase string, ops ...map[string]any) (int, string) {
+	t.Helper()
+	all := make([]any, len(ops))
+	for i, op := range ops {
+		all[i] = op
+	}
+	rec := f.doAs(t, caller, http.MethodPost, "/internal/sync/"+phase, map[string]any{"ops": all})
+	return rec.Code, rec.Body.String()
+}
+
+// assertRefused checks that op is refused at validate with a not_found on
+// field, that apply fails too, and that neither writes anything.
+func (f *activitiesFixture) assertRefused(t *testing.T, caller, field string, op map[string]any) string {
+	t.Helper()
+	before := f.refusedEditRows(t)
+	code, body := f.sync(t, caller, "validate", op)
+	if code != http.StatusUnprocessableEntity || !strings.Contains(body, `"`+field+`"`) || !strings.Contains(body, `"not_found"`) {
+		t.Fatalf("validate = %d %s, want 422 not_found on %s", code, body, field)
+	}
+	if got, b := f.sync(t, caller, "apply", op); got != http.StatusInternalServerError {
+		t.Fatalf("apply = %d %s, want 500", got, b)
+	}
+	if after := f.refusedEditRows(t); after != before {
+		t.Fatalf("rows = %d, want %d (nothing written)", after, before)
+	}
+	return body
+}
+
+// assertRefusedDeleted checks the refusal of an edit to a deleted record: its
+// own code, and the same answer as an unknown id to another organization.
+func (f *activitiesFixture) assertRefusedDeleted(t *testing.T, field string, op map[string]any) {
+	t.Helper()
+	code, body := f.sync(t, "", "validate", op)
+	if code != http.StatusUnprocessableEntity || !strings.Contains(body, `"`+field+`"`) || !strings.Contains(body, `"deleted"`) {
+		t.Fatalf("validate = %d %s, want 422 deleted on %s", code, body, field)
+	}
+	if _, foreign := f.sync(t, otherOrgCaller(), "validate", op); strings.Contains(foreign, `"deleted"`) || !strings.Contains(foreign, `"not_found"`) {
+		t.Fatalf("another organization = %s, want not_found", foreign)
+	}
+	// Deleted between validate and apply: apply fails rather than losing it.
+	f.assertApplyFails(t, op)
+}
+
+// assertApplyFails checks that apply, reached without validate, fails and
+// writes nothing.
+func (f *activitiesFixture) assertApplyFails(t *testing.T, op map[string]any) {
+	t.Helper()
+	before := f.refusedEditRows(t)
+	if code, body := f.sync(t, "", "apply", op); code != http.StatusInternalServerError {
+		t.Fatalf("apply = %d %s, want 500", code, body)
+	}
+	if after := f.refusedEditRows(t); after != before {
+		t.Fatalf("rows = %d, want %d (nothing written)", after, before)
+	}
+}
+
+func (f *activitiesFixture) assertAccepted(t *testing.T, ops ...map[string]any) {
+	t.Helper()
+	for _, phase := range []string{"validate", "apply"} {
+		code, body := f.sync(t, "", phase, ops...)
+		if code != http.StatusOK || strings.Contains(body, "superseded") {
+			t.Fatalf("%s = %d %s, want 200, nothing superseded", phase, code, body)
+		}
+	}
+}
+
+func activityPatch(id, updatedAt string, data map[string]any) map[string]any {
+	return map[string]any{"op": "patch", "entity_type": "activity", "id": id, "updated_at": updatedAt, "data": data}
+}
+
+func TestActivitiesSync_PatchOfMissingRecordIsRefused(t *testing.T) {
+	apiaryID := uuid.NewString()
+	f := newActivitiesFixture(t, apiaryID)
+	existing := uuid.NewString()
+	f.assertAccepted(t, syncOp(existing, apiaryID))
+	notes := map[string]any{"attributes": map[string]any{"notes": "x"}}
+
+	unknown := f.assertRefused(t, "", "ops[0].id", activityPatch(uuid.NewString(), "2026-07-16T11:00:00Z", notes))
+	foreign := f.assertRefused(t, otherOrgCaller(), "ops[0].id", activityPatch(existing, "2026-07-16T11:00:00Z", notes))
+	if foreign != unknown {
+		t.Fatalf("another organization's record = %s, unknown record = %s, want identical", foreign, unknown)
+	}
+	// A patch that carries enough to have created a row before #990.
+	full := syncOp(uuid.NewString(), apiaryID)
+	full["op"] = "patch"
+	f.assertRefused(t, "", "ops[0].id", full)
+}
+
+func TestActivitiesSync_AcceptedEditsOfKnownRecords(t *testing.T) {
+	apiaryID := uuid.NewString()
+	f := newActivitiesFixture(t, apiaryID)
+	id := uuid.NewString()
+	notes := map[string]any{"attributes": map[string]any{"notes": "x"}}
+	patch := activityPatch(id, "2026-07-16T11:00:00Z", notes)
+
+	f.assertAccepted(t, syncOp(id, apiaryID), patch) // one batch
+	f.assertAccepted(t, patch)                       // repeated upload
+
+	lost := syncOp(uuid.NewString(), apiaryID)
+	f.assertAccepted(t, lost)
+	f.assertAccepted(t, lost) // put again, the answer was lost
+	f.assertAccepted(t, activityPatch(lost["id"].(string), "2026-07-16T11:00:00Z", notes))
+
+	del := map[string]any{"op": "delete", "entity_type": "activity", "id": uuid.NewString(), "updated_at": "2026-07-16T12:00:00Z"}
+	f.assertAccepted(t, del) // unknown record
+	del["id"] = id
+	f.assertAccepted(t, patch, del) // own edit, then own delete
+	f.assertAccepted(t, patch, del) // the answer was lost
+	f.assertAccepted(t, del)
+
+	f.assertRefusedDeleted(t, "ops[0].id", activityPatch(id, "2026-07-16T13:00:00Z", notes))
+	f.assertRefusedDeleted(t, "ops[0].id", patch)
+}
+
+// A reference that goes away between validate and apply fails the apply.
+func TestActivitiesSync_ApplyWithLostReferenceFails(t *testing.T) {
+	apiaryID := uuid.NewString()
+	f := newActivitiesFixture(t, apiaryID)
+	f.assertApplyFails(t, syncOp(uuid.NewString(), uuid.NewString()))
+	f.assertApplyFails(t, syncOpWithJourney(uuid.NewString(), apiaryID, uuid.NewString()))
+}

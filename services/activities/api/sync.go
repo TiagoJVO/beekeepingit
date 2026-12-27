@@ -100,7 +100,7 @@ type ApplyResponse struct {
 // of activities through THIS path, not REST.
 func InternalSyncRouter(pool *pgxpool.Pool, verifier *ApiaryVerifier, journeyVerifier *JourneyVerifier) http.Handler {
 	r := chi.NewRouter()
-	r.Post("/validate", validateActivityBatch(verifier, journeyVerifier))
+	r.Post("/validate", validateActivityBatch(pool, verifier, journeyVerifier))
 	r.Post("/apply", applyActivityBatch(pool, verifier, journeyVerifier))
 	return r
 }
@@ -244,9 +244,10 @@ func resolveJourneyOwnership(ctx context.Context, verifier *JourneyVerifier, bea
 // check. The ownership HTTP calls are made ONCE per distinct apiary_id, up
 // front (resolveApiaryOwnership); the per-op check below is then a pure
 // in-memory map lookup, so validate is both cheap and symmetric with apply.
-func validateActivityBatch(verifier *ApiaryVerifier, journeyVerifier *JourneyVerifier) http.HandlerFunc {
+func validateActivityBatch(pool *pgxpool.Pool, verifier *ApiaryVerifier, journeyVerifier *JourneyVerifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, _, ok := requireOrg(w, r); !ok {
+		org, _, ok := requireOrg(w, r)
+		if !ok {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxSyncBatchBodyBytes)
@@ -271,6 +272,13 @@ func validateActivityBatch(verifier *ApiaryVerifier, journeyVerifier *JourneyVer
 		for i, op := range batch.Ops {
 			fieldErrs = append(fieldErrs, validateActivityOp(i, op, owned, ownedJourneys)...)
 		}
+		refused, err := refusedEdits(r.Context(), sqlcgen.New(pool), org, batch)
+		if err != nil {
+			logging.FromContext(r.Context()).ErrorContext(r.Context(), "validate activity batch: look up records failed", slog.Any("error", err))
+			problem.Write(w, r, problem.Internal())
+			return
+		}
+		fieldErrs = append(fieldErrs, refused...)
 		if len(fieldErrs) > 0 {
 			problem.Write(w, r, problem.ValidationFailed("one or more ops are invalid", fieldErrs...))
 			return
@@ -451,6 +459,14 @@ func applyActivityBatch(pool *pgxpool.Pool, verifier *ApiaryVerifier, journeyVer
 		var results []OpResult
 		capped := 0
 		err = withTx(r.Context(), pool, func(q *sqlcgen.Queries) error {
+			// Again, with the rows locked: one may have been deleted since validate.
+			refused, err := refusedEdits(r.Context(), q, org, batch)
+			if err != nil {
+				return err
+			}
+			if len(refused) > 0 {
+				return errMissingRecord
+			}
 			results = make([]OpResult, 0, len(batch.Ops))
 			for _, op := range batch.Ops {
 				if capOp(&op, time.Now().UTC()) {
@@ -511,32 +527,26 @@ func applyActivityOp(ctx context.Context, q *sqlcgen.Queries, owned, ownedJourne
 	// carries an apiary_id: resolveApiaryOwnership only resolves ids that
 	// appear in a batch op's data at all (its own doc comment), so a patch
 	// that doesn't touch apiary_id (the common edit case) has nothing to
-	// check here — an unknown/foreign apiary_id, when one IS present, is a
-	// no-op (mirrors applyCounterOp's own "missing row ⇒ nothing to do"
-	// convention, ADR-0002 scope-hiding), never a distinguishable error.
+	// check here. An unknown or foreign one, when present, fails the apply.
 	if data.ApiaryID != nil {
 		apiaryID, err := uuid.Parse(*data.ApiaryID)
 		if err != nil {
 			return OpResult{}, err
 		}
 		if !owned[apiaryID.String()] {
-			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
+			return OpResult{}, errMissingRecord
 		}
 	}
 	// Same tenancy guard for journey_id (#46, CRITICAL — closes the IDOR gap
 	// where this field was previously applied with no verification at all):
-	// an unknown/foreign journey_id, when one IS present, no-ops the WHOLE
-	// op — mirrors the apiary_id convention immediately above rather than
-	// silently dropping just the journey_id and still writing the rest of
-	// the activity, so the same "reject the write outright on a bad
-	// cross-service reference" shape applies uniformly to both fields.
+	// an unknown/foreign journey_id, when one IS present, fails it too.
 	if data.JourneyID != nil {
 		journeyID, err := uuid.Parse(*data.JourneyID)
 		if err != nil {
 			return OpResult{}, err
 		}
 		if !ownedJourneys[journeyID.String()] {
-			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
+			return OpResult{}, errMissingRecord
 		}
 	}
 
@@ -550,16 +560,12 @@ func applyActivityOp(ctx context.Context, q *sqlcgen.Queries, owned, ownedJourne
 		if op.Op == "delete" {
 			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil // nothing to tombstone
 		}
-		// put or patch against a row the server has never seen. Materializing
-		// a brand-new row needs the full create-shape — apiary_id + occurred_at
-		// + type. validateActivityOp GUARANTEES all three for "put"; a "patch"
-		// missing any of them (an edit racing ahead of its own create, or a
-		// stray/partial edit for an id the server never received) has nothing
-		// to attach a row to, so it is a no-op — the same "missing row ⇒
-		// nothing to do" convention apiaries' applyOp uses. Guard ALL three
-		// here: apply is an independent endpoint and must not assume /validate
-		// ran on this exact body, so the *OccurredAt / *Type derefs below must
-		// never fire on a nil (which would panic — MEDIUM #304 security review).
+		if op.Op == "patch" {
+			return OpResult{}, errMissingRecord
+		}
+		// A put of a new row. It needs apiary_id, type and occurred_at, which
+		// validate requires; apply is its own endpoint, so guard the derefs
+		// below against a nil (#304).
 		if data.ApiaryID == nil || data.OccurredAt == nil || data.Type == nil {
 			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
 		}

@@ -36,3 +36,9 @@ SET registration_number = $3,
     deleted_at = $9,
     recorded_at = now()
 WHERE organization_id = $1 AND id = $2;
+
+-- name: ListExistingStockDeclarationIDs :many
+-- Which of these ids the organization has a row for, and which are deleted (#990).
+-- Locked, so that inside an apply no delete lands before the write.
+SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM apiaries.stock_declarations WHERE organization_id = $1 AND id = ANY(sqlc.arg(ids)::uuid[])
+ORDER BY id FOR NO KEY UPDATE;

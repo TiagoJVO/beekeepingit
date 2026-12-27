@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../config/app_config.dart';
 import '../diagnostics/log.dart';
 import '../validation/sync_op_validator.dart';
+import 'kept_record.dart';
 import 'local_store.dart';
 import 'lww_delete.dart';
 import 'powersync_local_store.dart';
@@ -136,6 +137,7 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
     final ops = <Map<String, dynamic>>[
       for (final e in tx.crud) await _toOp(database, e),
     ];
+    await _completeRefusedCreates(PowerSyncLocalStore(database), ops);
 
     // Validation parity (FR-OF-2, D-12, sync.md §9): re-check the queued edits
     // against the shared description of the server's own rules BEFORE spending
@@ -249,10 +251,95 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
     await complete();
   }
 
+  /// The server never got a refused create, so the next edit of that record
+  /// goes out as a full `put`, built on what the dead-letter holds (#990).
+  Future<void> _completeRefusedCreates(
+    LocalStoreEngine store,
+    List<Map<String, dynamic>> ops,
+  ) async {
+    for (var i = 0; i < ops.length; i++) {
+      final op = ops[i];
+      if (op['op'] != 'patch') continue;
+      final held = await _retained(store, _dedupKeyFor(op));
+      if (held?['op'] != 'put') continue;
+      ops[i] = {
+        ...op,
+        'op': 'put',
+        'data': {...?_dataOf(held), ...?_dataOf(op)},
+      };
+    }
+  }
+
+  /// The op the dead-letter already holds under [dedupKey], or null.
+  Future<Map<String, dynamic>?> _retained(
+    LocalStoreEngine store,
+    String dedupKey,
+  ) async {
+    final row = await store.getOptional(
+      'SELECT payload FROM $rejectedOpsTable WHERE $dedupKeyColumn = ?',
+      [dedupKey],
+    );
+    if (row == null) return null;
+    return jsonDecode(row['payload'] as String) as Map<String, dynamic>;
+  }
+
+  Map<String, dynamic>? _dataOf(Map<String, dynamic>? op) =>
+      op?['data'] as Map<String, dynamic>?;
+
+  /// What to keep of a rejected [op]: merged with the entry already held, so no
+  /// text is lost, and with the whole local row when the server has no record
+  /// to edit ([gone]). The row is still there: PowerSync applies no checkpoint
+  /// while the upload queue holds this op.
+  Future<Map<String, dynamic>> _keptOp(
+    LocalStoreEngine store,
+    Map<String, dynamic> op, {
+    required bool gone,
+  }) async {
+    if (op['op'] == 'delete') return op;
+    final held = await _retained(store, _dedupKeyFor(op));
+    final entityType = op['entity_type'] as String;
+    final table = keptRecordTables[entityType];
+    Map<String, dynamic>? record;
+    if (gone && table != null) {
+      final row = await store.getOptional('SELECT * FROM $table WHERE id = ?', [
+        op['id'],
+      ]);
+      if (row != null) {
+        record = decodeJsonColumns(table, {
+          for (final column in keptColumns(table))
+            if (row[column] != null) column: row[column],
+        });
+      }
+    }
+    var counters = held?[keptCountersKey];
+    if (record != null && entityType == apiaryEntityType) {
+      // Newest last, so it wins where two rows of one type coexist.
+      final rows = await store.getAll(
+        'SELECT id, counter_type, value, updated_at FROM $apiaryCountersTable '
+        'WHERE apiary_id = ? ORDER BY updated_at',
+        [op['id']],
+      );
+      if (rows.isNotEmpty) {
+        counters = {
+          for (final row in rows) row['counter_type']: {...row},
+        }.values.toList();
+      }
+    }
+    if (held == null && record == null) return op;
+    return {
+      ...op,
+      'op': held?['op'] == 'put' ? 'put' : op['op'],
+      // What is held wins over the row, which the server may have reverted;
+      // the change being refused wins over both.
+      'data': {...?record, ...?_dataOf(held), ...?_dataOf(op)},
+      if (record != null || held?[wholeRecordKey] == true) wholeRecordKey: true,
+      keptCountersKey: ?counters,
+    };
+  }
+
   /// Writes one dead-letter row per op of a rejected push and emits a
-  /// [RejectedChange] for each. REPLACEs by server identity (delete-then-insert
-  /// keyed on [dedupKeyColumn]) so re-rejecting the same record keeps one live
-  /// entry — PowerSync's local schema has no unique constraints, matching
+  /// [RejectedChange] for each. One live entry per server identity
+  /// ([dedupKeyColumn]): re-rejecting a record merges into it ([_keptOp]) — PowerSync's local schema has no unique constraints, matching
   /// `apiaries_repository`'s counter-upsert shape. Every op of the atomic push
   /// is retained (not just the field-flagged ones): the whole push rolled back
   /// server-side, so a valid op batched with an invalid one would otherwise be
@@ -268,6 +355,11 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
       final dedupKey = _dedupKeyFor(op);
       final fixApiaryId = _fixApiaryIdFor(op);
       final errors = problem.fieldErrors.where((f) => f.opIndex == i).toList();
+      final kept = await _keptOp(
+        store,
+        op,
+        gone: errors.any((f) => isRecordGone(f.field, f.code)),
+      );
       final detail = jsonEncode({
         'detail': problem.detail,
         'errors': [
@@ -295,8 +387,8 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
           entityType,
           dedupKey,
           fixApiaryId,
-          op['op'] as String,
-          jsonEncode(op),
+          kept['op'] as String,
+          jsonEncode(kept),
           problem.code,
           detail,
           _nowIso(),
@@ -316,21 +408,66 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
     }
   }
 
-  /// Clear-on-success: deletes any dead-letter row for a record that just
-  /// uploaded cleanly, so a corrected re-save auto-resolves its earlier
-  /// rejection without the user having to dismiss it.
+  /// Clear-on-success: a corrected re-save resolves its earlier rejection
+  /// without the user having to dismiss it. A `patch` takes out of the entry
+  /// only the fields it carried, so other refused text stays (#990).
   Future<void> _clearResolved(
     LocalStoreEngine store,
     List<Map<String, dynamic>> ops,
   ) async {
     for (final op in ops) {
-      await store.execute(
-        'DELETE FROM $rejectedOpsTable WHERE $dedupKeyColumn = ?',
-        [_dedupKeyFor(op)],
-      );
+      if (!await _keepUncarried(store, op)) {
+        await store.execute(
+          'DELETE FROM $rejectedOpsTable WHERE $dedupKeyColumn = ?',
+          [_dedupKeyFor(op)],
+        );
+      }
       // Same cleanup as _retainRejected — the op left the queue successfully.
       _deleteTimestamps.remove(op['id'] as String);
     }
+  }
+
+  /// Trims the held entry to what an uploaded `patch` did not carry. False
+  /// when nothing of it is left to keep.
+  Future<bool> _keepUncarried(
+    LocalStoreEngine store,
+    Map<String, dynamic> op,
+  ) async {
+    final carried = _dataOf(op);
+    if (op['op'] != 'patch' || carried == null) return false;
+    final dedupKey = _dedupKeyFor(op);
+    final held = await _retained(store, dedupKey);
+    if (held == null || held['op'] == 'delete') return false;
+    final rest = {...?_dataOf(held)}
+      ..removeWhere((column, _) => carried.containsKey(column));
+    final identity = identityColumns(op['entity_type'] as String);
+    if (rest.keys.every(identity.contains)) return false;
+    final row = await store.getOptional(
+      'SELECT error_detail FROM $rejectedOpsTable WHERE $dedupKeyColumn = ?',
+      [dedupKey],
+    );
+    final detail = jsonDecode(
+      row?['error_detail'] as String? ?? '{}',
+    ) as Map<String, dynamic>;
+    detail['errors'] = [
+      for (final e in (detail['errors'] as List<dynamic>?) ?? const [])
+        if (!carried.containsKey(
+          ((e as Map<String, dynamic>)['field'] as String)
+              .split('.')
+              .elementAtOrNull(1),
+        ))
+          e,
+    ];
+    await store.execute(
+      'UPDATE $rejectedOpsTable SET payload = ?, error_detail = ? '
+      'WHERE $dedupKeyColumn = ?',
+      [
+        jsonEncode({...held, 'data': rest}),
+        jsonEncode(detail),
+        dedupKey,
+      ],
+    );
+    return true;
   }
 
   String _nowIso() => DateTime.now().toUtc().toIso8601String();

@@ -142,7 +142,7 @@ null/omitted) writes NULL with **no** upstream call at all — the common
 `TestTodosRest_Update_CrossOrgAssigneeIsRejected`,
 `TestTodosRest_Update_ClearAssignee_NoVerificationCall`,
 `TestTodosSync_Validate_RejectsCrossOrgAssignee`,
-`TestTodosSync_Apply_CrossOrgAssigneeIsNoOp`,
+`TestTodosSync_Apply_CrossOrgAssigneeFails`,
 `TestTodosSync_Apply_DedupesAssigneeOwnershipCalls` (`main_test.go`), plus
 `api/members_client_test.go`'s pure-unit coverage of the verifier itself.
 
@@ -176,7 +176,7 @@ tombstone rules as every other field. Covered by
 `TestTodosHistory_ApiaryIDChangeIsRecorded`,
 `TestTodosSync_ValidateThenApply_Create_WithApiary_Success`,
 `TestTodosSync_Validate_RejectsCrossOrgApiary`,
-`TestTodosSync_Apply_CrossOrgApiaryIsNoOp`,
+`TestTodosSync_Apply_CrossOrgApiaryFails`,
 `TestTodosSync_Apply_ClearApiaryViaPatch`,
 `TestTodosSync_Apply_DedupesApiaryOwnershipCalls`,
 `TestTodosSync_Apply_ApiaryVerifierUnavailable_FailsClosed` (`main_test.go`),
