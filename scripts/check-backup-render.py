@@ -225,6 +225,11 @@ def check_authentik_database(env):
     check(secret["type"] == "kubernetes.io/basic-auth"
           and secret["stringData"]["username"] == "authentik",
           f"{env}: CNPG needs a basic-auth Secret with the owner's name")
+    # Without this label CloudNativePG does not apply a replaced password (#1093).
+    unlabelled = [name for (kind, name), d in on.items() if kind == "Secret"
+                  and d["type"] == "kubernetes.io/basic-auth"
+                  and d["metadata"]["labels"].get("cnpg.io/reload") != "true"]
+    check(not unlabelled, f"{env}: no cnpg.io/reload on {unlabelled}")
     check({key for key in off.keys() ^ on.keys() if key[0] != "NetworkPolicy"} == {
         ("Secret", AUTHENTIK_SECRET), ("Cluster", AUTHENTIK_CLUSTER),
         ("Job", f"{AUTHENTIK_CLUSTER}-grants")}, f"{env}: unexpected objects for the second database")
