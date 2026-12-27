@@ -6,20 +6,23 @@ running database: the immediate backup can run before the database has the plugi
 */}}
 {{- $backups := .Values.global.backups | default dict }}
 {{- if and .Values.enabled $backups.enabled }}
+{{- range $db := include "postgres.databases" . | fromYamlArray }}
+---
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
 metadata:
-  name: {{ include "postgres.fullname" . }}-{{ $backups.folder }}
-  namespace: {{ .Values.global.namespace }}
+  name: {{ $db.cluster }}-{{ $backups.folder }}
+  namespace: {{ $.Values.global.namespace }}
   labels:
-    {{- include "beekeepingit.labels" . | nindent 4 }}
-    app.kubernetes.io/name: postgres
+    {{- include "beekeepingit.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: {{ $db.component }}
 spec:
   cluster:
-    name: {{ include "postgres.fullname" . }}
-  schedule: {{ .Values.backup.schedule | quote }}
+    name: {{ $db.cluster }}
+  schedule: {{ $.Values.backup.schedule | quote }}
   immediate: true
   method: plugin
   pluginConfiguration:
     name: barman-cloud.cloudnative-pg.io
+{{- end }}
 {{- end }}

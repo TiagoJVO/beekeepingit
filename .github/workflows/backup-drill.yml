@@ -1,7 +1,7 @@
 name: Backup drill
 
-# Backups and restore of the app database, end to end on k3d with an object store inside the
-# cluster (NFR-DR-1, #92). Backups are off in every environment, so this is what keeps the
+# Backups and restore of the app database and Authentik's, end to end on k3d with an object store
+# inside the cluster (NFR-DR-1, #92). Backups are off in every environment, so this is what keeps the
 # mechanism working until they are on. Weekly, and on pull requests that change what it tests.
 # Not a required check, so the path filter can sit on the trigger.
 
@@ -13,6 +13,9 @@ on:
     paths:
       - "infra/helm/beekeepingit/charts/postgres/**"
       - "infra/helm/beekeepingit/charts/networkpolicy/**"
+      - "infra/helm/beekeepingit/charts/authentik/**"
+      - "infra/helm/beekeepingit/templates/_helpers.tpl"
+      - "infra/helm/beekeepingit/environments/dev.yaml"
       - "infra/cluster/up.sh"
       - "infra/ci/backup-restore-test.sh"
       - "infra/ci/cnpg-connect-probe.sh"
@@ -66,7 +69,8 @@ jobs:
           kubectl -n backup-drill get clusters.postgresql.cnpg.io,backups.postgresql.cnpg.io,scheduledbackups.postgresql.cnpg.io,objectstores.barmancloud.cnpg.io -o yaml || true
           kubectl -n backup-drill get events --sort-by=.lastTimestamp || true
           kubectl -n backup-drill logs -l app.kubernetes.io/name=postgres --tail=50 --prefix || true
-          kubectl -n backup-drill logs -l cnpg.io/cluster=beekeepingit-postgres --all-containers --tail=200 --prefix || true
+          kubectl -n backup-drill logs -l 'cnpg.io/cluster in (beekeepingit-postgres,authentik-db)' --all-containers --tail=200 --prefix || true
+          kubectl -n backup-drill logs -l app.kubernetes.io/name=authentik-db --tail=50 --prefix || true
           kubectl -n backup-drill-store logs deploy/minio --tail=100 || true
           kubectl -n cnpg-system logs -l app.kubernetes.io/name=cloudnative-pg --tail=200 || true
           kubectl -n cnpg-system logs -l app.kubernetes.io/name=plugin-barman-cloud --tail=200 || true

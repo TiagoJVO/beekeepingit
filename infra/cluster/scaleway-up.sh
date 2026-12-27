@@ -35,6 +35,10 @@
 # (STAGING_APP_HOST/STAGING_AUTH_HOST are accepted as legacy aliases; there
 # has never been a STAGING_ADMIN_HOST, so ADMIN_HOST is the only spelling.)
 #
+# Optional database backup key (#92, NFR-DR-1): set BACKUP_ACCESS_KEY / BACKUP_SECRET_KEY, made by
+# scw-backup-setup.sh, and this script writes the `beekeepingit-backup-credentials` Secret. When the
+# database is to be created anew while there are backups, it stops first: see BK_START_EMPTY below.
+#
 # Optional Authentik outbound-email relay credentials (#361, NFR-SEC-1): set
 # AUTHENTIK_EMAIL_USERNAME / AUTHENTIK_EMAIL_PASSWORD and this script creates/
 # updates the out-of-band `beekeepingit-authentik-email-credentials` Secret the
@@ -53,7 +57,7 @@
 #
 # D-26 scope guard on prod: bring-up of the prod cluster is allowed (an empty
 # cluster holds no user data), but deployments stay staging-grade until DR
-# (Q-DR) and GDPR export/erasure (#90) land — don't cut a bare (non-rc)
+# (D-40) and GDPR export/erasure (#90) land — don't cut a bare (non-rc)
 # release onto it before those close.
 #
 # Gotcha - a stale DNSSEC DS record at the registry silently blocks cert issuance.
@@ -80,6 +84,8 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$script_dir/scw-common.sh"
 # shellcheck source=infra/cluster/scw-cluster-prereqs.sh
 . "$script_dir/scw-cluster-prereqs.sh"
+# shellcheck source=infra/cluster/scw-backup-common.sh
+. "$script_dir/scw-backup-common.sh"
 
 namespace="beekeepingit-$env_name"
 # DEV1-M (3vCPU/4GB) was the original default but proved insufficient on the
@@ -99,8 +105,14 @@ auth_host="${AUTH_HOST:-${STAGING_AUTH_HOST:-}}"
 # variable today, and hard-requiring one would break the next prod bring-up.
 admin_host="${ADMIN_HOST:-}"
 
+if [ -n "${BACKUP_ACCESS_KEY:-}${BACKUP_SECRET_KEY:-}" ] &&
+  { [ -z "${BACKUP_ACCESS_KEY:-}" ] || [ -z "${BACKUP_SECRET_KEY:-}" ]; }; then
+  echo "error: set both BACKUP_ACCESS_KEY and BACKUP_SECRET_KEY, or neither" >&2
+  exit 1
+fi
+
 # scw itself was already checked by scw-common.sh above.
-for bin in kubectl helm flux; do
+for bin in kubectl helm flux yq; do
   if ! command -v "$bin" >/dev/null 2>&1; then
     echo "error: '$bin' not found on PATH" >&2
     exit 1
@@ -119,8 +131,21 @@ if [ "${SKIP_GITOPS_BOOTSTRAP:-}" != "1" ]; then
   fi
 fi
 
+# A new database must not start empty over backups (#92): empty_start_problem says why not. It is
+# asked before anything billed exists, and again below for a cluster left without its database.
+empty_start=""
+if [ "${SKIP_GITOPS_BOOTSTRAP:-}" != "1" ]; then
+  # When it cannot tell (the store does not answer), that stops a new database only.
+  empty_start="$(empty_start_problem "$gitops_dir/apps/$env_name/beekeepingit-helmrelease.yaml")" ||
+    empty_start="cannot tell whether there are backups (see the error above)"
+fi
+
 # 1. Create (or find) the cluster.
 cluster_id="$(scw k8s cluster list name="$cluster_name" region="$region" -o template='{{ .ID }}' 2>/dev/null || true)"
+if [ -z "$cluster_id" ] && [ -n "$empty_start" ]; then
+  echo "error: not creating '$cluster_name': $empty_start" >&2
+  exit 1
+fi
 if [ -n "$cluster_id" ]; then
   echo "cluster '$cluster_name' already exists (id $cluster_id) in $region — reusing it"
 else
@@ -187,6 +212,19 @@ drop_old_mark() {
 mark_rolled_out() {
   kubectl -n "$namespace" annotate secret "$1" "beekeepingit.io/rolled-out=$2" --overwrite
 }
+
+# 3b. The key of the database backups (#92), which the chart's ObjectStore reads once backups are
+# on. Before the GitOps bootstrap, so that a restored database finds it. Same argv-safety as below.
+if [ -n "${BACKUP_ACCESS_KEY:-}" ]; then
+  echo "creating/updating the beekeepingit-backup-credentials Secret in $namespace"
+  kubectl create namespace "$namespace" --dry-run=client -o yaml | kubectl apply -f -
+  kubectl -n "$namespace" create secret generic beekeepingit-backup-credentials \
+    --from-file=ACCESS_KEY_ID=<(printf %s "$BACKUP_ACCESS_KEY") \
+    --from-file=ACCESS_SECRET_KEY=<(printf %s "$BACKUP_SECRET_KEY") \
+    --dry-run=client -o yaml | kubectl apply -f -
+else
+  echo "BACKUP_ACCESS_KEY/BACKUP_SECRET_KEY not set — skipping the backup Secret (backups cannot be switched on without it)"
+fi
 
 # 4. Out-of-band Authentik email-relay credentials (#361, NFR-SEC-1) — the ONE
 # in-cluster secret the chart can't generate (it's an external relay's
@@ -276,6 +314,14 @@ fi
 if [ "${SKIP_GITOPS_BOOTSTRAP:-}" != "1" ]; then
   # $gitops_dir was resolved (and clusters/<env>/ existence-checked) up front,
   # before any billed resource was created.
+  # A first run that stopped half-way leaves a cluster without a database: still a rebuild.
+  if [ -n "$empty_start" ]; then
+    database="$(kubectl -n "$namespace" get clusters.postgresql.cnpg.io beekeepingit-postgres --ignore-not-found -o name)"
+    if [ -z "$database" ]; then
+      echo "error: not deploying the database: $empty_start" >&2
+      exit 1
+    fi
+  fi
   echo "bootstrapping GitOps from the beekeepingit-gitops repo (clusters/$env_name/)"
   kubectl apply -f "$gitops_dir/clusters/$env_name/"
 else

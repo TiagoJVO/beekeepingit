@@ -4,7 +4,8 @@
 # (NFR-SEC-1, D-7, #1003). Tested by scripts/test-authentik-release.sh.
 #
 #   authentik-release.sh manifest <gitops authentik-helmrelease.yaml>
-#       Prints that manifest without `dependsOn`, with chart and image at our version.
+#       Prints that manifest without `dependsOn`, with chart and image at our version, and without
+#       the bundled Postgres: environments/dev.yaml gives Authentik its own CNPG cluster (#92).
 #   authentik-release.sh check <kubectl options...>
 #       Fails unless the server and the worker run our version.
 set -euo pipefail
@@ -30,7 +31,7 @@ patches:
       spec:
         dependsOn: null
         chart: { spec: { version: "$version" } }
-        values: { global: { image: { tag: "$version" } } }
+        values: { global: { image: { tag: "$version" } }, postgresql: { enabled: false } }
 YAML
   "$kubectl" kustomize "$work"
 }

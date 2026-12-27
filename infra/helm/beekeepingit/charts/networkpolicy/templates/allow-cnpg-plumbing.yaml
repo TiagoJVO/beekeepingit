@@ -23,18 +23,26 @@ tightest expressible form: 6443 is the k3s API endpoint the Service DNATs to
 on a CNI that filters pre-DNAT or a cluster whose API serves 443 directly.
 */}}
 {{- if .Values.enabled }}
+{{- $clusters := list (include "postgres.fullname" .) }}
+{{- if .Values.global.authentikCnpgCluster }}
+{{- $clusters = append $clusters (include "beekeepingit.authentikDbName" .) }}
+{{- end }}
+{{- range $i, $cluster := $clusters }}
+{{- if $i }}
+---
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-cnpg-instance-plumbing
-  namespace: {{ .Values.global.namespace }}
+  name: allow-cnpg-instance-plumbing{{ if $i }}-{{ $cluster }}{{ end }}
+  namespace: {{ $.Values.global.namespace }}
   labels:
-    {{- include "beekeepingit.labels" . | nindent 4 }}
+    {{- include "beekeepingit.labels" $ | nindent 4 }}
     app.kubernetes.io/name: networkpolicy
 spec:
   podSelector:
     matchLabels:
-      cnpg.io/cluster: {{ include "postgres.fullname" . }}
+      cnpg.io/cluster: {{ $cluster }}
   policyTypes: ["Ingress", "Egress"]
   ingress:
     # The operator (cnpg-system, installed by infra/cluster/up.sh, ADR-0010)
@@ -52,7 +60,7 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              cnpg.io/cluster: {{ include "postgres.fullname" . }}
+              cnpg.io/cluster: {{ $cluster }}
       ports:
         - { protocol: TCP, port: 5432 }
   egress:
@@ -67,7 +75,8 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              cnpg.io/cluster: {{ include "postgres.fullname" . }}
+              cnpg.io/cluster: {{ $cluster }}
       ports:
         - { protocol: TCP, port: 5432 }
+{{- end }}
 {{- end }}

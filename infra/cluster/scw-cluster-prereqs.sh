@@ -2,7 +2,8 @@
 # Sourced (not executed) by scaleway-up.sh and scaleway-scale-up.sh (#539).
 # Defines install_cluster_prereqs, which installs/upgrades every
 # cluster-scoped prerequisite Kapsule doesn't bundle for free the way local
-# k3d does (the CloudNativePG operator, an ingress controller, cert-manager),
+# k3d does (the CloudNativePG operator and its backup plugin, an ingress
+# controller, cert-manager),
 # pushes Traefik's freshly assigned LoadBalancer IP to Cloudflare if
 # configured, and installs Flux's controllers.
 #
@@ -165,6 +166,19 @@ install_cluster_prereqs() {
     --version v1.22.0 \
     --namespace cert-manager --create-namespace --wait \
     --set crds.enabled=true
+
+  # Database backups (NFR-DR-1, #92), next to the operator; it needs cert-manager. It has wide
+  # rights over the cluster (ADR-0028), so it is installed only once the owner has set up a backup
+  # key. The version is the one backup-drill.yml tests (chart 0.9.0 is plugin 0.16.0).
+  if [ -n "${BACKUP_ACCESS_KEY:-}" ]; then
+    echo "installing/upgrading the Barman Cloud plugin"
+    # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/charts/plugin-barman-cloud
+    helm upgrade --install plugin-barman-cloud oci://ghcr.io/cloudnative-pg/charts/plugin-barman-cloud \
+      --version 0.9.0 \
+      --namespace cnpg-system --wait \
+      --set resources.requests.cpu=10m --set resources.requests.memory=64Mi \
+      --set resources.limits.cpu=250m --set resources.limits.memory=256Mi
+  fi
 
   # Flux controllers (same as the beekeepingit-gitops README's dev prerequisite
   # — imperative, not GitOps-managed, per ADR-0009). Base controllers only: Flux

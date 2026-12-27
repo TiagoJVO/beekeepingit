@@ -5,16 +5,18 @@ no recent point to restore to.
 */}}
 {{- $backups := .Values.global.backups | default dict }}
 {{- if and .Values.enabled $backups.enabled }}
+{{- range $db := include "postgres.databases" . | fromYamlArray }}
+---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ include "postgres.fullname" . }}-heartbeat
-  namespace: {{ .Values.global.namespace }}
+  name: {{ $db.cluster }}-heartbeat
+  namespace: {{ $.Values.global.namespace }}
   labels:
-    {{- include "beekeepingit.labels" . | nindent 4 }}
-    app.kubernetes.io/name: postgres
+    {{- include "beekeepingit.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: {{ $db.component }}
 spec:
-  schedule: {{ .Values.backup.heartbeatSchedule | quote }}
+  schedule: {{ $.Values.backup.heartbeatSchedule | quote }}
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 1
@@ -25,8 +27,8 @@ spec:
       template:
         metadata:
           labels:
-            {{- include "beekeepingit.labels" . | nindent 12 }}
-            app.kubernetes.io/name: postgres
+            {{- include "beekeepingit.labels" $ | nindent 12 }}
+            app.kubernetes.io/name: {{ $db.component }}
         spec:
           automountServiceAccountToken: false
           restartPolicy: Never
@@ -41,21 +43,21 @@ spec:
                 allowPrivilegeEscalation: false
                 capabilities:
                   drop: ["ALL"]
-              image: {{ .Values.image }}
+              image: {{ $.Values.image }}
               env:
                 - name: PGHOST
-                  value: {{ include "postgres.fullname" . }}-rw
+                  value: {{ $db.cluster }}-rw
                 - name: PGDATABASE
-                  value: beekeepingit
+                  value: {{ $db.database }}
                 - name: PGUSER
                   valueFrom:
                     secretKeyRef:
-                      name: {{ include "postgres.fullname" . }}-app
+                      name: {{ $db.ownerSecret }}
                       key: username
                 - name: PGPASSWORD
                   valueFrom:
                     secretKeyRef:
-                      name: {{ include "postgres.fullname" . }}-app
+                      name: {{ $db.ownerSecret }}
                       key: password
               command:
                 - /bin/sh
@@ -69,5 +71,6 @@ spec:
                     -c "CREATE TABLE IF NOT EXISTS public.backup_heartbeat (id int PRIMARY KEY, at timestamptz NOT NULL)" \
                     -c "INSERT INTO public.backup_heartbeat VALUES (1, now()) ON CONFLICT (id) DO UPDATE SET at = excluded.at"
               resources:
-                {{- toYaml .Values.global.resources.small | nindent 16 }}
+                {{- toYaml $.Values.global.resources.small | nindent 16 }}
+{{- end }}
 {{- end }}
