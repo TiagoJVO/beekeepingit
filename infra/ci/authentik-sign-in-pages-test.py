@@ -41,6 +41,7 @@ from authentik.policies.models import PolicyBinding
 from authentik.policies.expression.models import ExpressionPolicy
 from authentik.providers.oauth2.models import AuthorizationCode, OAuth2Provider, RefreshToken
 from authentik.stages.password.models import PasswordDevice
+from authentik.stages.prompt.models import PromptStage
 
 OURS = "mounted/ours/beekeepingit.yaml"
 AUTH = "auth.beekeepingit.local:8443"
@@ -55,6 +56,29 @@ RECOVERY = "beekeepingit-recovery"
 CHANGE = "default-password-change"
 NEW_PASSWORD = "a-brand-new-password"
 SIGN_OUT_FIRST = "Sign out first"
+# The field names, and our own refusals, as the app words them (#1083).
+NAMES = {
+    "en-GB": {
+        "username": "Username",
+        "email": "Email",
+        "password": "Password",
+        "password_repeat": "Password (repeat)",
+    },
+    "pt-PT": {
+        "username": "Nome de utilizador",
+        "email": "Email",
+        "password": "Palavra-passe",
+        "password_repeat": "Repetir palavra-passe",
+    },
+}
+TOO_SHORT = {
+    "en-GB": "Password must be at least 12 characters long.",
+    "pt-PT": "A palavra-passe tem de ter pelo menos 12 caracteres.",
+}
+RESERVED = {
+    "en-GB": "This username is reserved.",
+    "pt-PT": "Este nome de utilizador está reservado.",
+}
 NOT_VALID = "no longer valid"
 END_SESSIONS = "/blueprints/mounted/ours/authentik-end-sessions.py"
 CLIENTS = {
@@ -1142,6 +1166,105 @@ def change_password():
     )
 
 
+def speaking(language):
+    browser = Browser()
+    browser.http.defaults["HTTP_ACCEPT_LANGUAGE"] = language
+    return browser
+
+
+def misnamed(page, language):
+    """Every field of the page, by label and placeholder, in that language."""
+    fields = page.get("fields", [])
+    shown = {f["field_key"]: (f["label"], f["placeholder"]) for f in fields}
+    words = {key: (NAMES[language].get(key),) * 2 for key in shown}
+    return None if shown and shown == words else f"{page}"
+
+
+def refused_with(page, *messages):
+    errors = str(page.get("response_errors"))
+    return None if all(message in errors for message in messages) else f"{page}"
+
+
+def sign_up(browser, username, password):
+    body = {"component": "ak-stage-prompt", "username": username}
+    body["email"] = f"{username.lower()}@example.test"
+    body["password"] = body["password_repeat"] = password
+    return browser.flow(ENROLL, "", body)
+
+
+def new_password_pages(name, language):
+    """The reset page, from its emailed link, and the change-password page."""
+    person = account(f"{name}-reset")
+    browser = speaking(language)
+    with outbox():
+        ask_reset(browser, person.email)
+    yield "reset", RECOVERY, browser, open_link(browser, link_of(person)), person
+    person = account(f"{name}-change")
+    browser = speaking(language)
+    browser.sign_in("", email=person.username)
+    browser.flow(CHANGE)
+    page = browser.flow(CHANGE, data={"component": "ak-stage-password", "password": PASSWORD})
+    yield "change", CHANGE, browser, page, person
+
+
+def field_names_by_language():
+    """#1083: the same pages and the same rules, with the fields named in the browser's language."""
+    for language in NAMES:
+        forget_authentik_limit()
+        browser = speaking(language)
+        page = browser.flow(ENROLL)
+        check(f"{language} sign-up: field names", misnamed(page, language))
+        page = sign_up(browser, "Platform-Operator", "abcdefghijk")
+        check(
+            f"{language} sign-up: 11 characters and a reserved name are refused",
+            refused_with(page, TOO_SHORT[language], RESERVED[language]),
+        )
+        page = sign_up(browser, f"named-{language}", "abcdefghijkl")
+        check(
+            f"{language} sign-up: 12 characters are enough",
+            None if page["component"] == "ak-stage-email" else f"{page}",
+        )
+        for label, slug, browser, page, person in new_password_pages(language, language):
+            check(f"{language} {label}: field names", misnamed(page, language))
+            page = choose(browser, slug, password="abcdefghijk")
+            check(
+                f"{language} {label}: 11 characters are refused",
+                refused_with(page, TOO_SHORT[language]),
+            )
+            choose(browser, slug, password="abcdefghijkl")
+            check(
+                f"{language} {label}: 12 characters are set",
+                None if works(person, "abcdefghijkl") else "not set",
+            )
+
+
+def the_language_choice_fails():
+    """An error in it gives the English page, with its rules, and never skips the step."""
+    names = ["beekeepingit-enrollment-prompt-pt", "beekeepingit-password-change-prompt-pt"]
+    found = sum(PromptStage.objects.filter(name=n).update(name=f"{n}-gone") for n in names)
+    check("language error: setup", None if found == 2 else f"{found} Portuguese stages")
+    try:
+        forget_authentik_limit()
+        browser = speaking("pt-PT")
+        check("language error, sign-up: English", misnamed(browser.flow(ENROLL), "en-GB"))
+        page = sign_up(browser, "nobody-yet", "abcdefghijk")
+        check("language error, sign-up: the rule holds", refused_with(page, TOO_SHORT["en-GB"]))
+        for label, slug, browser, page, person in new_password_pages("error", "pt-PT"):
+            check(f"language error, {label}: English", misnamed(page, "en-GB"))
+            page = choose(browser, slug, password="abcdefghijk")
+            check(
+                f"language error, {label}: the rule holds",
+                refused_with(page, TOO_SHORT["en-GB"]),
+            )
+            check(
+                f"language error, {label}: the password stays",
+                None if works(person, PASSWORD) else "changed",
+            )
+    finally:
+        for n in names:
+            PromptStage.objects.filter(name=f"{n}-gone").update(name=n)
+
+
 def verification_writes_only_what_it_proved():
     """The emailed link marks its own account verified and changes nothing else (NFR-SEC-1)."""
     user = User.objects.create(username="not-verified", email="not-verified@example.test")
@@ -1333,6 +1456,8 @@ for scenario in (
     old_password_left_unfinished,
     registration_after_resets,
     change_password,
+    field_names_by_language,
+    the_language_choice_fails,
     verification_writes_only_what_it_proved,
     a_link_signs_in_only_its_own_account,
     an_older_copy_of_the_account_is_not_written,

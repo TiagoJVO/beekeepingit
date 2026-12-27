@@ -39,6 +39,8 @@ SIGNED_OUT = "policy-recovery-signed-out"
 SEND = "policy-recovery-send"
 PROOF = "policy-recovery-proof"
 HAS_PASSWORD = "policy-has-password"
+PORTUGUESE = "policy-portuguese-prompt"
+RESERVED = "policy-enrollment-reserved-username"
 CONFIG_SECRET = ROOT / "infra/helm/beekeepingit/charts/authentik/templates/config-secret.yaml"
 THREADS = '  AUTHENTIK_WORKER__THREADS: "1"'
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
@@ -155,6 +157,58 @@ def current_password_problems(by_id, bound, require, live):
     return found
 
 
+def listed(entry, key):
+    """The `!KeyOf` ids of a list attribute, in order."""
+    found = re.search(rf"^      {key}:\n((?:        - .+\n)+)", entry, flags=re.M)
+    return re.findall(r"!KeyOf (\S+)", found.group(1)) if found else []
+
+
+def portuguese_problems(by_id, bound, require, live):
+    """Portuguese field names (#1083): the same form, the same rules, never a skipped step."""
+    found = []
+    prompts = [f"prompt-enrollment-{x}" for x in ("username", "email", "password", "password-repeat")]
+    for prompt in prompts:
+        english, portuguese = by_id.get(prompt, ""), by_id.get(f"{prompt}-pt", "")
+        for key in ("field_key", "type", "required", "order", "placeholder_expression"):
+            if field(portuguese, key) != field(english, key):
+                found.append(f"{prompt}-pt must have the `{key}` of {prompt}")
+        if field(portuguese, "name") != f"{field(english, 'name')}-pt":
+            found.append(f"{prompt}-pt must be named after {prompt}")
+
+    def rule(ident):
+        entry = by_id.get(ident, "")
+        attrs = entry.split("    attrs:\n", 1)[-1].split("\n")
+        own = ("name", "error_message")
+        return sorted(x for x in attrs if x.strip() and x.strip().split(":")[0] not in own)
+
+    if not live(by_id.get(f"{PASSWORD_RULE}-pt", "")) or rule(f"{PASSWORD_RULE}-pt") != rule(PASSWORD_RULE):
+        found.append(f"{PASSWORD_RULE}-pt must be the rule of {PASSWORD_RULE}")
+    for stage in ("stage-enrollment-prompt", "stage-password-change-prompt"):
+        english, portuguese = by_id.get(stage, ""), by_id.get(f"{stage}-pt", "")
+        if field(portuguese, "name") != f"{field(english, 'name')}-pt":
+            found.append(f"{stage}-pt must be named after {stage}")
+        if listed(portuguese, "fields") != [f"{x}-pt" for x in listed(english, "fields")]:
+            found.append(f"{stage}-pt must have the fields of {stage}")
+        rules = [
+            f"{x}-pt" if x == PASSWORD_RULE else x for x in listed(english, "validation_policies")
+        ]
+        if listed(portuguese, "validation_policies") != rules:
+            found.append(f"{stage}-pt must check what {stage} checks")
+    if RESERVED not in listed(by_id.get("stage-enrollment-prompt-pt", ""), "validation_policies"):
+        found.append(f"the Portuguese sign-up form does not apply {RESERVED}")
+
+    for target in ("binding-enrollment-prompt", "binding-password-change-prompt"):
+        require(PORTUGUESE, target)
+        entry = bound.get((PORTUGUESE, target), "")
+        # An error must leave the English stage in place; without this it skips the step.
+        if field(entry, "failure_result") != "true" or field(entry, "negate") == "true":
+            found.append(f"{PORTUGUESE} -> {target} must set failure_result: true, and not negate")
+        others = [p for (p, t), e in bound.items() if t == target and p != PORTUGUESE and live(e)]
+        if others:
+            found.append(f"only {PORTUGUESE} may be bound to {target}, not {others}")
+    return found
+
+
 def problems(text):
     """Everything wrong with the abuse-control wiring in this blueprint text."""
     found = []
@@ -258,6 +312,7 @@ def problems(text):
         found.append("our account prompt is not bound to the user-settings flow")
     found += recovery_problems(by_id, bound, require, live)
     found += current_password_problems(by_id, bound, require, live)
+    found += portuguese_problems(by_id, bound, require, live)
     # The login stage after an emailed link: the only policy there, and it fails closed.
     for target in ("binding-auth-login", "binding-enrollment-user-login"):
         require(OWN_ACCOUNT, target)
@@ -383,6 +438,20 @@ def model(name):
     return Obj(objects=Table(name))
 
 
+class PromptStage(types.SimpleNamespace):
+    """The Portuguese stages that exist, looked up by name."""
+
+    names = ("beekeepingit-enrollment-prompt-pt", "beekeepingit-password-change-prompt-pt")
+    broken = False
+
+    class objects:  # noqa: N801 - as in Django
+        @staticmethod
+        def get(name):
+            if PromptStage.broken or name not in PromptStage.names:
+                raise LookupError(name)
+            return PromptStage(name=name)
+
+
 def install_stubs():
     modules = {
         "django.utils.timezone": {"now": lambda: NOW},
@@ -390,6 +459,7 @@ def install_stubs():
         "authentik.flows.models": {"FlowToken": Obj(objects=TOKENS)},
         "authentik.stages.deny.models": {"DenyStage": DenyStage},
         "authentik.stages.user_write.models": {"UserWriteStage": UserWriteStage},
+        "authentik.stages.prompt.models": {"PromptStage": PromptStage},
         "authentik.core.models": {
             "User": User,
             "Session": model("Session"),
@@ -850,6 +920,81 @@ class ResetProof(PolicyCase):
         self.assertIs(tokens["managed__isnull"], True, "authentik's own tokens stay")
 
 
+class PortugueseResetPage(ResetProof):
+    """The page is chosen inside the proof, after its checks (#1083)."""
+
+    def opened(self, lang, user=None):
+        user = user or account()
+        stage = Obj(name="beekeepingit-password-change-prompt")
+        context = {"pending_user": user, "is_restored": self.link(user)}
+        result, plan = self.evaluate(context, stage=stage, lang=lang)
+        self.assertIs(result, True)
+        return context, plan.bindings[0].stage
+
+    def test_portuguese_and_english(self):
+        for lang, name in (
+            ("pt", "beekeepingit-password-change-prompt-pt"),
+            ("pt-pt", "beekeepingit-password-change-prompt-pt"),
+            ("en", "beekeepingit-password-change-prompt"),
+        ):
+            with self.subTest(lang=lang):
+                context, stage = self.opened(lang)
+                self.assertEqual(stage.name, name)
+                self.assertEqual(context["password_asked"], "link")
+
+    def test_an_error_keeps_the_english_page(self):
+        PromptStage.broken = True
+        self.addCleanup(setattr, PromptStage, "broken", False)
+        _, stage = self.opened("pt")
+        self.assertEqual(stage.name, "beekeepingit-password-change-prompt")
+
+    def test_no_proof_no_page_in_portuguese_either(self):
+        stage = Obj(name="beekeepingit-password-change-prompt")
+        message = self.check({"pending_user": account()}, stage=stage, lang="pt")
+        self.assertIn("já não é válida", message)
+
+
+class PortugueseStage(PolicyCase):
+    """Sign-up and change of password: the stage is swapped on its own binding (#1083)."""
+
+    policy = PORTUGUESE
+
+    def stage(self, name, lang):
+        result, plan = self.evaluate({}, stage=Obj(name=name), lang=lang)
+        self.assertIs(result, True, "it never takes the step away")
+        return plan.bindings[0].stage.name
+
+    def test_portuguese_and_english(self):
+        for name in ("beekeepingit-enrollment-prompt", "beekeepingit-password-change-prompt"):
+            with self.subTest(name):
+                self.assertEqual(self.stage(name, "pt"), f"{name}-pt")
+                self.assertEqual(self.stage(f"{name}-pt", "pt"), f"{name}-pt")
+                self.assertEqual(self.stage(name, "en"), name)
+                self.assertEqual(self.stage(name, None), name)
+
+    def test_an_error_leaves_the_stage_for_the_binding_to_run(self):
+        PromptStage.broken = True
+        self.addCleanup(setattr, PromptStage, "broken", False)
+        stage = Obj(name="beekeepingit-enrollment-prompt")
+        # authentik turns the error into the binding's failure_result, which must be true.
+        with self.assertRaises(LookupError):
+            self.evaluate({}, stage=stage, lang="pt")
+
+
+class ReservedUsername(PolicyCase):
+    policy = RESERVED
+
+    def test_refused_in_both_languages(self):
+        for lang, words in (("en", "This username is reserved."), ("pt", "está reservado")):
+            with self.subTest(lang=lang):
+                context = {"prompt_data": {"username": " Platform-Operator "}}
+                result, _ = self.evaluate(context, lang=lang)
+                self.assertIs(result, False)
+                self.assertIn(words, self.messages[0])
+                result, _ = self.evaluate({"prompt_data": {"username": "ana"}}, lang=lang)
+                self.assertIs(result, True)
+
+
 class HasPassword(PolicyCase):
     policy = HAS_PASSWORD
 
@@ -1066,9 +1211,15 @@ class Posture(unittest.TestCase):
         self.assertTrue(problems(self.drop(NEVER, "binding-password-change-stock-prompt")))
         for old, new in (
             ("        return False\n  # Authentik's own", "        return True\n  # Authentik's own"),
-            ("      length_min: 12\n", "      length_min: 8\n"),
+            (
+                "      length_min: 12\n      error_message: Password",
+                "      length_min: 8\n      error_message: Password",
+            ),
             ("password-change-stock-prompt\n    state: created\n", "password-change-stock-prompt\n"),
-            ("      check_static_rules: true\n", "      check_static_rules: false\n"),
+            (
+                "check_static_rules: true\n      length_min: 12\n      error_message: Password",
+                "check_static_rules: false\n      length_min: 12\n      error_message: Password",
+            ),
             (
                 "      stage: !KeyOf stage-password-change-prompt\n      order: 0\n",
                 "      stage: !KeyOf other\n      order: 0\n",
@@ -1141,8 +1292,36 @@ class Posture(unittest.TestCase):
         self.assertTrue(problems(self.drop(LOCKOUT, ident)))
         for old, new in (
             ("      order: -10\n", "      order: 5\n"),
-            ("      failure_result: true\n", ""),
+            (
+                f"binding-password-change-current\n      order: 0\n    attrs:\n"
+                "      failure_result: true\n",
+                "binding-password-change-current\n      order: 0\n",
+            ),
             ("      backends: [authentik.core.auth.InbuiltBackend]\n", "      backends: []\n"),
+        ):
+            with self.subTest(old=old):
+                self.assertEqual(self.text.count(old), 1)
+                self.assertTrue(problems(self.text.replace(old, new)))
+
+    def test_guard_rejects_a_portuguese_form_that_differs(self):
+        for target in ("binding-enrollment-prompt", "binding-password-change-prompt"):
+            with self.subTest(target=target):
+                self.assertTrue(problems(self.drop(PORTUGUESE, target)))
+                failure = f"{target}\n      order: 0\n    attrs:\n      failure_result: true\n"
+                self.assertEqual(self.text.count(failure), 1)
+                lost = self.text.replace(failure, f"{target}\n      order: 0\n")
+                self.assertTrue(problems(lost))
+        for old, new in (
+            (
+                "      length_min: 12\n      error_message: A palavra",
+                "      length_min: 8\n      error_message: A palavra",
+            ),
+            (
+                "        - !KeyOf policy-enrollment-password-pt\n"
+                "        - !KeyOf policy-enrollment-reserved-username\n",
+                "        - !KeyOf policy-enrollment-password-pt\n",
+            ),
+            ("        - !KeyOf prompt-enrollment-email-pt\n", ""),
         ):
             with self.subTest(old=old):
                 self.assertEqual(self.text.count(old), 1)
