@@ -15,6 +15,8 @@
 global:
   environment: prod
   namespace: beekeepingit-prod
+  # Authentik's database on its own CNPG cluster (#92), with `postgresql.enabled: false` in its release.
+  authentikCnpgCluster: true
   resources:
     small:
       requests: { cpu: 100m, memory: 128Mi }
@@ -33,6 +35,12 @@ global:
   # Admin app origin (#449) — its own host, cross-origin from the API; the
   # services' CORS_ALLOWED_ORIGINS derives from this. Placeholder until prod exists.
   adminOrigin: https://admin.beekeepingit.example # TODO: real domain
+
+# At least 10Gi before backups are switched on (#92). A volume cannot be made smaller again.
+postgres:
+  storageSize: 10Gi
+  authentikDatabase:
+    storageSize: 10Gi
 
 gateway:
   # Per-IP limits on the login and registration API (#416, #882). Configured but not tested

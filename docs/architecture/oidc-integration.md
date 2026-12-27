@@ -531,7 +531,7 @@ optional.
     msgid `seb6ab868740e4e36`), currently **untranslated** in the shipped `pt-BR` catalog. A text
     selector would therefore pass today for the wrong reason; the e2e pins the locale-independent
     `button[name^="source-"]` attribute instead. Re-check if authentik ever ships a `pt-PT` web
-    catalog (that is also what [#412](https://github.com/TiagoJVO/beekeepingit/issues/412) tracks).
+    catalog (that is also what [#860](https://github.com/TiagoJVO/beekeepingit/issues/860) tracks).
 - **CI** — `helm-e2e`: timeout 20→30m, install `--timeout` →15m, apply the Authentik `HelmRelease`
   - `rollout status` before `helm test`; `helm test` hook curls `/-/health/ready/`. `helm-ci`: swap
     the `codecentric` repo add for the `authentik` repo where a lint/template needs it.
