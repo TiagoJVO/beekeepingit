@@ -192,14 +192,19 @@ accounts in Authentik, its bootstrap token or the signing key pair: those are
 every part was ready again 3 minutes after step 5 began, and sync 4 minutes after it. Devices keep
 working offline and send their changes afterwards. The new secret key signs every browser out of
 Authentik. Run the steps in one shell, one after the other, without a pause from step 4 on. Where
-one fails, fix it before the next, except in step 3.
+one fails, fix it before the next.
 
 Tried on CI's k3d, not on a cluster of our own
 ([run](https://github.com/TiagoJVO/beekeepingit/actions/runs/52129556554), 2026-12-27), with a Helm
 upgrade in place of the `flux` commands. Not proven: those commands, how long it takes on staging,
 and the restart of Loki and Tempo.
 
-1. **Before you start.** [Reach the cluster](#reach-the-cluster). All releases are `Ready`, and the
+1. **Before you start.** If somebody else may hold a way into the cluster, close it first, or they
+   read the new passwords too (not tried). A kubeconfig from the Scaleway console holds the admin
+   token: `scw k8s cluster reset-admin-token <cluster id> region=fr-par`. One that `scw` made uses a
+   Scaleway API key: [replace that key](maintenance.md#replace-keys-and-passwords).
+
+   [Reach the cluster](#reach-the-cluster). All releases are `Ready`, and the
    second command prints nothing, so no restore is running:
 
    ```bash
@@ -244,12 +249,12 @@ and the restart of Loki and Tempo.
    until kubectl -n "$ns" get secret beekeepingit-postgres-app >/dev/null 2>&1; do sleep 2; done
    ```
 
-3. **The database and MinIO Secrets.** Delete them; step 5 makes new ones. If this fails half
-   way, go on to step 5: the release makes a missing Secret again.
+3. **The database and MinIO Secrets.** Delete them; step 5 makes new ones. Where one
+   fails, run both again until neither finds anything left to delete, then go on.
 
    ```bash
    kubectl -n "$ns" delete secret -l app.kubernetes.io/name=postgres
-   kubectl -n "$ns" delete secret root-credentials
+   kubectl -n "$ns" delete secret root-credentials --ignore-not-found
    ```
 
 4. **Authentik's secret key and database password.** Change the Secret, **never delete it**: that
