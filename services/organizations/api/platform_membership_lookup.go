@@ -31,6 +31,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -238,7 +239,7 @@ func parseLookupKey(w http.ResponseWriter, r *http.Request) (lookupKey, bool) {
 		return lookupKey{userID: pgtype.UUID{Bytes: id, Valid: true}, byUserID: true}, true
 	}
 
-	if len(email) > maxEmailLength || !emailPattern.MatchString(email) {
+	if utf8.RuneCountInString(email) > maxEmailLength || !emailPattern.MatchString(email) {
 		problem.Write(w, r, problem.ValidationFailed("email must be a valid email address",
 			problem.FieldError{Field: "email", Code: "invalid", Message: "must be a valid email address"}))
 		return lookupKey{}, false
