@@ -1288,10 +1288,9 @@ entries:
   # executor's own UI strings ("Need an account? Sign up.", "Continue", ...)
   # translate only into the web catalogs Authentik ships — which at the
   # pinned 2026.11.1 include pt-BR but NOT pt-PT — so the registration screens
-  # render in English for a pt-PT browser today: the same limitation class as
-  # the verification email (auth.md §8.10/§8.11, #412; re-check on version
-  # bumps). The verification email itself is the SAME stage object as
-  # login-time verification (msgid subject — see its entry above).
+  # render in English for a pt-PT browser today (auth.md §8.11, #860; re-check
+  # on version bumps). The verification email does have Portuguese.
+  # It is the SAME stage object as login-time verification (msgid subject — see its entry above).
   - model: authentik_flows.flow
     id: flow-enrollment
     identifiers: { slug: beekeepingit-enrollment }
@@ -2167,7 +2166,7 @@ entries:
       # it; the surrounding "Continue with …" template IS localized, but only
       # into the web catalogs authentik ships, which at 2026.11.1 include pt-BR
       # and NOT pt-PT — the same limitation class as the enrollment prompts
-      # (auth.md §8.11) and tracked with them in #412. The app's OWN button is
+      # (auth.md §8.11) and tracked with them in #860. The app's OWN button is
       # fully EN/PT via gen-l10n.
       name: Google
       slug: google

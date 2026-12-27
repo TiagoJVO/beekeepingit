@@ -787,9 +787,7 @@ awaiting response_ (FR-ONB-3 says the admin "can invite members by email"; #641)
   identity knows the address, otherwise `organizations.organizations.locale` — a new column
   seeded at org-creation time from the creating admin's own locale (D-3: the creator is the
   first admin). Both narrow to `en-GB`/`pt-PT`; anything else degrades to English rather than
-  failing a send. Unlike §8.10's Authentik-rendered mail, this message is **genuinely
-  bilingual today** — it is our template, not a Django catalog, so the `pt-PT` negotiation
-  limitation recorded there does not apply.
+  failing a send. This message is our own template in both languages, not a Django catalog.
 - **Security posture.** The invited address, the organization name and the inviter name are
   all user-typed. Names are scrubbed of control characters and length-capped before reaching
   the Subject, `html/template` escapes them in the HTML part, and `services/shared/mail`
@@ -1099,15 +1097,13 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
   caller (widget-tested; the e2e proves the journey). Org-creation
   policy for self-registered users is deliberately NOT restricted (spike
   [#362](https://github.com/TiagoJVO/beekeepingit/issues/362) exists but does not block this).
-- **i18n (NFR-I18N-1) — same limitation class as §8.10's email finding.** Prompt
-  labels/placeholders and flow titles are DB strings Authentik renders without a gettext
-  lookup, and the flow executor UI's own strings translate only into the shipped **web**
-  catalogs — which at the pinned 2026.11.1 include `pt-BR` but **no `pt-PT`** — so the
-  registration screens render in English for a pt-PT browser today (tracked with the email
-  limitation, [#412](https://github.com/TiagoJVO/beekeepingit/issues/412); re-check on version
-  bumps). The verification email is §8.10's stage (msgid subject; English-rendering limitation
-  documented there). The app's own screens (login copy, onboarding) are fully EN/PT via
-  gen-l10n.
+- **i18n (NFR-I18N-1).** Prompt labels, placeholders and flow titles are DB strings Authentik
+  renders without a gettext lookup, and the flow executor UI's own strings translate only into the
+  shipped **web** catalogs, which at the pinned 2026.11.1 include `pt-BR` but **no `pt-PT`**. So the
+  registration screens render in English for a pt-PT browser today
+  ([#860](https://github.com/TiagoJVO/beekeepingit/issues/860); re-check on version bumps). The
+  verification email does have Portuguese (§8.10). The app's own screens (login copy, onboarding)
+  are fully EN/PT via gen-l10n.
 - **A11y (D-18).** The registration UI is Authentik's flow executor (PatternFly) — the same
   surface as §8.10's verification pages; its conformance is upstream's, documented as the
   accepted posture rather than re-audited per release. The app-side changes are copy plus a
@@ -1336,12 +1332,12 @@ true` — so the invariant survives without extending this flow.)_ That flow als
   unchanged honey primary — same 56px gloves-friendly target and the same
   `Semantics`+`ExcludeSemantics` wrapper (WCAG 2.2 AA). The label is externalized EN/PT
   (`loginWithGoogleButton` — "Continue with Google" / "Continuar com a Google").
-- **i18n limitation, same class as §8.10/§8.11.** The **provider-rendered** button is labelled
+- **i18n limitation, the same as for the registration screens (§8.11).** The **provider-rendered** button is labelled
   `Continue with {source.name}`: `source.name` is a DB string Authentik never runs through gettext,
   and the surrounding template translates only into the web catalogs Authentik ships — which at
   2026.11.1 include `pt-BR` but **no `pt-PT`** — so the IdP's own login card renders in English for a
-  pt-PT browser. Tracked with the existing limitations in
-  [#412](https://github.com/TiagoJVO/beekeepingit/issues/412); re-check on version bumps. The app's
+  pt-PT browser. Tracked in
+  [#860](https://github.com/TiagoJVO/beekeepingit/issues/860); re-check on version bumps. The app's
   own screens are fully EN/PT via gen-l10n.
 - **Sign-out is unaffected (verified, not assumed).** Logout is a front-channel `end_session` GET
   with `id_token_hint` (§8.5), and federation changes neither the token nor the session model —
@@ -1522,8 +1518,8 @@ issuance. Everything is config-as-code in the blueprint
 - **i18n / a11y — nothing new.** No new user-facing string and no new UI: the app's sign-in screen
   is unchanged (#363's `loginWithGoogleButton`, EN/PT, 56px target, WCAG 2.2 AA) and every refusal
   renders Authentik's own access-denied page, which carries the same upstream-owned localization
-  posture already documented in §8.10/§8.11/§8.13 and tracked in
-  [#412](https://github.com/TiagoJVO/beekeepingit/issues/412).
+  posture already documented in §8.11/§8.13 and tracked in
+  [#860](https://github.com/TiagoJVO/beekeepingit/issues/860).
 - **Testing (NFR-TST-1) — the probe is where this actually gets proven.** A live e2e through real
   Google remains unautomatable, so [`infra/ci/authentik-federation-probe.py`](../../infra/ci/authentik-federation-probe.py)
   (run by `helm-e2e.yml` through `ak shell` in the worker) grew from a posture check into the real
@@ -2501,13 +2497,13 @@ deferred by D-4.
 
 **What Authentik does by itself, read from the source at 2026.11.1.** Less than its settings suggest:
 
-| Surface           | Built in                                                                                                            | Gap                                                                                                                                                                                                                   |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Failed sign-in    | Lowers a reputation score, writes a `login_failed` event, and `failed_attempts_before_cancel` (5) restarts the flow | No default policy reads the score. A restart is not a lock. The restart check compares score _drops_ while the score is clamped at −5, so after five failures from an address it stops firing: guessing was unlimited |
-| Verification mail | The first send and the resend are limited to 5 per 5 minutes per address (`EmailStage`)                             | Does not bound the mail across new accounts                                                                                                                                                                           |
-| Registration      | Nothing                                                                                                             | Unlimited accounts                                                                                                                                                                                                    |
-| Password reset    | Nothing: there was no flow. #883 added one (§8.24)                                                                  | Its mail carries the throttle below                                                                                                                                                                                   |
-| API               | Django REST throttle at 1000 requests per second                                                                    | Too high to matter                                                                                                                                                                                                    |
+| Surface           | Built in                                                                                                            | Gap                                                                                                                                                                                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Failed sign-in    | Lowers a reputation score, writes a `login_failed` event, and `failed_attempts_before_cancel` (5) restarts the flow | `failed_attempts_before_lockout` can lock the password, but is off (0) by default. No default policy reads the score. A restart is not a lock. The restart check compares score _drops_ while the score is clamped at −5, so after five failures from an address it stops firing: guessing was unlimited |
+| Verification mail | The first send and the resend are limited to 5 per 5 minutes per address (`EmailStage`)                             | Counts each exact address apart, so every `+tag` starts again, and forgets after 5 minutes                                                                                                                                                                                                               |
+| Registration      | Nothing                                                                                                             | Unlimited accounts                                                                                                                                                                                                                                                                                       |
+| Password reset    | Nothing: there was no flow. #883 added one (§8.24)                                                                  | Its mail carries the throttle below                                                                                                                                                                                                                                                                      |
+| API               | Django REST throttle at 1000 requests per second                                                                    | Too high to matter                                                                                                                                                                                                                                                                                       |
 
 **The controls.** The first two live in the blueprint and never limit by IP address alone, so an
 unknown client address cannot lock everybody out. The third needs real addresses.
