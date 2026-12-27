@@ -923,7 +923,7 @@ entries:
       branding_custom_css: |
         .pf-c-brand img{display:none!important}
         .pf-c-brand{display:flex!important;align-items:center;justify-content:center;gap:12px}
-        .pf-c-brand::before{content:'';flex:0 0 48px;width:48px;height:48px;border-radius:10px;background:url("data:image/png;base64,{{ .Files.Get "files/beekeepingit-mark.png" | b64enc }}") center/contain no-repeat}
+        .pf-c-brand::before{content:'';flex:0 0 48px;width:48px;height:48px;border-radius:10px;background:url("data:image/png;base64,{{ .Files.Get "files/beekeepingit-mark.png" | required "the sign-in logo is not in the chart: see .sourceignore" | b64enc }}") center/contain no-repeat}
         .pf-c-brand::after{content:'BeekeepingIT';color:#F0A81F;font-size:30px;font-weight:700;font-family:'Playfair Display',Georgia,'Times New Roman',serif}
         .pf-c-login__footer{display:none!important}
         :root{--ak-global--background-image:none!important}
