@@ -65,9 +65,10 @@ def images(env, values, registry):
 HOLDS = {"ghcr.io/cloudnative-pg/cloudnative-pg": "#890"}
 # Databases: a new major needs its data converted, so "newer" stays inside the major that runs.
 SAME_MAJOR = {"docker.io/library/postgres", "ghcr.io/cloudnative-pg/postgis"}
-# `image:`, a CloudNativePG `imageName:`, and images passed to an operator as `--...-image=`.
+# `image:`, a CloudNativePG `imageName:`, a `..._IMAGE:` setting (the backup plugin names its sidecar
+# only so), and images passed to an operator as `--...-image=`.
 IMAGE_LINE = re.compile(
-    r"""(?:^\s*(?:-\s+)?(?:image|imageName):[ \t]*|-image=)["']?(\w[\w./:@-]*)""", re.M)
+    r"""(?:^\s*(?:-\s+)?(?:image|imageName|[A-Z0-9_]*_IMAGE):[ \t]*|-image=)["']?(\w[\w./:@-]*)""", re.M)
 
 
 def parts(ref):

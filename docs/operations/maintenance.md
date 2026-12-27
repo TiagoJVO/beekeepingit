@@ -18,6 +18,7 @@ work. Dates that only a live system knows are looked up as the linked section sa
 | DNSSEC record at the registrar                                 | Owner              | When the DNS provider or its key moves                  | `maintenance.yml`: the sites do not answer                                 | [Steps](#a-certificate-or-a-site-fails)                                  |
 | Email key                                                      | Owner              | Yearly                                                  | [`email-check.yml`][email], daily: an issue 30 days before                 | [Steps](../../infra/README.md#replace-the-key)                           |
 | Token for the release pull request                             | Owner              | Yearly                                                  | `maintenance.yml`, daily: an issue 30 days before                          | [Steps](#replace-keys-and-passwords)                                     |
+| Token of the gitops repository (`DEPLOY_NOTIFY_TOKEN`)         | Owner              | Yearly                                                  | `maintenance.yml`: an issue when `deploy-token.yml` there fails            | [Steps](#replace-keys-and-passwords)                                     |
 | Other keys, tokens and passwords we store                      | Owner              | Yearly                                                  | `maintenance.yml`: an issue when due; before that, only what they do fails | [Steps](#replace-keys-and-passwords)                                     |
 | Sync token's signing key                                       | The `sync` service | A new one at every start                                | Nothing to notice: devices ask for a new token                             | Nothing                                                                  |
 | Authentik's signing key, and the passwords made in the cluster | Owner              | Only after a leak                                       | Not watched                                                                | [After a leak](backups.md#after-a-leak) (Authentik); the others: `#1093` |
@@ -31,7 +32,7 @@ work. Dates that only a live system knows are looked up as the linked section sa
 | Libraries, languages, tools, base images, charts           | [Dependabot and Renovate][bots] | [Weekly or monthly][bots]                             | Pull requests; a monthly issue to merge them                                                                 | [Steps](#merge-the-updates)                                       |
 | Authentik                                                  | Owner                           | Monthly                                               | `image-rescan.yml`; a pull request in gitops once `#1003` lifts its hold                                     | [Steps](../../infra/README.md#updating-authentik-1003)            |
 | CloudNativePG and its backup plugin, cert-manager, Traefik | Renovate                        | Monthly; the CloudNativePG operator held until `#890` | Pull requests                                                                                                | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
-| Flux                                                       | Renovate                        | Monthly                                               | Pull requests move the pinned version; it is not scanned                                                     | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
+| Flux                                                       | Renovate                        | Monthly                                               | Pull requests; `image-rescan.yml` scans its controllers                                                      | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
 | Kubernetes                                                 | Owner                           | Every 3 months                                        | `maintenance.yml`: an issue when due                                                                         | [Steps](#update-kubernetes)                                       |
 | Postgres, same major version                               | Renovate                        | Weekly                                                | Pull requests; the PostGIS extension does not follow by itself (`#1034`)                                     | [Steps](#merge-the-updates)                                       |
 | Postgres, new major version                                | Owner                           | Before the running one loses support                  | Not watched while it is [held][bots]; the hold ends when backups are switched on (`#92`), then pull requests | [Steps](#move-postgres-to-a-new-major-version)                    |
@@ -67,9 +68,7 @@ started from a workstation is not seen.
 **Not watched yet** (known gaps):
 
 - Nothing outside GitHub notices if the daily run itself stops (`#993`).
-- The token that the `beekeepingit-gitops` repository keeps has no expiry check (`#1044`).
-- Flux's controllers and the backup plugin (`#1094`), and what Scaleway runs in the cluster, are not
-  scanned.
+- What Scaleway runs in the cluster is not scanned.
 - Metrics and logs are kept in no environment that runs all the time (`#610`).
 - What the tables above call "not watched".
 
@@ -81,7 +80,7 @@ is closed, a release without `-rc` fails ([ADR-0018](../adr/0018-release-trigger
 The issue of the image scan says what to update and by when. Do not wait for the monthly update:
 
 1. Merge the fix. MinIO is fixed by a pull request in gitops and what `scw-cluster-prereqs.sh` pins
-   by `cluster-ops` `up`, both without a release. Authentik has
+   by `cluster-ops` `up` (Flux: the version in `mise.toml`), both without a release. Authentik has
    [its own steps](../../infra/README.md#updating-authentik-1003).
 2. For the rest, publish a release: there is no faster path, and the scan inside it blocks an image
    that still has the problem. First an `-rc` for staging
@@ -96,10 +95,12 @@ The issue of the image scan says what to update and by when. Do not wait for the
 What runs is scanned, and where it has findings, the newest version of the same image too (for
 Postgres and PostGIS, the newest of the same major). A finding gets a deadline only if that newest
 version no longer has it. The issue has one line per image to move; the run summary lists each
-finding. Move the version where it is pinned: the chart values here, the cluster script, or
-`beekeepingit-gitops`. Everything else is listed as waiting for the vendor, end-of-life systems
-with nothing newer included. The CloudNativePG operator is listed as held until `#890`, with no
-deadline. Moving the database image restarts the database once. When a hold ends, remove it from `HOLDS` in `scripts/image-rescan.py`.
+finding. Move the version where it is pinned: the chart values here, the cluster script, `mise.toml`
+(Flux), or `beekeepingit-gitops`. Everything else is listed as waiting for the vendor, end-of-life
+systems with nothing newer included. The CloudNativePG operator is listed as held until `#890`, with
+no deadline. Moving the database image restarts the database once. When a hold ends, remove it from
+`HOLDS` in `scripts/image-rescan.py`. The backup plugin is scanned also while backups are off and it
+is not installed.
 
 ## Merge the updates
 
@@ -154,15 +155,15 @@ does for us. A supplier that changes also changes the privacy policy (`#487`).
 Once a year, and at once if one may have leaked. Create the new one, store it, check it, then delete
 the old one.
 
-| What                                                         | Where it is stored                                                           | How to check it                       |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------- |
-| Email key                                                    | `staging-gate`, see [Replace the key](../../infra/README.md#replace-the-key) | **Email check**                       |
-| Scaleway API key, Cloudflare token                           | gate environments, see below                                                 | `cluster-ops` `up`                    |
-| Google client secret                                         | gate environments                                                            | `cluster-ops` `up`, then sign in      |
-| Platform operator, and `akadmin` if you changed its password | [Authentik](../../infra/README.md#the-platform-operator-account-899)         | Sign in                               |
-| Backup key, once there is one                                | gate environments, see [Replace the key](backups.md#replace-the-key)         | `cluster-ops` `up`                    |
-| `GITOPS_PR_TOKEN`                                            | this repository's secrets                                                    | Run **maintenance**                   |
-| `DEPLOY_NOTIFY_TOKEN`                                        | `beekeepingit-gitops` secrets                                                | The next release records a deployment |
+| What                                                         | Where it is stored                                                           | How to check it                                                     |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Email key                                                    | `staging-gate`, see [Replace the key](../../infra/README.md#replace-the-key) | **Email check**                                                     |
+| Scaleway API key, Cloudflare token                           | gate environments, see below                                                 | `cluster-ops` `up`                                                  |
+| Google client secret                                         | gate environments                                                            | `cluster-ops` `up`, then sign in                                    |
+| Platform operator, and `akadmin` if you changed its password | [Authentik](../../infra/README.md#the-platform-operator-account-899)         | Sign in                                                             |
+| Backup key, once there is one                                | gate environments, see [Replace the key](backups.md#replace-the-key)         | `cluster-ops` `up`                                                  |
+| `GITOPS_PR_TOKEN`                                            | this repository's secrets                                                    | Run **maintenance**                                                 |
+| `DEPLOY_NOTIFY_TOKEN`                                        | `beekeepingit-gitops` secrets                                                | Run `deploy-token.yml` there; the next release records a deployment |
 
 A token is a fine-grained one, limited to one repository
 ([ADR-0018](../adr/0018-release-triggered-deploy-pipeline.md)).
@@ -198,14 +199,17 @@ so a certificate with a quarter or less left has failed to renew.
 
 ## A weekly check fails or is off
 
-The issue covers `backup-drill.yml` here or `minio-image.yml` in `beekeepingit-gitops`. It opens when
-the check is switched off, has not run for more than 10 days, or its last run did not pass. Only
-scheduled runs and runs started by hand count. Open the workflow from the issue.
+The issue covers `backup-drill.yml` here, or `minio-image.yml` or `deploy-token.yml` in
+`beekeepingit-gitops`. It opens when the check is switched off, has not run for more than 10 days, or
+its last run did not pass. Only scheduled runs and runs started by hand count. Open the workflow from
+the issue.
 
 - **Switched off.** Enable it on its page in the Actions tab.
 - **Backup drill.** Fix the cause, then **Run workflow**.
 - **MinIO image check.** It cannot be started by hand. If the cause was outside the repository, rerun
   the failed run. Otherwise fix it: the issue closes after the next Monday run.
+- **Deploy token check.** The run says why. Replace `DEPLOY_NOTIFY_TOKEN`
+  ([steps](#replace-keys-and-passwords)) unless GitHub did not answer, then **Run workflow**.
 
 ## An expired Scaleway or Cloudflare key
 
