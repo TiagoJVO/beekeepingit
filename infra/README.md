@@ -411,6 +411,11 @@ unbranded mail, never no mail. That is why the branding was safe to ship ahead o
 why a wrong mount does not announce itself. Verify with a captured mail in the Mailpit sink, not with
 a running pod.
 
+**The tab icon is mounted the same way (#859).** This chart renders `beekeepingit-authentik-media`
+(`favicon.png`), and each `apps/<env>/authentik-helmrelease.yaml` mounts it, `optional: true`, at
+`/media/public/beekeepingit`. Without the mount sign-in works and the tab shows no icon of ours. See
+[`docs/architecture/auth.md` §8.20](../docs/architecture/auth.md).
+
 **On-demand runs from GitHub**: the [`cluster-ops.yml`](../.github/workflows/cluster-ops.yml)
 `workflow_dispatch` workflow runs one of the four scripts below with those secrets — pick
 `environment` (staging/prod) and `action` (up/down/scale-down/scale-up) in the Actions tab. Staging

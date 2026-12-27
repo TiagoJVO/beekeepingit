@@ -756,9 +756,9 @@ jobs:
             ak shell -c "$(cat infra/ci/authentik-federation-probe.py)"
 
       # Login lockout + verification-mail throttle (#416, NFR-SEC-1) and the rule for changing a
-      # password (#941), against the live
+      # password (#941), and the sign-in page's tab icon (#859), against the live
       # server. Runs in the SERVER pod over its own loopback port; see the script header.
-      - name: Verify auth abuse controls (lockout, mail throttle, password rule)
+      - name: Verify auth abuse controls (lockout, mail throttle, password rule, tab icon)
         if: steps.changes.outputs.e2e == 'true'
         run: |
           SERVER=$(kubectl -n beekeepingit-dev get pod \

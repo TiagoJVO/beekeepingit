@@ -64,10 +64,12 @@
 #      at the pinned 2026.11.1). Getting one wrong does not merely lose an icon: the
 #      blueprint's `Importer.apply` is ATOMIC, so a rejected value rolls the WHOLE file back —
 #      no OAuth2 provider, no application, no login, on every environment that reconciles it.
-#      #648 left the three fields at their defaults for exactly that reason and #859 decides
-#      what they should carry; this check makes the day one of them IS set a change the lint
-#      gate can judge, instead of one only a live cluster can. It asserts nothing about
-#      WHETHER they are set.
+#      This check judges whatever is set, in the lint gate instead of on a live cluster.
+#
+#   8. THE TAB ICON IS OURS, AND THE THREE NAMES IT RESTS ON AGREE (#859). The brand names a
+#      media file, the chart renders it into `ConfigMap beekeepingit-authentik-media`, and the
+#      external release mounts that ConfigMap into Authentik's media folder. A name that
+#      differs on any side is a tab with no icon and no error anywhere.
 #
 # Deterministic and offline: asserts over the chart SOURCE, no cluster, and no YAML parser
 # (the blueprint carries custom `!KeyOf`/`!Find`/`!Env` tags and Go template expressions
@@ -75,8 +77,8 @@
 # scripts/check-logout-invalidation-posture.sh.
 #
 # Run by `task repo:authentik-brand-posture` -> `task repo:lint` -> `task ci`.
-# Written up in docs/architecture/auth.md §8.19 (rules 1-6) and §8.20 (rule 7 + the
-# `templateDir` cross-repo contract).
+# Written up in docs/architecture/auth.md §8.19 (rules 1-6) and §8.20 (rules 7 and 8, and the
+# two cross-repo contracts).
 #
 # Exit codes: 0 = branding intact, 1 = drift.
 set -euo pipefail
@@ -95,6 +97,7 @@ email_template="${chart}/files/email/account_confirmation.html"
 mark_chart="${chart}/files/beekeepingit-mark.png"
 mark_source="${repo_root}/client/web/icons/Icon-192.png"
 tokens="${repo_root}/client/lib/theming/brand_tokens.dart"
+media_configmap="${chart}/templates/media-configmap.yaml"
 
 fail() {
   printf '✗ [authentik-brand] %s\n' "$1" >&2
@@ -104,7 +107,7 @@ fail() {
 }
 
 for f in "${blueprint}" "${chart_values}" "${config_secret}" "${email_template}" \
-  "${mark_chart}" "${mark_source}" "${tokens}"; do
+  "${mark_chart}" "${mark_source}" "${tokens}" "${media_configmap}"; do
   [ -f "${f}" ] || fail "missing file: ${f}"
 done
 
@@ -190,9 +193,8 @@ css="$(printf '%s\n' "${brand_block}" | awk '
   }
 ')"
 [ -n "${css}" ] || fail "\`branding_custom_css\` is empty or is not a \`|\` block scalar." \
-  "It is the ONLY branding channel on these pages (the logo/favicon/background fields are" \
-  "Django FileFields naming files this repo cannot put in the authentik pod), so an empty" \
-  "value is a fully stock login page."
+  "It carries the whole look of these pages (only the tab icon is a file, #859), so an empty" \
+  "value is a stock login page."
 
 # --- (2) the primary action is honey, not authentik's blue --------------------------------
 primary_rule="$(printf '%s\n' "${css}" | grep -F '.pf-c-button.pf-m-primary{' || true)"
@@ -392,8 +394,7 @@ legacy="$(awk '
 # So a `data:` URI is rejected — the charset alone kills the `:` and `;` — and so is an
 # absolute pod path such as `/templates/email/favicon.png`. Both are the plausible guesses,
 # and both would take the whole blueprint down with them. This check is deliberately silent
-# when the fields are absent (their default is the shipped `/static/...` icon), so it costs
-# nothing until #859 lands a value.
+# when a field is absent (its default is a file in authentik's own image).
 for key in branding_logo branding_favicon branding_default_flow_background; do
   line="$(printf '%s\n' "${brand_block}" | grep -E "^[[:space:]]*${key}:" || true)"
   [ -n "${line}" ] || continue
@@ -468,5 +469,20 @@ for key in branding_logo branding_favicon branding_default_flow_background; do
     "Importer.apply is atomic, so the WHOLE blueprint rolls back — no OAuth2 provider, no" \
     "application, no login. See #859 and docs/architecture/auth.md §8.20."
 done
+
+# --- (8) the tab icon (#859) ---------------------------------------------------------------
+# Half of a CROSS-REPO contract: beekeepingit-gitops mounts `beekeepingit-authentik-media` at
+# `/media/public/beekeepingit` on Authentik (media folder `/media`, tenant schema `public`), so
+# the brand value is that last directory plus the ConfigMap key.
+grep -qE '^      branding_favicon: beekeepingit/favicon\.png$' <<<"${brand_block}" || fail \
+  "the brand no longer sets \`branding_favicon: beekeepingit/favicon.png\`." \
+  "Without it the sign-in tab shows Authentik's icon; another name is a file nobody mounts." \
+  "See docs/architecture/auth.md §8.20."
+grep -qxF '  name: beekeepingit-authentik-media' "${media_configmap}" || fail \
+  "the icon ConfigMap is no longer named \`beekeepingit-authentik-media\`." \
+  "beekeepingit-gitops mounts it by that name; an optional mount of a missing one is silent."
+grep -qxF '  favicon.png: {{ .Files.Get "files/beekeepingit-mark.png" | b64enc }}' "${media_configmap}" || fail \
+  "the icon ConfigMap no longer carries the brand mark under the key \`favicon.png\`." \
+  "\`.Files.Get\` returns nothing for a missing path, so a wrong one ships an empty icon."
 
 printf '✓ [authentik-brand] flow pages + confirmation email carry BeekeepingIT branding, every hex is a brand token, sender stays split for #417\n'

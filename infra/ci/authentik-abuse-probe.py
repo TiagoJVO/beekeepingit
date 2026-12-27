@@ -1,7 +1,8 @@
 # Live probe for the auth abuse controls (#416, NFR-SEC-1): the login lockout and the
 # verification-mail throttle in the authentik blueprint, the password rule when somebody
-# changes their password (#941), the current password being asked for then (#947), and that
-# resetting a forgotten one (#883) does not tell which accounts exist.
+# changes their password (#941), the current password being asked for then (#947), that
+# resetting a forgotten one (#883) does not tell which accounts exist, and the sign-in page's tab
+# icon (#859).
 #
 # Runs INSIDE the authentik-server pod (`python - < this file`) against the pod's own HTTP
 # port, so it exercises the real server, flow executor, policy engine and database. Coming
@@ -11,6 +12,7 @@
 #
 # Everything is asserted in pairs, blocked AND not blocked: a policy that errors is skipped by
 # design, and one that denies everybody would pass a blocked-only test.
+import html
 import os
 import re
 import subprocess
@@ -237,6 +239,33 @@ def reset():
     check("reset: a sign-up for that address is not refused", state.get("component") == "ak-stage-email", state)
 
 
+def tab_icon():
+    """The sign-in page's tab icon is ours, and authentik itself serves it (#859).
+
+    It needs the external release's mount of `beekeepingit-authentik-media`.
+    """
+    ours = "/files/media/public/beekeepingit/favicon.png?token="
+    # Each server process keeps the brand for 30 seconds, and the first page after that still shows
+    # the kept one: here, the brand from before our blueprint. So ask again for up to a minute.
+    for _ in range(30):
+        page = requests.get(f"{HOST}/if/flow/{LOGIN}/", timeout=60).text
+        icons = re.findall(r'<link rel="(?:shortcut )?icon" href="([^"]*)"', page)
+        if icons and all(i.startswith(ours) for i in icons):
+            break
+        time.sleep(2)
+    check("the sign-in page names our icon", icons and all(i.startswith(ours) for i in icons), icons)
+    urls = re.findall(r'<(?:link|script|img)\b[^>]*?(?:src|href)="((?:https?:)?//[^"]*)"', page)
+    other = [u for u in urls if not u.startswith(HOST + "/")]
+    check("the sign-in page loads nothing from another origin", not other, other)
+    if icons:
+        got = requests.get(HOST + html.unescape(icons[0]), timeout=60)
+        check(
+            "the icon address answers with a PNG",
+            got.ok and got.content.startswith(b"\x89PNG"),
+            f"{got.status_code} {got.content[:60]}",
+        )
+
+
 def operator():
     """The platform operator (#899) locks like everyone else; the documented link gets it back in.
 
@@ -347,6 +376,7 @@ def avatars_stay_local():
     check("avatars are initials only", "AVATARS= initials\n" in out, out[-200:])
 
 
+tab_icon()
 username_stays()
 avatars_stay_local()
 lockout()
