@@ -1,7 +1,8 @@
 # actionlint 1.7.12 does not know GitHub's background steps (`background`, `wait`;
 # docs.github.com, workflow syntax) that helm-e2e.yml uses (#1023). Remove these ignores once
-# the pinned version does. A step with neither `run`, `uses` nor `wait` is still refused by
-# GitHub itself.
+# the pinned version does; upstream adds support in
+# https://github.com/rhysd/actionlint/pull/694. A step with neither `run`, `uses` nor `wait` is
+# still refused by GitHub itself.
 paths:
   .github/workflows/helm-e2e.yml:
     ignore:

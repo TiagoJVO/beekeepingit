@@ -478,6 +478,12 @@ jobs:
             beekeepingit-authentik-email-credentials \
             --from-literal=username=dummy --from-literal=password=dummy
 
+      # For "Bring up Authentik" below. Set up here, so that this composite action does not
+      # run beside the background install.
+      - name: Set up Flux CLI
+        if: steps.changes.outputs.e2e == 'true'
+        uses: fluxcd/flux2/action@efb8df68d7ecc2ad693d86f8472d27f6b65236ac # v2.10.2
+
       # No --wait, matching dev-up.sh: with --wait, Helm blocks on the main resources
       # (incl. PowerSync) becoming ready *before* running the postgres schema-grants
       # post-install hook — but PowerSync can't become ready until that hook has run,
@@ -504,6 +510,8 @@ jobs:
           ADMIN_IMAGE_TAG: ${{ steps.admin_image.outputs.tag }}
           SERVICE_IMAGE_TAG: ${{ steps.service_images.outputs.tag }}
         run: |
+          # Tells the wait below that nothing more will be created.
+          trap 'touch "$RUNNER_TEMP/umbrella-ended"' EXIT
           helm upgrade --install beekeepingit infra/helm/beekeepingit \
             -f infra/helm/beekeepingit/environments/dev.yaml \
             --set "pwa.image.repository=${PWA_IMAGE_REPOSITORY}" \
@@ -516,8 +524,8 @@ jobs:
 
       # Authentik starts while the install above is still running (#1023), but not before
       # the install has created what its HelmRelease reads. Helm creates these early, then
-      # spends minutes in its hooks. An install that fails before creating them shows its
-      # error in its own step's log.
+      # spends minutes in its hooks. An install that ends without creating them ends this
+      # wait too, and shows its error in its own step's log.
       - name: Wait for what Authentik is started from
         if: steps.changes.outputs.e2e == 'true'
         run: |
@@ -526,12 +534,14 @@ jobs:
           for object in secret/beekeepingit-authentik-config \
             configmap/beekeepingit-authentik-blueprint \
             configmap/beekeepingit-authentik-email-templates; do
+            ended=false
             until kubectl -n beekeepingit-dev get "$object" -o name; do
-              if [ "$SECONDS" -ge "$deadline" ]; then
-                echo "::error::$object was not created within 300s, see the log of Install the umbrella release"
+              # `ended` was read before this get, so the install had ended when it ran.
+              if "$ended" || [ "$SECONDS" -ge "$deadline" ]; then
+                echo "::error::$object was not created, see the log of Install the umbrella release"
                 exit 1
               fi
-              sleep 5
+              if [ -e "$RUNNER_TEMP/umbrella-ended" ]; then ended=true; else sleep 5; fi
             done
           done
 
@@ -541,9 +551,6 @@ jobs:
       # its `dependsOn: [beekeepingit]` stripped (that guard targets a GitOps-bootstrapped
       # HelmRelease object this direct-apply path doesn't create; the wait above saw the
       # config Secret and the ConfigMaps it needs, and Helm creates Secrets before those).
-      - name: Set up Flux CLI
-        if: steps.changes.outputs.e2e == 'true'
-        uses: fluxcd/flux2/action@efb8df68d7ecc2ad693d86f8472d27f6b65236ac # v2.10.2
       - name: Bring up Authentik (Flux HelmRelease)
         if: steps.changes.outputs.e2e == 'true'
         run: |
