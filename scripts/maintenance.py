@@ -144,7 +144,9 @@ def cluster_state(env, name, gh):
     for run in sorted(runs["workflow_runs"], key=lambda r: r["run_started_at"], reverse=True):
         for job in gh("GET", f"{repo}/runs/{run['id']}/jobs")["jobs"]:
             found = re.fullmatch(rf"(up|down|scale-up|scale-down) {name} cluster", job["name"])
-            if found and job["conclusion"] not in ("skipped", "cancelled"):
+            ran = job["conclusion"] not in ("skipped", "cancelled") or (
+                job["conclusion"] == "cancelled" and job["steps"])  # no steps: it never started
+            if found and ran:
                 off = found[1] in ("down", "scale-down") and job["conclusion"] == "success"
                 return "paused" if off else "running"
     return "running"
