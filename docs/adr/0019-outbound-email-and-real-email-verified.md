@@ -12,7 +12,7 @@
 ## Context
 
 The `email_verified` claim was cosmetic: Authentik's built-in email scope mapping hardcodes it —
-`true` before upstream 2025.10, **`false` on the pinned 2026.5.4**. ADR-0016 accepted that with
+`true` before upstream 2025.10, **`false` since, also on 2026.11.1**. ADR-0016 accepted that with
 "registration disabled is the actual control", but two things changed:
 
 1. The **invitation accept-on-login gate** (#170, auth.md §8.7) only matches a pending invitation
@@ -42,8 +42,8 @@ into the **authentication flow** (config-as-code in the blueprint): an email sta
 unverified, non-superuser login on an emailed one-time link; a user_write stage stamps the
 attribute — gated on the plan's restored-flow-token evidence (`is_restored`), so completion of
 the emailed link is the **only** path to the attribute. Superusers bypass (operator lockout
-guard). Self-service email **changes are disabled** (`Tenant.default_user_change_email`, upstream
-default `false` at 2026.5.4 — the review's live e2e found the settings flow rejects the change
+guard). Self-service email **changes are disabled** (`SystemSettings.default_user_change_email`,
+`Tenant` before 2026.11, upstream default `false` at 2026.11.1 — the review's live e2e found the settings flow rejects the change
 outright), which closes the #170 privilege-escalation shape one layer down (a verified user
 re-pointing their address at a victim's while keeping the claim) at the source; the setting is
 not blueprint-manageable, so the pin is the version pin + the e2e asserting the rejection
@@ -76,22 +76,14 @@ relay/domain exists (testers read verification mail via `kubectl port-forward`);
 and must configure a relay. NetworkPolicy gained an `ingressOnly` edge kind for it (the sending
 Authentik pods are excluded from default-deny, so only the sink-side ingress allow may render).
 
-### 5. EN/PT via Authentik's built-in localization (NFR-I18N-1) — EN-only in practice today
+### 5. EN/PT via Authentik's built-in localization (NFR-I18N-1)
 
-Authentik 2026.5.4 ships complete `en` and `pt_PT` catalogs for the account-confirmation
-template, and the stage subject is deliberately the catalog msgid `Account Confirmation` so
-translation engages the moment it can. Source-verifying the pin (during the #361 review) showed
-flow-triggered mail cannot actually render `pt_PT` on 2026.5.4: sends translate per the
-request's negotiated language (`User.locale()` prefers `request.LANGUAGE_CODE` whenever a
-request is present), and `pt-PT` can never negotiate (Django's default `LANGUAGES` lacks
-`pt-pt`; Authentik ships `pt_PT` but no plain `pt` catalog) — so verification emails render in
-English regardless of user/browser locale until an upstream fix or a deployment-level
-`LANGUAGES` override. Recorded on the oidc-integration.md §8 watch-list; the msgid subject
-choice stands either way. _From 2026.11 (#1003):_ `User.locale()` prefers the recipient's saved
-locale over the request's, so the account page's language choice decides (read in the source, not
-tested with a mail). _Limitation:_ the mail is also Authentik-branded — custom
-BeekeepingIT templates would need volume mounts on the external HelmRelease; deferred until
-branding matters.
+Authentik 2026.11.1 ships complete `en` and `pt_PT` catalogs for the account-confirmation template,
+and the stage subject is the catalog msgid `Account Confirmation`, so it is translated too. Mail
+uses the recipient's saved locale, and without one the language of the request (read in the source,
+not tested with a mail). `pt-PT` negotiates to `pt`, which gettext expands to `pt_PT` (#412). An
+earlier version of this section said that a mail could never be in Portuguese; that was wrong. The
+mail carries our own template since #858.
 
 ## Consequences
 

@@ -967,26 +967,12 @@ makes the claim mean something and revives that gate.
   `environments/*.yaml`). NetworkPolicy grew an `ingressOnly` edge kind for
   it (Authentik's pods are excluded from default-deny, so only the sink-side ingress allow may
   render — the mirror of `egressOnly`).
-- **EN/PT email content (NFR-I18N-1) — English-only today; a verified upstream limitation.**
-  Authentik 2026.11.1 ships `en` **and `pt_PT`** catalogs for the account-confirmation
-  template, and the stage subject is deliberately the catalog msgid `Account Confirmation`
-  (pt_PT: "Confirmação de Conta") so translation engages the moment it can. But source-verifying
-  the pinned 2026.5.4 (during the #361 review) shows flow-triggered mail **cannot render pt_PT**:
-  the send translates per the **request's** negotiated language, not the recipient's saved locale
-  (`stages/email/stage.py` renders with `language=pending_user.locale(request)`, and
-  `core/models.py`'s `User.locale()` returns `request.LANGUAGE_CODE` whenever a request is
-  present — the `attributes.settings.locale` fallback only applies to non-request sends), and a
-  `pt-PT Accept-Language` can never negotiate to the shipped catalog (Django's default `LANGUAGES`
-  has `pt`/`pt-br` but no `pt-pt`; Authentik ships a `pt_PT` catalog but no plain `pt` one) — so
-  verification emails render in English regardless of browser or user locale. Fixing PT mail needs
-  an upstream fix or a `LANGUAGES` override in the deployment — tracked in
-  [#412](https://github.com/TiagoJVO/beekeepingit/issues/412); re-check on every version bump
-  (the msgid subject choice stands either way). **Superseded on #412:** the negotiation above was
-  re-run inside the container and `pt-PT` **does** reach the `pt_PT` catalogue — `pt-PT` narrows to
-  `pt`, and Python's gettext expands a bare `pt` to `pt_PT`. #412 was closed as invalid; the English
-  mail observed in the 2026-09-03 audit was sent to a browser advertising `en-GB`. **From 2026.11** `User.locale()` returns the recipient's saved locale
-  (`attributes.settings.locale`, set on the account page) before the request's, so the stored
-  choice decides the mail's language (read in the source, not tested with a mail).
+- **EN/PT email content (NFR-I18N-1).** Authentik 2026.11.1 ships `en` and `pt_PT` catalogs for the
+  account-confirmation template, and the stage subject is the catalog msgid `Account Confirmation`
+  (pt_PT: "Confirmação de Conta"), so it is translated too. Mail uses the recipient's saved locale
+  (`attributes.settings.locale`, set on the account page), and without one the language of the
+  request (read in the source, not tested with a mail). `pt-PT` negotiates to `pt`, which gettext
+  expands to `pt_PT` ([#412](https://github.com/TiagoJVO/beekeepingit/issues/412)).
   **~~Limitation (deliberate):~~ closed by #648, live since #858** — the mail is
   BeekeepingIT-branded now (§8.19): the chart ships the template as a ConfigMap, the external
   HelmRelease mounts it at `/templates/email`, and Django finds it through
@@ -2513,13 +2499,12 @@ the **password-entry page** fetch a subresource from another one on every sign-i
 Abuse protection for the unauthenticated flows (NFR-SEC-1). It is not usage quotas: NFR-RL-1 stays
 deferred by D-4.
 
-**What Authentik already did, read from the source at 2026.5.4** (2026.11.1 also limits the first
-verification send, to 5 per 5 minutes; our controls stay). Less than its settings suggest:
+**What Authentik does by itself, read from the source at 2026.11.1.** Less than its settings suggest:
 
 | Surface           | Built in                                                                                                            | Gap                                                                                                                                                                                                                   |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Failed sign-in    | Lowers a reputation score, writes a `login_failed` event, and `failed_attempts_before_cancel` (5) restarts the flow | No default policy reads the score. A restart is not a lock. The restart check compares score _drops_ while the score is clamped at −5, so after five failures from an address it stops firing: guessing was unlimited |
-| Verification mail | The **resend** button is limited to 5 per 5 minutes per address (`EmailStage`)                                      | The first send of each new flow is not, so restarting registration or sign-in mailed without limit                                                                                                                    |
+| Verification mail | The first send and the resend are limited to 5 per 5 minutes per address (`EmailStage`)                             | Does not bound the mail across new accounts                                                                                                                                                                           |
 | Registration      | Nothing                                                                                                             | Unlimited accounts                                                                                                                                                                                                    |
 | Password reset    | Nothing: there was no flow. #883 added one (§8.24)                                                                  | Its mail carries the throttle below                                                                                                                                                                                   |
 | API               | Django REST throttle at 1000 requests per second                                                                    | Too high to matter                                                                                                                                                                                                    |
