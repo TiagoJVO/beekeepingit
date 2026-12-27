@@ -95,10 +95,12 @@ kubectl --context k3d-beekeeping -n beekeepingit-dev wait --for=condition=ready 
 #    these reference are created synchronously when the release's resources are
 #    applied, independent of `--wait`):
 gitops_dir="$(infra/cluster/gitops-dir.sh)"
-for f in authentik-helmrelease.yaml minio-helmrelease.yaml; do
-  sed '/^  dependsOn:$/,+1d' "$gitops_dir/apps/dev/$f" \
-    | infra/cluster/with-lock.sh kubectl --context k3d-beekeeping apply -f -
-done
+#    Authentik's chart and image version are not the gitops pin but the `appVersion` of
+#    charts/authentik (authentik-release.sh), as in CI.
+infra/cluster/authentik-release.sh manifest "$gitops_dir/apps/dev/authentik-helmrelease.yaml" \
+  | infra/cluster/with-lock.sh kubectl --context k3d-beekeeping apply -f -
+sed '/^  dependsOn:$/,+1d' "$gitops_dir/apps/dev/minio-helmrelease.yaml" \
+  | infra/cluster/with-lock.sh kubectl --context k3d-beekeeping apply -f -
 
 # 7. Wait for the PowerSync rollout (now unblocked by the schema-grants hook above)
 kubectl --context k3d-beekeeping -n beekeepingit-dev rollout status deployment/beekeepingit-powersync --timeout=180s
@@ -110,6 +112,8 @@ kubectl --context k3d-beekeeping -n beekeepingit-dev rollout status deployment/b
 #    convention — it only sets the legacy app=minio,release=<release-name> labels.
 kubectl --context k3d-beekeeping -n beekeepingit-dev wait --for=condition=ready pod -l app.kubernetes.io/instance=authentik --timeout=420s
 kubectl --context k3d-beekeeping -n beekeepingit-dev rollout status deployment/authentik-server --timeout=420s
+kubectl --context k3d-beekeeping -n beekeepingit-dev rollout status deployment/authentik-worker --timeout=420s
+infra/cluster/authentik-release.sh check --context k3d-beekeeping -n beekeepingit-dev
 kubectl --context k3d-beekeeping -n beekeepingit-dev wait --for=condition=ready pod -l app=minio,release=minio --timeout=180s
 helm --kube-context k3d-beekeeping test beekeepingit --namespace beekeepingit-dev
 
@@ -495,7 +499,10 @@ _Settings → Change password_. Later deploys keep it, and the Secret above goes
 **Lost password.** Sign in at `https://<AUTH_HOST>/if/admin/` as `akadmin` (password in the
 `beekeepingit-authentik-config` Secret, key `AUTHENTIK_BOOTSTRAP_PASSWORD`) and reset it under
 _Directory → Users_. The Secret above holds only the first password: if it was changed since, or if
-the Secret was deleted and a deploy made a new one, it does not open the account.
+the Secret was deleted and a deploy made a new one, it does not open the account. "Forgot
+password?" sends nothing to this account or to `akadmin`; everybody else resets their own
+([auth.md §8.24](../docs/architecture/auth.md)). A session from a recovery link cannot change the
+password without the current one.
 
 **Locked out.** Too many wrong passwords lock this account like any other
 ([auth.md §8.21](../docs/architecture/auth.md)): wait 15 minutes, or try another connection. Its
@@ -743,6 +750,49 @@ somebody else signs in on that device first, or if the account is deleted. A dea
 unsent changes upload only once the account is active again. A phone that is offline keeps working
 until it reconnects.
 
+## Updating Authentik (#1003)
+
+**One version, named here.** `appVersion` in
+[`charts/authentik/Chart.yaml`](helm/beekeepingit/charts/authentik/Chart.yaml) is what CI and
+`dev-up.sh` install (chart and image), so a change of version is tested by its own pull request.
+Staging and prod take the version from the gitops repository: keep the chart `version` there equal
+to it, with no `global.image.tag`.
+
+**Only one feature line at a time.** Since 2026.8 Authentik refuses to start on a database whose last
+version is not the same or the previous feature line, and it cannot go back to an older version.
+
+**2026.5 to 2026.11 starts from a new environment.** Decided by the product owner for staging, which
+holds only test data (#1003): no step through 2026.8, no dump, no upgrade. Everybody signs up again,
+and because each person's `sub` changes, the app data goes too. A phone that was signed in shows the
+login screen, and its unsent changes are lost when the new account signs in.
+
+Do not delete only the databases: the running 2026.5 pods would migrate the empty one again, which
+2026.11 then refuses, and Flux does not recreate a deleted CNPG cluster. First merge the gitops
+change that sets `global.authOrigin`, then release the chart and promote it. Then:
+
+1. Ask the owner.
+2. The owner runs the `cluster-ops` workflow, `down`, for staging, with
+   `confirm=beekeepingit-staging`. It ends once the cluster is gone; if it fails while waiting, do
+   not go on until `scw k8s cluster list name=beekeepingit-staging` is empty.
+3. Merge the gitops change that moves the Authentik release to the new version.
+4. `cluster-ops`, `up`.
+5. Check that the pods run the new version, that our blueprint is `successful`, the sign-in host in
+   `AUTHENTIK_WEB__BASE_URL` (Authentik stores the first value it gets; change a wrong one in its
+   system settings), sign-up, a Google sign-in and sign-out.
+
+A local cluster made before the update is deleted and created again (`dev-down.sh`, `dev-up.sh`).
+
+**The way back** is the same route: ask the owner, `down` with the same confirmation, revert the
+gitops commits (version and chart release, in one pull request), `up`. Whatever was created on
+2026.11 is lost; no way back keeps the data.
+
+**Avatars.** A new database takes `AUTHENTIK_AVATARS=initials` from the chart, so nothing is asked of
+gravatar.com. On a database made without it, the owner sets **System settings > Avatars** to
+`initials` once, in Authentik's admin interface.
+
+**Before a later update**, when the data matters: upgrade one feature line at a time, take a
+`pg_dump` of Authentik's database before each step, and run `infra/ci/authentik-two-tabs-test.sh`.
+
 ## Outbound email (#417)
 
 Staging, and later prod, send through **Scaleway Transactional Email** (D-26). Dev and CI use
@@ -880,7 +930,7 @@ only.
 | [`helm/beekeepingit/`](helm/beekeepingit/)                   | The Helm **umbrella chart** — see its own [README](helm/beekeepingit/README.md) for the subchart/values conventions                                                                                                                                                                                                                                                                                                                                                                   |
 | [`helm/observability/`](helm/observability/)                 | The **observability stack** chart (#87) — its own Flux `HelmRelease`, deployed after MinIO; see its [README](helm/observability/README.md)                                                                                                                                                                                                                                                                                                                                            |
 | [`gitops/`](gitops/)                                         | **Flux** GitOps wiring that reconciles the charts onto the cluster from this repo — see its own [README](gitops/README.md)                                                                                                                                                                                                                                                                                                                                                            |
-| [`ci/`](ci/)                                                 | Probes CI execs **inside** cluster pods, where the assertion can't be made from outside — today `authentik-federation-probe.py` (#363), run through `ak shell` in the Authentik worker by `helm-e2e.yml`; and `cnpg-connect-probe.sh` (#890), run by `cnpg-operator.yml`                                                                                                                                                                                                              |
+| [`ci/`](ci/)                                                 | Probes CI execs **inside** cluster pods, where the assertion can't be made from outside — today `authentik-federation-probe.py` (#363), run through `ak shell` in the Authentik worker by `helm-e2e.yml`; and `cnpg-connect-probe.sh` (#890), run by `cnpg-operator.yml`; `backup-restore-test.sh` (#92) drives a k3d cluster for `backup-drill.yml`                                                                                                                                  |
 | [`observability-smoke-test.sh`](observability-smoke-test.sh) | Fires a correlated trace+log+metric through the OTel Collector — a verification aid until `#23`'s services emit real telemetry                                                                                                                                                                                                                                                                                                                                                        |
 | [`grafana-open.sh`](grafana-open.sh)                         | Dev convenience: fetches Grafana's admin password, port-forwards it, and opens the browser                                                                                                                                                                                                                                                                                                                                                                                            |
 

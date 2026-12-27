@@ -76,7 +76,7 @@ entries:
   # to this list only when `global.seedDevData` is on (#899).
   # Custom `email` scope mapping (#361, NFR-SEC-1): emits the user's GENUINE
   # verification state instead of the built-in managed mapping's hardcoded value.
-  # Note the built-in hardcodes `email_verified: False` on the pinned 2026.5.4
+  # Note the built-in hardcodes `email_verified: False` on the pinned 2026.11.1
   # (changed from `True` in Authentik 2025.10) — either constant is cosmetic; this
   # mapping reads the `email_verified` user attribute that the verification flow
   # below sets on completion. The strict `is True` check fails closed on any
@@ -92,6 +92,24 @@ entries:
         return {
             "email": request.user.email,
             "email_verified": request.user.attributes.get("email_verified", False) is True,
+        }
+  # Authentik's own `profile` claims without `picture` (NFR-SEC-1, #1003): from 2026.11 the
+  # managed mapping fills it from the avatar, which can ask gravatar.com about a hash of the
+  # person's email. The other claims are what the managed mapping sent up to 2026.5.
+  - model: authentik_providers_oauth2.scopemapping
+    id: scope-profile-no-picture
+    identifiers: { name: "BeekeepingIT OAuth Mapping: OpenID 'profile' (no picture)" }
+    attrs:
+      name: "BeekeepingIT OAuth Mapping: OpenID 'profile' (no picture)"
+      scope_name: profile
+      description: "General Profile Information"
+      expression: |
+        return {
+            "name": request.user.name,
+            "given_name": request.user.name,
+            "preferred_username": request.user.username,
+            "nickname": request.user.username,
+            "groups": [group.name for group in request.user.groups.all()],
         }
   # --- #599: PIN the three objects both OAuth2 providers reference, so a missing
   # one is LOUD instead of a silent null (NFR-SEC-1, NFR-TST-1, D-7) -------------
@@ -111,9 +129,9 @@ entries:
   # `apply_blueprint.send_with_options`, i.e. independent async actors).
   #
   # Whether that null is SILENT is decided by the SERIALIZER, not the model. All
-  # three FKs are `null=True` on the model (core/models.py 645/654,
-  # providers/oauth2/models.py 308) — the check #594 made — but the importer
-  # validates through `OAuth2ProviderSerializer`, and there, at 2026.5.4, only
+  # three FKs are `null=True` on the model (core/models.py,
+  # providers/oauth2/models.py) — the check #594 made — but the importer
+  # validates through `OAuth2ProviderSerializer`, and there, at 2026.11.1, only
   # `signing_key` is `required=False, allow_null=True`. The two flows are
   # `required=True, allow_null=False`, so their null was already REJECTED. So:
   #   * `signing_key` — the real silent instance. The entry still validated, the
@@ -189,7 +207,7 @@ entries:
   # `invalidation_flow` of BOTH our providers) is a flow with NO STAGE BINDINGS
   # AT ALL — its whole body upstream is `designation: invalidation`, a name, a
   # title and `authentication: none` (blueprints/default/flow-default-provider-
-  # invalidation.yaml @ 2026.5.4). That is deliberate upstream: an RP-initiated
+  # invalidation.yaml @ 2026.11.1). That is deliberate upstream: an RP-initiated
   # logout ends the RELYING PARTY's session, and authentik does not assume you
   # also want to end the authentik SSO session behind it.
   #
@@ -284,9 +302,12 @@ entries:
       access_code_validity: minutes=1
       access_token_validity: minutes=15
       refresh_token_validity: days=30
-      # Explicit grant types — required on Authentik 2026.5.x (defaults to [] = no grants,
+      # Explicit grant types — required on Authentik 2026.5 and later (defaults to [] = no grants,
       # which rejects the authorization_code flow). The PWA uses auth-code + PKCE + refresh.
       grant_types: [authorization_code, refresh_token]
+      # A spent refresh token used again, past the 30 s grace, ends every token of that sign-in
+      # (#1003). The app never revokes or reuses a token of the sign-in in use (#1008).
+      refresh_token_revoke_family_on_reuse: true
       # {{ .Values.global.appOrigin }} is this environment's browser-facing app
       # origin (dev: app.beekeepingit.local:8443 via k3d's host-port mapping;
       # staging/prod: the real Ingress host, no port) — rendered via `tpl` in
@@ -296,7 +317,7 @@ entries:
         # actually in use (owner decision on #822, 2026-09-08). These are
         # AUTHORIZATION entries: `redirect_uri_type` defaults to
         # `RedirectURIType.AUTHORIZATION` (providers/oauth2/models.py @
-        # 2026.5.4), i.e. a place authentik will hand a `?code=` to, so the
+        # 2026.11.1), i.e. a place authentik will hand a `?code=` to, so the
         # entry IS the trust boundary (#822, NFR-SEC-1). PKCE is not mandatory
         # (`check_code_challenge` validates only the METHOD) and both providers
         # are `client_type: public` (no secret at /token), so anything that
@@ -380,7 +401,7 @@ entries:
         # appOrigin entry above). Does NOT touch OIDC_AUDIENCE / the frozen token contract.
         - { matching_mode: strict, url: "{{ .Values.global.adminOrigin }}" }
         # --- #237: the RP-initiated-logout ALLOW-LIST -------------------------
-        # `post_logout_redirect_uris` is not a field of its own at 2026.5.4 — it
+        # `post_logout_redirect_uris` is not a field of its own at 2026.11.1 — it
         # is a PROPERTY over this same list, filtered to
         # `redirect_uri_type: logout` (providers/oauth2/models.py), and the
         # authorize view matches against the complementary
@@ -466,10 +487,7 @@ entries:
             authentik_providers_oauth2.scopemapping,
             [managed, goauthentik.io/providers/oauth2/scope-openid],
           ]
-        - !Find [
-            authentik_providers_oauth2.scopemapping,
-            [managed, goauthentik.io/providers/oauth2/scope-profile],
-          ]
+        - !KeyOf scope-profile-no-picture
         # The custom mapping above, NOT the managed scope-email built-in — the
         # built-in's email_verified is a hardcoded constant (#361, NFR-SEC-1).
         - !KeyOf scope-email-verified
@@ -491,7 +509,7 @@ entries:
   # §4/§6, services/servicetemplate/authn) — and that is FROZEN: admin tokens must be
   # accepted with NO services-side change.
   #
-  # Why a plain second provider isn't enough (verified against Authentik 2026.5.4):
+  # Why a plain second provider isn't enough (verified against Authentik 2026.11.1):
   #   - `OAuth2Provider.get_issuer` derives the per_provider `iss` from the provider's OWN
   #     application slug, and the global /authorize endpoint mints the token for whichever
   #     provider owns the request's `client_id` — so a second provider necessarily emits
@@ -552,7 +570,7 @@ entries:
   # Contract (documented in oidc-integration.md §3.2 — #466 codes against it):
   #   claim `platform_operator`, a JSON BOOLEAN, present on every token minted by the
   #   `beekeepingit-admin` provider; ABSENT means "not a platform operator".
-  # Deliberately NOT reusing the `groups` array: the managed `profile` scope mapping
+  # Deliberately NOT reusing the `groups` array: our `profile` scope mapping
   # already emits `groups` on BOTH providers, so a PWA (field-app) token lists
   # `platform-operator` for a member today. Authorizing on `groups` would therefore
   # hand platform authority to field-app tokens. A distinct boolean, attached ONLY to
@@ -640,9 +658,12 @@ entries:
       # value never matches. Held by scripts/check-authorization-redirect-posture.sh.
       refresh_token_validity: hours=7;minutes=45
       refresh_token_threshold: seconds=-60
-      # Explicit grant types — Authentik 2026.5.x defaults to [] (no grants). Admin app uses
+      # Explicit grant types — Authentik defaults to [] (no grants) since 2026.5. Admin app uses
       # auth-code + PKCE and renews with the refresh token.
       grant_types: [authorization_code, refresh_token]
+      # A spent refresh token used again, past the 30 s grace, ends every token of that sign-in
+      # (#1003). The app never revokes or reuses a token of the sign-in in use (#1008).
+      refresh_token_revoke_family_on_reuse: true
       # Admin host by convention mirrors the PWA's app host: admin.beekeepingit.local:8443 in
       # dev, {{ .Values.global.adminOrigin }} per environment. Same three-entry shape as the
       # PWA: a STRICT localhost dev origin, a host regex, and a STRICT bare-origin so
@@ -695,10 +716,7 @@ entries:
             authentik_providers_oauth2.scopemapping,
             [managed, goauthentik.io/providers/oauth2/scope-openid],
           ]
-        - !Find [
-            authentik_providers_oauth2.scopemapping,
-            [managed, goauthentik.io/providers/oauth2/scope-profile],
-          ]
+        - !KeyOf scope-profile-no-picture
         # Same custom real-email_verified mapping the PWA uses (#361, NFR-SEC-1) — the admin
         # app requests the `email` scope, so it must get the genuine verification state too.
         - !KeyOf scope-email-verified
@@ -752,6 +770,20 @@ entries:
     state: created
     identifiers: { slug: default-user-settings-flow }
 
+  # Password reset (#883). Up here because the brand entry names it; its stages are further down.
+  - model: authentik_flows.flow
+    id: flow-recovery
+    identifiers: { slug: beekeepingit-recovery }
+    attrs:
+      name: beekeepingit-recovery
+      # Untranslated DB string, like the other flow titles (#860).
+      title: Reset your password
+      designation: recovery
+      # Signed out only, by the policy bound to it below, which can say so in plain words.
+      authentication: none
+      # The default would follow `?next` without showing why it refused.
+      denied_action: message
+
   # --- White-label the login as BeekeepingIT (not authentik) so end users never see the
   # IdP's branding. Applied live via the API during #193 login re-validation; recorded here
   # so a fresh deploy matches. ---
@@ -776,6 +808,7 @@ entries:
       flow_authentication: !KeyOf flow-default-authentication
       flow_invalidation: !KeyOf flow-default-invalidation
       flow_user_settings: !KeyOf flow-default-user-settings
+      flow_recovery: !KeyOf flow-recovery
       # The default brand, unless an operator chose another one. Without this line a row that
       # already exists and is not the default stays that way (#957).
       default:
@@ -808,7 +841,7 @@ entries:
       # proven to apply on this deployment) and the three fields stay at their defaults. The
       # browser-tab favicon is the one surface CSS cannot reach — #859.
       #
-      # WHAT THOSE FIELDS ACTUALLY ACCEPT (read at the pinned 2026.5.4 for #859, replacing
+      # WHAT THOSE FIELDS ACTUALLY ACCEPT (read at 2026.5.4 for #859 and unchanged at 2026.11.1, replacing
       # this comment's earlier untested claim). `validate_file_name`
       # (authentik/admin/files/validation.py) short-circuits to ACCEPT when the value is
       # supported by one of two backends, and otherwise applies the upload-name rules:
@@ -950,18 +983,9 @@ entries:
   # i18n (NFR-I18N-1): the subject "Account Confirmation" is deliberately the
   # exact gettext msgid from Authentik's catalogs (pt_PT: "Confirmação de Conta")
   # so it stays translatable — a custom subject string would bypass translation
-  # entirely. KNOWN LIMITATION, verified in the authentik source at the pinned
-  # 2026.5.4: flow-triggered mail is translated per the REQUEST's negotiated
-  # language, not the recipient's saved locale — stages/email/stage.py renders
-  # with language=pending_user.locale(request), and core/models.py User.locale()
-  # returns request.LANGUAGE_CODE whenever a request is present (the
-  # attributes.settings.locale fallback only applies to non-request sends) — and
-  # pt-PT can never negotiate: Django's default LANGUAGES has no pt-pt entry (so
-  # an Accept-Language: pt-PT request activates plain "pt") while authentik ships
-  # a pt_PT catalog but no "pt" one. Net effect: verification emails render in
-  # English today regardless of user locale; the msgid subject keeps translation
-  # engaged the moment an upstream fix (or a LANGUAGES override) lands. See
-  # auth.md §8.10's limitation note.
+  # entirely. Which language: from 2026.11 `User.locale()` prefers the recipient's
+  # saved locale (`attributes.settings.locale`) over the request's negotiated one
+  # (read in the source, not tested with a mail). See auth.md §8.10.
   - model: authentik_stages_email.emailstage
     id: stage-email-verification
     identifiers: { name: beekeepingit-email-verification }
@@ -1057,6 +1081,11 @@ entries:
         sent_to = restore_token.plan.context.get("pending_user")
         if not sent_to or user.email != sent_to.email:
             return False
+        # Keeps the password the sign-in checked, for policy-login-own-account.
+        if "password_device" in pending._state.fields_cache:
+            user._state.fields_cache["password_device"] = pending._state.fields_cache[
+                "password_device"
+            ]
         flow_plan.context["pending_user"] = user
 
         for key in ("groups", "user_type", "user_path", PLAN_CONTEXT_SOURCES_CONNECTION):
@@ -1112,6 +1141,9 @@ entries:
       order: 0
 
   # --- An emailed link signs in its own account only (NFR-SEC-1) --------------
+  # And a sign-in that passed a password since changed or reset does not finish (#883): the plan's
+  # account carries the hash it was checked against. A sign-in that checked none (Google) carries
+  # none. One made with an app password carries that password's id, which must still exist.
   # On the login stage itself, because every other check before it can be skipped: the email
   # stage only runs for an account that still needs it. It decides, so a refusal puts a deny page
   # in the stage's place, and an error returns False, which skips the stage: no session either way.
@@ -1122,17 +1154,44 @@ entries:
     attrs:
       name: beekeepingit-login-own-account
       expression: |
+        from authentik.core.models import Token, TokenIntents
         from authentik.stages.deny.models import DenyStage
+        from authentik.stages.password.models import PasswordDevice
 
         flow_plan = request.context.get("flow_plan")
         if not flow_plan or not flow_plan.bindings:
             return False
+        portuguese = (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt")
         token = flow_plan.context.get("is_restored")
         user = flow_plan.context.get("pending_user")
+        checked = user._state.fields_cache.get("password_device") if user and user.pk else None
+        # An app password signs in through the password stage too, with no password device.
+        app_password = None
+        if flow_plan.context.get("auth_method") == "token":
+            args = flow_plan.context.get("auth_method_args") or {}
+            app_password = (args.get("token") or {}).get("pk")
+        gone = flow_plan.context.get("auth_method") == "token" and not (
+            app_password
+            and user
+            and Token.objects.filter(
+                pk=app_password, user_id=user.pk, intent=TokenIntents.INTENT_APP_PASSWORD
+            ).exists()
+        )
+        message = None
         if token and (not user or token.user_id != user.pk):
             message = "This link belongs to another account. Please sign in again."
-            if (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt"):
+            if portuguese:
                 message = "Esta ligação pertence a outra conta. Inicie sessão novamente."
+        elif gone or (
+            checked
+            and not PasswordDevice.objects.filter(
+                user_id=user.pk, password=checked.password
+            ).exists()
+        ):
+            message = "Your password has changed. Please sign in again."
+            if portuguese:
+                message = "A sua palavra-passe mudou. Inicie sessão novamente."
+        if message:
             flow_plan.bindings[0].stage = DenyStage(
                 name="beekeepingit-login-own-account", deny_message=message
             )
@@ -1160,15 +1219,14 @@ entries:
   # than any reset-on-change policy could act: the default user-settings flow's
   # own validation policy (default-user-settings-authorization) rejects an email
   # change with "Not allowed to change email address." unless
-  # Tenant.default_user_change_email is enabled — and on the pinned Authentik
-  # 2026.5.4 that setting defaults to FALSE (authentik/tenants/models.py lines
-  # 64–66). The e2e proves the rejection live (verification.spec.ts drives the
+  # SystemSettings.default_user_change_email is enabled — and on the pinned Authentik
+  # 2026.11.1 that setting defaults to FALSE (authentik/admin/models.py). The e2e proves the rejection live (verification.spec.ts drives the
   # real flow executor and asserts the error), so a version bump that flips the
   # default goes red instead of silently opening the path.
   #
-  # This file deliberately carries NO entry pinning that setting: the Tenant
+  # This file deliberately carries NO entry pinning that setting: the SystemSettings
   # model subclasses InternallyManagedMixin, which blueprints/v1/importer.py's
-  # is_model_allowed EXCLUDES from blueprint management (verified at 2026.5.4),
+  # is_model_allowed EXCLUDES from blueprint management (verified at 2026.11.1),
   # the field does not exist on authentik_brands.brand, and no AUTHENTIK_* env
   # configures it — the version pin + the live e2e + the oidc-integration.md §8
   # watch-list ARE the pin.
@@ -1176,8 +1234,8 @@ entries:
   # An earlier revision of this branch carried a "reset email_verified on email
   # change" expression policy on the user-settings flow's write binding
   # (upstream binding identifiers verified against
-  # blueprints/default/flow-default-user-settings-flow.yaml @ version/2026.5.4
-  # lines 144–148: order 100). It was removed as DEAD config: the prompt stage's
+  # blueprints/default/flow-default-user-settings-flow.yaml @ version/2026.11.1:
+  # order 100). It was removed as DEAD config: the prompt stage's
   # validation rejects any email change before the write stage could ever see a
   # different address, so the policy could never fire. If
   # default_user_change_email is EVER deliberately enabled, that reset policy
@@ -1206,7 +1264,7 @@ entries:
   #
   # Write-safety (the #170 shape at enrollment): the prompt stage's declared
   # field list IS the write boundary. The prompt serializer only admits
-  # declared field_keys (verified at 2026.5.4, stages/prompt/stage.py — extra
+  # declared field_keys (verified at 2026.11.1, stages/prompt/stage.py — extra
   # JSON keys never reach prompt_data), and user_write additionally blocks
   # groups/pk writes and discards unknown keys (stages/user_write/stage.py).
   # No declared field is an `attributes.*` key, so a registrant cannot inject
@@ -1229,7 +1287,7 @@ entries:
   # strings Authentik renders as-is (no gettext lookup), and the flow
   # executor's own UI strings ("Need an account? Sign up.", "Continue", ...)
   # translate only into the web catalogs Authentik ships — which at the
-  # pinned 2026.5.4 include pt-BR but NOT pt-PT — so the registration screens
+  # pinned 2026.11.1 include pt-BR but NOT pt-PT — so the registration screens
   # render in English for a pt-PT browser today: the same limitation class as
   # the verification email (auth.md §8.10/§8.11, #412; re-check on version
   # bumps). The verification email itself is the SAME stage object as
@@ -1292,7 +1350,7 @@ entries:
       # Two `password`-type fields on one prompt stage triggers the stage's
       # built-in equality validation. user_write has no `password_repeat`
       # field/setter, so the value is discarded at write time — it never lands
-      # in attributes (verified at 2026.5.4, stages/user_write/stage.py).
+      # in attributes (verified at 2026.11.1, stages/user_write/stage.py).
       type: password
       required: true
       placeholder: Password (repeat)
@@ -1375,7 +1433,7 @@ entries:
         return True
   # Stage order: prompt (10) → user_write/create (20, upn policy) → email
   # verification (30, REUSED stage from #361 — safe to share across flows:
-  # at 2026.5.4 each send mints a FlowToken whose identifier embeds a fresh
+  # at 2026.11.1 each send mints a FlowToken whose identifier embeds a fresh
   # uuid4, so enrollment and login-time verification links never collide) →
   # user_write/stamp (40, REUSED stage+policy — only writes
   # `attributes.email_verified: true` on restored-flow-token proof, exactly
@@ -1463,7 +1521,7 @@ entries:
       order: 0
   # Surfaces the flow: the identification stage renders "Need an account?
   # Sign up." (inside the login card's pf-c-login__main-footer-band — NOT the
-  # pf-c-login__footer the brand CSS above hides), and at 2026.5.4 the link
+  # pf-c-login__footer the brand CSS above hides), and at 2026.11.1 the link
   # preserves the executor's stored ?next query (reverse_with_qs on
   # SESSION_KEY_GET) — so a user who arrived via the app's OIDC authorize
   # redirect flows register → emailed link → auto-login → straight back into
@@ -1474,13 +1532,15 @@ entries:
   # rejects "no user fields and no source" — omitting it marks the WHOLE
   # blueprint invalid and nothing in this file applies (found live: the CI
   # bring-up's discovery 404, PR #414). The value pins upstream's default
-  # ([email, username], flow-default-authentication-flow.yaml @ 2026.5.4) —
+  # ([email, username], flow-default-authentication-flow.yaml @ 2026.11.1) —
   # re-check on version bumps (oidc-integration.md §8 watch-list).
   - model: authentik_stages_identification.identificationstage
     identifiers: { name: default-authentication-identification }
     attrs:
       user_fields: [email, username]
       enrollment_flow: !KeyOf flow-enrollment
+      # "Forgot password?" on the sign-in page (#883).
+      recovery_flow: !KeyOf flow-recovery
       # Federation sources shown on the login card (#363). Deliberately EMPTY
       # here and re-set by the conditional entry at the end of this file: an
       # environment WITHOUT federation credentials must end up with no source
@@ -1490,7 +1550,7 @@ entries:
       # present it wins. Dropping the built-in `authentik-built-in` source is
       # safe: its `ui_login_button` returns None (core/models.py) so it renders
       # nothing, and password login comes from `user_fields` + the password
-      # stage bound at order 20, NOT from this M2M (verified at 2026.5.4).
+      # stage bound at order 20, NOT from this M2M (verified at 2026.11.1).
       sources: []
 
   # === Federated account resolution (#364, FR-ONB-1, FR-TEN-1, NFR-SEC-1, D-7) =
@@ -1503,7 +1563,7 @@ entries:
   # unverified-email link that #363 deliberately refused (the #170 shape).
   #
   # ---------------------------------------------------------------------------
-  # HOW IT PLUGS IN (authentik 2026.5.4, source-verified)
+  # HOW IT PLUGS IN (authentik 2026.11.1; re-proven by the federation probe)
   # ---------------------------------------------------------------------------
   # `SourceFlowManager.__init__` builds `user_properties` through
   # `SourceMapper.build_object_properties`, which starts from the source type's
@@ -2067,7 +2127,7 @@ entries:
   #     username". A once-linked identity resolves on its stored
   #     `UserSourceConnection.identifier` — the upstream's stable subject —
   #     before any property is consulted. `email_link` is REJECTED and must
-  #     not be set here: at 2026.5.4 `sources/oauth/types/google.py`
+  #     not be set here: at 2026.11.1 `sources/oauth/types/google.py`
   #     `get_base_user_properties` returns ONLY `{"email", "name"}` — Google's
   #     `verified_email` is dropped — so `email_link` would link an existing
   #     local account to an UNVERIFIED upstream address. That is the #170
@@ -2105,7 +2165,7 @@ entries:
       # "Continue with {name}" — so this is "Google", NOT "Continue with
       # Google". It is a DB string, so authentik applies no gettext lookup to
       # it; the surrounding "Continue with …" template IS localized, but only
-      # into the web catalogs authentik ships, which at 2026.5.4 include pt-BR
+      # into the web catalogs authentik ships, which at 2026.11.1 include pt-BR
       # and NOT pt-PT — the same limitation class as the enrollment prompts
       # (auth.md §8.11) and tracked with them in #412. The app's OWN button is
       # fully EN/PT via gen-l10n.
@@ -2159,7 +2219,7 @@ entries:
   # `openidconnect` IS `urls_customizable`, so all three URLs come from here.
   # With BOTH `oidc_well_known_url` AND `oidc_jwks_url` left empty,
   # `OAuthSourceSerializer.validate` makes ZERO outbound HTTP calls at apply
-  # time (verified at 2026.5.4) — the stand-in is hermetic, unlike a `google`
+  # time (verified at 2026.11.1) — the stand-in is hermetic, unlike a `google`
   # entry. JWKS is only the id_token FALLBACK when the userinfo endpoint answers
   # nothing, so leaving it empty is safe for the outbound half this proves.
   #
@@ -2367,63 +2427,6 @@ entries:
       target: !KeyOf binding-auth-idp-hint-redirect
       order: 10
 
-  # --- Sign-out after the login session has ended (#981, FR-ONB-1, FR-UX-1) ---
-  # Authentik's end-session page first asks an anonymous visitor to sign in. That page's "Sign
-  # up" link and the confirmation email would carry the sign-out address, with the previous
-  # person's id_token_hint, so nobody may see it. When `next` is such an address this redirects
-  # to the registered return address that EndSessionView itself accepts, and to our app when it
-  # refuses one or fails in any way. Only the error's type is logged: its text could hold the token.
-  - model: authentik_policies_expression.expressionpolicy
-    id: policy-signed-out-redirect
-    identifiers: { name: beekeepingit-signed-out-redirect }
-    attrs:
-      name: beekeepingit-signed-out-redirect
-      expression: |
-        import re
-        from copy import copy
-        from urllib.parse import urlsplit
-
-        from django.http import QueryDict
-
-        from authentik.flows.planner import PLAN_CONTEXT_REDIRECT_STAGE_TARGET
-        from authentik.flows.views.executor import NEXT_ARG_NAME, SESSION_KEY_GET, SESSION_KEY_PLAN
-        from authentik.providers.oauth2.views.end_session import EndSessionView
-
-        flow_plan = request.context.get("flow_plan")
-        http_req = request.http_request
-        if not flow_plan or not http_req or http_req.user.is_authenticated:
-            return False
-
-        stored = http_req.session.get(SESSION_KEY_GET) or {}
-        address = urlsplit(stored.get(NEXT_ARG_NAME, ""))
-        path = re.fullmatch(r"/application/o/([\w-]+)/end-session/", address.path)
-        if not path:
-            return False
-
-        end_session = copy(getattr(http_req, "_request", http_req))
-        end_session.method = "GET"
-        end_session.GET = QueryDict(address.query)
-        view = EndSessionView()
-        view.request = end_session
-        view.kwargs = {"application_slug": path[1]}
-        try:
-            view.resolve_provider_application()
-            view.validate()
-            target = view.post_logout_redirect_uri
-        except Exception as exc:
-            ak_logger.warning("signed-out redirect: end-session refused", error=type(exc).__name__)
-            target = None
-
-        flow_plan.context[PLAN_CONTEXT_REDIRECT_STAGE_TARGET] = target or "{{ .Values.global.appOrigin }}"
-        # A plan left behind makes the next end-session answer with a blank "Logout successful".
-        http_req.session.pop(SESSION_KEY_PLAN, None)
-        return True
-  - model: authentik_policies.policybinding
-    identifiers:
-      policy: !KeyOf policy-signed-out-redirect
-      target: !KeyOf binding-auth-idp-hint-redirect
-      order: 5
-
   # --- Bind the enabled sources onto the login card (#363) --------------------
   # One conditional update entry PER COMBINATION of enabled sources, because
   # `!Find` resolves to None for a source whose own entry was skipped, and a
@@ -2492,12 +2495,12 @@ entries:
   # the gateway's job (charts/gateway `authRateLimits`); nothing here limits by IP alone, so
   # a deployment whose load balancer hides the client IP can never lock everybody out.
   #
-  # WHAT AUTHENTIK DOES ON ITS OWN (2026.5.4, source-verified): it lowers a reputation score
+  # WHAT AUTHENTIK DOES ON ITS OWN (2026.11.1, source-verified): it lowers a reputation score
   # per failed login, but no default policy reads that score. `failed_attempts_before_cancel`
   # (5) only restarts the flow, and it compares score DROPS while the score is clamped at -5,
   # so once an address has five failures even that stops firing. Guessing was unlimited. The
-  # email stage limits its RESEND button (5 per 5 minutes per address) but not the first
-  # send of a new flow, so restarting the flow mailed without limit.
+  # email stage limits its own sends (5 per 5 minutes, from 2026.11 the first send too), which
+  # does not bound what one mailbox gets across new accounts.
   #
   # Why not the built-in ReputationPolicy: its score rows live a fixed 24 hours, so a lock
   # would too, and scoring by username alone lets anyone lock a victim out for a day.
@@ -2591,6 +2594,7 @@ entries:
 
         from django.utils.timezone import now
 
+        from authentik.core.models import User
         from authentik.events.models import Event
         from authentik.flows.models import FlowToken
         from authentik.stages.deny.models import DenyStage
@@ -2617,31 +2621,36 @@ entries:
             return False
         mailbox = re.escape(local) + r"(\+[^@]*)?@" + re.escape(domain)
 
+        links = FlowToken.objects.filter(
+            identifier__startswith="ak-email-stage-", user__email__iregex="^" + mailbox + "$"
+        )
+        sent_today = Event.objects.filter(
+            action="email_sent", created__gte=now() - timedelta(hours=24)
+        )
+        # A reset is mailed only to a real account: counted against a sign-up or a sign-in, it
+        # would tell which addresses have one (#883). A reset itself counts everything.
+        if not flow_plan.bindings[0].stage.name.startswith("beekeepingit-recovery"):
+            links = links.exclude(flow__slug="beekeepingit-recovery")
+            # `icontains` is the text search: on a JSON field, `contains` means containment.
+            sent_today = sent_today.exclude(
+                context__body__icontains="/if/flow/beekeepingit-recovery/"
+            )
+
         # Quoted local parts ("ana"@…) are aliases that would dodge the count; nobody needs one.
         throttled = '"' in local or "\\" in local
         if not throttled:
-            throttled = (
-                FlowToken.objects.filter(
-                    identifier__startswith="ak-email-stage-",
-                    user__email__iregex="^" + mailbox + "$",
-                ).count()
-                >= MAX_LIVE_LINKS
-            )
+            throttled = links.count() >= MAX_LIVE_LINKS
         if not throttled:
             # `to_email` is a JSON list of `addr` or `Name <addr>`; match whole addresses.
+            # The linked-source mail (#563) has its own limit and uses none of this one.
             throttled = (
-                Event.objects.filter(
-                    action="email_sent",
-                    created__gte=now() - timedelta(hours=24),
-                    context__to_email__iregex='["<]' + mailbox + '[">]',
-                ).count()
+                sent_today.filter(context__to_email__iregex='["<]' + mailbox + '[">]')
+                .exclude(context__subject="New sign-in method / Novo método de início de sessão")
+                .count()
                 >= MAX_PER_DAY
             )
         full = False
         if not throttled and MAX_ALL_PER_DAY:
-            sent_today = Event.objects.filter(
-                action="email_sent", created__gte=now() - timedelta(hours=24)
-            )
             full = sent_today.count() >= MAX_ALL_PER_DAY
         if not throttled and not full:
             return False
@@ -2649,6 +2658,11 @@ entries:
         ak_logger.warning(
             "verification email throttled", environment_ceiling=full, client_ip=str(ak_client_ip)
         )
+        # A password reset must not say so: only a real account can be refused, so send nothing
+        # and answer as for an unknown name (#883).
+        if user and flow_plan.bindings[0].stage.name.startswith("beekeepingit-recovery"):
+            flow_plan.context["pending_user"] = User(username=user.username, email=user.email)
+            return False
         portuguese = (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt")
         message = "Too many verification emails were requested for this address. Please try again later."
         if portuguese:
@@ -2770,7 +2784,7 @@ entries:
   # the fields and the rule of registration. Nothing in upstream's file touches these entries, so
   # applying it again cannot undo them.
   #
-  # The current password is not asked for: docs/architecture/auth.md §8.11 says why.
+  # The current password is asked for first: see the next section.
   - model: authentik_policies_expression.expressionpolicy
     id: policy-never-run
     identifiers: { name: beekeepingit-never-run }
@@ -2812,6 +2826,288 @@ entries:
       stage: !KeyOf stage-password-change-prompt
       order: 0
 
+  # === Changing a password asks for the current one (#947, NFR-SEC-1) ===
+  #
+  # Only of somebody who has one: a Google-only account sets its first password without. Who
+  # forgot it uses the reset below, signed out. Wrong guesses count for the sign-in lockout.
+  - model: authentik_stages_password.passwordstage
+    id: stage-current-password
+    identifiers: { name: beekeepingit-current-password }
+    attrs:
+      name: beekeepingit-current-password
+      # No `configure_flow`: the sign-in password stage already offers "Change password".
+      backends: [authentik.core.auth.InbuiltBackend]
+  # It decides whether the stage above runs, and names the account for it: opened by its own
+  # address the flow has no pending user. `failure_result: true` on its binding, so that an error
+  # asks for the password.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-has-password
+    identifiers: { name: beekeepingit-has-password }
+    attrs:
+      name: beekeepingit-has-password
+      expression: |
+        from authentik.core.models import User
+
+        flow_plan = request.context.get("flow_plan")
+        if not flow_plan or not http_request.user.is_authenticated:
+            return True
+        user = User.objects.get(pk=http_request.user.pk)
+        flow_plan.context["pending_user"] = user
+        return bool(user.password) and user.has_usable_password()
+  # Order -10, before the prompts at 0. An added row: nothing of authentik's own is updated.
+  - model: authentik_flows.flowstagebinding
+    id: binding-password-change-current
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-password-change]]
+      stage: !KeyOf stage-current-password
+      order: -10
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-has-password
+      target: !KeyOf binding-password-change-current
+      order: 0
+    attrs:
+      failure_result: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-login-lockout
+      target: !KeyOf binding-password-change-current
+      order: 5
+
+  # === Resetting a forgotten password (#883, FR-ONB-1, NFR-SEC-1) ===
+  #
+  # Name or address → emailed one-time link → new password → the sign-in page. Nothing here signs
+  # anybody in. Full rationale: docs/architecture/auth.md §8.24.
+  #
+  #   * The answer never says whether an account exists. Unknown names, disabled, superuser,
+  #     platform-operator and service accounts, and a mailbox over its limit all see "Email
+  #     sent": the pending user is, or is swapped for, an unsaved one, which authentik never mails.
+  #   * The new password needs the link's proof, checked by the only policy on those two
+  #     bindings. Never add another there: with any-mode, one passing policy skips the proof.
+  #   * Signed out only. A link opened in a signed-in browser is refused too: a restored plan is
+  #     not planned again, so the flow's own policy never sees it.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-recovery-signed-out
+    identifiers: { name: beekeepingit-recovery-signed-out }
+    attrs:
+      name: beekeepingit-recovery-signed-out
+      expression: |
+        if not http_request.user.is_authenticated:
+            return True
+        message = "You are signed in. Sign out first to reset your password."
+        if (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt"):
+            message = "Tem a sessão iniciada. Termine a sessão primeiro para redefinir a palavra-passe."
+        ak_message(message)
+        return False
+  # Who is mailed. Never votes, like the lockout: policy-always-run decides on the same binding.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-recovery-send
+    identifiers: { name: beekeepingit-recovery-send }
+    attrs:
+      name: beekeepingit-recovery-send
+      expression: |
+        from authentik.core.models import User
+        from authentik.stages.deny.models import DenyStage
+
+        flow_plan = request.context.get("flow_plan")
+        if not flow_plan or not flow_plan.bindings:
+            return False
+        if http_request.user.is_authenticated:
+            message = "You are signed in. Sign out first, then ask for a new link."
+            if (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt"):
+                message = "Tem a sessão iniciada. Termine a sessão primeiro e peça uma nova ligação."
+            flow_plan.bindings[0].stage = DenyStage(
+                name="beekeepingit-recovery-signed-out", deny_message=message
+            )
+            return False
+        # An opened link: it is for its own account, whatever this browser asked for since.
+        token = flow_plan.context.get("is_restored")
+        if token:
+            flow_plan.context["pending_user"] = token.user
+            return False
+        user = flow_plan.context.get("pending_user")
+        if user and user.pk and (
+            not user.is_active
+            or user.is_superuser
+            or user.type not in ("internal", "external")
+            or not user.email
+            or ak_is_group_member(user, name="platform-operator")
+        ):
+            flow_plan.context["pending_user"] = User(username=user.username, email=user.email)
+        return False
+  # The proof, and the only policy that opens the new-password page and the write. The write holds
+  # the new password and nothing else: the page starts empty, as a restored plan can carry data
+  # from elsewhere in the browser session (see policy-mark-email-verified). A password changed
+  # since the link was made ends it (it expires 31 minutes after: keep `token_expiry` in step).
+  # It decides,
+  # so a refusal puts a deny page in the stage's place (False would skip it without a word), and
+  # an error returns False, which skips: nothing is written either way. The account is read
+  # again, as the link carries it as it was when asked for. Before the write it ends everything
+  # that was signed in as this account (authentik itself keeps sessions and refresh tokens).
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-recovery-proof
+    identifiers: { name: beekeepingit-recovery-proof }
+    attrs:
+      name: beekeepingit-recovery-proof
+      expression: |
+        from datetime import timedelta
+
+        from django.utils.timezone import now
+
+        from authentik.core.models import Session, Token, User
+        from authentik.core.sources.stage import PLAN_CONTEXT_SOURCES_CONNECTION
+        from authentik.providers.oauth2.models import (
+            AccessToken,
+            AuthorizationCode,
+            DeviceToken,
+            RefreshToken,
+        )
+        from authentik.stages.deny.models import DenyStage
+        from authentik.stages.user_write.models import UserWriteStage
+
+        flow_plan = request.context.get("flow_plan")
+        if not flow_plan or not flow_plan.bindings:
+            return False
+        portuguese = (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt")
+
+        token = flow_plan.context.get("is_restored")
+        pending = flow_plan.context.get("pending_user")
+        user = None
+        if token and pending and pending.pk == token.user_id and token.expires > now():
+            user = User.objects.filter(pk=token.user_id, is_active=True).first()
+
+        writing = isinstance(flow_plan.bindings[0].stage, UserWriteStage)
+        password = (flow_plan.context.get("prompt_data") or {}).get("password")
+
+        message = None
+        if http_request.user.is_authenticated:
+            message = "You are signed in. Sign out first, then ask for a new link."
+            if portuguese:
+                message = "Tem a sessão iniciada. Termine a sessão primeiro e peça uma nova ligação."
+        elif (
+            not user
+            or user.password_change_date > token.expires - timedelta(minutes=31)
+            # Written only what the new-password page, shown for this link, collected.
+            or (writing and not password)
+            or (writing and flow_plan.context.get("password_asked") != token.identifier)
+            or user.is_superuser
+            or user.type not in ("internal", "external")
+            or ak_is_group_member(user, name="platform-operator")
+        ):
+            message = "This link is no longer valid. Please request a new one."
+            if portuguese:
+                message = "Esta ligação já não é válida. Peça uma nova."
+        if message:
+            flow_plan.bindings[0].stage = DenyStage(
+                name="beekeepingit-recovery-refused", deny_message=message
+            )
+            return True
+
+        flow_plan.context["pending_user"] = user
+        for key in ("groups", "user_type", "user_path", PLAN_CONTEXT_SOURCES_CONNECTION):
+            flow_plan.context.pop(key, None)
+        # dict(), not a literal: check-seed-accounts-posture.py reads `"password":` as a password.
+        flow_plan.context["prompt_data"] = dict(password=password) if writing else {}
+        if not writing:
+            flow_plan.context["password_asked"] = token.identifier
+        if writing:
+            # The same rows as infra/cluster/authentik-end-sessions.py.
+            Session.objects.filter(authenticatedsession__user=user).delete()
+            for model in (AuthorizationCode, AccessToken, RefreshToken, DeviceToken):
+                model.objects.filter(user=user).delete()
+            # App passwords, API tokens, recovery and email links. Authentik's own stay.
+            Token.objects.filter(user=user, managed__isnull=True).delete()
+        return True
+  - model: authentik_stages_identification.identificationstage
+    id: stage-recovery-identification
+    identifiers: { name: beekeepingit-recovery-identification }
+    attrs:
+      name: beekeepingit-recovery-identification
+      user_fields: [email, username]
+      # With no password stage, an unknown name gets the same next page as a known one.
+      pretend_user_exists: true
+  - model: authentik_stages_email.emailstage
+    id: stage-recovery-email
+    identifiers: { name: beekeepingit-recovery-email }
+    attrs:
+      name: beekeepingit-recovery-email
+      use_global_settings: true
+      # Authentik's own template name: it refuses a name it cannot find, the deployment's mount
+      # of ours is optional, and one refused entry fails this whole file.
+      template: email/password_reset.html
+      subject: Password Reset
+      token_expiry: minutes=30
+      # A reset must not re-enable a disabled account.
+      activate_user_on_success: false
+  - model: authentik_flows.flowstagebinding
+    id: binding-recovery-identification
+    identifiers:
+      target: !KeyOf flow-recovery
+      stage: !KeyOf stage-recovery-identification
+      order: 10
+  - model: authentik_flows.flowstagebinding
+    id: binding-recovery-email
+    identifiers:
+      target: !KeyOf flow-recovery
+      stage: !KeyOf stage-recovery-email
+      order: 20
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  # The 12-character rule of registration (#941).
+  - model: authentik_flows.flowstagebinding
+    id: binding-recovery-prompt
+    identifiers:
+      target: !KeyOf flow-recovery
+      stage: !KeyOf stage-password-change-prompt
+      order: 30
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_flows.flowstagebinding
+    id: binding-recovery-write
+    identifiers:
+      target: !KeyOf flow-recovery
+      stage: !KeyOf stage-email-verification-write
+      order: 40
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-recovery-signed-out
+      target: !KeyOf flow-recovery
+      order: 0
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-recovery-send
+      target: !KeyOf binding-recovery-email
+      order: 0
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-email-send-throttle
+      target: !KeyOf binding-recovery-email
+      order: 5
+  # MUST stay next to the two above, which never vote.
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-always-run
+      target: !KeyOf binding-recovery-email
+      order: 10
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-recovery-proof
+      target: !KeyOf binding-recovery-prompt
+      order: 0
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-recovery-proof
+      target: !KeyOf binding-recovery-write
+      order: 0
+
   # === The account page shows no username (#816, FR-ONB-1, NFR-SEC-1) ===
   #
   # Somebody who signed up with Google has the generated `federated-<hex>` username, which the
@@ -2821,8 +3117,8 @@ entries:
   # username is therefore ignored. `default-user-settings-authorization` MUST stay on the prompt:
   # it is what refuses an email change (scripts/test-auth-abuse-posture.py).
   #
-  # What else keeps the username: `Tenant.default_user_change_username` (authentik/tenants/
-  # models.py), False by default. A blueprint cannot manage the Tenant, so
+  # What else keeps the username: `SystemSettings.default_user_change_username` (authentik/admin/
+  # models.py), False by default. A blueprint cannot manage it, so
   # infra/ci/authentik-abuse-probe.py goes red if a version bump flips it.
   - model: authentik_flows.flowstagebinding
     id: binding-user-settings-stock-prompt
@@ -2870,6 +3166,99 @@ entries:
       target: !KeyOf flow-default-user-settings
       stage: !KeyOf stage-user-settings-prompt
       order: 20
+
+  # === A mail when a sign-in method is linked (#563, NFR-SEC-1, D-7) ==========
+  #
+  # An upstream address that changes hands can link into an account (auth.md §8.14), so its
+  # owner is told. Authentik's own notification mail cannot name the provider, so the rule has
+  # no transport: its one policy sends the mail and matches nothing. The worker has no browser
+  # language, so the mail is in both. A failed send is logged and blocks no sign-in: rules run
+  # in the worker, after the sign-in.
+  - model: authentik_events.notificationrule
+    id: rule-source-linked
+    identifiers: { name: beekeepingit-source-linked }
+    attrs:
+      name: beekeepingit-source-linked
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-source-linked-mail
+    identifiers: { name: beekeepingit-source-linked-mail }
+    attrs:
+      name: beekeepingit-source-linked-mail
+      expression: |
+        from datetime import timedelta
+
+        from django.db import connection, transaction
+        from django.utils.timezone import now
+
+        from authentik.core.models import User, UserSourceConnection
+        from authentik.events.models import Event
+
+        MAX_PER_DAY = 3
+
+        event = request.context.get("event")
+        if not event or event.action != "source_linked":
+            return False
+        # The account that was linked. A flow writes the event for the account it is signing in,
+        # `event.user`, whoever the request is signed in as. Elsewhere the link is made from an
+        # open session, and `event.user` may name the account of another flow still open.
+        actor = event.user
+        path = event.context.get("http_request", {}).get("path", "")
+        if not path.startswith("/api/v3/flows/executor/"):
+            signed_in = actor.get("authenticated_as")
+            if signed_in and not signed_in.get("is_anonymous"):
+                actor = signed_in
+            actor = actor.get("on_behalf_of") or actor
+        owner = User.objects.filter(pk=actor.get("pk")).first()
+        if not owner or not owner.email:
+            return False
+        # Signing up with Google links too, and says nothing new to its owner. Only the
+        # resolver makes `federated-` usernames; the rest keeps a later link of that account.
+        if (
+            owner.username.startswith("federated-")
+            and event.created - owner.date_joined < timedelta(minutes=10)
+            and UserSourceConnection.objects.filter(user=owner).count() == 1
+        ):
+            return False
+
+        # Per mailbox, case and `+tag` ignored. Counted here, not from `email_sent`, which the
+        # worker writes later. The lock keeps two links at once from both taking the last one.
+        local, _, domain = owner.email.strip().lower().partition("@")
+        mailbox = local.split("+", 1)[0] + "@" + domain
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", [mailbox])
+            queued = Event.objects.filter(
+                action="custom_beekeepingit_link_mail",
+                context__mailbox=mailbox,
+                created__gte=now() - timedelta(hours=24),
+            ).count()
+            if queued >= MAX_PER_DAY:
+                ak_logger.warning("sign-in method linked, daily mail limit reached", user=owner.pk)
+                return False
+            Event.new("beekeepingit_link_mail", app="beekeepingit", mailbox=mailbox).save()
+
+        provider = event.context["source"]["name"]
+        when = event.created.strftime("%Y-%m-%d %H:%M UTC")
+        body = "\n\n".join(
+            [
+                "A new sign-in method was added to your BeekeepingIT account. "
+                f"{provider} was linked on {when}. If this was not you, open Manage account, "
+                "remove it, and change your password.",
+                "Foi adicionado um novo método de início de sessão à sua conta BeekeepingIT. "
+                f"{provider} foi associado em {when}. Se não reconhece esta alteração, abra Gerir "
+                "conta, remova-o e altere a palavra-passe.",
+            ]
+        )
+        # policy-email-send-throttle leaves mail with this subject out of its mailbox count.
+        subject = "New sign-in method / Novo método de início de sessão"
+        if not ak_send_email(owner.email, subject, body=body):
+            ak_logger.warning("sign-in method linked, but the mail was not sent", user=owner.pk)
+        return False
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-source-linked-mail
+      target: !KeyOf rule-source-linked
+      order: 0
 
   # === The login session ends 8 hours after sign-in (NFR-SEC-1, D-7) ==========
   #

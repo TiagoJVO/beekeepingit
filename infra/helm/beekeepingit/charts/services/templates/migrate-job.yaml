@@ -70,7 +70,7 @@ The image is the service's own — ENTRYPOINT is ["/app"], so passing
 args: ["migrate"] runs main.go's migrate branch and exits. No separate image,
 no Dockerfile change.
 */}}
-{{- if .Values.enabled }}
+{{- if and .Values.enabled (not ((.Values.global.backups).restore)) }}
 {{- $root := . }}
 {{- range $name, $svc := .Values.services }}
 {{- if $svc.db.enabled }}

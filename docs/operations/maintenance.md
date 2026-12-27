@@ -37,6 +37,9 @@ started from a workstation is not seen.
 Merge or close the open pull requests of the update bots, in this repository and in
 `beekeepingit-gitops`. Dependabot pauses after about 90 days without that.
 
+An Authentik update starts with the pull request in this repository, one feature line at a time; the
+gitops version then goes into the release's promotion pull request.
+
 ## Update Kubernetes
 
 Check the version of the cluster against

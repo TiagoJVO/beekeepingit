@@ -55,7 +55,7 @@ THE SCHEMA ACL THIS ESTABLISHES, per schema:
                                        guarantee since #541: there is nothing
                                        to take away because it never had it.
 */}}
-{{- if .Values.enabled }}
+{{- if and .Values.enabled (not ((.Values.global.backups).restore)) }}
 apiVersion: batch/v1
 kind: Job
 metadata:

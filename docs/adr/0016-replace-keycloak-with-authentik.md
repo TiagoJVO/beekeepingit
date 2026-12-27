@@ -94,6 +94,7 @@ the load-bearing points:
   genuine `email_verified` signal before #366/#365 opened registration. See
   [auth.md §8.10](../architecture/auth.md).)_
 - **No recovery flow ships by default** — password reset must be provisioned (EPIC-14).
+  _(Built since: [auth.md §8.24](../architecture/auth.md).)_
 - **Version sensitivity** — spikes observed behavior across two Authentik versions; the pinned
   version is re-validated end-to-end as the infra workstream's first cluster task.
 

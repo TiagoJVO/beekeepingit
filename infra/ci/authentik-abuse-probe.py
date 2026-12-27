@@ -1,6 +1,7 @@
 # Live probe for the auth abuse controls (#416, NFR-SEC-1): the login lockout and the
-# verification-mail throttle in the authentik blueprint, and the password rule when somebody
-# changes their password (#941).
+# verification-mail throttle in the authentik blueprint, the password rule when somebody
+# changes their password (#941), the current password being asked for then (#947), and that
+# resetting a forgotten one (#883) does not tell which accounts exist.
 #
 # Runs INSIDE the authentik-server pod (`python - < this file`) against the pod's own HTTP
 # port, so it exercises the real server, flow executor, policy engine and database. Coming
@@ -10,6 +11,7 @@
 #
 # Everything is asserted in pairs, blocked AND not blocked: a policy that errors is skipped by
 # design, and one that denies everybody would pass a blocked-only test.
+import os
 import re
 import subprocess
 import sys
@@ -22,6 +24,7 @@ BASE = HOST + "/api/v3/flows/executor/"
 LOGIN = "default-authentication-flow"
 ENROLL = "beekeepingit-enrollment"
 CHANGE_PASSWORD = "default-password-change"
+RECOVERY = "beekeepingit-recovery"
 PASSWORD = "probe-password-123456"
 RUN = str(int(time.time()))
 
@@ -139,22 +142,99 @@ def mail():
     )
 
 
+MAILPIT = "http://mailpit:8025/api/v1/"
+
+
+def mail_to(address, subject=""):
+    """The newest mail to `address`, waiting for it; None if none arrives."""
+    query = f'to:"{address}"' + (f' subject:"{subject}"' if subject else "")
+    for _ in range(30):
+        found = requests.get(MAILPIT + "search", params={"query": query}, timeout=60).json()
+        if found["messages"]:
+            url = f"{MAILPIT}message/{found['messages'][0]['ID']}"
+            return requests.get(url, timeout=60).json()
+        time.sleep(2)
+    return None
+
+
+def template_link(name):
+    """Which link between our template and this pod is broken (#863, auth.md §8.20)."""
+    root = os.environ.get("AUTHENTIK_EMAIL__TEMPLATE_DIR")
+    if not root:
+        return "AUTHENTIK_EMAIL__TEMPLATE_DIR is unset"
+    folder = os.path.join(root, "email")
+    if not os.path.isdir(folder):
+        return f"nothing is mounted at {folder}"
+    if not os.path.isfile(os.path.join(folder, name)):
+        return f"{folder} has no {name}: the ConfigMap beekeepingit-authentik-email-templates is missing"
+    return f"{folder}/{name} is there"
+
+
+def branded(label, template, message):
+    body = (message or {}).get("HTML", "")
+    check(
+        f"the {label} mail has our design and shows no template code",
+        "#F0A81F" in body and not re.search(r"{[#%{]|LOAD-BEARING|WHAT THIS OVERRIDES", body),
+        f"{template_link(template)} (docs/architecture/auth.md §8.20); the mail: {body[:300] or 'none'}",
+    )
+
+
 def branded_mail():
     """The mail that mail() caused carries our template, and none of its notes (#973)."""
-    api, to = "http://mailpit:8025/api/v1/", f"probe.mail.{RUN}+0@beekeepingit.local"
-    html = ""
-    for _ in range(30):
-        found = requests.get(api + "search", params={"query": f'to:"{to}"'}, timeout=60).json()
-        if found["messages"]:
-            url = f"{api}message/{found['messages'][0]['ID']}"
-            html = requests.get(url, timeout=60).json()["HTML"]
-            break
-        time.sleep(2)
-    check(
-        "the confirmation mail has our design and shows no template code",
-        "#F0A81F" in html and not re.search(r"{[#%{]|LOAD-BEARING|WHAT THIS OVERRIDES", html),
-        html[:300] or "no mail",
+    sent = mail_to(f"probe.mail.{RUN}+0@beekeepingit.local")
+    branded("confirmation", "account_confirmation.html", sent)
+
+
+def forget_authentik_limit():
+    shell(
+        "from django.core.cache import cache;"
+        "cache.delete_many(cache.keys('goauthentik.io/stages/email/stage/*'))"
     )
+
+
+def ask_reset(ip, name):
+    """"Forgot password?" as a signed-out visitor: what that visitor can then tell."""
+    browser = Browser(ip, RECOVERY)
+    state = browser.post(uid_field=name)
+    return {k: v for k, v in state.items() if k not in ("flow_info", "response_errors")}
+
+
+def reset():
+    """A reset does not tell which accounts exist, before and after the mail throttle (#883)."""
+    ip, name = "203.0.113.50", f"probe.reset.{RUN}"
+    address = f"{name}@beekeepingit.local"
+    register(ip, name, address)
+    unknown = ask_reset(ip, f"nobody.{RUN}@beekeepingit.local")
+    check("reset: an unknown name is told the mail was sent", unknown.get("component") == "ak-stage-email", unknown)
+    known = ask_reset(ip, address)
+    check("reset: a known name is answered the same", known == unknown, known)
+    mail = mail_to(address, "Password Reset")
+    branded("password reset", "password_reset.html", mail)
+    text = (mail or {}).get("Text", "") + (mail or {}).get("HTML", "")
+    check("reset: the mail names no other product", bool(mail) and not re.search("authentik", text, re.I), text[:400])
+    # Registering sent one link; 5 live links are the limit for a mailbox. Authentik's own limit
+    # of 5 sends in 5 minutes is forgotten each time, or it would hide ours.
+    states = []
+    for _ in range(5):
+        forget_authentik_limit()
+        states.append(ask_reset(ip, address))
+    check("reset: past the mail limit the answer is still the same", all(s == unknown for s in states), states[-1])
+    out = shell(
+        "from authentik.flows.models import FlowToken;"
+        f"print('LINKS=', FlowToken.objects.filter(user__username='{name}').count())"
+    )
+    check("reset: and no more links are made", "LINKS= 5" in out, out[-200:])
+    # A reset is mailed only to a real account, so it must not count against a sign-up: the link
+    # count above, and the sent mails by their address in the event log.
+    out = shell(
+        "from authentik.events.models import Event;"
+        "print('SENT=', Event.objects.filter(action='email_sent',"
+        f" context__body__icontains='/if/flow/{RECOVERY}/').exists())"
+    )
+    check("reset: a sent reset mail is told apart in the event log", "SENT= True" in out, out[-200:])
+    forget_authentik_limit()
+    state = register(ip, f"{name}.again", address)
+    check("reset: a sign-up for that address is not refused", state.get("component") == "ak-stage-email", state)
 
 
 def operator():
@@ -221,7 +301,15 @@ def change_password():
     )
 
     def change(password):
-        return Browser(ip, CHANGE_PASSWORD, http).post(password=password, password_repeat=password)
+        browser = Browser(ip, CHANGE_PASSWORD, http)
+        browser.post(password=PASSWORD)  # the current one, asked first (#947)
+        return browser.post(password=password, password_repeat=password)
+
+    browser = Browser(ip, CHANGE_PASSWORD, http)
+    state = browser.state
+    check("changing a password asks for the current one", state.get("component") == "ak-stage-password", state)
+    state = browser.post(password="not-the-current-one")
+    check("a wrong current password is refused", state.get("component") == "ak-stage-password", state)
 
     # 11 random characters: authentik's own rule (8 and hard to guess) would accept them.
     state = change("kV9#tq2Zx!p")
@@ -244,18 +332,29 @@ def change_password():
 def username_stays():
     """Nobody changes their own username (#816): authentik's default, which no blueprint can set."""
     out = shell(
-        "from authentik.tenants.models import Tenant;"
-        "print('CHANGE=', Tenant.objects.get(schema_name='public').default_user_change_username)"
+        "from authentik.admin.utils import get_system_settings;"
+        "print('CHANGE=', get_system_settings().default_user_change_username)"
     )
     check("people may not change their username", "CHANGE= False" in out, out[-200:])
 
 
+def avatars_stay_local():
+    """No lookup at gravatar.com (NFR-SEC-1, #1003): a new database takes AUTHENTIK_AVATARS."""
+    out = shell(
+        "from authentik.admin.utils import get_system_settings;"
+        "print('AVATARS=', get_system_settings().avatars)"
+    )
+    check("avatars are initials only", "AVATARS= initials\n" in out, out[-200:])
+
+
 username_stays()
+avatars_stay_local()
 lockout()
 operator()
 change_password()
 mail()
 branded_mail()
+reset()
 if failed:
     sys.exit(f"{len(failed)} abuse-control assertion(s) failed")
 print("abuse controls: all assertions passed")
