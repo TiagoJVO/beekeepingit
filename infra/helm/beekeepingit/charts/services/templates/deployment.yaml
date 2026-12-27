@@ -11,7 +11,7 @@ metadata:
     {{- include "beekeepingit.labels" $root | nindent 4 }}
     app.kubernetes.io/name: {{ $name }}
 spec:
-  replicas: 1
+  replicas: {{ if (($root.Values.global.backups).restore) }}0{{ else }}1{{ end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: {{ $name }}

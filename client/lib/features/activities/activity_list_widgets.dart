@@ -192,6 +192,7 @@ class ActivityListView extends ConsumerWidget {
     bool? reserveBottomChrome,
     this.maxItems,
     this.onViewAll,
+    this.underFloatingButton = false,
     super.key,
   }) : reserveBottomChrome = reserveBottomChrome ?? !shrinkWrap;
 
@@ -214,12 +215,17 @@ class ActivityListView extends ConsumerWidget {
   /// flag.
   final bool reserveBottomChrome;
 
+  /// Whether a floating button sits over this list (the Activities tab), so
+  /// that it must end above the button's band (#777).
+  final bool underFloatingButton;
+
   final int? maxItems;
   final VoidCallback? onViewAll;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final fabBand = underFloatingButton ? BrandDimens.fabBandOf(context) : 0.0;
     // The caller's own id (#44): drives the "You" vs. name/"Member <id>"
     // attribution split (activity_display.dart's activityAttributionText).
     final currentUserId = ref.watch(profileProvider).value?.id;
@@ -263,43 +269,47 @@ class ActivityListView extends ConsumerWidget {
         // MaterialType.transparency paints nothing itself.
         return Material(
           type: MaterialType.transparency,
-          child: ListView.separated(
-            key: const Key('activity-list'),
-            shrinkWrap: shrinkWrap,
-            physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
-            // The two full-screen lists (#43's Activities tab, #42's
-            // per-apiary list) are scrollables of their own and reserve the
-            // bottom chrome band (#789): the Activities tab is a tab ROOT, so
-            // the shell's quick-add FAB floats over this list's bottom-right,
-            // and either list is where "Activity saved" lands when the add
-            // flow returns to it. The embedded preview is a block inside the
-            // detail page's own scroll view, which reserves that band once for
-            // the whole page — reserving it again here would open a hole
-            // mid-card.
-            padding: reserveBottomChrome
-                ? EdgeInsets.only(
-                    bottom: BrandDimens.scrollBottomInsetOf(context),
-                  )
-                : EdgeInsets.zero,
-            itemCount: visible.length + (showViewAll ? 1 : 0),
-            separatorBuilder: (_, _) => const Divider(height: 1),
-            itemBuilder: (context, i) {
-              if (i == visible.length) {
-                return _ViewAllActivitiesTile(
-                  total: vm.filtered.length,
-                  onTap: onViewAll!,
+          child: Padding(
+            padding: EdgeInsets.only(bottom: fabBand),
+            child: ListView.separated(
+              key: const Key('activity-list'),
+              shrinkWrap: shrinkWrap,
+              physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+              // The two full-screen lists (#43's Activities tab, #42's
+              // per-apiary list) are scrollables of their own and reserve the
+              // bottom chrome band (#789): the Activities tab is a tab ROOT, so
+              // the shell's quick-add FAB floats over this list's bottom-right,
+              // and either list is where "Activity saved" lands when the add
+              // flow returns to it. The embedded preview is a block inside the
+              // detail page's own scroll view, which reserves that band once for
+              // the whole page — reserving it again here would open a hole
+              // mid-card.
+              padding: reserveBottomChrome
+                  ? EdgeInsets.only(
+                      bottom:
+                          BrandDimens.scrollBottomInsetOf(context) - fabBand,
+                    )
+                  : EdgeInsets.zero,
+              itemCount: visible.length + (showViewAll ? 1 : 0),
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (context, i) {
+                if (i == visible.length) {
+                  return _ViewAllActivitiesTile(
+                    total: vm.filtered.length,
+                    onTap: onViewAll!,
+                  );
+                }
+                final activity = visible[i];
+                return _ActivityTile(
+                  activity: activity,
+                  currentUserId: currentUserId,
+                  memberNames: memberNames,
+                  apiaryName: showApiary
+                      ? apiaryNameOf?.call(activity.apiaryId)
+                      : null,
                 );
-              }
-              final activity = visible[i];
-              return _ActivityTile(
-                activity: activity,
-                currentUserId: currentUserId,
-                memberNames: memberNames,
-                apiaryName: showApiary
-                    ? apiaryNameOf?.call(activity.apiaryId)
-                    : null,
-              );
-            },
+              },
+            ),
           ),
         );
       },

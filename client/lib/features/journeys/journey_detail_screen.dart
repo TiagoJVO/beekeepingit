@@ -127,84 +127,89 @@ class _JourneyDetailBody extends StatelessWidget {
         constraints: const BoxConstraints(
           maxWidth: BrandDimens.maxWidthContent,
         ),
-        child: SingleChildScrollView(
-          // The shared reserved band, not a local 96 (#631) — see
-          // BrandDimens.scrollBottomInset.
-          padding: const EdgeInsets.fromLTRB(
-            24,
-            24,
-            24,
-            BrandDimens.scrollBottomInset,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              HeroCard(
-                key: const Key('journey-detail-header'),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      journey.name,
-                      style: TextStyle(
-                        fontFamily: AppTheme.displayFontFamily,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 26,
-                        color: brand.onHeroSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            typeLabel,
-                            style: Theme.of(context).textTheme.bodyMedium
-                                ?.copyWith(color: brand.onHeroSurfaceMuted),
-                            overflow: TextOverflow.ellipsis,
-                          ),
+        // Nothing scrolls under the floating button (#777).
+        child: Padding(
+          padding: EdgeInsets.only(bottom: BrandDimens.fabBandOf(context)),
+          child: SingleChildScrollView(
+            // The shared reserved band, not a local 96 (#631) — see
+            // BrandDimens.scrollBottomInset.
+            padding: EdgeInsets.fromLTRB(
+              24,
+              24,
+              24,
+              BrandDimens.scrollBottomInset - BrandDimens.fabBandOf(context),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                HeroCard(
+                  key: const Key('journey-detail-header'),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        journey.name,
+                        style: TextStyle(
+                          fontFamily: AppTheme.displayFontFamily,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 26,
+                          color: brand.onHeroSurface,
                         ),
-                        const SizedBox(width: 8),
-                        _StatusBadge(
-                          label: statusLabel,
-                          closed: !journey.isOpen,
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              typeLabel,
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(color: brand.onHeroSurfaceMuted),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _StatusBadge(
+                            label: statusLabel,
+                            closed: !journey.isOpen,
+                          ),
+                        ],
+                      ),
+                      // Journey-level subtype attribute defaults (#385) — only
+                      // rendered when the journey actually has any set.
+                      if (defaultAttributesSummary != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          defaultAttributesSummary,
+                          key: const Key('journey-detail-default-attributes'),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: brand.onHeroSurfaceMuted),
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
-                    ),
-                    // Journey-level subtype attribute defaults (#385) — only
-                    // rendered when the journey actually has any set.
-                    if (defaultAttributesSummary != null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        defaultAttributesSummary,
-                        key: const Key('journey-detail-default-attributes'),
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: brand.onHeroSurfaceMuted),
-                        overflow: TextOverflow.ellipsis,
-                      ),
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              JourneyStatsSection(
-                journeyId: journey.id,
-                mainActivityType: journey.mainActivityType,
-              ),
-              const SizedBox(height: 14),
-              _JourneyApiariesSection(journey: journey),
-              const SizedBox(height: 14),
-              // Per-journey change history (#315, FR-HIS-1) — the same shared,
-              // capped preview the apiary/activity detail screens embed,
-              // pointed at this journey and linking out to the full-screen
-              // timeline (same preview-then-full-screen split, for the same
-              // virtualization reason a shrink-wrapped preview can't).
-              HistorySection(
-                entityType: journeyEntityType,
-                entityId: journey.id,
-                onViewAll: () => context.go('/journeys/${journey.id}/history'),
-              ),
-            ],
+                const SizedBox(height: 14),
+                JourneyStatsSection(
+                  journeyId: journey.id,
+                  mainActivityType: journey.mainActivityType,
+                ),
+                const SizedBox(height: 14),
+                _JourneyApiariesSection(journey: journey),
+                const SizedBox(height: 14),
+                // Per-journey change history (#315, FR-HIS-1) — the same shared,
+                // capped preview the apiary/activity detail screens embed,
+                // pointed at this journey and linking out to the full-screen
+                // timeline (same preview-then-full-screen split, for the same
+                // virtualization reason a shrink-wrapped preview can't).
+                HistorySection(
+                  entityType: journeyEntityType,
+                  entityId: journey.id,
+                  onViewAll: () =>
+                      context.go('/journeys/${journey.id}/history'),
+                ),
+              ],
+            ),
           ),
         ),
       ),

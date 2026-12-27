@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/gen/app_localizations.dart';
@@ -47,6 +50,125 @@ const int kToastMaxLines = 2;
 void showAppToast(ScaffoldMessengerState messenger, String message) {
   messenger.clearSnackBars();
   messenger.showSnackBar(appToast(message));
+  // Clearing also dropped any notice still waiting its turn; queue those
+  // again, behind this confirmation (#821).
+  for (final notice in _unseenNotices[messenger] ?? const <_Notice>[]) {
+    _queueNotice(messenger, notice);
+  }
+}
+
+/// Shows [message] as a notice: unlike a confirmation it waits its turn, and
+/// stays owed until its time on screen runs out or the user dismisses it,
+/// however often [showAppToast] replaces it or clears the queue meanwhile (#821, D-24 — a notice is raised once per
+/// change, so a dropped one never comes back). [about] is what it reports,
+/// handed back by [discardAppToasts] if it is discarded unseen.
+void showAppNotice(
+  ScaffoldMessengerState messenger,
+  String message, {
+  Object? about,
+}) {
+  final notice = _Notice(message, about);
+  (_unseenNotices[messenger] ??= []).add(notice);
+  _queueNotice(messenger, notice);
+}
+
+/// Forgets every notice and takes the toast on screen down. For the end of a
+/// session: notices name one user's records (NFR-SEC-1). Returns what the
+/// discarded notices that had not been seen were [showAppNotice]'s `about`.
+List<Object> discardAppToasts(ScaffoldMessengerState messenger) {
+  final unseen = [
+    for (final notice in _unseenNotices[messenger] ?? const <_Notice>[])
+      ?notice.about,
+  ];
+  _unseenNotices[messenger]?.clear();
+  messenger.clearSnackBars();
+  messenger.removeCurrentSnackBar();
+  return unseen;
+}
+
+class _Notice {
+  _Notice(this.message, this.about);
+
+  final String message;
+  final Object? about;
+}
+
+final _unseenNotices = Expando<List<_Notice>>();
+
+void _queueNotice(ScaffoldMessengerState messenger, _Notice notice) {
+  // Never completes for a bar cleared while still waiting its turn.
+  messenger.showSnackBar(appToast(notice.message)).closed.then((reason) {
+    // Hidden or removed means something else took its place: still owed.
+    if (reason == SnackBarClosedReason.hide ||
+        reason == SnackBarClosedReason.remove) {
+      return;
+    }
+    _unseenNotices[messenger]?.remove(notice);
+  });
+}
+
+/// The height of the toast bar on screen, or 0 while there is none. The app
+/// shell lifts a pushed screen by it, so that a toast does not cover pinned or
+/// floating buttons (#782).
+ValueListenable<double> get appToastHeight => _toastHeight;
+
+final _toastHeight = ValueNotifier<double>(0);
+
+/// One entry per mounted bar: a `ScaffoldMessenger` draws the same toast in
+/// every root `Scaffold`, so one of them closing must not reset the height.
+final _mountedToasts = <Object, double>{};
+
+/// Published after the frame: a bar reports and leaves while the tree is being
+/// built, when listeners cannot rebuild.
+void _publishToastHeight() {
+  WidgetsBinding.instance
+    ..addPostFrameCallback((_) {
+      _toastHeight.value = _mountedToasts.values.fold(0, math.max);
+    })
+    ..ensureVisualUpdate();
+}
+
+/// Reports the height of the bar its [child] is drawn in. That is the bar's
+/// [Material], which also holds the bottom inset where there is no bottom
+/// navigation.
+class _MeasuredToast extends StatefulWidget {
+  const _MeasuredToast({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_MeasuredToast> createState() => _MeasuredToastState();
+}
+
+class _MeasuredToastState extends State<_MeasuredToast> {
+  void _measure(Duration _) {
+    if (!mounted) return;
+    RenderObject? bar;
+    context.visitAncestorElements((element) {
+      if (element.widget is! Material) return true;
+      bar = element.findRenderObject();
+      return false;
+    });
+    final box = bar;
+    if (box is! RenderBox || !box.hasSize) return;
+    if (_mountedToasts[this] == box.size.height) return;
+    _mountedToasts[this] = box.size.height;
+    _publishToastHeight();
+  }
+
+  @override
+  void dispose() {
+    if (_mountedToasts.remove(this) != null) _publishToastHeight();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Measured again after every build: the text scale or width may change.
+    MediaQuery.of(context);
+    WidgetsBinding.instance.addPostFrameCallback(_measure);
+    return widget.child;
+  }
 }
 
 /// A [SnackBar] whose message is capped at [kToastMaxLines] lines, with a
@@ -76,17 +198,13 @@ void showAppToast(ScaffoldMessengerState messenger, String message) {
 ///   reaching across it, which `use_build_context_synchronously` catches.
 ///
 /// Deliberately does NOT set `duration`: Flutter's default applies. A longer
-/// one would hold short confirmations on screen too, and the shell shows
-/// engine notifications in a loop that `ScaffoldMessenger` queues serially, so
-/// a bumped duration multiplies across a batch.
+/// one would hold short confirmations on screen too, and engine notices queue
+/// serially, so a bumped duration multiplies across a batch.
 ///
-/// Raising the bar directly is the escape hatch for the one caller that
-/// deliberately *wants* the queue — `shell/app_shell.dart`'s
-/// engine-notification batch, which has several distinct messages to deliver
-/// and no screen of its own to outlive. Everything a user action confirms goes
-/// through [showAppToast] instead.
-SnackBar appToast(String message) =>
-    SnackBar(content: _BoundedToastContent(message: message));
+/// Only [showAppToast] and [showAppNotice] raise it.
+SnackBar appToast(String message) => SnackBar(
+  content: _MeasuredToast(child: _BoundedToastContent(message: message)),
+);
 
 class _BoundedToastContent extends StatelessWidget {
   const _BoundedToastContent({required this.message});

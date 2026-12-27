@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -247,7 +248,7 @@ func validateApiaryOp(i int, op Op) []problem.FieldError {
 	if op.Op == "put" && (data.LocationLon == nil || data.LocationLat == nil) {
 		errs = append(errs, problem.FieldError{Field: prefix + ".data.location", Code: "required", Message: "location is required"})
 	}
-	if data.Name != nil && len(*data.Name) > 200 {
+	if data.Name != nil && utf8.RuneCountInString(*data.Name) > maxNameLength {
 		errs = append(errs, problem.FieldError{Field: prefix + ".data.name", Code: "too_long", Message: "name must be at most 200 characters"})
 	}
 	if data.HiveCount != nil && *data.HiveCount < 0 {
@@ -256,13 +257,13 @@ func validateApiaryOp(i int, op Op) []problem.FieldError {
 	if data.HiveCount != nil && *data.HiveCount > maxCounterValue {
 		errs = append(errs, problem.FieldError{Field: prefix + ".data.hive_count", Code: "too_large", Message: "hive_count must be at most 1000"})
 	}
-	if data.Notes != nil && len(*data.Notes) > 10000 {
+	if data.Notes != nil && utf8.RuneCountInString(*data.Notes) > maxNotesLength {
 		errs = append(errs, problem.FieldError{Field: prefix + ".data.notes", Code: "too_long", Message: "notes must be at most 10000 characters"})
 	}
-	if data.PlaceLabel != nil && len(*data.PlaceLabel) > maxPlaceLabelLength {
+	if data.PlaceLabel != nil && utf8.RuneCountInString(*data.PlaceLabel) > maxPlaceLabelLength {
 		errs = append(errs, problem.FieldError{Field: prefix + ".data.place_label", Code: "too_long", Message: "place_label must be at most 200 characters"})
 	}
-	if data.RegistrationNumber != nil && len(*data.RegistrationNumber) > maxRegistrationNumberLength {
+	if data.RegistrationNumber != nil && utf8.RuneCountInString(*data.RegistrationNumber) > maxRegistrationNumberLength {
 		errs = append(errs, problem.FieldError{Field: prefix + ".data.registration_number", Code: "too_long", Message: "registration_number must be at most 50 characters"})
 	}
 	// Location bounds (#252): mirrors geoPointInput.validate's lon/lat range

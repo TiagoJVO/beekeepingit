@@ -42,6 +42,7 @@ jobs:
               - 'infra/helm/**'
               - '.github/workflows/helm-ci.yml'
               - 'scripts/check-seed-accounts-posture.py'
+              - 'scripts/check-backup-render.py'
               - 'scripts/check-authentik-base-url.py'
               - 'scripts/check-pod-token-mount.sh'
               - 'mise.toml'
@@ -116,6 +117,13 @@ jobs:
         if: steps.changes.outputs.helm == 'true'
         working-directory: .
         run: python3 scripts/check-seed-accounts-posture.py
+
+      # With backups off nothing of theirs renders; switching on and restoring change only what #92
+      # says.
+      - name: helm template (backups off, on and restore)
+        if: steps.changes.outputs.helm == 'true'
+        working-directory: .
+        run: python3 scripts/check-backup-render.py
 
       # Authentik 2026.11 stores the first base URL it gets (#1003).
       - name: Authentik's base URL is the issuer's origin in every overlay

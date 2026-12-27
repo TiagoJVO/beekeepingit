@@ -1,9 +1,11 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../core/widgets/unsaved_changes.dart';
@@ -43,6 +45,7 @@ class _OrganizationDetailsScreenState
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _addressController = TextEditingController();
+  final _registrationNumberLimit = CharacterLimitFormatter(50);
   final _registrationNumberController = TextEditingController();
   bool _busy = false;
 
@@ -203,6 +206,11 @@ class _OrganizationDetailsScreenState
                       enabled: editable,
                       onChanged: (_) => markUnsavedChanges(),
                       maxLength: 50,
+                      maxLengthEnforcement: MaxLengthEnforcement.none,
+                      inputFormatters: [_registrationNumberLimit],
+                      buildCounter: characterCounter(
+                        _registrationNumberController,
+                      ),
                       decoration: InputDecoration(
                         helperText: l10n.organizationRegistrationNumberHint,
                       ),
