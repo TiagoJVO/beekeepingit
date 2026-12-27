@@ -143,6 +143,21 @@ def problems(text):
         found.append(f"{PASSWORD_RULE} must check the length of the `password` field")
     if int(field(rule, "length_min") or 0) < 12:
         found.append(f"{PASSWORD_RULE} must require at least 12 characters")
+    # The account page (#816): authentik's prompt is skipped, and ours keeps authentik's own
+    # policy, which is what refuses an email change.
+    skipped = bound.get((NEVER, "binding-user-settings-stock-prompt"))
+    if skipped is None or not live(skipped):
+        found.append(f"{NEVER} is not bound to authentik's own account prompt")
+    if field(by_id.get("binding-user-settings-stock-prompt", ""), "state") != "created":
+        found.append("authentik's own account-prompt binding must be `state: created`")
+    settings = by_id.get("stage-user-settings-prompt", "")
+    if not re.search(
+        r"validation_policies:.*\[name, default-user-settings-authorization\]", settings, re.S
+    ):
+        found.append("our account prompt does not apply default-user-settings-authorization")
+    ours = by_id.get("binding-user-settings-prompt", "")
+    if field(ours, "stage") != "!KeyOf stage-user-settings-prompt" or not live(ours):
+        found.append("our account prompt is not bound to the user-settings flow")
     # And none of these policies may ever decide that a stage runs.
     for (policy, target), entry in bound.items():
         for flag in ("negate", "failure_result"):
@@ -469,7 +484,7 @@ class Posture(unittest.TestCase):
         for old, new in (
             ("        return False\n  # Authentik's own", "        return True\n  # Authentik's own"),
             ("      length_min: 12\n", "      length_min: 8\n"),
-            ("stock-prompt\n    state: created\n", "stock-prompt\n"),
+            ("password-change-stock-prompt\n    state: created\n", "password-change-stock-prompt\n"),
             ("      check_static_rules: true\n", "      check_static_rules: false\n"),
             ("      stage: !KeyOf stage-password-change-prompt\n", "      stage: !KeyOf other\n"),
             (
@@ -493,6 +508,17 @@ class Posture(unittest.TestCase):
                     f"      policy: !KeyOf {policy}\n      target: !KeyOf {target}\n      order: 5\n"
                 )
                 self.assertTrue(problems(self.text + extra))
+
+    def test_guard_rejects_an_account_page_that_lets_the_email_change(self):
+        for old, new in (
+            ("            [name, default-user-settings-authorization],\n", ""),
+            ("      stage: !KeyOf stage-user-settings-prompt\n", "      stage: !KeyOf other\n"),
+            ("user-settings-stock-prompt\n    state: created\n", "user-settings-stock-prompt\n"),
+        ):
+            with self.subTest(old=old):
+                self.assertEqual(self.text.count(old), 1)
+                self.assertTrue(problems(self.text.replace(old, new)))
+        self.assertTrue(problems(self.drop(NEVER, "binding-user-settings-stock-prompt")))
 
     def test_guard_rejects_an_unthrottled_new_email_flow(self):
         recovery = (
