@@ -44,6 +44,7 @@ jobs:
               - 'scripts/check-seed-accounts-posture.py'
               - 'scripts/check-authentik-base-url.py'
               - 'scripts/check-pod-token-mount.sh'
+              - 'scripts/check-gateway-connection-edits.py'
               - 'mise.toml'
               - 'infra/ci/authentik-blueprint-order-test.*'
               - 'infra/ci/authentik-sign-in-pages-test.py'
@@ -116,6 +117,11 @@ jobs:
         if: steps.changes.outputs.helm == 'true'
         working-directory: .
         run: python3 scripts/check-seed-accounts-posture.py
+
+      - name: the gateway refuses edits of a linked sign-in method
+        if: steps.changes.outputs.helm == 'true'
+        working-directory: .
+        run: python3 scripts/check-gateway-connection-edits.py
 
       # Authentik 2026.11 stores the first base URL it gets (#1003).
       - name: Authentik's base URL is the issuer's origin in every overlay

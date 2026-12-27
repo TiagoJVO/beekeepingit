@@ -852,6 +852,25 @@ jobs:
           kubectl -n beekeepingit-dev exec "$WORKER" -- \
             env "SEED_PROBE_BEFORE=$before" ak shell -c "$probe"
 
+      # A linked sign-in method cannot be edited through the gateway (#563). Traefik's own refusal
+      # says just `Forbidden`; authentik's is JSON, which DELETE (unlinking) must still reach.
+      - name: Verify the gateway refuses edits of a linked sign-in method
+        if: steps.changes.outputs.e2e == 'true'
+        run: |
+          answer() {
+            curl -sk -X "$1" -H 'Content-Type: application/json' -d '{}' \
+              --resolve auth.beekeepingit.local:8443:127.0.0.1 \
+              "https://auth.beekeepingit.local:8443/api/v3/sources/$2"
+          }
+          for path in user_connections/oauth/1/ user_connections/all/1/ user%5Fconnections/oauth/1/; do
+            for method in PUT PATCH; do
+              body=$(answer "$method" "$path")
+              [ "$body" = Forbidden ] || { echo "::error::$method $path reached authentik: $body"; exit 1; }
+            done
+          done
+          body=$(answer DELETE user_connections/oauth/1/)
+          grep -q '"detail"' <<<"$body" || { echo "::error::DELETE did not reach authentik: $body"; exit 1; }
+
       # The gateway's per-IP limit (#416). LAST on purpose: k3d gives every client the same
       # address, so this drains the bucket the browser specs above share. They passing first
       # is the other half of the assertion: a normal session never reaches the limit.

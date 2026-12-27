@@ -2685,16 +2685,26 @@ Authentik's `source_linked` event runs the notification rule `beekeepingit-sourc
 has **no transport**: authentik's notification mail cannot name the source. Its one policy,
 `beekeepingit-source-linked-mail`, sends the mail with `ak_send_email` and matches nothing.
 
+- **The mail goes to the account that did the linking**, whatever other sign-in flow the browser
+  still has open.
 - **No mail for an account created with Google**, which also raises the event: the resolver's
-  `federated-` username and an age under 10 minutes. A password account linked minutes after it
-  was registered is told.
+  `federated-` username, an age under 10 minutes and no other connection. A password account
+  linked minutes after it was registered is told.
+- **At most 3 a day per mailbox**; a skipped one is logged. These mails use none of the mailbox's
+  reset or verification allowance (§8.21). They do count towards the environment's daily ceiling,
+  which mirrors the relay's.
 - **A failed send never blocks a sign-in.** Rules and mail both run in the worker. A mail that
   cannot be queued is logged; the send itself is retried, then recorded as a failed task.
-- A link made in the admin interface or the API raises no event, so it sends nothing.
+- **A sign-in method changes only by unlinking and linking**, which is mailed. The gateway refuses
+  `PUT` and `PATCH` under `/api/v3/sources/user_connections`, also for administrators; unlinking
+  (`DELETE`) works. This needs Traefik and holds at the gateway only, not inside the cluster.
+- A link that an administrator creates raises no event, so it sends nothing.
 
 **Tests.** `scripts/check-federation-source-posture.sh` (the wiring) and
 `infra/ci/authentik-federation-probe.py` (Helm CI: both ways of linking send one mail, signing up
-sends none). Google is off in CI, so the stand-in source is the proof.
+sends none, a left-open flow and the daily limit). `scripts/test-auth-abuse-posture.py` (the
+allowance), `scripts/check-gateway-connection-edits.py` (rendered routes) and a `curl` step in Helm
+E2E (the refusal at the gateway). Google is off in CI, so the stand-in source is the proof.
 
 **Undo.** Authentik keeps rows removed from the file: ship the rule with `state: absent`, or delete
 it in the admin interface under Events.
