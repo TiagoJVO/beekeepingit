@@ -6,16 +6,54 @@ on somebody remembering: it runs in GitHub and reaches the owner as an assigned 
 
 ## What is watched
 
-| Task                               | What runs it                                                               | How it reaches the owner  |
-| ---------------------------------- | -------------------------------------------------------------------------- | ------------------------- |
-| Tasks with a date                  | `maintenance.yml`, daily, from [the table](../../.github/maintenance.json) | One issue per task        |
-| Sites and certificates             | `maintenance.yml`, daily                                                   | One issue per environment |
-| Token for the release pull request | `maintenance.yml`, daily                                                   | One issue, 30 days ahead  |
-| Weekly backup drill and MinIO      | `maintenance.yml`, daily, from their runs                                  | One issue per check       |
-| Email login and key                | [`email-check.yml`](../../.github/workflows/email-check.yml), daily        | One issue                 |
-| Images that run, ours and others'  | [`image-rescan.yml`](../../.github/workflows/image-rescan.yml), weekly     | One issue with deadlines  |
-| Dependencies                       | Dependabot                                                                 | Pull requests             |
-| Email bounces and reputation       | Scaleway                                                                   | Email from Scaleway       |
+One person, the repository owner, does or approves everything here. **Who** says what starts the
+work. Dates that only a live system knows are looked up as the linked section says.
+
+### What expires
+
+| What                                                           | Who                | How often                              | How we notice                                                              | What to do                                                |
+| -------------------------------------------------------------- | ------------------ | -------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------- |
+| TLS certificates                                               | cert-manager       | When a third of the lifetime is left   | [`maintenance.yml`][maintenance], daily: one issue per environment         | [Steps](#a-certificate-or-a-site-fails)                   |
+| Domain `melargil.pt`                                           | Owner              | The date in [the table][table]         | `maintenance.yml`: an issue 30 days before                                 | [Steps](#renew-the-domain)                                |
+| DNSSEC record at the registrar                                 | Owner              | When the DNS provider or its key moves | `maintenance.yml`: the sites do not answer                                 | [Steps](#a-certificate-or-a-site-fails)                   |
+| Email key                                                      | Owner              | Yearly                                 | [`email-check.yml`][email], daily: an issue 30 days before                 | [Steps](../../infra/README.md#replace-the-key)            |
+| Token for the release pull request                             | Owner              | Yearly                                 | `maintenance.yml`, daily: an issue 30 days before                          | [Steps](#replace-keys-and-passwords)                      |
+| Other keys, tokens and passwords we store                      | Owner              | Yearly                                 | `maintenance.yml`: an issue when due; before that, only what they do fails | [Steps](#replace-keys-and-passwords)                      |
+| Sync token's signing key                                       | The `sync` service | A new one at every start               | Nothing to notice: devices ask for a new token                             | Nothing                                                   |
+| Authentik's signing key, and the passwords made in the cluster | Owner              | Only after a leak                      | Not watched                                                                | [After a leak](backups.md#after-a-leak) (Authentik's key) |
+| Agreements on personal data                                    | Owner              | Not decided                            | Not watched (`#487`)                                                       | `#487`                                                    |
+
+### What must be updated
+
+| What                                             | Who                             | How often                                | How we notice                                                            | What to do                                                        |
+| ------------------------------------------------ | ------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| Security fixes in the images that run            | Owner                           | Critical in 7 days, high in 30 (`D-39`)  | [`image-rescan.yml`][rescan], weekly: one issue with deadlines           | [Steps](#a-fix-with-a-deadline)                                   |
+| Libraries, languages, tools, base images, charts | [Dependabot and Renovate][bots] | [Weekly or monthly][bots]                | Pull requests; a monthly issue to merge them                             | [Steps](#merge-the-updates)                                       |
+| Authentik                                        | Owner                           | Monthly                                  | `image-rescan.yml`; a pull request in gitops once `#1003` lifts its hold | [Steps](../../infra/README.md#updating-authentik-1003)            |
+| CloudNativePG, cert-manager, Traefik             | Renovate                        | Monthly; CloudNativePG held until `#890` | Pull requests                                                            | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
+| Flux                                             | Renovate                        | Monthly                                  | Pull requests move the pinned version; it is not scanned                 | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
+| Kubernetes                                       | Owner                           | Every 3 months                           | `maintenance.yml`: an issue when due                                     | [Steps](#update-kubernetes)                                       |
+| Postgres, same major version                     | Renovate                        | Weekly                                   | Pull requests; the PostGIS extension does not follow by itself (`#1034`) | [Steps](#merge-the-updates)                                       |
+| Postgres, new major version                      | Owner                           | Before the running one loses support     | Not watched: [held][bots]                                                | [Steps](#move-postgres-to-a-new-major-version)                    |
+
+### What must be checked
+
+| What                                    | Who                                        | How often                                       | How we notice                                                     | What to do                               |
+| --------------------------------------- | ------------------------------------------ | ----------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------- |
+| Backups run                             | CloudNativePG, once switched on            | Nightly, and the WAL all day                    | By hand until `#1024`                                             | [Switch on](backups.md#switch-on)        |
+| A backup can be restored                | [`backup-drill.yml`][drill]                | Weekly, on a throwaway cluster                  | `maintenance.yml`, daily: an issue when it fails or stops         | [Steps](#a-weekly-check-fails-or-is-off) |
+| The MinIO image can still be downloaded | `minio-image.yml` in `beekeepingit-gitops` | Weekly                                          | `maintenance.yml`, daily: an issue when it fails or stops         | [Steps](#a-weekly-check-fails-or-is-off) |
+| Restore of a real one                   | Owner                                      | Once before production; after that, not decided | `#993`                                                            | [Restore](backups.md#restore)            |
+| Email reputation                        | Owner                                      | Every 3 months                                  | `maintenance.yml`: an issue when due; Scaleway also mails bounces | [Steps](#email-reputation)               |
+
+[maintenance]: ../../.github/workflows/maintenance.yml
+[table]: ../../.github/maintenance.json
+[email]: ../../.github/workflows/email-check.yml
+[rescan]: ../../.github/workflows/image-rescan.yml
+[drill]: ../../.github/workflows/backup-drill.yml
+[bots]: ../development/tooling.md#dependency-updates
+
+### How it reaches the owner
 
 **Issues.** For a task with a date, close the issue when the work is done: the next one is due one
 interval after that day. A task with a fixed date comes back until the date in the table changes.
@@ -31,7 +69,26 @@ started from a workstation is not seen.
 - Nothing outside GitHub notices if the daily run itself stops (`#993`).
 - The token that the `beekeepingit-gitops` repository keeps has no expiry check (`#1044`).
 - Flux's controllers and what Scaleway runs in the cluster are not scanned.
-- Chart and operator versions (`#996`), backups (`#92`).
+- Metrics and logs are kept in no environment that runs all the time (`#610`).
+- What the tables above call "not watched".
+
+**Before production** the list of what must be in place, and done at least once, is `#993`. Until it
+is closed, a release without `-rc` fails ([ADR-0018](../adr/0018-release-triggered-deploy-pipeline.md)).
+
+## A fix with a deadline
+
+The issue of the image scan says what to update and by when. Do not wait for the monthly update:
+
+1. Merge the fix. MinIO is fixed by a pull request in gitops and what `scw-cluster-prereqs.sh` pins
+   by `cluster-ops` `up`, both without a release. Authentik has
+   [its own steps](../../infra/README.md#updating-authentik-1003).
+2. For the rest, publish a release: there is no faster path, and the scan inside it blocks an image
+   that still has the problem. First an `-rc` for staging
+   ([steps](../../.claude/skills/deploy-and-operate/SKILL.md)), then the same commit without `-rc`
+   for production, which the owner approves (`D-27`).
+3. If `main` holds something that must not go out yet, make a branch at the tag that runs, put only
+   the fix on it, push it and publish the release from that commit (`gh release create --target`).
+4. Run **image-rescan**: the issue closes itself.
 
 ## A third-party image is vulnerable
 
@@ -46,17 +103,17 @@ deadline. Moving the database image restarts the database once. When a hold ends
 ## Merge the updates
 
 Merge or close the open pull requests of the update bots, in this repository and in
-`beekeepingit-gitops`. Dependabot pauses after about 90 days without that.
+`beekeepingit-gitops`. Dependabot pauses after about 90 days without that. A merge changes no
+environment: our images and chart need a release, and what `scw-cluster-prereqs.sh` pins needs
+`cluster-ops` `up`.
 
 An Authentik update starts with the pull request in this repository, one feature line at a time; the
 gitops version then goes into the release's promotion pull request.
 
-To go back to an older Flux, put its version in `mise.toml`: the next `cluster-ops` `up` or
-`scale-up` installs it.
-
 ## Update Kubernetes
 
-Check the version of the cluster against
+Look up the version of the cluster (`scw k8s cluster list name=beekeepingit-<env> region=fr-par`)
+and check it against
 [Scaleway's supported versions](https://www.scaleway.com/en/docs/kubernetes/reference-content/version-support-policy/).
 Upgrade one minor version at a time in the Scaleway console: the control plane first, then the node
 pool. Then check the sites and run **Email check**.
@@ -77,6 +134,7 @@ the old one.
 | Scaleway API key, Cloudflare token | gate environments, see below                                                 | `cluster-ops` `up`                    |
 | Google client secret               | gate environments                                                            | `cluster-ops` `up`, then sign in      |
 | Platform operator, `akadmin`       | [Authentik](../../infra/README.md#the-platform-operator-account-899)         | Sign in                               |
+| Backup key, once there is one      | gate environments, see [Replace the key](backups.md#replace-the-key)         | `cluster-ops` `up`                    |
 | `GITOPS_PR_TOKEN`                  | this repository's secrets                                                    | Run **maintenance**                   |
 | `DEPLOY_NOTIFY_TOKEN`              | `beekeepingit-gitops` secrets                                                | The next release records a deployment |
 
@@ -90,12 +148,15 @@ Renew `melargil.pt` at its registrar, or confirm that it renews by itself. Check
 
 ## A certificate or a site fails
 
-The issue names the host and what is wrong. cert-manager renews with a third of the lifetime left,
+The issue names the host and what is wrong. cert-manager renews when a third of the lifetime is left,
 so a certificate with a quarter or less left has failed to renew.
 
 - **No DNS record.** Run `cluster-ops` `up` or `scale-up`; it writes the records
   ([DNS records](../../infra/README.md#dns-records-on-teardown-614)). If the environment is meant to
   be off, pause it with `cluster-ops` `scale-down`.
+- **DNS did not answer.** If the records are right in Cloudflare, look for an old DNSSEC record at the
+  registrar: the header of [`scaleway-up.sh`](../../infra/cluster/scaleway-up.sh) says how to see it
+  and what to change.
 - **Certificate.** Find the failing order, then read its reason:
 
   ```sh
@@ -133,8 +194,9 @@ resuming and DNS updates stop.
 
 ## A failed operator upgrade
 
-The operators are CloudNativePG (`cnpg-operator` in `cnpg-system`), Traefik (`traefik`) and
-cert-manager (`cert-manager`), installed by
+The operators are CloudNativePG (`cnpg-operator` in `cnpg-system`), its backup plugin
+(`plugin-barman-cloud`, same namespace), Traefik (`traefik`) and cert-manager (`cert-manager`),
+installed by
 [`scw-cluster-prereqs.sh`](../../infra/cluster/scw-cluster-prereqs.sh).
 
 ```sh
@@ -143,7 +205,54 @@ helm rollback <release> <revision> -n <namespace>
 ```
 
 Then put the old version back in the script, or the next `up` installs the new one again. A rollback
-does not restore custom resource definitions. Do not raise CloudNativePG without reading `#890`.
+takes the custom resource definitions back too, except Traefik's: Helm installs those once and never
+changes them. Do not raise CloudNativePG without reading `#890`.
+
+Flux is not a Helm release: put the old version back in `mise.toml` and run `cluster-ops` `up`.
+
+## Move Postgres to a new major version
+
+**Never done yet**, so rehearse it first on a local cluster that holds data, then on staging.
+CloudNativePG does it in place when the image changes
+([its guide](https://cloudnative-pg.io/documentation/current/postgres_upgrades/)). Both databases
+use the same image, so sign-in and the API stop together. The end of support is on
+[postgresql.org](https://www.postgresql.org/support/versioning/).
+
+1. Check that PowerSync, Authentik and the pinned operator support the new version, and that there is
+   a PostGIS image for it on the same system (`trixie`, the end of the tag).
+2. Change `image` in `infra/helm/beekeepingit/values.yaml` and in its `charts/postgres/values.yaml`,
+   and publish a release.
+3. With backups on, take a full one of both databases
+   (`mise exec -- infra/cluster/scw-backup-switch.sh <env> first-backup`), and put the next
+   unused [folder](backups.md#the-folder) in the promotion pull request: the old backups and the new
+   database do not go together. With backups off, take a `pg_dump` of each database.
+4. The upgrade stops with an error if PowerSync's replication slot is behind. Just before merging,
+   compare the two positions; they must be almost equal:
+
+   ```sh
+   kubectl -n <ns> exec beekeepingit-postgres-1 -c postgres -- psql -U postgres -c \
+     'SELECT slot_name, confirmed_flush_lsn, pg_current_wal_lsn() FROM pg_replication_slots'
+   ```
+
+5. Merge the promotion pull request and wait until both are healthy:
+   `kubectl -n <ns> get clusters.postgresql.cnpg.io`. If the release failed because its Jobs found no
+   database: `flux reconcile helmrelease beekeepingit -n flux-system --force`.
+6. Update the extension of the app database, then the statistics of `beekeepingit-postgres-1` and
+   `authentik-db-1`:
+
+   ```sh
+   kubectl -n <ns> exec beekeepingit-postgres-1 -c postgres -- \
+     psql -U postgres -d beekeepingit -c 'ALTER EXTENSION postgis UPDATE'
+   kubectl -n <ns> exec <pod> -c postgres -- vacuumdb -U postgres --all --analyze-only
+   ```
+
+7. With backups on, run `first-backup` again: until it is done, the new databases cannot be restored.
+   Then check sign-in, and that a change on one device reaches another.
+
+**If the upgrade fails**, the data is untouched: put the old image back (revert the promotion pull
+request, with one more unused folder), and CloudNativePG starts the old version again. **After it has
+worked** there is no way back but a [restore](backups.md#restore) with the old image, which loses
+what came after.
 
 ## The check is broken
 
