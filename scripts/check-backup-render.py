@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check what the backup switch renders in the umbrella chart (NFR-DR-1, #92).
+"""Check what the backup switch and the switch for Authentik's own database render in the umbrella
+chart (NFR-DR-1, D-40, #92).
 
 Run by helm-ci.yml. HELM overrides the helm command.
 """
@@ -15,6 +16,11 @@ import yaml
 CHART = "infra/helm/beekeepingit"
 HELM = shlex.split(os.environ.get("HELM", "helm"))
 CLUSTER = "beekeepingit-postgres"
+AUTHENTIK_CLUSTER = "authentik-db"
+AUTHENTIK_SECRET = "beekeepingit-authentik-db"
+# Each database: its Cluster, its folder in the store, and the database and owner inside it.
+APP = (CLUSTER, "app", "beekeepingit")
+AUTHENTIK = (AUTHENTIK_CLUSTER, "authentik", "authentik")
 PLUGIN = "barman-cloud.cloudnative-pg.io"
 # The dev seed users get new ids and password hashes on every render.
 RANDOM = re.compile(r'bcrypt_sha256[^"]+|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}')
@@ -41,11 +47,18 @@ def render(env, args=()):
         if doc:
             # Secrets hold random passwords and certificates, which differ on every render.
             if doc["kind"] == "Secret":
-                doc = {"kind": "Secret"} | {"metadata": doc["metadata"]}
+                doc = secret_facts(doc)
             key = (doc["kind"], doc["metadata"]["name"])
             check(key not in docs, f"{env}: {key} rendered twice")
             docs[key] = doc
     return docs
+
+
+def secret_facts(doc):
+    """What of a Secret does not change from one render to the next."""
+    data = doc.get("stringData") or {}
+    kept = {k: data[k] for k in ("username", "AUTHENTIK_POSTGRESQL__HOST") if k in data}
+    return {"kind": "Secret", "metadata": doc["metadata"], "type": doc.get("type"), "stringData": kept}
 
 
 def check(ok, what):
@@ -77,43 +90,73 @@ def changed(before, after):
     return {key for key in before.keys() & after.keys() if before[key] != after[key]}
 
 
-def check_environment(env):
-    off = render(env)
-    cluster = ("Cluster", CLUSTER)
+def own(on):
+    return ["--set", f"global.authentikCnpgCluster={'true' if on else 'false'}"]
+
+
+def check_environment(env, authentik):
+    databases = [APP] + ([AUTHENTIK] if authentik else [])
+    clusters = {("Cluster", name) for name, _, _ in databases}
+    flag = own(authentik)
+    off = render(env, flag)
     for kind, name in off:
         check(kind not in ("ObjectStore", "ScheduledBackup", "CronJob"),
               f"{env}: {kind}/{name} renders with backups off")
-    for field in ("plugins", "externalClusters"):
-        check(field not in off[cluster]["spec"], f"{env}: spec.{field} renders with backups off")
+    check({key for key in off if key[0] == "Cluster"} == clusters, f"{env}: unexpected Clusters")
+    for cluster in clusters:
+        for field in ("plugins", "externalClusters"):
+            check(field not in off[cluster]["spec"],
+                  f"{env}: {cluster[1]} spec.{field} renders with backups off")
 
-    on = render(env, ON)
-    store = ("ObjectStore", f"{CLUSTER}-backups")
-    schedule = ("ScheduledBackup", f"{CLUSTER}-1")
-    heartbeat = ("CronJob", f"{CLUSTER}-heartbeat")
-    check(set(on) - set(off) == {store, schedule, heartbeat} and not set(off) - set(on),
+    on = render(env, flag + ON)
+    added = {key for name, _, _ in databases for key in (
+        ("ObjectStore", f"{name}-backups"), ("ScheduledBackup", f"{name}-1"),
+        ("CronJob", f"{name}-heartbeat"))}
+    check(set(on) - set(off) == added and not set(off) - set(on),
           f"{env}: switching on adds {set(on) - set(off)}, removes {set(off) - set(on)}")
-    check(changed(off, on) == {cluster}, f"{env}: switching on changes {changed(off, on)}")
-    spec = dict(on[cluster]["spec"])
-    plugins = spec.pop("plugins")
-    check(spec == off[cluster]["spec"], f"{env}: switching on changes more than spec.plugins")
-    check(plugins == [{"name": PLUGIN, "isWALArchiver": True,
-                       "parameters": {"barmanObjectName": store[1], "serverName": "1"}}],
-          f"{env}: unexpected plugins {plugins}")
-    configuration = on[store]["spec"]["configuration"]
-    check(configuration["destinationPath"] == f"s3://beekeepingit-backups-{env}/{env}/app",
-          f"{env}: unexpected destinationPath {configuration['destinationPath']}")
-    check("retentionPolicy" not in on[store]["spec"],
-          f"{env}: the cluster's key cannot delete, so the plugin must not apply retention")
-    check(on[schedule]["spec"]["immediate"] is True, f"{env}: a new folder must get a base backup")
+    check(changed(off, on) == clusters, f"{env}: switching on changes {changed(off, on)}")
+    app_store = on[("ObjectStore", f"{CLUSTER}-backups")]["spec"]
+    for name, path, database in databases:
+        cluster, store = ("Cluster", name), f"{name}-backups"
+        spec = dict(on[cluster]["spec"])
+        plugins = spec.pop("plugins")
+        check(spec == off[cluster]["spec"], f"{env}: switching on changes more than spec.plugins")
+        check(plugins == [{"name": PLUGIN, "isWALArchiver": True,
+                           "parameters": {"barmanObjectName": store, "serverName": "1"}}],
+              f"{env}: unexpected plugins {plugins}")
+        stored = on[("ObjectStore", store)]["spec"]
+        destination = stored["configuration"]["destinationPath"]
+        check(destination == f"s3://beekeepingit-backups-{env}/{env}/{path}",
+              f"{env}: unexpected destinationPath {destination}")
+        # The same values for both databases, but for the folder.
+        same = dict(stored, configuration=dict(stored["configuration"], destinationPath=None))
+        app = dict(app_store, configuration=dict(app_store["configuration"], destinationPath=None))
+        check(same == app, f"{env}: {store} differs from the app's in more than its path")
+        check("retentionPolicy" not in stored,
+              f"{env}: the cluster's key cannot delete, so the plugin must not apply retention")
+        schedule = on[("ScheduledBackup", f"{name}-1")]["spec"]
+        check(schedule["immediate"] is True and schedule["cluster"]["name"] == name,
+              f"{env}: a new folder of {name} must get a base backup")
+        beat = on[("CronJob", f"{name}-heartbeat")]["spec"]["jobTemplate"]["spec"]["template"]
+        variables = {e["name"]: e for e in beat["spec"]["containers"][0]["env"]}
+        secret = AUTHENTIK_SECRET if database == "authentik" else f"{name}-app"
+        check(variables["PGHOST"]["value"] == f"{name}-rw"
+              and variables["PGDATABASE"]["value"] == database
+              and variables["PGPASSWORD"]["valueFrom"]["secretKeyRef"]["name"] == secret,
+              f"{env}: the heartbeat of {name} writes elsewhere")
 
-    renamed = render(env, ON + ["--set-string", "global.backups.folder=2"])
-    check(("ScheduledBackup", f"{CLUSTER}-2") in renamed and schedule not in renamed,
-          f"{env}: the ScheduledBackup is not named by folder")
+    renamed = render(env, flag + ON + ["--set-string", "global.backups.folder=2"])
+    for name, _, _ in databases:
+        check(("ScheduledBackup", f"{name}-2") in renamed
+              and ("ScheduledBackup", f"{name}-1") not in renamed,
+              f"{env}: the ScheduledBackup of {name} is not named by folder")
 
-    restore = render(env, RESTORE)
+    restore = render(env, flag + RESTORE)
     hooks = {key for key, doc in off.items() if is_hook(doc)}
     check(any(name.endswith("-migrate") for _, name in hooks), f"{env}: no migrate hook found")
     check(("Job", f"{CLUSTER}-schema-grants") in hooks, f"{env}: no grants hook found")
+    check((("Job", f"{AUTHENTIK_CLUSTER}-grants") in hooks) == authentik,
+          f"{env}: unexpected grants hook for {AUTHENTIK_CLUSTER}")
     check(not any(is_hook(doc) for doc in restore.values()), f"{env}: hooks render during a restore")
     before = replicas(off)
     held = {name for name, count in replicas(restore).items() if count == 0}
@@ -126,15 +169,101 @@ def check_environment(env):
     check(not auth_routes(restore),
           f"{env}: authentik stays public during a restore: {auth_routes(restore)}")
 
-    spec = restore[cluster]["spec"]
-    recovery = {"source": "backup", "database": "beekeepingit", "owner": "beekeepingit",
-                "recoveryTarget": {"targetTime": "2026-01-02T03:04:05Z"}}
-    check(spec["bootstrap"] == {"recovery": recovery}, f"{env}: unexpected {spec['bootstrap']}")
-    check(spec["externalClusters"] == [{"name": "backup", "plugin": {
-        "name": PLUGIN, "parameters": {"barmanObjectName": store[1], "serverName": "1"}}}],
-        f"{env}: unexpected {spec['externalClusters']}")
-    check(spec["plugins"][0]["parameters"]["serverName"] == "2",
-          f"{env}: the restored database must archive into the new folder")
+    for name, _, database in databases:
+        spec = restore[("Cluster", name)]["spec"]
+        recovery = {"source": "backup", "database": database, "owner": database,
+                    "recoveryTarget": {"targetTime": "2026-01-02T03:04:05Z"}}
+        if database == "authentik":
+            recovery["secret"] = {"name": AUTHENTIK_SECRET}
+        check(spec["bootstrap"] == {"recovery": recovery}, f"{env}: unexpected {spec['bootstrap']}")
+        check(spec["externalClusters"] == [{"name": "backup", "plugin": {
+            "name": PLUGIN, "parameters": {"barmanObjectName": f"{name}-backups", "serverName": "1"}}}],
+            f"{env}: unexpected {spec['externalClusters']}")
+        check(spec["plugins"][0]["parameters"]["serverName"] == "2",
+              f"{env}: the restored database must archive into the new folder")
+
+
+def selects(selector, labels):
+    if any(labels.get(k) != v for k, v in (selector.get("matchLabels") or {}).items()):
+        return False
+    for rule in selector.get("matchExpressions") or []:
+        inside = labels.get(rule["key"]) in rule["values"]
+        if inside != (rule["operator"] == "In"):
+            return False
+    return True
+
+
+def policies(docs):
+    return [d["spec"] for (kind, _), d in docs.items() if kind == "NetworkPolicy"]
+
+
+def peers(rule_peers):
+    """A NetworkPolicy's `from` or `to` as comparable tuples."""
+    for peer in rule_peers:
+        for kind, selector in peer.items():
+            yield kind, tuple(sorted((selector.get("matchLabels") or selector).items()))
+
+
+def check_authentik_database(env):
+    """Authentik's own database: off leaves no trace, on is a second Cluster that only Authentik,
+    its jobs and CloudNativePG reach."""
+    off, on = render(env, own(False)), render(env, own(True))
+    check(not any(AUTHENTIK_CLUSTER in name for _, name in off)
+          and not any(AUTHENTIK_CLUSTER in str(spec) for spec in policies(off)),
+          f"{env}: something of {AUTHENTIK_CLUSTER} renders with its switch off")
+    config = ("Secret", "beekeepingit-authentik-config")
+    check(off[config]["stringData"]["AUTHENTIK_POSTGRESQL__HOST"] == "authentik-postgresql",
+          f"{env}: Authentik left its bundled database with the switch off")
+    check(on[config]["stringData"]["AUTHENTIK_POSTGRESQL__HOST"] == f"{AUTHENTIK_CLUSTER}-rw",
+          f"{env}: Authentik does not use its own database")
+    secret = on[("Secret", AUTHENTIK_SECRET)]
+    check(secret["type"] == "kubernetes.io/basic-auth"
+          and secret["stringData"]["username"] == "authentik",
+          f"{env}: CNPG needs a basic-auth Secret with the owner's name")
+    check({key for key in off.keys() ^ on.keys() if key[0] != "NetworkPolicy"} == {
+        ("Secret", AUTHENTIK_SECRET), ("Cluster", AUTHENTIK_CLUSTER),
+        ("Job", f"{AUTHENTIK_CLUSTER}-grants")}, f"{env}: unexpected objects for the second database")
+    check(changed(off, on) == {config}, f"{env}: the switch changes {changed(off, on)}")
+
+    app, spec = on[("Cluster", CLUSTER)]["spec"], on[("Cluster", AUTHENTIK_CLUSTER)]["spec"]
+    check(spec["instances"] == 1 and spec["imageName"] == app["imageName"],
+          f"{env}: unexpected instances or image")
+    check(spec["bootstrap"] == {"initdb": {
+        "database": "authentik", "owner": "authentik", "secret": {"name": AUTHENTIK_SECRET}}},
+        f"{env}: unexpected {spec['bootstrap']}")
+    check(spec["resources"]["requests"]["memory"] == "256Mi"
+          and spec["resources"]["limits"]["memory"] == "512Mi", f"{env}: unexpected resources")
+
+    server = {"app.kubernetes.io/name": "authentik", "app.kubernetes.io/instance": "authentik",
+              "app.kubernetes.io/component": "server"}
+    for policy in policies(on):
+        if "Egress" in policy["policyTypes"]:
+            for labels in (server, dict(server, **{"app.kubernetes.io/component": "worker"})):
+                check(not selects(policy["podSelector"], labels),
+                      f"{env}: an egress rule confines Authentik itself: {policy}")
+    database_pod = {"cnpg.io/cluster": AUTHENTIK_CLUSTER, "app.kubernetes.io/name": "postgresql",
+                    "app.kubernetes.io/instance": AUTHENTIK_CLUSTER}
+    selecting = [p for p in policies(on) if selects(p["podSelector"], database_pod)]
+    check(any(not p.get("ingress") and "Ingress" in p["policyTypes"] for p in selecting),
+          f"{env}: the database is not default-denied")
+    reaching = {(peer, port["port"]) for p in selecting for rule in p.get("ingress") or []
+                for peer in peers(rule["from"]) for port in rule["ports"]}
+    cnpg = ("namespaceSelector", (("kubernetes.io/metadata.name", "cnpg-system"),))
+    authentik = ("podSelector", (("app.kubernetes.io/instance", "authentik"),
+                                 ("app.kubernetes.io/name", "authentik")))
+    jobs = ("podSelector", (("app.kubernetes.io/name", AUTHENTIK_CLUSTER),))
+    itself = ("podSelector", (("cnpg.io/cluster", AUTHENTIK_CLUSTER),))
+    want = {(authentik, 5432), (jobs, 5432), (itself, 5432), (cnpg, 5432), (cnpg, 8000)}
+    check(reaching == want, f"{env}: the database is reachable by {reaching}")
+    grants = on[("Job", f"{AUTHENTIK_CLUSTER}-grants")]["spec"]["template"]
+    check(grants["metadata"]["labels"]["app.kubernetes.io/name"] == AUTHENTIK_CLUSTER,
+          f"{env}: the network rules do not know the grants Job")
+    leaving = {(peer, port["port"]) for p in policies(on)
+               if "Egress" in p["policyTypes"]
+               and selects(p["podSelector"], grants["metadata"]["labels"])
+               for rule in p.get("egress") or [] if "to" in rule
+               for peer in peers(rule["to"]) for port in rule["ports"]}
+    check((itself, 5432) in leaving, f"{env}: the jobs cannot leave for the database")
 
 
 def check_values():
@@ -158,6 +287,8 @@ def check_values():
             "global.backups.restore.from=1",
             "--set-string", "global.backups.restore.targetTime=2026-01-02 03:04:05"],
         "a misspelt key": ["--set", "global.backups.enable=true"],
+        "a switch for Authentik's database that is not a boolean": [
+            "--set-string", "global.authentikCnpgCluster=false"],
     }
     for what, args in refused.items():
         check(helm("dev", args).returncode != 0, f"the chart renders {what}")
@@ -165,8 +296,14 @@ def check_values():
 
 def main():
     for env in ("dev", "staging", "prod"):
-        check_environment(env)
+        for authentik in (False, True):
+            check_environment(env, authentik)
+        check_authentik_database(env)
         print(f"{env}: backups off, on and restore render as expected")
+    # dev.yaml turns it on, so that CI runs with it. Everywhere else it is off by default.
+    for env in ("dev", "staging", "prod"):
+        check((("Cluster", AUTHENTIK_CLUSTER) in render(env)) == (env == "dev"),
+              f"{env}: unexpected default of global.authentikCnpgCluster")
     check_values()
     print("bad values are refused")
 

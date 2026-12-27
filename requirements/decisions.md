@@ -1217,9 +1217,9 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
 - The whole mechanism can be **switched on and off**, and stays off while there are no users. It must
   be on before production opens.
 - Staging is destroyed once to test a full restore, confirmed again right before.
-- **Mostly not proven live yet.** The mechanism and its weekly drill cover the app database, with
-  backups off everywhere; Authentik's database, the staging drill (#92) and alerting (#1024) are
-  still to come. As built: [ADR-0028](../docs/adr/0028-database-backups-to-object-storage.md).
+- **Mostly not proven live yet.** The mechanism and its weekly drill cover both databases, with
+  backups off everywhere; the staging drill (#92) and alerting (#1024) are still to come. As built:
+  [ADR-0028](../docs/adr/0028-database-backups-to-object-storage.md).
 - **Touches:** `NFR-DR-1`, D-26, D-39, #990, #993.
 
 ---

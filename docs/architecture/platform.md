@@ -265,8 +265,8 @@ GitHub Actions runs a **path-filtered monorepo** pipeline (#88, D-9; see
   operator (which must also keep its data), and on a new one. Runs only when those files change; not
   a required check.
 - [`backup-drill.yml`](../../.github/workflows/backup-drill.yml) — back up, restore to a point in
-  time and switch backups off (`NFR-DR-1`, `#92`), with the `postgres` chart alone and an object
-  store inside the cluster. Weekly, and on PRs that change what it tests; not a required check.
+  time and switch backups off, for the app database and Authentik's (`NFR-DR-1`, `#92`), with the
+  `postgres` and `authentik` charts and an object store inside the cluster. Weekly, and on PRs that change what it tests; not a required check.
 - GitOps-manifest validation (`kubeconform` against the Flux CRD schemas) moved to the
   `beekeepingit-gitops` repo's own `gitops-ci.yml` when the manifests were split out (D-27/ADR-0018).
   That workflow's `chart-pin` job also asserts, on every gitops PR, that the staging and prod

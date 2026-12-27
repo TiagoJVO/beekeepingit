@@ -14,6 +14,10 @@ while there are no users.
 
 - **CloudNativePG's Barman Cloud plugin** (pinned): continuous WAL archiving and a nightly base
   backup to Scaleway Object Storage, with point-in-time restore. The operator is already there.
+- **Two databases, two backups.** Authentik's database is a CloudNativePG cluster of its own,
+  `authentik-db`, instead of the Postgres bundled with its chart, behind
+  `global.authentikCnpgCluster`. It reuses the app cluster's templates and backup values, and writes
+  to its own path of the bucket. A restore takes both to the same time.
 - **A Scaleway project and bucket per environment**, apart from the cluster's. One project for both
   would let staging's key reach production's backups.
 - **The cluster's key reads and writes, and cannot delete.** So the plugin has no retention policy:
@@ -37,16 +41,19 @@ The steps are in [operations/backups.md](../operations/backups.md).
   (prod), twice the time they can be restored from, and take about twice the storage.
 - Backups expire also while off, paused or destroyed. Nothing has to be purged, and after 7 or 14
   days without backups none is left.
-- Switching on or off restarts the database, and the first base backup is taken by hand.
+- Switching on or off restarts both databases, and their first base backups are taken by hand.
+- A second Postgres runs in place of the bundled one, plus its backup sidecar while backups are on.
+  Its memory has not been measured.
+- The move copies nothing: it is made where Authentik's database is new.
 - Nothing alerts on a failing backup yet (`#1024`).
 - The plugin is pre-1.0 and has wide rights: in the whole cluster it can read, create and delete
   Secrets and create and change Roles and RoleBindings. So it is installed only on a cluster that was
   given a backup key, and nothing is installed before the owner runs the setup.
-- Authentik's database gets its own CloudNativePG cluster and folder later (`#92`); until then it
-  has no backup.
 
 ## Alternatives
 
+- **One cluster for both databases:** `D-40` keeps them apart, and one could not be restored or lost
+  without the other.
 - **`pg_dump` on a timer:** no point-in-time restore, a thin margin on 1 hour, and an own image.
 - **Volume snapshots:** tied to the provider and the cluster, against `NFR-ARC-2`.
 - **Retention applied by the plugin:** needs a key that can delete the backups.

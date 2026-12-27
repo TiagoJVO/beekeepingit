@@ -9,6 +9,14 @@ instances: 1
 storageSize: 1Gi
 resourceTier: medium
 
+# Authentik's own cluster, with global.authentikCnpgCluster (#92). It uses `image` and `backup`
+# like the app's.
+authentikDatabase:
+  storageSize: 1Gi
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+
 # One-shot switch for the #545 ownership transition on an ALREADY-DEPLOYED
 # cluster. Default OFF, and it must stay off in steady state — everything it
 # turns on is a temporary weakening of the isolation #545 exists to create.
@@ -105,7 +113,7 @@ historyTables:
   - audit_log
   - sync_conflict_log
 
-# Where and how the database is backed up while global.backups.enabled (NFR-DR-1, #92). Nothing
+# Where and how the databases are backed up while global.backups.enabled (NFR-DR-1, #92). Nothing
 # here expires anything: the cluster's key must not be able to delete, so the bucket's lifecycle
 # rule does that. A `global.backups.folder` is used once, and CNPG does not catch a reused one:
 # see the umbrella's values.yaml.
@@ -130,6 +138,7 @@ backup:
 global:
   namespace: beekeepingit
   environment: dev
+  authentikCnpgCluster: false
   backups:
     enabled: false
     folder: "1"

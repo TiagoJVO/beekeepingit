@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Sourced (not executed) by scaleway-up.sh, scw-backup-setup.sh and scw-backup-switch.sh: where the
 # database backups of an environment are (NFR-DR-1, D-26, #92) and how to ask the store about them.
-# The names are the chart's defaults (charts/postgres/values.yaml, `backup`).
+# The names are the chart's defaults (charts/postgres/values.yaml, `backup`). The app's database
+# and Authentik's each have a path of their own in the bucket, and share the folder name.
 #
 # The caller sets env_name. S3 calls sign with S3_ACCESS and S3_SECRET, which reach curl on stdin,
 # never as arguments.
@@ -11,6 +12,20 @@ backup_endpoint="https://s3.fr-par.scw.cloud"
 # A bucket per environment, in a Scaleway project of its own with the same name.
 # shellcheck disable=SC2154 # env_name is set by the caller
 backup_bucket="beekeepingit-backups-$env_name"
+backup_paths=(app authentik)
+
+# stored_in <suffix under a database's path>: prints 1 when either database has an object there.
+stored_in() {
+  local path one
+  for path in "${backup_paths[@]}"; do
+    one="$(stored_backups "$env_name/$path/$1")" || return 1
+    if [ "$one" = 1 ]; then
+      echo 1
+      return 0
+    fi
+  done
+  echo 0
+}
 
 # s3_request <method> <path and query> [file to send]: prints the HTTP status and leaves the answer
 # in the file S3_ANSWER. Fails only when the store cannot be reached.
@@ -66,7 +81,7 @@ empty_start_problem() {
 
   # The database writes into `folder`, so it has to be unused, restore or not.
   if [ "$enabled" = true ]; then
-    in_folder="$(stored_backups "$env_name/app/$folder/")" || return 1
+    in_folder="$(stored_in "$folder/")" || return 1
     if [ "$in_folder" = 1 ]; then
       echo "the backups folder '$folder' is already used; a new database needs a new global.backups.folder in gitops"
       return 0
@@ -74,7 +89,7 @@ empty_start_problem() {
   fi
   # shellcheck disable=SC2154 # cluster_name is set by the caller
   if [ -n "$restore" ] || [ "${BK_START_EMPTY:-}" = "$cluster_name" ]; then return 0; fi
-  any="$(stored_backups "$env_name/app/")" || return 1
+  any="$(stored_in "")" || return 1
   if [ "$enabled" = true ] || [ "$any" = 1 ]; then
     echo "the database would start empty although there are backups (on in gitops, or stored in '$backup_bucket'). To restore them, set global.backups.restore first (docs/operations/backups.md). To start empty, confirm with BK_START_EMPTY=$cluster_name (cluster-ops: confirm=$cluster_name)"
   fi

@@ -38,6 +38,7 @@ key_secret=backup-secret-value
 # $FAKE/objects      one `bucket/key` per stored object
 # $FAKE/cluster      the Kubernetes cluster exists
 # $FAKE/database     the CNPG Cluster exists
+# AUTHENTIK_DB=1     Authentik's own CNPG Cluster exists too
 
 cat >"${tmp}/bin/scw" <<'STUB'
 #!/usr/bin/env bash
@@ -162,11 +163,14 @@ case "$*" in
     echo "kind: fake" ;;
   *"apply -f -")
     applied="$(cat)"
-    case "$applied" in *"kind: Backup"*) printf '%s\n' "$applied" >"$FAKE/backup" ;; esac ;;
+    case "$applied" in *"kind: Backup"*) printf '%s\n' "$applied" >>"$FAKE/backup" ;; esac ;;
   "apply -f "*) echo "gitops applied" >>"$FAKE/log" ;;
   *" get clusters.postgresql.cnpg.io beekeepingit-postgres --ignore-not-found -o name")
     [ ! -e "$FAKE/database" ] || echo cluster.postgresql.cnpg.io/beekeepingit-postgres ;;
   *" get clusters.postgresql.cnpg.io beekeepingit-postgres -o jsonpath="*) printf %s "${SERVER_NAME:-}" ;;
+  *" get clusters.postgresql.cnpg.io authentik-db --ignore-not-found -o name")
+    [ -z "${AUTHENTIK_DB:-}" ] || echo cluster.postgresql.cnpg.io/authentik-db ;;
+  *" get clusters.postgresql.cnpg.io authentik-db -o jsonpath="*) printf %s "${AUTHENTIK_SERVER_NAME:-}" ;;
   *" get secret beekeepingit-backup-credentials "*)
     [ -z "${NO_SECRET:-}" ] || { echo "Error from server (NotFound)" >&2; exit 1; }
     case "$*" in
@@ -174,6 +178,7 @@ case "$*" in
       *ACCESS_SECRET_KEY*) b64 backup-secret-value ;;
     esac ;;
   "-n cnpg-system rollout status deployment/plugin-barman-cloud "*) [ -z "${NO_PLUGIN:-}" ] ;;
+  *" get pvc "*cnpg.io/cluster=authentik-db*) printf %s "${AUTHENTIK_VOLUME:-10Gi}" ;;
   *" get pvc "*) printf %s "${VOLUME:-10Gi}" ;;
   *" get pod "*initContainers*) printf %s "${SIDECARS:-bootstrap-controller plugin-barman-cloud}" ;;
   *" wait --for=condition=Ready "*) ;;
@@ -331,7 +336,7 @@ refused() {
   not_called "gitops applied"
   says "backups"
 }
-stored() { echo "beekeepingit-backups-staging/staging/app/$1/base/x" >>"${FAKE}/objects"; }
+stored() { echo "beekeepingit-backups-staging/staging/${2:-app}/$1/base/x" >>"${FAKE}/objects"; }
 
 scenario "without a key bring-up installs nothing for backups, and says it cannot see any"
 gitops absent 1
@@ -372,6 +377,20 @@ stored 1
 up fail "${keys[@]}" BK_START_EMPTY=backup-test
 refused
 says "folder"
+
+scenario "a folder that Authentik's database has used is refused too"
+gitops true 1
+stored 1 authentik
+up fail "${keys[@]}" BK_START_EMPTY=backup-test
+not_called "k8s cluster create"
+says "folder"
+
+scenario "backups of Authentik's database alone need the confirmation too"
+gitops false 1
+stored 1 authentik
+up fail "${keys[@]}"
+not_called "k8s cluster create"
+says "start empty"
 
 scenario "backups switched off, but some are stored: confirmation needed"
 gitops false 1
@@ -469,6 +488,19 @@ scenario "check refuses a small volume"
 switch fail VOLUME=1Gi -- staging check 1
 says "10Gi"
 
+scenario "check refuses a folder that Authentik's database has used"
+stored 3 authentik
+switch fail AUTHENTIK_DB=1 -- staging check 3
+says "used"
+
+scenario "check refuses a small volume of Authentik's database"
+switch fail AUTHENTIK_DB=1 AUTHENTIK_VOLUME=1Gi -- staging check 1
+says "authentik-db"
+
+scenario "check passes with both databases"
+switch ok AUTHENTIK_DB=1 -- staging check 1
+called "get pvc -l cnpg.io/cluster=authentik-db"
+
 for refused in NO_SECRET=1 NO_PLUGIN=1 S3_DOWN=1; do
   scenario "check refuses: $refused"
   switch fail "$refused" -- staging check 1
@@ -481,6 +513,17 @@ scenario "first-backup takes one and waits for it"
 switch ok SERVER_NAME=2 -- staging first-backup
 has "${FAKE}/backup" "name: beekeepingit-postgres-first-2-"
 has "${FAKE}/backup" "method: plugin"
+
+scenario "first-backup takes one of each database"
+switch ok AUTHENTIK_DB=1 SERVER_NAME=2 AUTHENTIK_SERVER_NAME=2 -- staging first-backup
+has "${FAKE}/backup" "name: beekeepingit-postgres-first-2-"
+has "${FAKE}/backup" "name: authentik-db-first-2-"
+has "${FAKE}/backup" "cluster: { name: authentik-db }"
+
+scenario "first-backup takes none while Authentik's database has no backups on"
+switch fail AUTHENTIK_DB=1 SERVER_NAME=2 -- staging first-backup
+says "not on"
+[ ! -e "${FAKE}/backup" ] || fail "a backup was taken"
 
 scenario "first-backup reports a failed backup"
 switch fail SERVER_NAME=2 BACKUP_PHASE=failed -- staging first-backup

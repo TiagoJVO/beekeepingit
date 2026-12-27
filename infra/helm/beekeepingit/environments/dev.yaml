@@ -4,6 +4,9 @@ global:
   namespace: beekeepingit-dev
   # Seed users + organization the e2e suite signs in with (#899). Dev/CI only.
   seedDevData: true
+  # Authentik's database on its own CNPG cluster (#92), so that CI signs in through it.
+  # infra/cluster/authentik-release.sh turns the bundled Postgres off to match.
+  authentikCnpgCluster: true
 
 services:
   oidc:

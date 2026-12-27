@@ -1,0 +1,45 @@
+{{/*
+Authentik's own database (D-40, #92): a second CNPG cluster beside the app's, so that each has its
+own backup. Backups, their switch and the restore are the app cluster's (values.yaml, `backup`;
+global.backups).
+*/}}
+{{- if and .Values.enabled .Values.global.authentikCnpgCluster }}
+{{- $backups := .Values.global.backups | default dict }}
+{{- $name := include "beekeepingit.authentikDbName" . }}
+{{- $secret := include "beekeepingit.authentikDbSecret" . }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "beekeepingit.labels" . | nindent 4 }}
+    app.kubernetes.io/name: authentik-db
+spec:
+  instances: 1
+  imageName: {{ .Values.image }}
+  storage:
+    size: {{ .Values.authentikDatabase.storageSize }}
+  resources:
+    {{- toYaml .Values.authentikDatabase.resources | nindent 4 }}
+  {{- with include "postgres.backupStore" (dict "cluster" $name "backups" $backups) | trim }}
+  {{- . | nindent 2 }}
+  {{- end }}
+  bootstrap:
+    {{- with $backups.restore }}
+    recovery:
+      source: backup
+      database: authentik
+      owner: authentik
+      secret:
+        name: {{ $secret }}
+      recoveryTarget:
+        targetTime: {{ .targetTime | quote }}
+    {{- else }}
+    initdb:
+      database: authentik
+      owner: authentik
+      secret:
+        name: {{ $secret }}
+    {{- end }}
+{{- end }}
