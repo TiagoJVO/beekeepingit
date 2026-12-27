@@ -81,6 +81,11 @@ class FakeAuthPlatform implements AuthPlatform {
   @override
   Stream<void> get storageChanges => _storageEvents.stream;
 
+  final restoredPages = StreamController<void>.broadcast();
+
+  @override
+  Stream<void> get pageRestored => restoredPages.stream;
+
   @override
   String get redirectUri => 'https://app.example/';
 
@@ -88,12 +93,18 @@ class FakeAuthPlatform implements AuthPlatform {
   Uri currentUri;
 
   String? assignedLocation;
+
+  /// Every navigation asked for, in order.
+  final assignedLocations = <String>[];
   Uri? replacedUri;
   final Map<String, String> _session = {};
   late final Map<String, String> _local;
 
   @override
-  void assignLocation(String url) => assignedLocation = url;
+  void assignLocation(String url) {
+    assignedLocations.add(url);
+    assignedLocation = url;
+  }
 
   @override
   void replaceLocation(Uri uri) => replacedUri = uri;
@@ -288,12 +299,17 @@ ProviderContainer _container(
   Duration? authNetworkTimeout,
   String? registrationUrl,
   String? revocationEndpoint,
+  Future<Issuer> Function()? discover,
 }) {
   final container = ProviderContainer(
+    // A failed discovery must fail at once, as in the app.
+    retry: (_, _) => null,
     overrides: [
       // Fake discovery — no `.well-known` network call.
       oidcIssuerProvider.overrideWith(
-        (ref) async => fakeIssuer(revocationEndpoint: revocationEndpoint),
+        (ref) =>
+            discover?.call() ??
+            Future.value(fakeIssuer(revocationEndpoint: revocationEndpoint)),
       ),
       // The provider's account-creation entry point (#647) is deployment
       // config, so tests pin it explicitly instead of inheriting the
@@ -1449,5 +1465,346 @@ void main() {
         expect(platform.hasAnySession, isFalse);
       },
     );
+  });
+
+  // The link in an email opens in another tab or another browser, which holds
+  // no verifier and no state for the sign-in that sent it (#1105).
+  group('a callback this tab did not start (#1105)', () {
+    final callback = Uri.parse('https://app.example/?code=c&state=elsewhere');
+
+    /// No code may reach the provider.
+    MockClient noExchange() => MockClient((req) async {
+      final grant = req.bodyFields['grant_type'];
+      expect(grant, isNot('authorization_code'));
+      return _tokenResponse(req);
+    });
+
+    test('is not exchanged: the address is cleaned and one new sign-in '
+        'starts', () async {
+      final platform = FakeAuthPlatform(initialUri: callback);
+      final container = _container(
+        platform,
+        MockClient((req) async => fail('no request expected: ${req.url}')),
+      );
+
+      final session = await container.read(authControllerProvider.future);
+
+      expect(session, isNull);
+      expect(platform.replacedUri.toString(), 'https://app.example/');
+      expect(platform.assignedLocations, hasLength(1));
+      final authorize = Uri.parse(platform.assignedLocation!);
+      expect(authorize.path, '/authorize');
+      expect(authorize.queryParameters['state'], startsWith('restart.'));
+      expect(platform.readSession('bk.pkce_verifier'), isNotNull);
+      expect(
+        container.read(leavingForProviderProvider),
+        Leaving.restartingSignIn,
+      );
+    });
+
+    test('is not restarted again when it answers a restart', () async {
+      final platform = FakeAuthPlatform(
+        initialUri: Uri.parse(
+          'https://app.example/?code=c&state=restart.elsewhere',
+        ),
+      );
+      final container = _container(platform, noExchange());
+
+      final session = await container.read(authControllerProvider.future);
+
+      expect(session, isNull);
+      expect(platform.replacedUri.toString(), 'https://app.example/');
+      expect(platform.assignedLocations, isEmpty);
+      expect(container.read(leavingForProviderProvider), isNull);
+    });
+
+    test('leaves a stored session as it was, restored', () async {
+      final platform = FakeAuthPlatform(initialUri: callback);
+      platform.writeLocal('bk.refresh_token', 'refresh-0');
+      platform.writeLocal('bk.id_token', 'id-token-1');
+      final grants = <String>[];
+      final container = _container(
+        platform,
+        MockClient((req) async {
+          grants.add(req.bodyFields['grant_type'] ?? req.url.path);
+          return _tokenResponse(req);
+        }),
+        revocationEndpoint: 'https://idp.example/revoke',
+      );
+
+      final session = await container.read(authControllerProvider.future);
+      await pumpEventQueue();
+
+      expect(session?.accessToken, 'access-1');
+      expect(grants, ['refresh_token']);
+      expect(platform.replacedUri.toString(), 'https://app.example/');
+      expect(platform.assignedLocations, isEmpty);
+    });
+
+    test('is restarted when the provider rejects the stored token', () async {
+      final platform = FakeAuthPlatform(initialUri: callback);
+      platform.writeLocal('bk.refresh_token', 'refresh-0');
+      platform.writeLocal('bk.id_token', 'id-token-1');
+      final container = _container(
+        platform,
+        MockClient(
+          (req) async => http.Response(
+            jsonEncode({'error': 'invalid_grant'}),
+            400,
+            headers: {'content-type': 'application/json'},
+            request: req,
+          ),
+        ),
+      );
+
+      final session = await container.read(authControllerProvider.future);
+
+      expect(session, isNull);
+      expect(platform.assignedLocations, hasLength(1));
+      expect(platform.assignedLocation, contains('state=restart.'));
+    });
+
+    test('is refused, not restarted, when this tab has a sign-in of its own '
+        'under way', () async {
+      final platform = FakeAuthPlatform(initialUri: callback);
+      platform.writeSession('bk.pkce_verifier', 'stale-verifier');
+      platform.writeSession('bk.oauth_state', 'stale-state');
+      final container = _container(platform, noExchange());
+
+      final session = await container.read(authControllerProvider.future);
+
+      expect(session, isNull);
+      expect(platform.assignedLocations, isEmpty);
+    });
+
+    test('shows the error on the sign-in page when the restart cannot '
+        'begin', () async {
+      final platform = FakeAuthPlatform(initialUri: callback);
+      final container = _container(
+        platform,
+        noExchange(),
+        discover: () async => throw Exception('offline'),
+      );
+
+      final session = await container.read(authControllerProvider.future);
+
+      expect(session, isNull);
+      expect(container.read(loginErrorProvider), isNotNull);
+      expect(container.read(leavingForProviderProvider), isNull);
+      expect(platform.assignedLocations, isEmpty);
+    });
+
+    test('gives up on a discovery that hangs, and does not navigate later', () {
+      fakeAsync((async) {
+        final platform = FakeAuthPlatform(initialUri: callback);
+        final discovery = Completer<Issuer>();
+        final container = _container(
+          platform,
+          noExchange(),
+          discover: () => discovery.future,
+          authNetworkTimeout: const Duration(seconds: 5),
+        );
+        var settled = false;
+        unawaited(
+          container
+              .read(authControllerProvider.future)
+              .then((_) => settled = true),
+        );
+
+        async.elapse(const Duration(seconds: 5));
+        expect(settled, isTrue);
+        expect(container.read(loginErrorProvider), isA<TimeoutException>());
+        expect(container.read(leavingForProviderProvider), isNull);
+
+        discovery.complete(fakeIssuer());
+        async.flushMicrotasks();
+        expect(platform.assignedLocations, isEmpty);
+      });
+    });
+  });
+
+  group('a code exchange that outlasts its limit', () {
+    FakeAuthPlatform returning() =>
+        FakeAuthPlatform(
+            initialUri: Uri.parse('https://app.example/?code=c&state=s'),
+          )
+          ..writeSession('bk.oauth_state', 's')
+          ..writeSession('bk.pkce_verifier', 'v');
+
+    test('stores nothing when it answers late, and revokes that token', () {
+      fakeAsync((async) {
+        final platform = returning();
+        final revoked = <String>[];
+        final container = _container(
+          platform,
+          MockClient((req) async {
+            if (req.url.path == '/revoke') {
+              revoked.add(req.bodyFields['token']!);
+              return http.Response('', 200, request: req);
+            }
+            await Future<void>.delayed(const Duration(seconds: 25));
+            return _tokenResponse(req, refresh: 'late-refresh');
+          }),
+          revocationEndpoint: 'https://idp.example/revoke',
+        );
+        container.listen(authControllerProvider, (_, _) {});
+
+        async.elapse(const Duration(seconds: 30));
+
+        expect(platform.readLocal('bk.refresh_token'), isNull);
+        expect(container.read(authControllerProvider).value, isNull);
+        expect(revoked, ['late-refresh']);
+      });
+    });
+
+    test('gives up a discovery still unanswered, so the next press asks '
+        'again', () {
+      fakeAsync((async) {
+        final platform = returning();
+        var lookups = 0;
+        final container = _container(
+          platform,
+          MockClient((req) async => fail('no request expected: ${req.url}')),
+          discover: () => ++lookups == 1
+              ? Completer<Issuer>().future
+              : Future.value(fakeIssuer()),
+        );
+        container.listen(authControllerProvider, (_, _) {});
+        async.elapse(const Duration(seconds: 20));
+
+        unawaited(container.read(authControllerProvider.notifier).login());
+        async.elapse(const Duration(seconds: 1));
+
+        expect(lookups, 2);
+        expect(platform.assignedLocations, hasLength(1));
+      });
+    });
+  });
+
+  // A sign-in started while the sign-out is still on its way would replace that
+  // navigation, and the provider's session would answer it (#1106).
+  group('leaving for the provider (#1106)', () {
+    Future<(ProviderContainer, FakeAuthPlatform, AuthController)> signedIn({
+      Future<Issuer> Function()? discover,
+    }) async {
+      final platform = FakeAuthPlatform(
+        initialUri: Uri.parse('https://app.example/?code=c&state=s'),
+      );
+      platform.writeSession('bk.oauth_state', 's');
+      platform.writeSession('bk.pkce_verifier', 'v');
+      final container = _container(
+        platform,
+        MockClient((req) async => _tokenResponse(req)),
+        localStore: FakeLocalStoreEngine(),
+        discover: discover,
+      );
+      await container.read(authControllerProvider.future);
+      return (
+        container,
+        platform,
+        container.read(authControllerProvider.notifier),
+      );
+    }
+
+    test('is already so when the session ends, and neither sign-in nor '
+        'account creation replaces the navigation', () async {
+      final (container, platform, notifier) = await signedIn();
+      Leaving? leavingAtSignOut;
+      container.listen(authControllerProvider, (_, next) {
+        if (next.value == null) {
+          leavingAtSignOut = container.read(leavingForProviderProvider);
+        }
+      });
+
+      await notifier.logout();
+      await notifier.login();
+      await notifier.register();
+
+      expect(leavingAtSignOut, Leaving.signingOut);
+      expect(platform.assignedLocations, hasLength(1));
+      expect(platform.assignedLocation, contains('end-session'));
+      expect(container.read(leavingForProviderProvider), Leaving.signingOut);
+    });
+
+    test('ends when the provider cannot be found, and sign-in can be tried '
+        'again', () async {
+      var offline = false;
+      final (container, platform, notifier) = await signedIn(
+        discover: () async =>
+            offline ? throw Exception('offline') : fakeIssuer(),
+      );
+      offline = true;
+      container.invalidate(oidcIssuerProvider);
+
+      await notifier.logout();
+
+      expect(notifier.state.value, isNull);
+      expect(platform.assignedLocations, isEmpty);
+      expect(container.read(leavingForProviderProvider), isNull);
+
+      offline = false;
+      await notifier.login();
+      expect(platform.assignedLocations, hasLength(1));
+    });
+
+    test('ends after 20 seconds on a page that is still there', () {
+      fakeAsync((async) {
+        late ProviderContainer container;
+        late AuthController notifier;
+        unawaited(signedIn().then((built) => (container, _, notifier) = built));
+        async.flushMicrotasks();
+        unawaited(notifier.logout());
+        async.flushMicrotasks();
+
+        async.elapse(const Duration(seconds: 19));
+        expect(container.read(leavingForProviderProvider), Leaving.signingOut);
+
+        async.elapse(const Duration(seconds: 1));
+        expect(container.read(leavingForProviderProvider), isNull);
+      });
+    });
+
+    test('gives the navigation itself the whole bound, however long the steps '
+        'before it took', () {
+      fakeAsync((async) {
+        var slow = false;
+        late ProviderContainer container;
+        late FakeAuthPlatform platform;
+        late AuthController notifier;
+        unawaited(
+          signedIn(
+            discover: () async {
+              if (slow) {
+                await Future<void>.delayed(const Duration(seconds: 15));
+              }
+              return fakeIssuer();
+            },
+          ).then((built) => (container, platform, notifier) = built),
+        );
+        async.flushMicrotasks();
+        slow = true;
+        container.invalidate(oidcIssuerProvider);
+        unawaited(notifier.logout());
+
+        for (var i = 0; platform.assignedLocations.isEmpty && i < 60; i++) {
+          async.elapse(const Duration(seconds: 1));
+        }
+        expect(platform.assignedLocations, hasLength(1));
+        async.elapse(const Duration(seconds: 19));
+
+        expect(container.read(leavingForProviderProvider), Leaving.signingOut);
+      });
+    });
+
+    test('ends when the browser shows the page again', () async {
+      final (container, platform, notifier) = await signedIn();
+      await notifier.logout();
+      expect(container.read(leavingForProviderProvider), Leaving.signingOut);
+
+      platform.restoredPages.add(null);
+      await pumpEventQueue();
+
+      expect(container.read(leavingForProviderProvider), isNull);
+    });
   });
 }

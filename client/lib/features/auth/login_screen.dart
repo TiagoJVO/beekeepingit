@@ -29,6 +29,10 @@ class LoginScreen extends ConsumerWidget {
     // "Sign in" again is the retry affordance: login() resets this to null
     // at the start of every attempt.
     final loginError = ref.watch(loginErrorProvider);
+    // From a press until the browser has left, or could not (#1108).
+    final leaving = ref.watch(leavingForProviderProvider);
+    String? busyLabel(Leaving action, String label) =>
+        leaving == action ? l10n.loginActionBusy(label) : null;
     return Scaffold(
       backgroundColor: brand.heroSurface,
       body: SafeArea(
@@ -86,65 +90,101 @@ class LoginScreen extends ConsumerWidget {
                   const SizedBox(height: 32),
                   // Large, gloves-friendly honey primary action (WCAG 2.2 AA
                   // target size) — see core/widgets/field_action_button.dart.
-                  PrimaryActionButton(
-                    key: const Key('login-button'),
-                    label: l10n.loginButton,
-                    icon: Icons.login,
-                    onPressed: () async {
-                      await ref.read(authControllerProvider.notifier).login();
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  // Federated sign-in (#363, FR-ONB-1). Starts the SAME OIDC
-                  // Authorization Code + PKCE redirect as the primary action,
-                  // adding only the `beekeepingit_idp` hint so the provider
-                  // sends the user straight to Google instead of showing its
-                  // own login form (auth.md §8.13). Secondary emphasis: the
-                  // password path stays the primary action, and both carry the
-                  // same 56px gloves-friendly target and semantics wrapper
-                  // (D-18, WCAG 2.2 AA) from core/widgets/field_action_button.
-                  // If this deployment has no Google source configured, the
-                  // provider ignores the hint and the user simply lands on the
-                  // normal login page — never a dead end.
-                  SecondaryActionButton(
-                    key: const Key('login-google-button'),
-                    label: l10n.loginWithGoogleButton,
-                    icon: Icons.account_circle_outlined,
-                    onPressed: () async {
-                      await ref
-                          .read(authControllerProvider.notifier)
-                          .login(idpHint: kIdpHintGoogle);
-                    },
-                  ),
-                  // The second entry point the prototype specifies ("Criar
-                  // conta") — #647, FR-ONB-1/FR-UX-1. It replaces the copy
-                  // that told a new user to press "Sign in", the button
-                  // labelled the opposite of what they want, and then hunt
-                  // for a small "Sign up." link on the provider's page.
-                  //
-                  // Hierarchy: "Sign in" keeps the screen's ONE honey primary
-                  // action; creating an account is the rarer, one-time
-                  // intent, so it is secondary — same 56px gloves-friendly
-                  // target and semantics wrapper as every other action here
-                  // (D-18, WCAG 2.2 AA), never a small text link. It sits
-                  // after both sign-in actions so the reading (and focus)
-                  // order is "sign in, two ways — or make an account".
-                  //
-                  // Hidden when the deployment configures no account-creation
-                  // entry point: no action beats one that dead-ends.
-                  if (ref.watch(registrationUrlProvider).isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    SecondaryActionButton(
-                      key: const Key('login-create-account-button'),
-                      label: l10n.loginCreateAccountButton,
-                      icon: Icons.person_add_alt,
-                      onPressed: () async {
-                        await ref
-                            .read(authControllerProvider.notifier)
-                            .register();
-                      },
+                  // The dark theme for the actions: they sit on the plum hero
+                  // in both themes, where the light one draws the outlined
+                  // actions plum on plum.
+                  Theme(
+                    data: AppTheme.dark(),
+                    child: Column(
+                      children: [
+                        Semantics(
+                          liveRegion: leaving == Leaving.signIn,
+                          child: PrimaryActionButton(
+                            key: const Key('login-button'),
+                            label: l10n.loginButton,
+                            semanticsLabel: busyLabel(
+                              Leaving.signIn,
+                              l10n.loginButton,
+                            ),
+                            icon: Icons.login,
+                            busy: leaving == Leaving.signIn,
+                            onPressed: leaving != null
+                                ? null
+                                : () => ref
+                                      .read(authControllerProvider.notifier)
+                                      .login(),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        // Federated sign-in (#363, FR-ONB-1). Starts the SAME OIDC
+                        // Authorization Code + PKCE redirect as the primary action,
+                        // adding only the `beekeepingit_idp` hint so the provider
+                        // sends the user straight to Google instead of showing its
+                        // own login form (auth.md §8.13). Secondary emphasis: the
+                        // password path stays the primary action, and both carry the
+                        // same 56px gloves-friendly target and semantics wrapper
+                        // (D-18, WCAG 2.2 AA) from core/widgets/field_action_button.
+                        // If this deployment has no Google source configured, the
+                        // provider ignores the hint and the user simply lands on the
+                        // normal login page — never a dead end.
+                        Semantics(
+                          liveRegion: leaving == Leaving.googleSignIn,
+                          child: SecondaryActionButton(
+                            key: const Key('login-google-button'),
+                            label: l10n.loginWithGoogleButton,
+                            semanticsLabel: busyLabel(
+                              Leaving.googleSignIn,
+                              l10n.loginWithGoogleButton,
+                            ),
+                            icon: Icons.account_circle_outlined,
+                            busy: leaving == Leaving.googleSignIn,
+                            onPressed: leaving != null
+                                ? null
+                                : () => ref
+                                      .read(authControllerProvider.notifier)
+                                      .login(idpHint: kIdpHintGoogle),
+                          ),
+                        ),
+                        // The second entry point the prototype specifies ("Criar
+                        // conta") — #647, FR-ONB-1/FR-UX-1. It replaces the copy
+                        // that told a new user to press "Sign in", the button
+                        // labelled the opposite of what they want, and then hunt
+                        // for a small "Sign up." link on the provider's page.
+                        //
+                        // Hierarchy: "Sign in" keeps the screen's ONE honey primary
+                        // action; creating an account is the rarer, one-time
+                        // intent, so it is secondary — same 56px gloves-friendly
+                        // target and semantics wrapper as every other action here
+                        // (D-18, WCAG 2.2 AA), never a small text link. It sits
+                        // after both sign-in actions so the reading (and focus)
+                        // order is "sign in, two ways — or make an account".
+                        //
+                        // Hidden when the deployment configures no account-creation
+                        // entry point: no action beats one that dead-ends.
+                        if (ref.watch(registrationUrlProvider).isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Semantics(
+                            liveRegion: leaving == Leaving.createAccount,
+                            child: SecondaryActionButton(
+                              key: const Key('login-create-account-button'),
+                              label: l10n.loginCreateAccountButton,
+                              semanticsLabel: busyLabel(
+                                Leaving.createAccount,
+                                l10n.loginCreateAccountButton,
+                              ),
+                              icon: Icons.person_add_alt,
+                              busy: leaving == Leaving.createAccount,
+                              onPressed: leaving != null
+                                  ? null
+                                  : () => ref
+                                        .read(authControllerProvider.notifier)
+                                        .register(),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                  ],
+                  ),
                   // An offline sign-out is only half done: say so, because the
                   // user can act on it before handing the device over (#830).
                   if (ref.watch(revocationPendingProvider)) ...[

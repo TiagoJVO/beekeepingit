@@ -233,6 +233,7 @@ const _shellChrome = <_ShellChrome>[
 /// offers — the redirect bounces the user straight back — so there is no exit
 /// affordance to pin.
 const _gateRoutes = <String>{
+  '/leaving',
   '/login',
   '/profile',
   '/organization/new',
