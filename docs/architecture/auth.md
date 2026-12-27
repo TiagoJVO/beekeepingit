@@ -2736,7 +2736,9 @@ has **no transport**: authentik's notification mail cannot name the source. Its 
   cannot be queued is logged; the send itself is retried, then recorded as a failed task.
 - **A sign-in method changes only by unlinking and linking**, which is mailed. The gateway refuses
   `PUT` and `PATCH` under `/api/v3/sources/user_connections`, also for administrators; unlinking
-  (`DELETE`) works. This needs Traefik and holds at the gateway only, not inside the cluster.
+  (`DELETE`) works. It also serves no `/api` path of the auth host with an encoded slash, which
+  the path rules, the per-IP limits of §8.21 included, would not see. This needs Traefik and holds
+  at the gateway only, not inside the cluster.
 - A link that an administrator creates raises no event, so it sends nothing.
 
 **Tests.** `scripts/check-federation-source-posture.sh` (the wiring) and

@@ -863,23 +863,37 @@ jobs:
           kubectl -n beekeepingit-dev exec "$WORKER" -- \
             env "SEED_PROBE_BEFORE=$before" ak shell -c "$probe"
 
-      # A linked sign-in method cannot be edited through the gateway (#563). Traefik's own refusal
-      # says just `Forbidden`; authentik's is JSON, which DELETE (unlinking) must still reach.
-      - name: Verify the gateway refuses edits of a linked sign-in method
+      # A linked sign-in method cannot be edited through the gateway (#563), and no /api path with
+      # an encoded slash is served. Traefik's own refusal is plain text; authentik's is JSON,
+      # which DELETE (unlinking) must still reach.
+      - name: Verify the gateway refuses linked sign-in method edits and encoded slashes
         if: steps.changes.outputs.e2e == 'true'
         run: |
           answer() {
             curl -sk -X "$1" -H 'Content-Type: application/json' -d '{}' \
               --resolve auth.beekeepingit.local:8443:127.0.0.1 \
-              "https://auth.beekeepingit.local:8443/api/v3/sources/$2"
+              "https://auth.beekeepingit.local:8443$2"
           }
-          for path in user_connections/oauth/1/ user_connections/all/1/ user%5Fconnections/oauth/1/; do
-            for method in PUT PATCH; do
-              body=$(answer "$method" "$path")
-              [ "$body" = Forbidden ] || { echo "::error::$method $path reached authentik: $body"; exit 1; }
-            done
+          refused() {
+            body=$(answer "$1" "$2")
+            case "$body" in
+              Forbidden | "Bad Request") ;;
+              *) echo "::error::$1 $2 reached authentik: $body"; exit 1 ;;
+            esac
+          }
+          for path in \
+            /api/v3/sources/user_connections/oauth/1/ \
+            /api/v3/sources/user_connections/all/1/ \
+            /api/v3/sources/user%5Fconnections/oauth/1/ \
+            /api/v3/sources%2Fuser_connections/oauth/1/ \
+            /api%2Fv3%2fsources%2Fuser_connections/oauth/1/; do
+            refused PUT "$path"
+            refused PATCH "$path"
           done
-          body=$(answer DELETE user_connections/oauth/1/)
+          # Spellings the per-IP limits would not see.
+          refused GET '/api/v3/flows%2Fexecutor/default-authentication-flow/?query='
+          refused GET '/api/v3/flows/executor%2Fbeekeepingit-enrollment/?query='
+          body=$(answer DELETE /api/v3/sources/user_connections/oauth/1/)
           grep -q '"detail"' <<<"$body" || { echo "::error::DELETE did not reach authentik: $body"; exit 1; }
 
       # The gateway's per-IP limit (#416). LAST on purpose: k3d gives every client the same
