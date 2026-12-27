@@ -622,7 +622,10 @@ load-bearing). Turning it on is three steps, none of which put a secret in git.
    onto the server and worker.
 
    Run the **`cluster-ops`** workflow (`up`) against that environment to apply them. It is
-   idempotent, so this is also how a **rotated** client secret lands.
+   idempotent, so this is also how a **rotated** client secret lands. When the credentials are new
+   or changed, the run also reconciles the release, restarts Authentik (a short sign-in
+   interruption) and applies the blueprint again. It fails if that does not work, and the next run
+   tries again.
 
    > **Prefer this to a manual `kubectl create secret`.** A hand-made Secret is invisible to the
    > bring-up path, so the next cluster rebuild drops it — and because the blueprint entry is
@@ -699,6 +702,47 @@ Authentik to apply our blueprint, and applies it once more if a first-run deadlo
 It never fails on this: it prints a `::warning::` with the command to run. This is the opposite of `dev-up.sh`, which deliberately skips
 bootstrap so the local checkout (not `main`) is what gets deployed.
 
+## End every session (#980)
+
+For a security incident. The repository owner runs it (D-27), with `kubectl` on the environment.
+It deletes login sessions, authorization codes, the refresh and access tokens of both apps, app
+passwords, API tokens, and recovery and email links. Service accounts, authentik's own tokens and
+`authentik-bootstrap-token` stay.
+
+**One person.** First make sure they cannot simply sign in again: deactivate the account in
+authentik, or reset the password and check the second factors and the linked Google account. Never
+delete the account. Then, from the repository root, with the exact username or the user id:
+
+```bash
+ns=beekeepingit-staging # the environment's namespace
+kubectl -n "$ns" exec deploy/authentik-server -- env END_SESSIONS_FOR='<username or id>' \
+  ak shell -c "$(cat infra/cluster/authentik-end-sessions.py)"
+```
+
+It prints the account it matched. It stops unless exactly one matches, and if another account has
+that value as username or email, ignoring case: then use the id, or rename the other account. Make a recovery link for them only after the run,
+never before.
+
+**Everybody.** The same command with `env END_SESSIONS_EVERYBODY=yes` and no `END_SESSIONS_FOR`. If
+the operator's account may be affected, also rotate `authentik-bootstrap-token`.
+
+**What does not end at once.** An access token already issued keeps working until it expires: up to
+15 minutes for the APIs, about 20 for sync. To stop everything at once (optional), stop the gateway
+for those 20 minutes. Every host on the cluster is down meanwhile:
+
+```bash
+kubectl -n traefik get deploy traefik -o jsonpath='{.spec.replicas}' # note the number
+kubectl -n traefik scale deploy/traefik --replicas=0
+# after 20 minutes, with the number noted above
+kubectl -n traefik scale deploy/traefik --replicas=1
+```
+
+**Phones.** At its next refresh the field app is refused and shows the login screen. Its local data
+stays, and changes not yet sent upload when the **same** person signs in again. They are lost if
+somebody else signs in on that device first, or if the account is deleted. A deactivated person's
+unsent changes upload only once the account is active again. A phone that is offline keeps working
+until it reconnects.
+
 ## Outbound email (#417)
 
 Staging, and later prod, send through **Scaleway Transactional Email** (D-26). Dev and CI use
@@ -740,8 +784,7 @@ Project, prod gets its own when it is set up.
 6. **Only after the release that carries #417 is on the environment**, store the login, then run
    `cluster-ops` `up`. An older release would send the login to Mailpit and stop sign-up.
 
-   Set the expiry variable together with the key: it turns the **Email check** workflow on.
-   Without it the workflow checks nothing and stays green.
+   Set the expiry variable together with the key: without it the **Email check** workflow fails.
 
    ```sh
    gh secret set AUTHENTIK_EMAIL_USERNAME --env staging-gate    # the Project ID
@@ -798,8 +841,9 @@ that is not verified, and note what the relay answers.
 ### When email fails
 
 Sign-up shows no error: the person waits at the email step. The daily **Email check** workflow
-logs in from GitHub without sending. Once `AUTHENTIK_EMAIL_KEY_EXPIRES` is set, it fails on a
-missing secret, a refused login or sender, or fewer than 30 days left on the key. An invitation shows "Not sent"; the organizations log has `smtp send refused` with the
+logs in from GitHub without sending. It fails on a missing expiry date or
+secret, a refused login or sender, or fewer than 30 days left on the key, and opens an issue
+([maintenance](../docs/operations/maintenance.md)). An invitation shows "Not sent"; the organizations log has `smtp send refused` with the
 step and the SMTP code. A relay that cannot be reached gives no code: the line is then
 `smtp send failed`, with a `kind` (`dns`, `timeout`, `tls`, `connect` or `other`).
 

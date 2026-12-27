@@ -2,14 +2,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/locale_formatting.dart';
+
 import '../../core/sync/powersync_schema.dart';
 import '../../core/validation/sync_op_validator.dart';
+import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/content_column.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
+import '../activities/activities_repository.dart';
+import '../activities/activity_display.dart';
 import '../activities/activity_types.dart';
 import '../apiaries/counter_types.dart';
+import '../journeys/journey_status.dart';
+import '../members/members_repository.dart';
+import '../todos/todo_priority.dart';
 import 'sync_rejected_repository.dart';
 import 'sync_rejection_messages.dart';
 
@@ -21,6 +29,9 @@ import 'sync_rejection_messages.dart';
 /// queues a fresh, valid op) and **Dismiss** (give up on that edit). A fixed
 /// entry clears itself when the corrected re-save uploads (the connector's
 /// clear-on-success); Dismiss is for edits the user decides to abandon.
+///
+/// An edit of a record the server does not have or has deleted offers **Create
+/// again** instead of Fix (#990).
 ///
 /// Mirrors `apiaries_list_screen.dart`'s AsyncValue-driven list + empty state.
 ///
@@ -91,7 +102,11 @@ class SyncNeedsFixScreen extends ConsumerWidget {
               ),
               itemCount: ops.length,
               separatorBuilder: (_, _) => const SizedBox(height: 4),
-              itemBuilder: (context, i) => _RejectedTile(op: ops[i]),
+              itemBuilder: (context, i) => _RejectedTile(
+                key: ValueKey(ops[i].id),
+                op: ops[i],
+                refusedParent: _refusedParent(ops[i], ops),
+              ),
             );
           },
         ),
@@ -100,10 +115,174 @@ class SyncNeedsFixScreen extends ConsumerWidget {
   }
 }
 
+/// The refused create a counter or a plan item hangs from, while the list
+/// holds it: that one is fixed first (#990).
+RejectedOp? _refusedParent(RejectedOp op, List<RejectedOp> ops) {
+  final (type, id) = switch (op.entityType) {
+    apiaryCounterEntityType => (apiaryEntityType, op.fixApiaryId),
+    journeyPlanItemEntityType => (journeyEntityType, op.journeyId),
+    _ => (null, null),
+  };
+  return ops
+      .where(
+        (o) => o.entityType == type && o.fixApiaryId == id && o.op == 'put',
+      )
+      .firstOrNull;
+}
+
+/// The kept columns shown as they are, or as a date.
+const _shownColumns = [
+  'name',
+  'title',
+  'description',
+  'notes',
+  'place_label',
+  'registration_number',
+  'hive_count',
+  'value',
+  'declared_on',
+  'total_hive_count',
+  'occurred_at',
+  'due_date',
+  'completed_at',
+];
+
+const _dateColumns = {'declared_on', 'occurred_at', 'due_date', 'completed_at'};
+
+/// The kept values, so the person can tell what is at stake. A raw id or wire
+/// value is never shown.
+List<String> _keptLines(
+  BuildContext context,
+  RejectedOp op,
+  String? assigneeName,
+) {
+  final l10n = AppLocalizations.of(context);
+  final record = op.record;
+  final lines = <String>[];
+  void line(String? label, String? value) {
+    if (label == null || value == null || value.isEmpty) return;
+    lines.add(l10n.syncNeedsFixFieldProblem(label, value));
+  }
+
+  String? text(String column) {
+    final value = '${record[column] ?? ''}';
+    return value.isEmpty ? null : value;
+  }
+
+  for (final column in _shownColumns) {
+    var value = text(column);
+    final date = value == null || !_dateColumns.contains(column)
+        ? null
+        : DateTime.tryParse(value);
+    if (date != null) value = LocaleFormatting.of(context).date(date);
+    line(syncFieldLabel(l10n, column), value);
+  }
+
+  final unknown = l10n.syncNeedsFixValueUnknown;
+  String? named(String column, String? Function(String value) label) {
+    final value = text(column);
+    return value == null ? null : label(value) ?? unknown;
+  }
+
+  line(
+    syncFieldLabel(l10n, 'status'),
+    named(
+      'status',
+      (v) => op.entityType == journeyEntityType
+          ? journeyStatusLabel(l10n, v)
+          : switch (v) {
+              'open' => l10n.todoFilterStatusOpen,
+              'done' => l10n.todoFilterStatusDone,
+              _ => null,
+            },
+    ),
+  );
+  line(
+    syncFieldLabel(l10n, 'priority'),
+    named('priority', (v) => todoPriorityLabel(l10n, v)),
+  );
+  for (final column in const ['type', 'main_activity_type']) {
+    line(
+      syncFieldLabel(l10n, column),
+      named(column, (v) => activityTypeLabel(l10n, v)),
+    );
+  }
+  line(
+    syncFieldLabel(l10n, 'apiary_id'),
+    named('apiary_id', (_) => op.apiaryName),
+  );
+  line(
+    syncFieldLabel(l10n, 'journey_id'),
+    named('journey_id', (_) => op.journeyName),
+  );
+  line(
+    syncFieldLabel(l10n, 'assignee_id'),
+    named('assignee_id', (_) => assigneeName),
+  );
+  final lat = text('location_lat');
+  final lon = text('location_lon');
+  if (lat != null || lon != null) {
+    line(syncFieldLabel(l10n, 'location'), '${lat ?? '-'}, ${lon ?? '-'}');
+  }
+  for (final counter in op.counters) {
+    line(
+      counter['counter_type'] == counterTypeHive
+          ? syncFieldLabel(l10n, 'hive_count')
+          : counterTypeLabel(l10n, '${counter['counter_type']}'),
+      '${counter['value']}',
+    );
+  }
+
+  // An activity's own details, or a journey's defaults for one.
+  final (bag, type) = switch (op.entityType) {
+    activityEntityType => (record['attributes'], op.activityType),
+    journeyEntityType => (
+      record['default_attributes'],
+      text('main_activity_type'),
+    ),
+    _ => (null, null),
+  };
+  if (bag is Map<String, dynamic>) {
+    // Without a type (changed columns only), any type's labels will do.
+    final rows = <({String label, String value})>{};
+    for (final t
+        in type != null
+            ? [type]
+            : const [
+                activityTypeHarvest,
+                activityTypeFeeding,
+                activityTypeTreatment,
+                activityTypeGeneric,
+              ]) {
+      try {
+        rows.addAll(
+          activityDetailRows(
+            l10n,
+            Activity(
+              id: op.recordId,
+              apiaryId: '',
+              type: t,
+              occurredAt: '',
+              attributes: bag,
+            ),
+          ),
+        );
+      } on TypeError {
+        // A value of an unexpected type: the other lines still show.
+      }
+    }
+    for (final row in rows) {
+      line(row.label, row.value);
+    }
+  }
+  return lines;
+}
+
 class _RejectedTile extends ConsumerStatefulWidget {
-  const _RejectedTile({required this.op});
+  const _RejectedTile({required this.op, this.refusedParent, super.key});
 
   final RejectedOp op;
+  final RejectedOp? refusedParent;
 
   @override
   ConsumerState<_RejectedTile> createState() => _RejectedTileState();
@@ -116,6 +295,7 @@ class _RejectedTileState extends ConsumerState<_RejectedTile> {
   /// [TextButton], to keep this compact dismiss/fix row layout), so it needs
   /// its own local in-flight guard rather than inheriting theirs.
   bool _dismissing = false;
+  bool _creating = false;
 
   @override
   Widget build(BuildContext context) {
@@ -167,13 +347,37 @@ class _RejectedTileState extends ConsumerState<_RejectedTile> {
     // specific guidance for free. Only the nothing-mapped wording differs:
     // that change was never sent, so "was rejected" would be wrong, and
     // `fallback` (the seam #443 left for this) says so instead.
-    final messages = localizedRejectionMessages(
-      l10n,
-      op.fieldIssues,
-      fallback: op.errorCode == localValidationFailedCode
-          ? l10n.syncNeedsFixLocalProblem
+    final parent = widget.refusedParent;
+    final messages = parent != null
+        ? [
+            parent.entityType == journeyEntityType
+                ? l10n.syncNeedsFixParentJourneyFirst
+                : l10n.syncNeedsFixParentApiaryFirst,
+          ]
+        : localizedRejectionMessages(
+            l10n,
+            op.fieldIssues,
+            fallback: op.errorCode == localValidationFailedCode
+                ? l10n.syncNeedsFixLocalProblem
+                : null,
+          );
+    final assigneeId = op.record['assignee_id'];
+    final kept = _keptLines(
+      context,
+      op,
+      assigneeId is String && assigneeId.isNotEmpty
+          ? (ref.watch(memberNamesProvider).value ?? const {})[assigneeId]
           : null,
     );
+    final notRecreated = !op.canCreateAgain
+        ? null
+        : switch (op.entityType) {
+            apiaryEntityType => l10n.syncNeedsFixApiaryNotRecreated,
+            journeyEntityType => l10n.syncNeedsFixJourneyNotRecreated,
+            _ => null,
+          };
+    // Nothing is left to open for a record, or a parent, the server has not.
+    final canFix = parent != null || !(op.isGone || op.parentDeleted);
 
     return Semantics(
       // Group the row as one container so a screen reader announces a
@@ -219,6 +423,23 @@ class _RejectedTileState extends ConsumerState<_RejectedTile> {
                               style: theme.textTheme.bodyMedium,
                             ),
                           ),
+                        // One text, so one stop for a screen reader.
+                        if (kept.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: SelectableText(
+                              kept.join('\n'),
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ),
+                        if (notRecreated != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              notRecreated,
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -242,12 +463,20 @@ class _RejectedTileState extends ConsumerState<_RejectedTile> {
                     onPressed: _dismissing ? null : _dismiss,
                     child: Text(l10n.syncNeedsFixDismissAction),
                   ),
-                  FilledButton.tonalIcon(
-                    key: Key('needs-fix-fix-${op.id}'),
-                    onPressed: () => _navigateToFix(context, op),
-                    icon: const Icon(Icons.edit_outlined, size: 18),
-                    label: Text(l10n.syncNeedsFixFixAction),
-                  ),
+                  if (op.canCreateAgain)
+                    FilledButton.tonalIcon(
+                      key: Key('needs-fix-create-again-${op.id}'),
+                      onPressed: _creating ? null : _createAgain,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: Text(l10n.syncNeedsFixCreateAgainAction),
+                    ),
+                  if (canFix)
+                    FilledButton.tonalIcon(
+                      key: Key('needs-fix-fix-${op.id}'),
+                      onPressed: () => _navigateToFix(context, parent ?? op),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: Text(l10n.syncNeedsFixFixAction),
+                    ),
                 ],
               ),
             ],
@@ -257,8 +486,50 @@ class _RejectedTileState extends ConsumerState<_RejectedTile> {
     );
   }
 
+  Future<void> _createAgain() async {
+    if (_creating) return;
+    setState(() => _creating = true);
+    // Taken now: the card goes with the entry.
+    final messenger = ScaffoldMessenger.of(context);
+    final done = AppLocalizations.of(context).syncNeedsFixCreatedAgain;
+    try {
+      final repo = await ref.read(syncRejectedRepositoryProvider.future);
+      await repo.createAgain(widget.op);
+      showAppToast(messenger, done);
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
+
+  /// Asks before deleting the only copy of what the person typed.
+  Future<bool> _confirmDismiss() async {
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.syncNeedsFixDismissTitle),
+        content: Text(l10n.syncNeedsFixDismissBody),
+        actions: [
+          TextButton(
+            key: const Key('needs-fix-dismiss-cancel'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.syncNeedsFixDismissCancelAction),
+          ),
+          TextButton(
+            key: const Key('needs-fix-dismiss-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.syncNeedsFixDismissAction),
+          ),
+        ],
+      ),
+    );
+    return confirmed ?? false;
+  }
+
   Future<void> _dismiss() async {
     if (_dismissing) return;
+    if (widget.op.isOnlyCopy && !await _confirmDismiss()) return;
+    if (!mounted) return;
     setState(() => _dismissing = true);
     try {
       final repo = await ref.read(syncRejectedRepositoryProvider.future);

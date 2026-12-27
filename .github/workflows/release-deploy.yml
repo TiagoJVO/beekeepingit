@@ -48,6 +48,9 @@ jobs:
   route:
     name: route by release tag
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
     outputs:
       target: ${{ steps.r.outputs.target }}
       environment: ${{ steps.r.outputs.environment }}
@@ -66,6 +69,18 @@ jobs:
           echo "target=$target" >> "$GITHUB_OUTPUT"
           echo "environment=$environment" >> "$GITHUB_OUTPUT"
           echo "Release '$TAG' -> $target (GitHub Environment: $environment)"
+
+      # Every publishing job needs this one, so a failure here releases nothing (#992).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.r.outputs.target == 'prod'
+        with:
+          persist-credentials: false
+
+      - name: A production release waits until production is open
+        if: steps.r.outputs.target == 'prod'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/check-production-open.sh
 
   detect:
     name: detect buildable services

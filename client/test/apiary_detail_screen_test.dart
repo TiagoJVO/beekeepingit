@@ -1294,7 +1294,7 @@ void _registrationNumberTests() {
           findsOneWidget,
         );
         expect(
-          find.text('Registration number: PT-123456 (From the organization)'),
+          find.text('Registration number: PT-123456 (From the organisation)'),
           findsOneWidget,
         );
       },
@@ -1320,7 +1320,7 @@ void _registrationNumberTests() {
         await _openApiaryDetail(tester);
 
         expect(find.text('Registration number: PT-654321'), findsOneWidget);
-        expect(find.textContaining('From the organization'), findsNothing);
+        expect(find.textContaining('From the organisation'), findsNothing);
       },
     );
 

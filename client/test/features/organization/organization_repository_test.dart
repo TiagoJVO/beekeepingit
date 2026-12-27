@@ -168,6 +168,79 @@ void main() {
     });
   });
 
+  // #990: the store is purged on what these say, so only a fresh, readable
+  // answer counts.
+  group('OrganizationRepository — what may purge the local store (#990)', () {
+    http.Client answering(int status, String body) => MockClient(
+      (req) async => http.Response(
+        body,
+        status,
+        headers: {'content-type': 'application/json'},
+        request: req,
+      ),
+    );
+
+    _FakeLocalPrefs cachedA() =>
+        _FakeLocalPrefs()
+          ..write(kOrganizationCacheKey, jsonEncode(_orgJson(name: 'A')));
+
+    test('a cached answer says so, a fresh one does not', () async {
+      final offline = _buildRepo(
+        client: MockClient((req) async => throw http.ClientException('off')),
+        prefs: cachedA(),
+      );
+      final online = _buildRepo(client: answering(200, jsonEncode(_orgJson())));
+
+      expect((await offline.fetchMine()).fromCache, isTrue);
+      expect((await online.fetchMine()).fromCache, isFalse);
+    });
+
+    test('create() writes the cache', () async {
+      final prefs = cachedA();
+      final repo = _buildRepo(
+        client: answering(201, jsonEncode(_orgJson(name: 'B'))),
+        prefs: prefs,
+      );
+
+      await repo.create(name: 'B');
+
+      expect(prefs.read(kOrganizationCacheKey), contains('"B"'));
+    });
+
+    test('a 404 for no organization clears the cache', () async {
+      final prefs = cachedA();
+      final repo = _buildRepo(
+        client: answering(404, jsonEncode({'code': 'resource.not_found'})),
+        prefs: prefs,
+      );
+
+      await expectLater(repo.fetchMine(), throwsA(isA<ApiException>()));
+      expect(prefs.read(kOrganizationCacheKey), isNull);
+    });
+
+    test('a 404 that is not the service\'s own keeps it', () async {
+      final prefs = cachedA();
+      final repo = _buildRepo(
+        client: answering(404, '404 page not found'),
+        prefs: prefs,
+      );
+
+      await expectLater(repo.fetchMine(), throwsA(isA<ApiException>()));
+      expect(prefs.read(kOrganizationCacheKey), isNotNull);
+    });
+
+    test('a 200 with an unreadable body throws and keeps the cache', () async {
+      final prefs = cachedA();
+      final repo = _buildRepo(
+        client: answering(200, '<html>sign in to this wifi</html>'),
+        prefs: prefs,
+      );
+
+      await expectLater(repo.fetchMine(), throwsA(anything));
+      expect(prefs.read(kOrganizationCacheKey), contains('"A"'));
+    });
+  });
+
   // The PATCH body is the whole contract of this method, so these assert the
   // EMITTED REQUEST, not just the returned value. Two properties matter and
   // are easy to conflate:

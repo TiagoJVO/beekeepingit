@@ -543,22 +543,23 @@ jobs:
         if: steps.changes.outputs.e2e == 'true'
         run: |
           kubectl -n beekeepingit-dev rollout status deployment/authentik-worker --timeout=600s
-          # Poll discovery by exec-ing INTO the authentik-server pod and curling its own
+          # Poll discovery by exec-ing INTO the authentik-server pod and asking its own
           # localhost. exec runs over the kube API (not pod networking) and localhost is
-          # loopback, so this is immune to the NetworkPolicy default-deny (#89) — a
+          # loopback (Python, because the image has no curl since 2026.5.6), so this is immune to the NetworkPolicy default-deny (#89) — a
           # separate probe pod or a runner port-forward is not. 90×10s = 15 min, since a
           # cold CI worker can be slow to finish applying the blueprint.
           # Re-resolve the server pod EACH iteration: on a fresh cluster authentik-server
           # can restart mid-poll (cold-DB migrations, startup-probe cycling), and a pod
           # name captured once goes stale — every exec then fails forever and the poll
           # times out even after discovery is actually serving on the new pod.
+          HTTP_GET='import sys, urllib.request; print(urllib.request.urlopen(sys.argv[1], timeout=10).read().decode())'
           for i in $(seq 1 90); do
             POD=$(kubectl -n beekeepingit-dev get pod \
               -l app.kubernetes.io/name=authentik,app.kubernetes.io/component=server \
               --field-selector=status.phase=Running \
               -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
             if [ -n "$POD" ] && kubectl -n beekeepingit-dev exec "$POD" -- \
-                 curl -sf http://localhost:9000/application/o/beekeepingit/.well-known/openid-configuration >/dev/null 2>&1; then
+                 python -c "$HTTP_GET" http://localhost:9000/application/o/beekeepingit/.well-known/openid-configuration >/dev/null 2>&1; then
               echo "discovery answered after ~$((i*10))s"
               break
             fi
@@ -644,9 +645,10 @@ jobs:
             -l app.kubernetes.io/name=authentik,app.kubernetes.io/component=server \
             --field-selector=status.phase=Running \
             -o jsonpath='{.items[0].metadata.name}')
+          HTTP_GET='import sys, urllib.request; print(urllib.request.urlopen(sys.argv[1], timeout=10).read().decode())'
           for i in $(seq 1 12); do
             if grep -q "helm-e2e smtp probe" < <(kubectl -n beekeepingit-dev exec "$SERVER" -- \
-                 curl -sf http://mailpit:8025/api/v1/messages); then
+                 python -c "$HTTP_GET" http://mailpit:8025/api/v1/messages); then
               echo "probe email delivered after ~$((i*5))s"
               exit 0
             fi
@@ -812,6 +814,14 @@ jobs:
           echo "::add-mask::$E2E_OPERATOR_PASS"
           export E2E_OPERATOR_PASS
           npm test
+
+      # On its own: it ends every session of the user that the other specs share (#980).
+      - name: Verify that ending every session refuses the old refresh token
+        if: steps.changes.outputs.e2e == 'true'
+        working-directory: client/e2e
+        env:
+          E2E_KUBE_NAMESPACE: beekeepingit-dev
+        run: npx playwright test slice.spec.ts --grep "ending every session"
 
       - name: Verify where the platform operator's credentials come from
         if: steps.changes.outputs.e2e == 'true'

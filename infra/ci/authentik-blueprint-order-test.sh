@@ -21,6 +21,8 @@ helm template beekeepingit "$chart" -f "$chart/environments/dev.yaml" \
   --show-only charts/authentik/templates/blueprint-configmap.yaml |
   python3 -c 'import sys, yaml; print(yaml.safe_load(sys.stdin)["data"]["beekeepingit.yaml"])' \
     >"$work/beekeepingit.yaml"
+# The script the runbook pipes to `ak shell` (#980).
+cp "$here/../cluster/authentik-end-sessions.py" "$work/"
 chmod -R a+rX "$work"
 
 docker network create "$name" >/dev/null
@@ -52,4 +54,9 @@ for scenario in brand-first oobe-ours oobe-brand cache-rows main; do
   # shellcheck disable=SC2016 # expanded inside the container
   ak "$db" "$scenario" 'ak shell -c "$(cat)"' <"$here/authentik-blueprint-order-test.py" || failed=1
 done
+
+# What people see at sign-in, sign-up and sign-out (#981, #856, #816, #980).
+docker exec "$name-db" createdb -U authentik -T authentik pages
+# shellcheck disable=SC2016 # expanded inside the container
+ak pages pages 'ak shell -c "$(cat)"' <"$here/authentik-sign-in-pages-test.py" || failed=1
 [ "$failed" = 0 ]

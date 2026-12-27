@@ -126,7 +126,7 @@ describe("OrganizationPicker", () => {
     await renderPicker();
 
     await screen.findByRole("button", { name: /apiário alfa/i });
-    await userEvent.type(screen.getByLabelText(/search organizations/i), "Alfa");
+    await userEvent.type(screen.getByLabelText(/search organisations/i), "Alfa");
     await userEvent.click(screen.getByRole("button", { name: /^search$/i }));
     await settle();
 
@@ -153,7 +153,7 @@ describe("OrganizationPicker", () => {
     await renderPicker();
 
     await screen.findByRole("button", { name: /apiário alfa/i });
-    await userEvent.click(screen.getByRole("button", { name: /load more organizations/i }));
+    await userEvent.click(screen.getByRole("button", { name: /load more organisations/i }));
     await settle();
 
     await screen.findByRole("button", { name: /apiário beta/i });
@@ -179,7 +179,7 @@ describe("OrganizationPicker", () => {
 
     await renderPicker();
 
-    expect(await screen.findByText(/no organizations match/i)).toBeInTheDocument();
+    expect(await screen.findByText(/no organisations match/i)).toBeInTheDocument();
   });
 
   it("has no automatically-detectable accessibility violations", async () => {

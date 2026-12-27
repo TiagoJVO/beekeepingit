@@ -241,6 +241,16 @@ def change_password():
     check("the new password signs in", state.get("component") == "ak-stage-email", state)
 
 
+def username_stays():
+    """Nobody changes their own username (#816): authentik's default, which no blueprint can set."""
+    out = shell(
+        "from authentik.tenants.models import Tenant;"
+        "print('CHANGE=', Tenant.objects.get(schema_name='public').default_user_change_username)"
+    )
+    check("people may not change their username", "CHANGE= False" in out, out[-200:])
+
+
+username_stays()
 lockout()
 operator()
 change_password()

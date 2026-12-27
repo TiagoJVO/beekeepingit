@@ -189,8 +189,8 @@ matters when `apiary_id` itself isn't changing. Covered by
 `TestActivitiesRest_Create_CrossOrgApiaryIdIsRejected`,
 `TestActivitiesRest_Update_CrossOrgApiaryIdIsRejected`,
 `TestActivitiesSync_Validate_RejectsCrossOrgApiaryId`,
-`TestActivitiesSync_Apply_CrossOrgApiaryIdIsNoOp` and
-`TestActivitiesSync_Apply_Patch_CrossOrgApiaryIdIsNoOp` (`main_test.go`),
+`TestActivitiesSync_Apply_CrossOrgApiaryIdFails` and
+`TestActivitiesSync_Apply_Patch_CrossOrgApiaryIdFails` (`main_test.go`),
 plus `api/apiaries_client_test.go`'s pure-unit coverage of the verifier
 itself.
 
@@ -206,7 +206,7 @@ de-duplicated, pre-transaction resolution) now call
 `api/journeys_client.go`'s `JourneyVerifier.BelongsToOrg` (journeys' own
 org-scoped `GET /v1/journeys/{id}`, forwarding the caller's own bearer)
 BEFORE any row is written — an unowned/foreign `journey_id` rejects the
-create outright (REST) or no-ops the whole op (sync-apply), mirroring the
+create outright (REST) or fails the whole apply (sync-apply), mirroring the
 `apiary_id` convention exactly rather than silently dropping just the bad
 reference. `journey_id` is immutable after creation (this file's own data
 model section), so only create/`put` ever calls the verifier — edit/`patch`
@@ -215,7 +215,7 @@ never touches it. Covered by
 `TestActivitiesRest_Create_CrossOrgJourneyIdIsRejected`,
 `TestActivitiesSync_ValidateThenApply_JourneyIdIsStoredWhenOwned`,
 `TestActivitiesSync_Validate_RejectsCrossOrgJourneyId`,
-`TestActivitiesSync_Apply_CrossOrgJourneyIdIsNoOp` and
+`TestActivitiesSync_Apply_CrossOrgJourneyIdFails` and
 `TestActivitiesSync_Apply_DedupesJourneyOwnershipCalls` (`main_test.go`),
 plus `api/journeys_client_test.go`'s pure-unit coverage of the verifier
 itself.

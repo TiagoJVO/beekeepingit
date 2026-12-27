@@ -63,7 +63,7 @@ whether the artwork is project-branded. Only a human looking at the files can te
 so the audit passing is necessary but not sufficient for the "real project app icons" AC.
 
 That AC (#93, tracked in #233) is **met as of #233**: `client/web/icons/*` and `favicon.png`
-carry the Melargil bee mark — a white bee on the brand amber `#F9A825`, which is also the
+carry the Melargil bee mark — a white bee on the brand amber `#F0A81F`, which is also the
 manifest's `theme_color`/`background_color`, so the icon, the splash screen and the browser
 omnibox agree rather than the icon being the odd one out.
 
@@ -279,7 +279,10 @@ Two tiers, because the shell is not small:
 | Tier                  | Contents                                                                                           | Size                |
 | --------------------- | -------------------------------------------------------------------------------------------------- | ------------------- |
 | Precached (`install`) | `index.html`, `main.dart.js`, the loader scripts, fonts, icons, `sqlite3.wasm`, PowerSync's worker | ~6.6 MB             |
-| Stored lazily         | `canvaskit/*`, `assets/NOTICES`, `assets/AssetManifest.bin.json`                                   | ~5.9 MB in practice |
+| Stored lazily         | `canvaskit/*`, `assets/NOTICES`                                                                    | ~5.9 MB in practice |
+
+`assets/AssetManifest.bin.json` is precached: the web build reads it before it shows any bundled
+image, so without it the app opens offline with every image missing (#948).
 
 The build ships **six mutually exclusive CanvasKit variants** (~38 MB) of which a browser
 downloads exactly one pair. `install` has no browser to ask, so precaching them all would make

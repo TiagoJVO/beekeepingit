@@ -997,7 +997,7 @@ func TestInvitations_AdminOfAnotherOrg_Returns404(t *testing.T) {
 
 	for _, route := range invitationRoutes(pf.orgA, invitationID) {
 		t.Run(route.name+" on the other organization", func(t *testing.T) {
-			assert404(t, route.method, route.path, route.body, "organization not found")
+			assert404(t, route.method, route.path, route.body, "organisation not found")
 		})
 	}
 	for _, route := range invitationRoutes(pf.orgB, invitationID) {

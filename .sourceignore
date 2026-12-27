@@ -1,0 +1,2 @@
+# Flux leaves images out of the chart that it deploys. The sign-in page needs its logo (#957).
+!infra/helm/**/*.png
