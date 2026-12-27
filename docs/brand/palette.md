@@ -15,17 +15,17 @@ approved file has no ground of its own.
 
 ## Brand — read from the logo
 
-| Token     | New       | Today     | Use                                           |
-| --------- | --------- | --------- | --------------------------------------------- |
-| `honey`   | `#FCAE1A` | `#F0A81F` | The primary action; highlights on plum        |
-| `plum700` | `#50446D` | `#4A3F63` | Headers, hero cards; the light theme’s accent |
-| `paper`   | `#FFFFFF` | same      | Cards, inputs; lettering on plum              |
+| Token     | New       | Today     | Use                                                                                                       |
+| --------- | --------- | --------- | --------------------------------------------------------------------------------------------------------- |
+| `honey`   | `#FCAE1A` | `#F0A81F` | The primary action; highlights on plum                                                                    |
+| `plum700` | `#50446D` | `#4A3F63` | Headers, hero cards, sign-in pages (app and server, which move together, #1078); the light theme’s accent |
+| `paper`   | `#FFFFFF` | same      | Cards, inputs; lettering on plum                                                                          |
 
 ## Plum — shades of the brand plum
 
 | Token     | New       | Today     | Use                                    |
 | --------- | --------- | --------- | -------------------------------------- |
-| `plum950` | `#221D31` | same      | Dark theme background; sign-in pages   |
+| `plum950` | `#221D31` | same      | Dark theme background                  |
 | `plum800` | `#3D3454` | same      | Bottom navigation, banners, dark cards |
 | `plum600` | `#63567F` | `#574B73` | Raised or selected plum                |
 | `plum500` | `#8A7FA8` | `#7A6E99` | Control borders in the dark theme      |

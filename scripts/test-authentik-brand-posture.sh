@@ -34,7 +34,12 @@ seed_tree() {
   rm -rf "${root}"
   mkdir -p "${root}/${chart_rel}/files/email" "${root}/${chart_rel}/templates" \
     "${root}/infra/helm/beekeepingit/environments" \
-    "${root}/client/lib/theming" "${root}/client/web/icons"
+    "${root}/client/lib/theming" "${root}/client/web/icons" "${root}/docs/brand/logos" "${root}/client/fonts"
+  cp -R "${repo_root}/client/fonts/Archivo" "${repo_root}/client/fonts/PlayfairDisplay" "${root}/client/fonts/"
+  cp -R "${repo_root}/${chart_rel}/files/fonts" "${root}/${chart_rel}/files/" 2>/dev/null || true
+  cp "${repo_root}/docs/brand/logos/beekeepingit-on-dark.svg" "${root}/docs/brand/logos/"
+  cp "${repo_root}/${chart_rel}/files/beekeepingit-logo.svg" "${root}/${chart_rel}/files/" 2>/dev/null || true
+  cp "${repo_root}/${chart_rel}/files/beekeepingit-name.svg" "${root}/${chart_rel}/files/" 2>/dev/null || true
   cp "${repo_root}/.sourceignore" "${root}/"
   cp "${repo_root}/${chart_rel}/files/beekeepingit.blueprint.yaml" "${root}/${chart_rel}/files/"
   cp "${repo_root}/${chart_rel}/files/beekeepingit-mark.png" "${root}/${chart_rel}/files/"
@@ -138,7 +143,7 @@ expect_reject "primary-button rule deleted outright" \
 
 # --- brand values stay tokens ---------------------------------------------------------------
 expect_reject "an invented ground hex on the flow pages" \
-  'sed -i "s/#221D31!important;background-image:none/#1a120b!important;background-image:none/" "$BP"'
+  'sed -i "s/--bkit-ground:#4A3F63/--bkit-ground:#1a120b/" "$BP"'
 expect_reject "an invented hex in the branded email" \
   'sed -i "s/#F6F3EC/#EFEAE0/g" "$ET"'
 
@@ -198,34 +203,34 @@ expect_reject "AUTHENTIK_EMAIL__FROM no longer composed from name + address" \
 # an icon, it rolls the WHOLE blueprint back (Importer.apply is atomic: no provider, no
 # application, no login). The guard has to be the thing that says so, because on a feature
 # branch nothing else can.
-expect_reject "branding_logo as a data: URI (the guess #648's comment warned about)" \
-  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: data:image/png;base64,AAAA\n      branding_title: BeekeepingIT|" "$BP"'
-expect_reject "branding_logo as an absolute pod path (rides the #858 mount)" \
-  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: /templates/email/favicon.png\n      branding_title: BeekeepingIT|" "$BP"'
-expect_reject "branding_logo as a Helm expression the guard cannot evaluate" \
-  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: \"{{ .Values.global.appOrigin }}/icons/Icon-192.png\"\n      branding_title: BeekeepingIT|" "$BP"'
+expect_reject "branding_default_flow_background as a data: URI (the guess #648's comment warned about)" \
+  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_default_flow_background: data:image/png;base64,AAAA\n      branding_title: BeekeepingIT|" "$BP"'
+expect_reject "branding_default_flow_background as an absolute pod path (rides the #858 mount)" \
+  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_default_flow_background: /templates/email/favicon.png\n      branding_title: BeekeepingIT|" "$BP"'
+expect_reject "branding_default_flow_background as a Helm expression the guard cannot evaluate" \
+  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_default_flow_background: \"{{ .Values.global.appOrigin }}/icons/Icon-192.png\"\n      branding_title: BeekeepingIT|" "$BP"'
 expect_reject "branding_default_flow_background emptied" \
   'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_default_flow_background: \"\"\n      branding_title: BeekeepingIT|" "$BP"'
-expect_reject "branding_logo with a parent-directory escape" \
-  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: ../etc/passwd\n      branding_title: BeekeepingIT|" "$BP"'
+expect_reject "branding_default_flow_background with a parent-directory escape" \
+  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_default_flow_background: ../etc/passwd\n      branding_title: BeekeepingIT|" "$BP"'
 # Authentik ACCEPTS these two; this deployment must not. An off-origin subresource on the
 # credential page is a per-sign-in request logged by whoever serves it (NFR-SEC-1) — the same
 # invariant that keeps the mark inlined and a Google Fonts <link> out of the CSS.
-expect_reject "branding_logo on another origin (off-origin fetch on the password page)" \
-  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: https://app.beekeepingit.local:8443/favicon.png\n      branding_title: BeekeepingIT|" "$BP"'
-expect_reject "branding_logo over plaintext http (the validator's prefix test is literally http:)" \
-  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: http://example.test/logo.svg\n      branding_title: BeekeepingIT|" "$BP"'
+expect_reject "branding_default_flow_background on another origin (off-origin fetch on the password page)" \
+  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_default_flow_background: https://app.beekeepingit.local:8443/favicon.png\n      branding_title: BeekeepingIT|" "$BP"'
+expect_reject "branding_default_flow_background over plaintext http (the validator's prefix test is literally http:)" \
+  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_default_flow_background: http://example.test/logo.svg\n      branding_title: BeekeepingIT|" "$BP"'
 
 # ...and the three shapes the serializer DOES accept must not be rejected — a guard that says
 # no to everything would just move #859's blocker from the cluster to the lint gate.
-expect_accept "branding_logo as a /static path (StaticBackend)" \
-  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: /static/dist/assets/icons/icon.png\n      branding_title: BeekeepingIT|" "$BP"'
-expect_accept "branding_logo as a relative media name (FileBackend)" \
-  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: beekeepingit-favicon.png\n      branding_title: BeekeepingIT|" "$BP"'
-expect_accept "branding_logo as an fa:// icon (bundled Font Awesome, no fetch)" \
-  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: fa://fa-hive\n      branding_title: BeekeepingIT|" "$BP"'
-expect_accept "branding_logo as a themed media name (%(theme)s is folded before the charset check)" \
-  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: icons/favicon-%(theme)s.png\n      branding_title: BeekeepingIT|" "$BP"'
+expect_accept "branding_default_flow_background as a /static path (StaticBackend)" \
+  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_default_flow_background: /static/dist/assets/icons/icon.png\n      branding_title: BeekeepingIT|" "$BP"'
+expect_accept "branding_default_flow_background as a relative media name (FileBackend)" \
+  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_default_flow_background: beekeepingit-favicon.png\n      branding_title: BeekeepingIT|" "$BP"'
+expect_accept "branding_default_flow_background as an fa:// icon (bundled Font Awesome, no fetch)" \
+  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_default_flow_background: fa://fa-hive\n      branding_title: BeekeepingIT|" "$BP"'
+expect_accept "branding_default_flow_background as a themed media name (%(theme)s is folded before the charset check)" \
+  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_default_flow_background: icons/favicon-%(theme)s.png\n      branding_title: BeekeepingIT|" "$BP"'
 
 # --- the tab icon (#859) -----------------------------------------------------------------------
 expect_reject "tab icon no longer set (authentik's own icon comes back)" \
@@ -242,6 +247,43 @@ expect_reject "icon read from a path not in the chart (renders an EMPTY file, no
   'sed -i "s|files/beekeepingit-mark.png|files/missing-mark.png|" "$MC"'
 expect_reject "icon ConfigMap deleted" \
   'rm -f "$MC"'
+
+# --- the dark theme, the logo and the one honey button (#1082) ---------------------------------
+expect_reject "theme written as a plain word (authentik reads theme.base)" \
+  'sed -i "s/^          theme: { base: dark }\$/          theme: dark/" "$BP"'
+expect_reject "logo no longer set (the account page shows authentik's logo)" \
+  'sed -i "/^      branding_logo:/d" "$BP"'
+expect_reject "logo pointed at a file that is not mounted" \
+  'sed -i "s|^      branding_logo: .*|      branding_logo: beekeepingit/brand.svg|" "$BP"'
+expect_reject "logo ConfigMap key renamed" \
+  'sed -i "s|^  logo.svg: |  brand.svg: |" "$MC"'
+expect_reject "logo read from a path not in the chart" \
+  'sed -i "s|files/beekeepingit-logo.svg|files/missing-logo.svg|" "$MC"'
+expect_reject "chart copy of the logo drifts from the brand's" \
+  'printf drift >> "$R/'"${chart_rel}"'/files/beekeepingit-logo.svg"'
+expect_reject "the name is not the lettering of the logo" \
+  'sed -i "s/M154\.72 13\.36/M154.72 13.37/" "$R/'"${chart_rel}"'/files/beekeepingit-name.svg"'
+expect_reject "the name no longer inlined" \
+  'sed -i "s|files/beekeepingit-name.svg|files/missing-name.svg|g" "$BP"'
+expect_reject "the Google button is honey again" \
+  'sed -i "/source-item-promoted/d" "$BP"'
+
+# --- the app's ground and faces (#1082) ----------------------------------------------------------
+F="${chart_rel}/files/fonts"
+expect_reject "the ground is not the app's plum" \
+  'sed -i "s/--bkit-ground:#4A3F63/--bkit-ground:#221D31/" "$BP"'
+expect_reject "a chart font differs from what was made of the client's" \
+  'printf drift >> "$R/'"$F"'/Archivo-Regular.woff2"'
+expect_reject "the client's font changed and the chart's copy was not remade" \
+  'printf drift >> "$R/client/fonts/Archivo/Archivo-Regular.ttf"'
+expect_reject "a font in the chart that no line of SOURCES.txt accounts for" \
+  'cp "$R/'"$F"'/Archivo-Bold.woff2" "$R/'"$F"'/Other.woff2"'
+expect_reject "a font licence that is not the client's" \
+  'printf drift >> "$R/'"$F"'/OFL-PlayfairDisplay.txt"'
+expect_reject "a font no longer inlined" \
+  'sed -i "/files\/fonts\/Archivo-Bold.woff2/d" "$BP"'
+expect_reject "text hidden while a font loads" \
+  'sed -i "s/font-display:swap;//" "$BP"'
 
 # --- and the clean tree must PASS ------------------------------------------------------------------
 clean="${work}/clean"

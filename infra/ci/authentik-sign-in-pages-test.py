@@ -1426,6 +1426,15 @@ def an_older_copy_of_the_account_is_not_written():
     )
 
 
+def dark_theme():
+    """#1082: the brand asks for the dark theme in the form authentik reads."""
+    brand = Browser().get("/api/v3/core/brands/current/").json()
+    check(
+        "the sign-in pages are dark whatever the device asks",
+        None if brand["ui_theme"] == "dark" else brand["ui_theme"],
+    )
+
+
 apps.get_app_config("authentik_crypto").self_signed()
 post_save.disconnect(Shell.post_save_handler)
 upstream = sorted(
@@ -1439,6 +1448,7 @@ for path in [OURS, *upstream, OURS]:
         check(f"setup: {path}", "did not apply")
 
 for scenario in (
+    dark_theme,
     signed_out_after_the_session_ended,
     create_account_with_an_old_login,
     account_page,
