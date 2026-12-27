@@ -489,14 +489,17 @@ class PolicyCase(unittest.TestCase):
     result = False
 
     def evaluate(
-        self, context, ip="203.0.113.1", method="GET", lang="en", stage=None, signed_in=None
+        self, context, ip="203.0.113.1", method="GET", lang="en", stage=None, signed_in=None,
+        no_http=False,
     ):
         """Run the policy the way authentik does; return its result and the plan after it."""
         stage = stage or Obj(name="stage")
         plan = Obj(context=context, bindings=[Obj(stage=stage)])
         visitor = signed_in or Obj(is_authenticated=False, pk=None)
         http = Obj(method=method, LANGUAGE_CODE=lang, user=visitor)
-        code = "def handler(request, http_request, ak_client_ip, ak_logger):\n" + re.sub(
+        # Outside a web request authentik defines no `http_request` name at all.
+        name = "" if no_http else "http_request, "
+        code = f"def handler(request, {name}ak_client_ip, ak_logger):\n" + re.sub(
             r"^", "    ", expression(BLUEPRINT.read_text(encoding="utf-8"), self.policy), flags=re.M
         )
         # The one Helm value inside a policy, filled in as the chart would (#417).
@@ -507,9 +510,11 @@ class PolicyCase(unittest.TestCase):
             "ak_is_group_member": lambda user, name: name in getattr(user, "groups", ()),
         }
         exec(compile(code, self.policy, "exec"), scope)  # noqa: S102 - our own blueprint
+        http = None if no_http else http
         request = Obj(context={"flow_plan": plan, **context}, http_request=http)
         logger = Obj(warning=lambda *a, **k: None)
-        return scope["handler"](request, http, ip, logger), plan
+        given = () if no_http else (http,)
+        return scope["handler"](request, *given, ip, logger), plan
 
     def run_policy(self, context, **kwargs):
         """The deny message the policy put in place of the stage, or None if the stage runs.
@@ -954,6 +959,16 @@ class PortugueseResetPage(ResetProof):
         self.assertIn("já não é válida", message)
 
 
+    def test_outside_a_web_request_nothing_opens(self):
+        user = account()
+        context = {"pending_user": user, "is_restored": self.link(user)}
+        # It stops at the signed-out check: the binding's failure_result, false, opens nothing.
+        with self.assertRaises(NameError):
+            self.evaluate(context, no_http=True)
+        self.assertNotIn("password_asked", context)
+        self.assertEqual(DELETED, [])
+
+
 class PortugueseStage(PolicyCase):
     """Sign-up and change of password: the stage is swapped on its own binding (#1083)."""
 
@@ -971,6 +986,12 @@ class PortugueseStage(PolicyCase):
                 self.assertEqual(self.stage(f"{name}-pt", "pt"), f"{name}-pt")
                 self.assertEqual(self.stage(name, "en"), name)
                 self.assertEqual(self.stage(name, None), name)
+
+    def test_outside_a_web_request_it_is_english(self):
+        stage = Obj(name="beekeepingit-enrollment-prompt")
+        result, plan = self.evaluate({}, stage=stage, no_http=True)
+        self.assertIs(result, True)
+        self.assertIs(plan.bindings[0].stage, stage)
 
     def test_an_error_leaves_the_stage_for_the_binding_to_run(self):
         PromptStage.broken = True
@@ -993,6 +1014,14 @@ class ReservedUsername(PolicyCase):
                 self.assertIn(words, self.messages[0])
                 result, _ = self.evaluate({"prompt_data": {"username": "ana"}}, lang=lang)
                 self.assertIs(result, True)
+
+
+    def test_outside_a_web_request_it_is_english(self):
+        for username, allowed in (("Platform-Operator", False), ("ana", True)):
+            with self.subTest(username):
+                context = {"prompt_data": {"username": username}}
+                result, _ = self.evaluate(context, no_http=True)
+                self.assertIs(result, allowed)
 
 
 class HasPassword(PolicyCase):

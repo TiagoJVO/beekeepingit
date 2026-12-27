@@ -1379,7 +1379,8 @@ entries:
         username = str(request.context.get("prompt_data", {}).get("username", ""))
         if username.strip().lower() == "platform-operator":
             message = "This username is reserved."
-            if (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt"):
+            # Through `request`: with no web request there is no `http_request` name.
+            if (getattr(request.http_request, "LANGUAGE_CODE", "") or "").startswith("pt"):
                 message = "Este nome de utilizador está reservado."
             ak_message(message)
             return False
@@ -2983,7 +2984,7 @@ entries:
       name: beekeepingit-portuguese-prompt
       expression: |
         flow_plan = request.context.get("flow_plan")
-        language = getattr(http_request, "LANGUAGE_CODE", "") or ""
+        language = getattr(request.http_request, "LANGUAGE_CODE", "") or ""
         if flow_plan and flow_plan.bindings and language.startswith("pt"):
             from authentik.stages.prompt.models import PromptStage
 
@@ -3100,7 +3101,7 @@ entries:
         flow_plan = request.context.get("flow_plan")
         if not flow_plan or not flow_plan.bindings:
             return False
-        portuguese = (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt")
+        portuguese = (getattr(request.http_request, "LANGUAGE_CODE", "") or "").startswith("pt")
 
         token = flow_plan.context.get("is_restored")
         pending = flow_plan.context.get("pending_user")
