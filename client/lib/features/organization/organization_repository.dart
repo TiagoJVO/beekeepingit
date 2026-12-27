@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/auth_controller.dart';
 import '../../core/storage/local_prefs.dart';
+import '../profile/profile_repository.dart';
 
 /// The caller's organization
 /// (contracts/openapi/organizations.openapi.yaml's Organization schema,
@@ -294,7 +295,26 @@ class OrganizationController extends AsyncNotifier<Organization?> {
     if (!ref.watch(isAuthenticatedProvider)) {
       return Completer<Organization?>().future;
     }
-    return _fetch();
+    // `GET /v1/profile` creates the user, so "no organization" answered before
+    // the profile was there may be wrong: ask once more after it (#1073).
+    // Read only if there, so a found organization costs no request of its own.
+    final profile = ref.read(profileProvider.exists)
+        ? ref.read(profileProvider)
+        : null;
+    final profileLoaded =
+        profile != null && profile.hasValue && !profile.isLoading;
+    // Taken now: a rebuild while waiting makes this one unmounted.
+    final buildRef = ref;
+    final organization = await _fetch();
+    if (organization != null || profileLoaded || !buildRef.mounted) {
+      return organization;
+    }
+    try {
+      await buildRef.read(profileProvider.future);
+    } catch (_) {
+      return null;
+    }
+    return buildRef.mounted ? _fetch() : null;
   }
 
   /// The fetch itself, without the logged-out gate, so [refresh] can re-run
