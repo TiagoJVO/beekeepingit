@@ -120,6 +120,8 @@ blocked. An error rendered **outside** a field's decoration (the apiary location
   at once, and the notices still owed queue again behind it (`#821`). Sign-out
   discards them all
   (`discardAppToasts`, `app.dart`), since a notice names one user's records.
+  A session that ends without a sign-out discards them too, and forgets only
+  that the unseen ones were delivered, so those are raised again (`D-24`).
 
   On a **pushed screen** the shell gives up the toast's height at the bottom
   while the toast is showing, so it does not cover pinned or floating buttons

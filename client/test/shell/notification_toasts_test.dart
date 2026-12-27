@@ -24,7 +24,6 @@ import 'package:beekeepingit_client/features/todos/todos_repository.dart';
 import 'package:beekeepingit_client/shell/app_shell.dart';
 import 'package:beekeepingit_client/shell/sync_status.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -75,7 +74,26 @@ const _batch = [
 ];
 const _confirmation = 'Apiary saved';
 
-final _signedIn = StateProvider<bool>((ref) => true);
+/// A signed-in controller whose session the test can end.
+class _Auth extends AuthController {
+  _Auth(this.anothers);
+
+  /// Whether the stored session is now somebody else's.
+  final bool Function() anothers;
+
+  @override
+  Future<AuthSession?> build() async => AuthSession(
+    accessToken: 'access',
+    refreshToken: 'refresh',
+    idToken: 'id',
+    expiresAt: DateTime.utc(2100),
+  );
+
+  void end() => state = const AsyncData(null);
+
+  @override
+  bool isStoredForAnother(String? subject) => anothers();
+}
 
 class _MemoryPrefs implements LocalPrefs {
   final values = <String, String>{};
@@ -84,7 +102,12 @@ class _MemoryPrefs implements LocalPrefs {
   String? read(String key) => values[key];
 
   @override
-  void write(String key, String value) => values[key] = value;
+  void write(String key, String value) {
+    if (failWrites) throw StateError('storage refused the write');
+    values[key] = value;
+  }
+
+  bool failWrites = false;
 
   @override
   void remove(String key) => values.remove(key);
@@ -93,16 +116,18 @@ class _MemoryPrefs implements LocalPrefs {
 void main() {
   late StreamController<SupersededChange> conflicts;
   late _MemoryPrefs prefs;
+  late bool anothers;
 
   setUp(() {
     conflicts = StreamController<SupersededChange>.broadcast();
     prefs = _MemoryPrefs();
+    anothers = false;
   });
   tearDown(() => conflicts.close());
 
   Widget app() => ProviderScope(
     overrides: [
-      isAuthenticatedProvider.overrideWith((ref) => ref.watch(_signedIn)),
+      authControllerProvider.overrideWith(() => _Auth(() => anothers)),
       deviceLocationServiceProvider.overrideWithValue(
         const FakeDeviceLocationService(),
       ),
@@ -139,6 +164,10 @@ void main() {
 
   ProviderContainer containerOf(WidgetTester tester) =>
       ProviderScope.containerOf(tester.element(find.byType(BeekeepingitApp)));
+
+  void endSession(WidgetTester tester) =>
+      (containerOf(tester).read(authControllerProvider.notifier) as _Auth)
+          .end();
 
   /// Publishes the batch and leaves the first notice on screen.
   Future<void> publish(WidgetTester tester) async {
@@ -267,9 +296,8 @@ void main() {
   testWidgets('sign-out leaves no notice behind', (tester) async {
     await publish(tester);
     await tester.pump(const Duration(seconds: 1));
-    final container = containerOf(tester);
 
-    container.read(_signedIn.notifier).state = false;
+    endSession(tester);
     await tester.pumpAndSettle();
     expect(find.byType(SnackBar), findsNothing);
 
@@ -284,15 +312,96 @@ void main() {
     }
   });
 
-  testWidgets('sign-out forgets what was delivered, so that the next check '
-      'raises it again', (tester) async {
-    await publish(tester);
-    prefs.write(kNotificationDedupStateKey, '{"wasFullySynced":true}');
+  /// What the engine records once it has delivered [_batch], plus one older
+  /// notice the user has long since seen.
+  void recordDelivered() => NotificationDedupStore(prefs: prefs).write(
+    const NotificationDedupState(
+      todoDueBuckets: {
+        'Alpha': 'overdue',
+        'Bravo': 'overdue',
+        'Charlie': 'overdue',
+        'Old': 'overdue',
+      },
+      notifiedSyncFailureIds: {'op1'},
+    ),
+  );
 
-    containerOf(tester).read(_signedIn.notifier).state = false;
+  Set<String> recorded() =>
+      NotificationDedupStore(prefs: prefs).read().todoDueBuckets.keys.toSet();
+
+  /// The first notice has run its time and the second is on screen.
+  Future<void> playFirstNotice(WidgetTester tester) async {
+    await publish(tester);
+    recordDelivered();
+    for (var step = 0; step < 60; step++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.textContaining('Bravo'), findsOneWidget);
+  }
+
+  testWidgets('a session that ends on its own forgets only the notices not '
+      'yet seen', (tester) async {
+    await playFirstNotice(tester);
+
+    endSession(tester);
+    await tester.pumpAndSettle();
+
+    expect(recorded(), {'Alpha', 'Old'});
+    expect(NotificationDedupStore(prefs: prefs).read().notifiedSyncFailureIds, {
+      'op1',
+    });
+  });
+
+  testWidgets('a tab whose session another person replaced leaves their '
+      'record alone', (tester) async {
+    await playFirstNotice(tester);
+    anothers = true;
+
+    endSession(tester);
+    await tester.pumpAndSettle();
+
+    expect(recorded(), {'Alpha', 'Bravo', 'Charlie', 'Old'});
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('a record that sign-out has removed is not written back', (
+    tester,
+  ) async {
+    await playFirstNotice(tester);
+    prefs.remove(kNotificationDedupStateKey);
+
+    endSession(tester);
     await tester.pumpAndSettle();
 
     expect(prefs.read(kNotificationDedupStateKey), isNull);
+  });
+
+  testWidgets('the toast comes down even when the record cannot be written', (
+    tester,
+  ) async {
+    await playFirstNotice(tester);
+    prefs.failWrites = true;
+
+    endSession(tester);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNotNull);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('a session that ends before any shell showed the feed forgets '
+      'all of it', (tester) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('shell-account-button')));
+    await tester.pumpAndSettle();
+    containerOf(tester).read(notificationFeedProvider.notifier).publish(_batch);
+    recordDelivered();
+
+    endSession(tester);
+    await tester.pumpAndSettle();
+
+    expect(recorded(), {'Old'});
   });
 
   testWidgets('sign-out empties a feed that no shell has shown', (
@@ -307,7 +416,7 @@ void main() {
     await tester.pump();
     expect(container.read(notificationFeedProvider), isNotEmpty);
 
-    container.read(_signedIn.notifier).state = false;
+    endSession(tester);
     await tester.pumpAndSettle();
 
     expect(container.read(notificationFeedProvider), isEmpty);

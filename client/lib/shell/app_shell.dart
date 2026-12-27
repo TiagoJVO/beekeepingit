@@ -489,6 +489,7 @@ class AppShell extends ConsumerWidget {
         showAppNotice(
           messenger,
           _engineNotificationMessage(l10n, notification),
+          about: notification,
         );
       }
       // Marks this batch delivered so it's never shown twice — see

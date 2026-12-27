@@ -60,25 +60,37 @@ void showAppToast(ScaffoldMessengerState messenger, String message) {
 /// Shows [message] as a notice: unlike a confirmation it waits its turn, and
 /// stays owed until its time on screen runs out or the user dismisses it,
 /// however often [showAppToast] replaces it or clears the queue meanwhile (#821, D-24 — a notice is raised once per
-/// change, so a dropped one never comes back).
-void showAppNotice(ScaffoldMessengerState messenger, String message) {
-  final notice = _Notice(message);
+/// change, so a dropped one never comes back). [about] is what it reports,
+/// handed back by [discardAppToasts] if it is discarded unseen.
+void showAppNotice(
+  ScaffoldMessengerState messenger,
+  String message, {
+  Object? about,
+}) {
+  final notice = _Notice(message, about);
   (_unseenNotices[messenger] ??= []).add(notice);
   _queueNotice(messenger, notice);
 }
 
 /// Forgets every notice and takes the toast on screen down. For the end of a
-/// session: notices name one user's records (NFR-SEC-1).
-void discardAppToasts(ScaffoldMessengerState messenger) {
+/// session: notices name one user's records (NFR-SEC-1). Returns what the
+/// discarded notices that had not been seen were [showAppNotice]'s `about`.
+List<Object> discardAppToasts(ScaffoldMessengerState messenger) {
+  final unseen = [
+    for (final notice in _unseenNotices[messenger] ?? const <_Notice>[])
+      ?notice.about,
+  ];
   _unseenNotices[messenger]?.clear();
   messenger.clearSnackBars();
   messenger.removeCurrentSnackBar();
+  return unseen;
 }
 
 class _Notice {
-  _Notice(this.message);
+  _Notice(this.message, this.about);
 
   final String message;
+  final Object? about;
 }
 
 final _unseenNotices = Expando<List<_Notice>>();
