@@ -5,10 +5,10 @@ For the app database and Authentik's (`NFR-DR-1`, `D-40`,
 lost, and back in service within 4 hours of the alert. Backups are **off** unless gitops turns them
 on.
 
-| Database          | CNPG `Cluster`          | Path in the bucket         |
-| ----------------- | ----------------------- | -------------------------- |
+| Database              | CNPG `Cluster`          | Path in the bucket         |
+| --------------------- | ----------------------- | -------------------------- |
 | App (and PowerSync's) | `beekeepingit-postgres` | `<env>/app/<folder>`       |
-| Authentik's       | `authentik-db`          | `<env>/authentik/<folder>` |
+| Authentik's           | `authentik-db`          | `<env>/authentik/<folder>` |
 
 Each has a backup of its own; one switch, folder name and restore time cover both.
 
