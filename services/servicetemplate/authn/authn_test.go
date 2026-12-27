@@ -76,8 +76,13 @@ func generateKey(t *testing.T, kid string) (*rsa.PrivateKey, jose.JSONWebKey) {
 
 func mintToken(t *testing.T, priv *rsa.PrivateKey, kid, issuer string, expiry time.Time, extra map[string]any) string {
 	t.Helper()
+	return mintTokenWithAlg(t, jose.RS256, priv, kid, issuer, expiry, extra)
+}
+
+func mintTokenWithAlg(t *testing.T, alg jose.SignatureAlgorithm, priv *rsa.PrivateKey, kid, issuer string, expiry time.Time, extra map[string]any) string {
+	t.Helper()
 	signer, err := jose.NewSigner(
-		jose.SigningKey{Algorithm: jose.RS256, Key: priv},
+		jose.SigningKey{Algorithm: alg, Key: priv},
 		(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", kid),
 	)
 	if err != nil {
@@ -311,6 +316,24 @@ func TestMiddleware_PinsRS256_IgnoringDiscoveryAlgorithms(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d (RS256 token must verify regardless of what discovery advertises), body = %s",
 			rec.Code, http.StatusOK, rec.Body.String())
+	}
+}
+
+// The genuine key and a valid token, only signed with another algorithm: it is
+// rejected even when the discovery document advertises that algorithm.
+func TestMiddleware_OtherAlgorithmThanRS256_Rejected(t *testing.T) {
+	idp := newTestIDP(t)
+	priv, pub := generateKey(t, "key-1")
+	pub.Algorithm = "" // so the key itself does not rule the algorithm out
+	idp.addKey(pub)
+	idp.algs = []string{"RS256", "RS384"}
+	mw := newMiddleware(t, idp.srv.URL)
+
+	token := mintTokenWithAlg(t, jose.RS384, priv, "key-1", idp.srv.URL, time.Now().Add(time.Hour), nil)
+
+	rec := doRequest(mw, protectedHandler(new(authn.Claims)), "Bearer "+token)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
 	}
 }
 

@@ -171,6 +171,94 @@ const _numberField = Key('organization-details-registration-number-field');
 const _saveButton = Key('organization-details-save-button');
 
 void main() {
+  // Typing stops at the limit, but a word still being composed can run over it
+  // (#1030). Set directly for that reason.
+  testWidgets(
+    'organization-details-name-field over 200 characters is not saved and says why',
+    (tester) async {
+      final controller = _FakeOrganizationController();
+      await tester.pumpWidget(_buildScreen(controller));
+      await tester.pumpAndSettle();
+
+      const field = Key('organization-details-name-field');
+      tester.widget<TextFormField>(find.byKey(field)).controller!.text =
+          '🐝' * 201;
+      await tester.ensureVisible(
+        find.byKey(const Key('organization-details-save-button')),
+      );
+      await tester.tap(
+        find.byKey(const Key('organization-details-save-button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(controller.saved, isNull);
+      expect(find.text('This text is too long'), findsOneWidget);
+
+      await tester.enterText(find.byKey(field), '🐝' * 200);
+      await tester.pumpAndSettle();
+
+      expect(find.text('This text is too long'), findsNothing);
+    },
+  );
+  // Typing stops at the limit, but a word still being composed can run over it
+  // (#1030). Set directly for that reason.
+  testWidgets(
+    'organization-details-address-field over 500 characters is not saved and says why',
+    (tester) async {
+      final controller = _FakeOrganizationController();
+      await tester.pumpWidget(_buildScreen(controller));
+      await tester.pumpAndSettle();
+
+      const field = Key('organization-details-address-field');
+      tester.widget<TextFormField>(find.byKey(field)).controller!.text =
+          '🐝' * 501;
+      await tester.ensureVisible(
+        find.byKey(const Key('organization-details-save-button')),
+      );
+      await tester.tap(
+        find.byKey(const Key('organization-details-save-button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(controller.saved, isNull);
+      expect(find.text('This text is too long'), findsOneWidget);
+
+      await tester.enterText(find.byKey(field), '🐝' * 500);
+      await tester.pumpAndSettle();
+
+      expect(find.text('This text is too long'), findsNothing);
+    },
+  );
+  // Typing stops at the limit, but a word still being composed can run over it
+  // (#1030). Set directly for that reason.
+  testWidgets(
+    'organization-details-registration-number-field over 50 characters is not saved and says why',
+    (tester) async {
+      final controller = _FakeOrganizationController();
+      await tester.pumpWidget(_buildScreen(controller));
+      await tester.pumpAndSettle();
+
+      const field = Key('organization-details-registration-number-field');
+      tester.widget<TextFormField>(find.byKey(field)).controller!.text =
+          '🐝' * 51;
+      await tester.ensureVisible(
+        find.byKey(const Key('organization-details-save-button')),
+      );
+      await tester.tap(
+        find.byKey(const Key('organization-details-save-button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(controller.saved, isNull);
+      expect(find.text('This text is too long'), findsOneWidget);
+
+      await tester.enterText(find.byKey(field), '🐝' * 50);
+      await tester.pumpAndSettle();
+
+      expect(find.text('This text is too long'), findsNothing);
+    },
+  );
+
   // #629 (FR-UX-1, FR-AX-1): all three fields floated their labels.
   group('one field-label pattern (#629, FR-UX-1)', () {
     Future<void> pumpForm(WidgetTester tester) async {
@@ -429,6 +517,19 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(controller.saved, isNull);
+  });
+
+  testWidgets('a registration number of exactly the limit, in emoji, is saved '
+      '(#1030)', (tester) async {
+    final controller = _FakeOrganizationController();
+    await tester.pumpWidget(_buildScreen(controller));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(_numberField), '🐝' * 50);
+    await tester.tap(find.byKey(_saveButton));
+    await tester.pumpAndSettle();
+
+    expect(controller.saved?.registrationNumber, '🐝' * 50);
   });
 
   testWidgets('surfaces a failed save rather than leaving the button '

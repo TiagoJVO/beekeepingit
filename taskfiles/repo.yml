@@ -6,7 +6,7 @@ silent: true
 
 tasks:
   lint:
-    desc: "Repo hygiene: format + Markdown + Actions + shell + secrets + deploy URLs + scope mappings + redirect URIs + logout invalidation + authentik branding + app-shell precache + service-worker routes + web image hardening + image rescan report + maintenance issues + Scaleway DNS teardown + local kube context + production gate + repo map + docs-only filter"
+    desc: "Repo hygiene: format + Markdown + Actions + shell + secrets + deploy URLs + scope mappings + redirect URIs + logout invalidation + authentik branding + app-shell precache + service-worker routes + web image hardening + image rescan report + maintenance issues + Scaleway DNS teardown + local kube context + production gate + repo map + docs-only filter + lockfile integrity"
     cmds:
       - task: format-check
       - task: markdown
@@ -33,6 +33,20 @@ tasks:
       - task: local-kube-context
       - task: repo-map
       - task: docs-only-test
+      - task: lockfile-integrity
+
+  lockfile-integrity:
+    desc: "Every package in a package-lock.json has an integrity hash, so npm ci can check what it downloads (NFR-SEC-1)"
+    cmds:
+      - |
+        git ls-files '*package-lock.json' | node -e '
+          const fs = require("fs");
+          for (const file of fs.readFileSync(0, "utf8").split("\n").filter(Boolean))
+            for (const [key, p] of Object.entries(JSON.parse(fs.readFileSync(file)).packages))
+              if (key.includes("node_modules/") && !p.link && !p.inBundle && !p.resolved?.startsWith("git") && !p.integrity) {
+                console.error(`[lockfile-integrity] ${file}: ${key} has no integrity`);
+                process.exitCode = 1;
+              }'
 
   docs:
     desc: "All that a documentation-only pull request runs in CI (#1022): format, Markdown, secrets"

@@ -1194,11 +1194,11 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
 - **Patch deadlines.** A critical fix is deployed within **7 days** and a high one within **30**,
   counted from the first scan that sees a fix. Everything else waits for the monthly update.
 - The issue that lists what must be fixed, and by when, **may be public**.
-- **Mostly not built yet.** The weekly scan of our own images opens that issue, with those deadlines
-  ([platform.md](../docs/architecture/platform.md)), and a daily check raises the certificate
-  warning and the tasks with a date ([maintenance.md](../docs/operations/maintenance.md)). Still
-  missing: third-party images (#994), update bots for everything we run (#996), and the rest of
-  #540.
+- **Mostly not built yet.** The weekly scan of our own and the third-party images opens that issue,
+  with those deadlines ([platform.md](../docs/architecture/platform.md)), and a daily check raises
+  the certificate warning and the tasks with a date
+  ([maintenance.md](../docs/operations/maintenance.md)). Still missing: update bots for everything
+  we run (#996), and the rest of #540.
 - **Touches:** `NFR-SEC-1`, `NFR-MNT-1`, `NFR-OBS-1`, D-27 (a fix still ships by a release), #993.
 
 ---

@@ -95,7 +95,7 @@ global:
 
 postgres:
   enabled: true
-  image: ghcr.io/cloudnative-pg/postgis:18.4-3.6.4-system-trixie
+  image: ghcr.io/cloudnative-pg/postgis:18.7-3.7.0-system-trixie
   instances: 1
   storageSize: 1Gi
   resourceTier: medium
@@ -154,7 +154,7 @@ powersync:
   enabled: true
   image:
     repository: journeyapps/powersync-service
-    tag: "1.23.2"
+    tag: "1.32.4"
   resourceTier: medium
   # Real org-scoped Sync Rules + the `sync` service's JWKS connector now wired
   # in the subchart's own values.yaml (#23/#106) — the #22 stopgaps (the OIDC
