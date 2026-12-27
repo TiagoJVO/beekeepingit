@@ -2371,6 +2371,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get notFoundHomeAction => 'Go to Home';
+
+  @override
+  String get otherVersionTitle => 'Close the other tabs to continue';
+
+  @override
+  String get otherVersionBody =>
+      'Another tab or window has a different version of BeekeepingIT open. Save what you are doing there and close it, or reload this tab. This tab then opens by itself. Changes you already saved are safe on this device.';
 }
 
 /// The translations for English, as used in the United Kingdom (`en_GB`).

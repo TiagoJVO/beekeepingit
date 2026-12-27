@@ -257,6 +257,15 @@ sync stream and works through one tab's database, and that tab also uploads. Eve
 announced to the worker (`sqlite_async` 0.14.6 or later in the page and in the worker), so a change
 made in any tab is sent at once. `client/e2e/csp/two-tabs.spec.ts` checks it.
 
+**One sync library version at a time (#1067).** The worker file depends on the version of the sync
+library (powersync's `libraryVersion`), so tabs with different versions must not share the store.
+Each tab that opens it holds a shared Web Lock named after its version, until the page unloads
+(`data_version_lock.dart`). A signed-in tab that finds another version's lock does not open the
+store: it shows a message over the app, looks again every second, and reloads once that lock is
+gone. Its store stays pending, so nothing queued on it, a purge included, runs. A browser without
+Web Locks, or an error from them, opens the store as before. Tabs from before #1067 hold no lock
+and are not seen.
+
 ---
 
 ## 4. Conflict-resolution policy

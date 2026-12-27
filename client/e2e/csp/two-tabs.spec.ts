@@ -1,5 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { expect, test } from "../tests/fixtures";
+import { enableSemantics, gotoAppRoot } from "../tests/helpers";
 import {
   checkpoints,
   expectHome,
@@ -90,4 +91,42 @@ test("changes made offline in both tabs are each sent once", async ({ page, cont
   await expect.poll(() => checkpoints(gateway)).toBeGreaterThan(before);
   expect(timesSent(gateway, "Offline first")).toBe(1);
   expect(timesSent(gateway, "Offline second")).toBe(1);
+});
+
+/**
+ * A tab does not open the data while a tab with another version of the sync
+ * library has it open (#1067). A plain page holding that version's lock stands in
+ * for the other tab.
+ */
+test("a tab waits for another version to be closed", async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.goto(`${APP_ORIGIN}/version.json`);
+  await other.evaluate(
+    () =>
+      new Promise<void>((held) => {
+        void navigator.locks.request("bk-data-0.0.0", { mode: "shared" }, () => {
+          held();
+          return new Promise(() => {});
+        });
+      }),
+  );
+
+  await gotoAppRoot(page);
+  await enableSemantics(page);
+  await page.getByRole("button", { name: /sign in/i }).click();
+  const title = page.getByRole("heading", { name: "Close the other tabs to continue" });
+  await expect(async () => {
+    await enableSemantics(page);
+    await expect(title).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 60_000 });
+  // Long enough for a few retries, and for a sync that should not start.
+  await page.waitForTimeout(5_000);
+  await expect(page.getByRole("button", { name: /Sync status/ })).toHaveCount(0);
+  expect(gateway.hits.filter((hit) => /\/v1\/sync\/|\/sync-stream\//.test(hit))).toEqual([]);
+
+  await other.close();
+
+  await expectHome(page);
+  await expectSyncOnline(page);
+  await expect(title).toHaveCount(0);
 });

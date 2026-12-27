@@ -3883,6 +3883,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Go to Home'**
   String get notFoundHomeAction;
+
+  /// Title of the message over the app while another tab has it open with another version of the sync library (#1067)
+  ///
+  /// In en, this message translates to:
+  /// **'Close the other tabs to continue'**
+  String get otherVersionTitle;
+
+  /// Body of that message; the waiting tab may itself be the old one
+  ///
+  /// In en, this message translates to:
+  /// **'Another tab or window has a different version of BeekeepingIT open. Save what you are doing there and close it, or reload this tab. This tab then opens by itself. Changes you already saved are safe on this device.'**
+  String get otherVersionBody;
 }
 
 class _AppLocalizationsDelegate
