@@ -798,9 +798,9 @@ needs 2026.11 must not run beside 2026.5. Then:
 A local cluster made before the update, or before Authentik had its own database (`#92`), is deleted
 and created again (`dev-down.sh`, `dev-up.sh`).
 
-**The way back** is the same route: ask the owner, `down` with the same confirmation, revert
-**both** gitops changes (version with chart release, and Authentik's own database) before `up`. Whatever was created on
-2026.11 is lost; no way back keeps the data.
+**The way back** is the same route: ask the owner, `down` with the same confirmation, then, before
+`up`, revert the promotion and **both** gitops changes (the version, and Authentik's own database).
+Whatever was created on 2026.11 is lost; no way back keeps the data.
 
 **Avatars.** A new database takes `AUTHENTIK_AVATARS=initials` from the chart, so nothing is asked of
 gravatar.com. On a database made without it, the owner sets **System settings > Avatars** to
