@@ -12,7 +12,7 @@ on somebody remembering: it runs in GitHub and reaches the owner as an assigned 
 | Sites and certificates             | `maintenance.yml`, daily                                                   | One issue per environment |
 | Token for the release pull request | `maintenance.yml`, daily                                                   | One issue, 30 days ahead  |
 | Email login and key                | [`email-check.yml`](../../.github/workflows/email-check.yml), daily        | One issue                 |
-| Our released images                | [`image-rescan.yml`](../../.github/workflows/image-rescan.yml), weekly     | One issue with deadlines  |
+| Images that run, ours and others'  | [`image-rescan.yml`](../../.github/workflows/image-rescan.yml), weekly     | One issue with deadlines  |
 | Dependencies                       | Dependabot                                                                 | Pull requests             |
 | Email bounces and reputation       | Scaleway                                                                   | Email from Scaleway       |
 
@@ -30,7 +30,17 @@ started from a workstation is not seen.
 - Nothing outside GitHub notices if the daily run itself stops (`#993`).
 - The scheduled workflow of the `beekeepingit-gitops` repository can be switched off by GitHub after
   60 days without activity, and the token kept there has no expiry check.
-- Third-party images (`#994`), chart and operator versions (`#996`), backups (`#92`).
+- Flux's controllers and what Scaleway runs in the cluster are not scanned.
+- Chart and operator versions (`#996`), backups (`#92`).
+
+## A third-party image is vulnerable
+
+Only the running version is scanned. A fix gets its deadline when a newer version of the image is
+published; it is taken to hold the fix, without scanning it. Move to that version where it is pinned:
+the chart values here, the cluster script, or `beekeepingit-gitops`. If the finding is still there
+afterwards, it goes back to waiting for the vendor. The database (`#92`) and its operator (`#890`)
+are listed as held, with no deadline. When a hold ends, remove it from `HOLDS` in
+`scripts/image-rescan.py`.
 
 ## Merge the updates
 

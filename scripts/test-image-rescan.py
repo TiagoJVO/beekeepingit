@@ -6,6 +6,7 @@ Run by `task repo:image-rescan` -> `task repo:lint`.
 """
 
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -311,13 +312,209 @@ class Report(unittest.TestCase):
         self.assertIn("CVE-2026-00699", body)  # every date is kept
 
     def test_dates_that_do_not_fit_are_left_out_and_it_says_so(self):
-        many = {"client": [vuln(f"CVE-2026-{n:05}", pkg="long-name" * 5) for n in range(1500)]}
+        many = {"client": [vuln(f"CVE-2026-{n:05}", pkg=hashlib.sha256(str(n).encode()).hexdigest())
+                           for n in range(1500)]}  # names that do not compress
         for _ in range(2):  # the next scan must cope with an issue without dates
             self.assertEqual(self.run_report(many), 1)
             [issue] = self.github.issues.values()
             self.assertLess(len(issue["body"]), 65536)
             self.assertIn("CVE-2026-00000", visible(issue["body"]))
             self.assertIn("do not fit", visible(issue["body"]))
+
+
+class ThirdPartyReport(unittest.TestCase):
+    """A vendor's image gets a deadline only once there is a newer version to move to (#994)."""
+
+    REF = "quay.test/vendor/server:1.0"
+
+    def setUp(self):
+        self.github = GitHub()
+
+    def run_report(self, found, today=DAY1, newer=True, hold=None, extra=(), **report):
+        image = {"env": "staging", "component": "vendor-server", "ref": self.REF,
+                 "third_party": True, "newer": newer}
+        if hold:
+            image["hold"] = hold
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "images.json").write_text(json.dumps([image, *extra]))
+            if found is not None:
+                (folder / "staging-vendor-server.json").write_text(json.dumps({
+                    "ArtifactName": self.REF,
+                    "Results": [{"Class": "os-pkgs", "Vulnerabilities": found}], **report}))
+            env = {**ENV, "GITHUB_STEP_SUMMARY": str(folder / "summary.md")}
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = rescan.report(folder, env, today, self.github)
+            self.summary = (folder / "summary.md").read_text(encoding="utf-8")
+            return code
+
+    def test_fixed_in_a_newer_version_reaches_the_issue_with_a_deadline(self):
+        self.assertEqual(self.run_report([vuln()]), 1)
+        [issue] = self.github.open
+        self.assertRegex(visible(issue["body"]), r"CVE-2026-1\b.*2026-12-31")
+        self.assertIn("staging/vendor-server", visible(issue["body"]))
+
+    def test_without_a_newer_version_it_waits_and_the_run_stays_green(self):
+        for found in ([vuln()], [vuln(fixed="")]):
+            self.assertEqual(self.run_report(found, newer=False), 0)
+            self.assertEqual(self.github.issues, {})
+            self.assertRegex(self.summary, r"CVE-2026-1\b.*waiting for the vendor")
+
+    def test_a_package_without_a_fix_waits_even_with_a_newer_version(self):
+        self.assertEqual(self.run_report([vuln(fixed="")]), 0)
+        self.assertRegex(self.summary, r"CVE-2026-1\b.*waiting for the vendor")
+
+    def test_the_deadline_starts_when_the_newer_version_appears(self):
+        self.run_report([vuln()], newer=False)
+        self.run_report([vuln()], date(2026, 12, 8))
+        self.assertIn("2027-01-07", visible(self.github.open[0]["body"]))
+
+    def test_what_waits_is_counted_in_the_issue(self):
+        other = {"env": "staging", "component": "client", "ref": REF.format("client")}
+        self.run_report([vuln()], extra=[other])  # client has no report: there is an issue
+        self.run_report([vuln("CVE-2026-2", "CRITICAL"), vuln("CVE-2026-3")], newer=False,
+                        extra=[other])
+        body = visible(self.github.open[0]["body"])
+        self.assertRegex(body, r"staging/vendor-server.*1 critical, 1 high.*waiting for the vendor")
+        self.assertNotIn("CVE-2026-2", body)
+
+    def test_only_waiting_closes_the_issue(self):
+        self.run_report([vuln()])
+        self.assertEqual(self.run_report([vuln()], newer=False), 0)
+        self.assertEqual(self.github.open, [])
+
+    def test_a_held_image_has_no_deadline(self):
+        self.assertEqual(self.run_report([vuln()], hold="#92"), 0)
+        self.assertIn("held until #92", self.summary)
+
+    def test_an_end_of_life_system_counts_only_with_a_newer_version(self):
+        old = {"Metadata": {"OS": {"EOSL": True}}}
+        self.assertEqual(self.run_report([], newer=False, **old), 0)
+        self.assertEqual(self.run_report([], **old), 1)
+
+    def test_could_not_be_scanned_is_never_clean(self):
+        self.assertEqual(self.run_report(None, newer=False), 1)
+        self.assertRegex(visible(self.github.open[0]["body"]),
+                         r"(?i)not scanned.*staging/vendor-server")
+
+    def test_an_unknown_newer_version_is_not_clean_and_keeps_the_dates(self):
+        self.run_report([vuln()])
+        self.assertEqual(self.run_report([vuln()], date(2026, 12, 8), newer=None), 1)
+        self.assertRegex(visible(self.github.open[0]["body"]),
+                         r"(?i)not scanned.*staging/vendor-server")
+        self.run_report([vuln()], date(2026, 12, 15))
+        self.assertIn("2026-12-31", visible(self.github.open[0]["body"]))
+
+    def test_a_chart_that_did_not_render_is_not_scanned_and_keeps_the_dates(self):
+        self.run_report([vuln()])
+        failed = {"env": "staging", "component": "authentik", "ref": "", "third_party": True}
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "images.json").write_text(json.dumps([failed]))
+            env = {**ENV, "GITHUB_STEP_SUMMARY": str(Path(tmp) / "summary.md")}
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(rescan.report(tmp, env, date(2026, 12, 8), self.github), 1)
+        self.assertRegex(visible(self.github.open[0]["body"]), r"staging/authentik")
+        self.run_report([vuln()], date(2026, 12, 15))
+        self.assertIn("2026-12-31", visible(self.github.open[0]["body"]))
+
+    def test_thousands_of_dates_are_kept(self):
+        many = [vuln(f"CVE-2026-{n:05}", pkg="package-with-a-long-name") for n in range(3000)]
+        self.run_report(many)
+        self.run_report(many, date(2026, 12, 8))
+        [issue] = self.github.open
+        self.assertLess(len(issue["body"]), 65536)
+        self.assertNotIn("do not fit", issue["body"])
+        self.assertEqual(self.github.comments, [])  # nothing new, nothing late
+        self.assertIn("2026-12-31", visible(issue["body"]))
+
+
+class ThirdPartyImages(unittest.TestCase):
+    MANIFEST = """
+      image: "ghcr.io/owner/repo/client:v1"
+      - image: quay.test/jetstack/controller:v1.2.3
+          - --acme-http01-solver-image=quay.test/jetstack/solver:v1.2.3
+      imageName: ghcr.test/pg/postgis:18.4-3.6.4-system-trixie
+      image:
+        description: a field in a CRD
+      image: docker.io/traefik:v3.8.3
+      image: "quay.test/jetstack/controller:v1.2.3"
+"""
+
+    def listed(self, files, envs=("staging",)):
+        ours = [{"env": env, "component": "client", "ref": "ghcr.io/owner/repo/client:v1"}
+                for env in envs]
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in files.items():
+                (Path(tmp) / name).write_text(text, encoding="utf-8")
+            return rescan.third_party("ghcr.io/owner/repo", ours,
+                                      {"staging": tmp, "prod": tmp}, lambda ref: True)
+
+    def test_lists_every_image_that_is_not_ours_once(self):
+        found = self.listed({"a.yaml": self.MANIFEST})
+        self.assertEqual([(i["component"], i["ref"]) for i in found], [
+            ("jetstack-controller", "quay.test/jetstack/controller:v1.2.3"),
+            ("jetstack-solver", "quay.test/jetstack/solver:v1.2.3"),
+            ("pg-postgis", "ghcr.test/pg/postgis:18.4-3.6.4-system-trixie"),
+            ("traefik", "docker.io/traefik:v3.8.3")])
+        self.assertTrue(all(i["third_party"] and i["newer"] and i["env"] == "staging"
+                            for i in found))
+
+    def test_two_tags_of_one_image_are_both_listed(self):
+        found = self.listed({"a.yaml": "image: busybox:1.36\nimage: busybox:1.37\n"})
+        self.assertEqual(len({i["component"] for i in found}), 2)
+
+    def test_the_holds_are_marked(self):
+        found = self.listed({"a.yaml": "imageName: ghcr.io/cloudnative-pg/postgis:18.4\n"
+                                       "image: ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2\n"})
+        self.assertEqual(sorted(i["hold"] for i in found), ["#890", "#92"])
+
+    def test_a_chart_that_failed_or_shows_no_image_is_listed_as_not_scanned(self):
+        for files, name in (({"minio.failed": ""}, "minio"),
+                            ({"traefik.yaml": "kind: Service\n"}, "traefik"),
+                            ({}, "third-party")):
+            with self.subTest(name):
+                self.assertEqual(self.listed(files), [
+                    {"env": "staging", "component": name, "ref": "", "third_party": True}])
+
+    def test_an_environment_that_runs_nothing_is_left_out(self):
+        self.assertEqual({i["env"] for i in self.listed({"a.yaml": self.MANIFEST})}, {"staging"})
+
+
+class Newer(unittest.TestCase):
+    def newer(self, ref, tags=(), digest=None):
+        asked = []
+        result = rescan.newer(ref, lambda *a: asked.append(a) or list(tags),
+                              lambda *a: asked.append(a) or digest)
+        self.asked = asked
+        return result
+
+    def test_a_higher_tag_of_the_same_kind(self):
+        self.assertIs(self.newer("quay.test/a/b:v1.2.3", ["v1.2.3", "v1.10.0"]), True)
+        self.assertEqual(self.asked, [("quay.test", "a/b")])
+        self.assertIs(self.newer("x/y:17.10-bookworm", ["17.11-bookworm"]), True)
+
+    def test_other_tags_do_not_count(self):
+        self.assertIs(self.newer("x/y:1.2.3", [
+            "1.2.3", "1.2.2", "1.3.0-rc1", "2.0.0-alpine", "3", "latest", "v9.0.0"]), False)
+
+    def test_docker_hub_short_names(self):
+        self.newer("docker.io/traefik:v3.8.3")
+        self.assertEqual(self.asked, [("docker.io", "library/traefik")])
+        self.newer("journeyapps/powersync-service:1.23.2")
+        self.assertEqual(self.asked, [("docker.io", "journeyapps/powersync-service")])
+
+    def test_a_digest_pin_is_compared_with_what_its_tag_is_now(self):
+        ref = "cgr.test/a/minio:latest@sha256:aaa"
+        self.assertIs(self.newer(ref, digest="sha256:bbb"), True)
+        self.assertEqual(self.asked, [("cgr.test", "a/minio", "latest")])
+        self.assertIs(self.newer(ref, digest="sha256:aaa"), False)
+
+    def test_what_cannot_be_told_is_unknown(self):
+        def broken(*_):
+            raise OSError("registry down")
+        self.assertIsNone(rescan.newer("x/y:1.0", broken, broken))
+        self.assertIsNone(self.newer("x/y:latest", ["1.0"]))
+        self.assertIsNone(self.newer("x/y:1.0@sha256:aaa"))
 
 
 class Images(unittest.TestCase):

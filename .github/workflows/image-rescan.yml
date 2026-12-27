@@ -1,5 +1,5 @@
 # Weekly: scan the images that each environment RUNS, and keep ONE issue about what must be fixed
-# (#540, #718, NFR-SEC-1).
+# (#540, #718, #994, NFR-SEC-1).
 #
 # Why a timer: every other scan runs on a change, so an image nobody touches is never looked at
 # again. Dependabot does not cover it: it sees a newer base image TAG, not a vulnerability found
@@ -7,8 +7,13 @@
 #
 # Which images: the tags in the gitops repo (`apps/<env>/beekeepingit-helmrelease.yaml`), which is
 # what Flux deploys. Not `latest`: only local dev clusters use it. An environment that never had a
-# release (tag v0.0.0, prod today) is skipped, and is covered from its first one. The third-party
-# images (Postgres, PowerSync, Authentik, MinIO, Traefik) are NOT scanned here: #994.
+# release (tag v0.0.0, prod today) is skipped, and is covered from its first one.
+#
+# The third-party images come from rendering that environment's charts, without a cluster
+# (scripts/render-third-party.sh), so only the running versions are scanned. A fix in one of them
+# gets a deadline once a newer version of the image is published; until then it is listed as
+# waiting for the vendor. Images on hold (the database, #92, and its operator, #890) get none.
+# Not covered: Flux's controllers and what Scaleway runs in the cluster.
 #
 # What happens with the result (scripts/image-rescan.py):
 #   * HIGH/CRITICAL with a fix, or a secret in an image: opens the issue, assigned to the repository
@@ -16,7 +21,8 @@
 #     the first scan that saw a fix). New or late findings also add a comment, because an edited
 #     issue notifies nobody.
 #   * An image that could not be scanned, or on an end-of-life system: the same. Never clean.
-#   * No fix published yet: run summary only. There is nothing to act on.
+#   * No fix published yet, or none we can take: run summary, and a count in the issue when there
+#     is one. There is nothing to act on.
 #   * All clean: closes the issue.
 # The run is also red whenever there is something to do. Red alone was not enough: this scan failed
 # every week from 2026-10-05 to 2026-12-21 and nobody acted on it.
@@ -44,7 +50,7 @@ jobs:
   scan:
     name: scan released images
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: read # pull the published images from ghcr.io
@@ -60,6 +66,19 @@ jobs:
           path: gitops
           persist-credentials: false
 
+      - name: Read the Helm version from mise.toml
+        id: helm_version
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^helm = "\([0-9.]*\)".*/\1/p' mise.toml)"
+          : "${version:?no helm version found in mise.toml}"
+          echo "version=v$version" >> "$GITHUB_OUTPUT"
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ steps.helm_version.outputs.version }}
+
+      # What did not render is listed as not scanned, so a failure here is never silent.
       - name: List the images
         run: |
           set -euo pipefail
@@ -69,7 +88,18 @@ jobs:
             yq -o=json '.spec.values' "gitops/apps/${env}/beekeepingit-helmrelease.yaml" > "${RUNNER_TEMP}/${env}.json"
             args+=("${env}=${RUNNER_TEMP}/${env}.json")
           done
-          python3 scripts/image-rescan.py images "ghcr.io/${GITHUB_REPOSITORY,,}" "${args[@]}" > rescan/images.json
+          own="ghcr.io/${GITHUB_REPOSITORY,,}"
+          python3 scripts/image-rescan.py images "$own" "${args[@]}" > "${RUNNER_TEMP}/ours.json"
+          rendered=()
+          for env in staging prod; do
+            # An environment that never had a release runs nothing.
+            jq -e --arg env "$env" 'any(.env == $env)' "${RUNNER_TEMP}/ours.json" > /dev/null || continue
+            scripts/render-third-party.sh "$env" gitops "${RUNNER_TEMP}/rendered/${env}" \
+              || echo "::error::could not render ${env}"
+            rendered+=("${env}=${RUNNER_TEMP}/rendered/${env}")
+          done
+          python3 scripts/image-rescan.py third-party "$own" "${RUNNER_TEMP}/ours.json" "${rendered[@]}" \
+            > rescan/images.json
           cat rescan/images.json
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -88,9 +118,12 @@ jobs:
       - name: Scan them
         run: |
           set -euo pipefail
-          jq -r '.[] | "\(.env)-\(.component) \(.ref)"' rescan/images.json | while read -r name ref; do
+          jq -r '.[] | select(.ref != "")
+            | "\(.env)-\(.component) \(if .third_party then "vuln" else "vuln,secret" end) \(.ref)"' \
+            rescan/images.json | while read -r name scanners ref; do
             echo "::group::${ref}"
-            trivy image --image-src remote --severity HIGH,CRITICAL --format json \
+            # No secret scan of a vendor's image: we could not act on what it finds.
+            trivy image --image-src remote --scanners "$scanners" --severity HIGH,CRITICAL --format json \
               --output "rescan/${name}.json" "$ref" < /dev/null \
               || { rm -f "rescan/${name}.json"; echo "::error::could not scan ${ref}"; }
             echo "::endgroup::"
