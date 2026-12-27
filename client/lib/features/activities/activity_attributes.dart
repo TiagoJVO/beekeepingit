@@ -223,7 +223,7 @@ ActivityAttributeError? _validateAttr(
           message: '"${spec.key}" must be one of ${spec.vocab}',
         );
       }
-      if (spec.maxLen != null && value.length > spec.maxLen!) {
+      if (spec.maxLen != null && value.runes.length > spec.maxLen!) {
         return ActivityAttributeError(
           field: field,
           code: 'too_long',

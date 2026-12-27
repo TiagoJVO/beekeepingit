@@ -42,6 +42,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -183,10 +184,10 @@ func validateDeclarationOp(i int, op Op) []problem.FieldError {
 	if data.TotalHiveCount != nil && *data.TotalHiveCount < 0 {
 		errs = append(errs, problem.FieldError{Field: prefix + ".data.total_hive_count", Code: "out_of_range", Message: "total_hive_count must be >= 0"})
 	}
-	if data.RegistrationNumber != nil && len(*data.RegistrationNumber) > maxRegistrationNumberLength {
+	if data.RegistrationNumber != nil && utf8.RuneCountInString(*data.RegistrationNumber) > maxRegistrationNumberLength {
 		errs = append(errs, problem.FieldError{Field: prefix + ".data.registration_number", Code: "too_long", Message: "registration_number must be at most 50 characters"})
 	}
-	if data.Notes != nil && len(*data.Notes) > maxDeclarationNotesLength {
+	if data.Notes != nil && utf8.RuneCountInString(*data.Notes) > maxDeclarationNotesLength {
 		errs = append(errs, problem.FieldError{Field: prefix + ".data.notes", Code: "too_long", Message: "notes must be at most 2000 characters"})
 	}
 	errs = append(errs, validateBreakdown(prefix, data.Breakdown)...)

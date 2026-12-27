@@ -96,6 +96,11 @@ then signs out, in both apps, and expects the password to be asked for again. Th
 session has ended, follows a forged sign-out address, and taps "Create account" with an old login
 still open.
 
+**`tests/password-reset.spec.ts`** (#883) registers an account, resets its password through the
+emailed link and signs in with the new one; a second, signed-in browser is told to sign out first and
+loses its session. It needs `E2E_MAILPIT_URL`. CI runs it on its own, after the suite, because the
+suite shares one address at the gateway's per-address limit.
+
 The `ending every session` test in `tests/slice.spec.ts` (#980) runs `kubectl`, so it is skipped
 unless `E2E_KUBE_NAMESPACE` is set; CI runs it on its own, after the suite.
 

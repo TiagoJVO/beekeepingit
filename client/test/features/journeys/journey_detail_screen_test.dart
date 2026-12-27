@@ -20,6 +20,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/a11y_matchers.dart';
+import '../../support/fab_clearance.dart';
 
 /// Widget tests for the #48 journey detail page (FR-JO-3, D-21): apiaries
 /// visited/planned, per-apiary activities, the embedded #49 stats section,
@@ -212,6 +213,28 @@ Future<void> _openDetail(
 }
 
 void main() {
+  testWidgets('the Edit button never covers an apiary name (#777)', (
+    tester,
+  ) async {
+    const name = 'Apiary of the long eastern valley by the old stone bridge';
+    useShortPhone(tester);
+    await tester.pumpWidget(
+      _buildApp(
+        apiaries: const [Apiary(id: 'a1', name: name, hiveCount: 4)],
+        plannedApiaryIds: const ['a1'],
+      ),
+    );
+    await tester.pumpAndSettle();
+    GoRouter.of(tester.element(find.byType(AppShell))).go('/journeys/j1');
+    await tester.pumpAndSettle();
+
+    await expectFabNeverCovers(
+      tester,
+      fab: find.byKey(const Key('journey-detail-edit-button')),
+      target: find.text(name),
+    );
+  });
+
   _layoutTests();
   group('JourneyDetailScreen (#48, FR-JO-3, D-21)', () {
     testWidgets('renders the journey header and embeds the #49 stats section', (

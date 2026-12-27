@@ -68,17 +68,17 @@ void main() {
       expect(errors['name']!.code, 'too_long');
     });
 
-    test('measures a length cap in UTF-8 bytes, like the server', () {
-      // 'ç' is two bytes: 150 of them are 300 bytes, over the 200-byte cap,
-      // while being only 150 UTF-16 code units — the exact case a naive
-      // client-side `length` check would wave through into a rejection.
-      final errors = apiaryPut({
-        'name': 'ç' * 150,
+    test('measures a length cap in characters, like the server', () {
+      Map<String, Object?> check(String name) => apiaryPut({
+        'name': name,
         'location_lon': -8.16,
         'location_lat': 39.09,
       }).validateColumns(const {'name'});
 
-      expect(errors['name']!.code, 'too_long');
+      expect(check('ç' * 200), isEmpty);
+      expect(check('🐝' * 200), isEmpty);
+      expect(check('ç' * 201), isNotEmpty);
+      expect(check('🐝' * 201), isNotEmpty);
     });
 
     test('reports an entity-level rule under the column it names', () {

@@ -8,7 +8,7 @@ metadata:
     {{- include "beekeepingit.labels" . | nindent 4 }}
     app.kubernetes.io/name: powersync
 spec:
-  replicas: 1
+  replicas: {{ if ((.Values.global.backups).restore) }}0{{ else }}1{{ end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: powersync

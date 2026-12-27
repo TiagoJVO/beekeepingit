@@ -42,8 +42,10 @@ jobs:
               - 'infra/helm/**'
               - '.github/workflows/helm-ci.yml'
               - 'scripts/check-seed-accounts-posture.py'
+              - 'scripts/check-backup-render.py'
               - 'scripts/check-authentik-base-url.py'
               - 'scripts/check-pod-token-mount.sh'
+              - 'scripts/check-gateway-connection-edits.py'
               - 'mise.toml'
               - 'infra/ci/authentik-blueprint-order-test.*'
               - 'infra/ci/authentik-sign-in-pages-test.py'
@@ -116,6 +118,18 @@ jobs:
         if: steps.changes.outputs.helm == 'true'
         working-directory: .
         run: python3 scripts/check-seed-accounts-posture.py
+
+      - name: the gateway refuses linked sign-in method edits and encoded slashes
+        if: steps.changes.outputs.helm == 'true'
+        working-directory: .
+        run: python3 scripts/check-gateway-connection-edits.py
+
+      # With backups off nothing of theirs renders; switching on and restoring change only what #92
+      # says.
+      - name: helm template (backups off, on and restore)
+        if: steps.changes.outputs.helm == 'true'
+        working-directory: .
+        run: python3 scripts/check-backup-render.py
 
       # Authentik 2026.11 stores the first base URL it gets (#1003).
       - name: Authentik's base URL is the issuer's origin in every overlay
@@ -366,6 +380,13 @@ jobs:
 
           def problems(docs):
               found, pods, policies, seen = [], {}, [], set()
+              deny_all = {"ipAllowList": {"sourceRange": ["255.255.255.255/32"]}}
+              closed = [{"name": d["metadata"]["name"]} for d in docs
+                        if d["kind"] == "Middleware" and d["spec"] == deny_all]
+              idp_hosts = {rule["host"] for d in docs if d["kind"] == "Ingress"
+                           for rule in d["spec"].get("rules", [])
+                           for path in rule["http"]["paths"]
+                           if path["backend"]["service"]["name"] == "authentik-server"}
               for d in docs:
                   kind, name = d["kind"], d["metadata"]["name"]
                   if kind == "Deployment":
@@ -379,6 +400,19 @@ jobs:
                   elif kind == "Service" and name in callers:
                       if d["spec"].get("type", "ClusterIP") != "ClusterIP":
                           found.append(f"Service {name} is not ClusterIP")
+                  elif kind == "IngressRoute":
+                      # Only to refuse requests to the IdP, which takes matching a method or a
+                      # pattern (#563): the deny-all middleware comes first.
+                      for rule in d["spec"]["routes"]:
+                          if not any(f"Host(`{host}`)" in rule["match"] for host in idp_hosts):
+                              found.append(f"IngressRoute {name} is not held to the auth host")
+                          if (rule.get("middlewares") or [None])[0] not in closed:
+                              found.append(f"IngressRoute {name} lets requests through")
+                          for to in rule["services"]:
+                              if to != {"name": "authentik-server", "port": 80}:
+                                  found.append(f"IngressRoute {name} reaches {to}")
+                  elif kind == "Middleware" and {"errors", "forwardAuth"} & set(d["spec"]):
+                      found.append(f"Middleware {name} can send requests to another service")
                   elif "Route" in kind:
                       found.append(f"{kind} {name}: this check reads Ingress objects only")
                   elif kind == "Ingress":
@@ -434,6 +468,17 @@ jobs:
                   "metadata": {"labels": {}},
                   "spec": {"containers": [{"image": "ghcr.io/x/beekeepingit/services-new:v1"}]}}}})
 
+          def ingress_route(change):
+              def breaker(docs):
+                  extra = copy.deepcopy(next(d for d in docs if d["kind"] == "IngressRoute"))
+                  change(extra["spec"]["routes"][0])
+                  docs.append(extra)
+              return breaker
+
+          def middleware(spec):
+              return lambda docs: docs.append(
+                  {"kind": "Middleware", "metadata": {"name": "extra"}, "spec": spec})
+
           def http_route(docs):
               docs.append({"kind": "HTTPRoute", "metadata": {"name": "extra"}, "spec": {}})
 
@@ -448,6 +493,18 @@ jobs:
                                     ("a / route to identity", lambda d: route(d, "/")),
                                     ("an extra caller", extra_caller),
                                     ("an unlisted Go service", new_service),
+                                    ("an IngressRoute to identity", ingress_route(
+                                        lambda r: r["services"][0].update(name="identity"))),
+                                    ("an IngressRoute to another port", ingress_route(
+                                        lambda r: r["services"][0].update(port=9000))),
+                                    ("an IngressRoute to a TraefikService", ingress_route(
+                                        lambda r: r["services"][0].update(kind="TraefikService"))),
+                                    ("an IngressRoute without the auth host", ingress_route(
+                                        lambda r: r.update(match="PathPrefix(`/`)"))),
+                                    ("an IngressRoute that lets requests through", ingress_route(
+                                        lambda r: r.pop("middlewares"))),
+                                    ("an errors middleware", middleware({"errors": {}})),
+                                    ("a forwardAuth middleware", middleware({"forwardAuth": {}})),
                                     ("an HTTPRoute", http_route)):
                   broken = copy.deepcopy(docs)
                   breaker(broken)

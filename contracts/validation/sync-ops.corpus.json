@@ -158,21 +158,434 @@
       ]
     },
     {
-      "name": "apiary/put/name-length-is-utf8-bytes-not-code-units",
-      "why": "101 accented characters are 202 UTF-8 bytes but only 101 Dart string units. Go compares len() on a UTF-8 string, so measuring anything else on the client rejects Portuguese names this service accepts.",
+      "name": "apiary/patch/name-at-limit-accents",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
       "entityType": "apiary",
       "op": {
-        "op": "put",
+        "op": "patch",
         "entity_type": "apiary",
         "id": "55555555-5555-5555-5555-555555555555",
         "updated_at": "2026-09-01T10:00:00Z",
-        "data": { "name": "@repeat:101:é", "location_lon": -8.5, "location_lat": 41.2 }
+        "data": {
+          "name": "@repeat:200:é"
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "apiary/patch/name-over-limit-accents",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "apiary",
+      "op": {
+        "op": "patch",
+        "entity_type": "apiary",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "name": "@repeat:201:é"
+        }
       },
       "expect": [
         {
           "field": "data.name",
           "code": "too_long",
           "message": "name must be at most 200 characters"
+        }
+      ]
+    },
+    {
+      "name": "apiary/patch/name-at-limit-emoji",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "apiary",
+      "op": {
+        "op": "patch",
+        "entity_type": "apiary",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "name": "@repeat:200:🐝"
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "apiary/patch/name-over-limit-emoji",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "apiary",
+      "op": {
+        "op": "patch",
+        "entity_type": "apiary",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "name": "@repeat:201:🐝"
+        }
+      },
+      "expect": [
+        {
+          "field": "data.name",
+          "code": "too_long",
+          "message": "name must be at most 200 characters"
+        }
+      ]
+    },
+    {
+      "name": "apiary/patch/notes-at-limit-accents",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "apiary",
+      "op": {
+        "op": "patch",
+        "entity_type": "apiary",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "notes": "@repeat:10000:é"
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "apiary/patch/notes-over-limit-accents",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "apiary",
+      "op": {
+        "op": "patch",
+        "entity_type": "apiary",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "notes": "@repeat:10001:é"
+        }
+      },
+      "expect": [
+        {
+          "field": "data.notes",
+          "code": "too_long",
+          "message": "notes must be at most 10000 characters"
+        }
+      ]
+    },
+    {
+      "name": "apiary/patch/notes-at-limit-emoji",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "apiary",
+      "op": {
+        "op": "patch",
+        "entity_type": "apiary",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "notes": "@repeat:10000:🐝"
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "apiary/patch/notes-over-limit-emoji",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "apiary",
+      "op": {
+        "op": "patch",
+        "entity_type": "apiary",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "notes": "@repeat:10001:🐝"
+        }
+      },
+      "expect": [
+        {
+          "field": "data.notes",
+          "code": "too_long",
+          "message": "notes must be at most 10000 characters"
+        }
+      ]
+    },
+    {
+      "name": "stock_declaration/patch/notes-at-limit-accents",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "stock_declaration",
+      "op": {
+        "op": "patch",
+        "entity_type": "stock_declaration",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "notes": "@repeat:2000:é"
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "stock_declaration/patch/notes-over-limit-accents",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "stock_declaration",
+      "op": {
+        "op": "patch",
+        "entity_type": "stock_declaration",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "notes": "@repeat:2001:é"
+        }
+      },
+      "expect": [
+        {
+          "field": "data.notes",
+          "code": "too_long",
+          "message": "notes must be at most 2000 characters"
+        }
+      ]
+    },
+    {
+      "name": "stock_declaration/patch/notes-at-limit-emoji",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "stock_declaration",
+      "op": {
+        "op": "patch",
+        "entity_type": "stock_declaration",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "notes": "@repeat:2000:🐝"
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "stock_declaration/patch/notes-over-limit-emoji",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "stock_declaration",
+      "op": {
+        "op": "patch",
+        "entity_type": "stock_declaration",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "notes": "@repeat:2001:🐝"
+        }
+      },
+      "expect": [
+        {
+          "field": "data.notes",
+          "code": "too_long",
+          "message": "notes must be at most 2000 characters"
+        }
+      ]
+    },
+    {
+      "name": "journey/patch/name-at-limit-accents",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "journey",
+      "op": {
+        "op": "patch",
+        "entity_type": "journey",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "name": "@repeat:200:é"
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "journey/patch/name-over-limit-accents",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "journey",
+      "op": {
+        "op": "patch",
+        "entity_type": "journey",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "name": "@repeat:201:é"
+        }
+      },
+      "expect": [
+        {
+          "field": "data.name",
+          "code": "too_long",
+          "message": "name must be at most 200 characters"
+        }
+      ]
+    },
+    {
+      "name": "journey/patch/name-at-limit-emoji",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "journey",
+      "op": {
+        "op": "patch",
+        "entity_type": "journey",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "name": "@repeat:200:🐝"
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "journey/patch/name-over-limit-emoji",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "journey",
+      "op": {
+        "op": "patch",
+        "entity_type": "journey",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "name": "@repeat:201:🐝"
+        }
+      },
+      "expect": [
+        {
+          "field": "data.name",
+          "code": "too_long",
+          "message": "name must be at most 200 characters"
+        }
+      ]
+    },
+    {
+      "name": "todo/patch/title-at-limit-accents",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "todo",
+      "op": {
+        "op": "patch",
+        "entity_type": "todo",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "title": "@repeat:500:é"
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "todo/patch/title-over-limit-accents",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "todo",
+      "op": {
+        "op": "patch",
+        "entity_type": "todo",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "title": "@repeat:501:é"
+        }
+      },
+      "expect": [
+        {
+          "field": "data.title",
+          "code": "too_long",
+          "message": "title must be at most 500 characters"
+        }
+      ]
+    },
+    {
+      "name": "todo/patch/title-at-limit-emoji",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "todo",
+      "op": {
+        "op": "patch",
+        "entity_type": "todo",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "title": "@repeat:500:🐝"
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "todo/patch/title-over-limit-emoji",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "todo",
+      "op": {
+        "op": "patch",
+        "entity_type": "todo",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "title": "@repeat:501:🐝"
+        }
+      },
+      "expect": [
+        {
+          "field": "data.title",
+          "code": "too_long",
+          "message": "title must be at most 500 characters"
+        }
+      ]
+    },
+    {
+      "name": "todo/patch/description-at-limit-accents",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "todo",
+      "op": {
+        "op": "patch",
+        "entity_type": "todo",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "description": "@repeat:10000:é"
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "todo/patch/description-over-limit-accents",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "todo",
+      "op": {
+        "op": "patch",
+        "entity_type": "todo",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "description": "@repeat:10001:é"
+        }
+      },
+      "expect": [
+        {
+          "field": "data.description",
+          "code": "too_long",
+          "message": "description must be at most 10000 characters"
+        }
+      ]
+    },
+    {
+      "name": "todo/patch/description-at-limit-emoji",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "todo",
+      "op": {
+        "op": "patch",
+        "entity_type": "todo",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "description": "@repeat:10000:🐝"
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "todo/patch/description-over-limit-emoji",
+      "why": "A limit counts characters (code points), not UTF-8 bytes or UTF-16 units.",
+      "entityType": "todo",
+      "op": {
+        "op": "patch",
+        "entity_type": "todo",
+        "id": "55555555-5555-5555-5555-555555555555",
+        "updated_at": "2026-09-01T10:00:00Z",
+        "data": {
+          "description": "@repeat:10001:🐝"
+        }
+      },
+      "expect": [
+        {
+          "field": "data.description",
+          "code": "too_long",
+          "message": "description must be at most 10000 characters"
         }
       ]
     },

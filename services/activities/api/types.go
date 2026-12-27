@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"unicode/utf8"
 
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/problem"
 )
@@ -311,7 +312,7 @@ func validateAttr(s attrSpec, activityType string, attrs map[string]any) []probl
 				Message: fmt.Sprintf("%q must be one of %v", s.key, s.vocab),
 			}}
 		}
-		if s.maxLen > 0 && len(str) > s.maxLen {
+		if s.maxLen > 0 && utf8.RuneCountInString(str) > s.maxLen {
 			return []problem.FieldError{{
 				Field:   field,
 				Code:    "too_long",

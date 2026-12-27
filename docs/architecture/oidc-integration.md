@@ -236,9 +236,8 @@ optional.
 > default at 2026.11.1, e2e-pinned; [auth.md §8.10](auth.md)), so a verified address cannot be
 > self-re-pointed. Self-service **registration** (since #366, [auth.md §8.11](auth.md)) rides the
 > same machinery — a fresh registration is held on the emailed link and can never start verified.
-> **Password reset/recovery** flow remains **EPIC-14**
-> ([#15](https://github.com/TiagoJVO/beekeepingit/issues/15)) — SMTP, its prerequisite, is now in
-> place (`AUTHENTIK_EMAIL__*` from the umbrella's config Secret; dev/CI: the `mailpit` sink;
+> **Password reset** is an Authentik recovery flow ([auth.md §8.24](auth.md), #883); its mail
+> goes through the same SMTP (`AUTHENTIK_EMAIL__*` from the umbrella's config Secret; dev/CI: the `mailpit` sink;
 > staging: Scaleway Transactional Email, #417).
 
 ## 6. Backend contract (Go services)
@@ -392,7 +391,9 @@ optional.
   `locale` fields, `default-user-settings-authorization`; [auth.md §8.14](auth.md)), that
   `EndSessionView` still sends a signed-out visitor back to the app without a sign-in page
   ([auth.md §8.23](auth.md)), the tables the end-every-session script deletes from
-  (`infra/cluster/authentik-end-sessions.py`), flow-email
+  (`infra/cluster/authentik-end-sessions.py`, and the same list in `policy-recovery-proof`), that the
+  password-reset flow still gives an unknown name the same pages and never mails an unsaved account
+  ([auth.md §8.24](auth.md)). flow-email
   localization (from 2026.11 the recipient's saved locale comes before the request's negotiated one —
   [auth.md §8.10](auth.md),
   [#412](https://github.com/TiagoJVO/beekeepingit/issues/412); the flow titles stay
@@ -507,6 +508,10 @@ optional.
     `infra/ci/authentik-federation-probe.py`, which also asserts both providers advertise the **same
     `kid`** — the shared-signing-key property this section calls load-bearing, now structural
     (one pin entry) rather than two lookups agreeing.
+  - **The linked-sign-in-method mail** (#563, [auth.md §8.25](auth.md)) rides the `source_linked`
+    event (raised by `PostSourceStage` and `handle_existing_link`), its `context.source.name`, and
+    `ak_send_email` inside a notification rule's policy. The federation probe goes red if any
+    of them changes.
   - **`attributes.known_emails`** is the per-account known-email history (#364). Its **only** writer
     is the `beekeepingit-mark-email-verified` expression policy (#361's stamp, same restored
     flow-token gate); entries are lowercase by construction because the resolver's JSONB `@>`

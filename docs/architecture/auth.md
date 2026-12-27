@@ -560,7 +560,7 @@ recovery/password-reset remains **provider flow config in EPIC-14**; the fixed c
 | Item                          | Decision                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Email verification**        | **Built (#361, §8.10):** a login-time **email stage** in the authentication flow gates unverified, non-superuser users on an emailed one-time link; completion stamps the `email_verified` user attribute, and a **custom scope mapping** emits that genuine state as the `email_verified` claim (replacing the built-in's hardcoded constant — `true` before Authentik 2025.10, `false` since, either way cosmetic). SMTP is wired via `AUTHENTIK_EMAIL__*` (dev/CI: the Mailpit sink; prod: a real relay, credentials as infra config). App flows gate on `email_verified` (§3.4) — it now means something.                                                                                                                                                                                                                                                                                                                                                       |
-| **Password reset**            | An **Authentik recovery flow** (self-service, email link) — **not built in v1**; provisioned in EPIC-14 ([#15](https://github.com/TiagoJVO/beekeepingit/issues/15)) with SMTP. No recovery flow ships by default.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **Password reset**            | **Built (#883, §8.24):** an Authentik **recovery flow**, "Forgot password?" on the sign-in page: an emailed one-time link, a new password, then sign-in. Signed out only. Changing a password while signed in asks for the current one (#947, §8.11).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | **Registration**              | **Built (#366, §8.11):** self-service username/email/password **enrollment flow** at the provider, linked from the login page. A fresh registration is held **unverified** on an emailed one-time link (§8.10's machinery) — no session, and no invitation match, before inbox control is proven; "registration disabled" is no longer the control, the **real `email_verified` signal is**. **First login** (unchanged) triggers **profile creation** (FR-ONB-1, `identity`) and **org create/join** (FR-ONB-2/3, D-3, `organizations`) — which creates the **membership** authZ depends on. Creating an organization is **open to any self-registered user with a verified email**, with no invitation or approval gate (D-3/#362, §8.12).                                                                                                                                                                                                                        |
 | **Upstream federation**       | **Built (#363, §8.13):** Google as an Authentik **OAuth source**, offered as "Continue with Google" on the app's sign-in screen and on the provider's own login card. Credentials are infrastructure config (an out-of-band Secret env-mounted into the worker, read by the blueprint's `!Env`), never repo values or ConfigMap contents. **Self-service registration via Google is open (#365, §8.15)**: a strictly-verified upstream address matching no local account enrolls through a dedicated, SSO-gated flow; everything else still creates nothing. Domain services are unchanged: the minted token's `iss`/`aud`/`sub` are identical to a password login's (D-7).                                                                                                                                                                                                                                                                                         |
 | **Account linking**           | **Built (#364, §8.14):** an already-linked identity resolves on the upstream's stable **subject** alone. A first, unlinked sign-in links **only** when the upstream's own verification flag is strictly `true` **and** exactly one active, non-superuser, already-`email_verified` local account claims that address — as its current address or in `attributes.known_emails`, the per-account history of addresses this deployment has itself seen verified (written solely by §8.10's stamp). Every ambiguity — unknown, duplicate, unverified either side — is the same `DENY`, creating nothing. No claim, contract or service changes; no user's `sub` ever changes.                                                                                                                                                                                                                                                                                           |
@@ -1077,7 +1077,7 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
   defensively anyway. The account is created **active but unverified** — deliberately not the
   upstream example's inactive-until-verified: an abandoned registration self-heals through
   §8.10's login-time gate (the next login re-sends a link) instead of dead-ending an account
-  that can neither log in nor re-register with no recovery flow built yet (EPIC-14 #15). The
+  that can neither log in nor re-register (there was no password reset yet; §8.24). The
   session gate is the email stages, not `is_active` — both paths hold until the link is used.
 - **`sub` assignment — closes [oidc-integration.md §4](oidc-integration.md)'s
   forward-requirement.** An expression policy on the enrollment `user_write` binding assigns
@@ -1141,13 +1141,16 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
   registration rule. Authentik's own prompt accepts 8 if they are hard to guess; ours, like
   registration, checks only the length. The blueprint therefore always skips authentik's and puts one
   with registration's fields and rule in its place (`beekeepingit-password-change-prompt`). An
-  operator who sets somebody's password in Authentik's admin interface is not held to the rule. The
-  **current password is not asked for**: people who only use Google have none, and somebody who forgot
-  theirs could not set a new one, because there is no password reset yet
-  ([#883](https://github.com/TiagoJVO/beekeepingit/issues/883)). The risk is that whoever holds an
-  open session can change the password, and that password keeps working after the session ends. That
-  includes an account that only used Google until then, which from then on also opens with a password
-  (#947). Live check:
+  operator who sets somebody's password in Authentik's admin interface is not held to the rule.
+- **The current password comes first (#947).** A password stage
+  (`beekeepingit-current-password`) runs before the new-password prompt, also when the flow is opened
+  by its own address. Wrong guesses count for the sign-in lockout (§8.21). An account with no usable
+  password, such as one that only uses Google, goes straight to the new password. So whoever holds an
+  open session of such an account can still set a first password, and that password keeps working
+  after the session ends; the account then also opens with a password. Somebody who forgot theirs
+  signs out and resets it (§8.24). A session from an operator's `ak create_recovery_key` link needs
+  the current password too. Live checks:
+  [`infra/ci/authentik-sign-in-pages-test.py`](../../infra/ci/authentik-sign-in-pages-test.py) and
   [`infra/ci/authentik-abuse-probe.py`](../../infra/ci/authentik-abuse-probe.py).
 - **Tests (NFR-TST-1).** Live e2e
   ([`client/e2e/tests/registration.spec.ts`](../../client/e2e/tests/registration.spec.ts), run
@@ -1513,14 +1516,9 @@ issuance. Everything is config-as-code in the blueprint
     account" flow, it is what the issue asks for, and the compensating control is operational:
     **deactivate the account when the person leaves** — the same class of accepted precondition as
     §8.10's "an admin changing a user's email does not reset `email_verified`".
-  - **What is _not_ mitigated.** Nothing tells the account owner a new sign-in method was linked,
-    so there is no detection signal — the one cheap control that would let a real owner notice a
-    takeover in progress. Authentik already raises a `SOURCE_LINKED` **Event** when
-    `PostSourceStage` persists a new connection, so the work is binding a notification rule and
-    transport to it; §8.10's SMTP path already exists. Tracked in
-    [#563](https://github.com/TiagoJVO/beekeepingit/issues/563). It should land **before** federation is enabled on an
-    environment holding real user data — which today none does (D-26; and Google federation is
-    inert until its credentials Secret exists at all, [#510](https://github.com/TiagoJVO/beekeepingit/issues/510)).
+  - **The detection signal.** The owner gets a mail when a sign-in method is linked (§8.25), so
+    a real owner can notice a takeover. It detects, it does not prevent: whoever holds the mailbox
+    reads that mail too.
 - **The guard evolved rather than weakened.**
   [`scripts/check-federation-source-posture.sh`](../../scripts/check-federation-source-posture.sh)
   no longer asserts `identifier` — it asserts `username_link` **plus** that the resolver is attached
@@ -2387,6 +2385,8 @@ extending it would inherit the very logo and footer this issue removes. It carri
 and Outlook block `data:` URIs and there is no stable public host for a remote logo), so the wordmark
 is text.
 
+The password-reset mail (§8.24) overrides `email/password_reset.html` and `.txt` the same way.
+
 **i18n (NFR-I18N-1, D-34).** Nothing here introduces a translatable string. The only literal on the
 flow pages is the product name, a proper noun in both `en-GB` and `pt-PT`; every visible string in
 the email is one of Authentik's **own** msgids, copied byte-for-byte from the template it shadows, so
@@ -2464,6 +2464,12 @@ projecting a ConfigMap into a running pod does not restart it, so the chart tag 
 must reach a cluster before the mount does). The verification is a captured mail in the Mailpit sink,
 never a pod that came up.
 
+**CI proves it (#863).** `infra/ci/authentik-abuse-probe.py` reads the real confirmation and
+reset mails from Mailpit and fails without the honey fill `#F0A81F`, which Authentik's own templates
+do not have. The failure says which link broke: `AUTHENTIK_EMAIL__TEMPLATE_DIR` unset, nothing
+mounted at `/templates/email`, or the folder lacking the file (the optional mount leaves it empty
+when the ConfigMap is missing).
+
 **The tab icon (#859).** The brand sets `branding_favicon: beekeepingit/favicon.png`, a media file.
 The chart renders it (the app's 192px mark) into `ConfigMap beekeepingit-authentik-media`, and
 `beekeepingit-gitops` mounts that, read-only and `optional: true`, at `/media/public/beekeepingit` on
@@ -2485,7 +2491,9 @@ value, the ConfigMap name and the key in step.
   mounted at `/data` or `/data/media`, which no environment has. Whoever adds it must move this mount
   with it, or the icon disappears.
 - **Undo.** Authentik keeps a value that is removed from the blueprint. To go back, set
-  `branding_favicon: /static/dist/assets/icons/icon.png` in the blueprint.
+  `branding_favicon: /static/dist/assets/icons/icon.png` in the blueprint, and change rule 8 of
+  `scripts/check-authentik-brand-posture.sh` and its tests in the same pull request, else the guard
+  refuses the undo.
 
 What the three image fields accept (`validate_file_name`, `authentik/admin/files/validation.py`):
 
@@ -2508,13 +2516,13 @@ deferred by D-4.
 **What Authentik already did, read from the source at 2026.5.4** (2026.11.1 also limits the first
 verification send, to 5 per 5 minutes; our controls stay). Less than its settings suggest:
 
-| Surface           | Built in                                                                                                                                                  | Gap                                                                                                                                                                                                                   |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Failed sign-in    | Lowers a reputation score, writes a `login_failed` event, and `failed_attempts_before_cancel` (5) restarts the flow                                       | No default policy reads the score. A restart is not a lock. The restart check compares score _drops_ while the score is clamped at −5, so after five failures from an address it stops firing: guessing was unlimited |
-| Verification mail | The **resend** button is limited to 5 per 5 minutes per address (`EmailStage`)                                                                            | The first send of each new flow is not, so restarting registration or sign-in mailed without limit                                                                                                                    |
-| Registration      | Nothing                                                                                                                                                   | Unlimited accounts                                                                                                                                                                                                    |
-| Password reset    | **No such flow exists**: neither the brand nor the identification stage has a recovery flow ([#883](https://github.com/TiagoJVO/beekeepingit/issues/883)) | Nothing to attack today; the guard below makes the mail throttle mandatory when one is added                                                                                                                          |
-| API               | Django REST throttle at 1000 requests per second                                                                                                          | Too high to matter                                                                                                                                                                                                    |
+| Surface           | Built in                                                                                                            | Gap                                                                                                                                                                                                                   |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Failed sign-in    | Lowers a reputation score, writes a `login_failed` event, and `failed_attempts_before_cancel` (5) restarts the flow | No default policy reads the score. A restart is not a lock. The restart check compares score _drops_ while the score is clamped at −5, so after five failures from an address it stops firing: guessing was unlimited |
+| Verification mail | The **resend** button is limited to 5 per 5 minutes per address (`EmailStage`)                                      | The first send of each new flow is not, so restarting registration or sign-in mailed without limit                                                                                                                    |
+| Registration      | Nothing                                                                                                             | Unlimited accounts                                                                                                                                                                                                    |
+| Password reset    | Nothing: there was no flow. #883 added one (§8.24)                                                                  | Its mail carries the throttle below                                                                                                                                                                                   |
+| API               | Django REST throttle at 1000 requests per second                                                                    | Too high to matter                                                                                                                                                                                                    |
 
 **The controls.** The first two live in the blueprint and never limit by IP address alone, so an
 unknown client address cannot lock everybody out. The third needs real addresses.
@@ -2530,6 +2538,9 @@ unknown client address cannot lock everybody out. The third needs real addresses
 - **Every lock ends by itself.** Counts are sliding windows over Authentik's event log and flow
   tokens. Refused attempts are not counted, so a lock does not extend itself. The lockout also covers
   the MFA stage, where only the per-address rule applies.
+- **The current password on the change page** (#947) is under the same lockout.
+- **A password reset never refuses** (§8.24): past the mail limit or the daily ceiling it sends
+  nothing and shows the same "Email sent" page.
 - **Checked on every attempt.** The policies run on each request to the password, MFA and email
   stages, so prompts opened before a lock are locked too. How they deny without ever being able to
   _skip_ a stage is explained in the blueprint section's header.
@@ -2586,12 +2597,18 @@ because a gateway that cannot see real addresses must not have it.
 **Residual risks.**
 
 - Someone can deliberately trip the limits for a victim: block their sign-in from unfamiliar
-  addresses, or use up a mailbox's daily mail, so
-  that an account not yet verified gets no link for up to 24 hours. They can repeat both. Google
-  sign-in and existing sessions are unaffected by the first; verified accounts by the second.
+  addresses, or use up a mailbox's daily mail. They can repeat both. Google sign-in and existing
+  sessions are unaffected. A blocked mailbox leaves an unverified account without its link, and
+  anybody, verified or not, without a password reset, for up to 24 hours.
+- Reset mails are not counted when a sign-up or a sign-in decides (§8.24), so a mailbox and the
+  daily ceiling can see up to twice their limit: resets first, then the other mails.
 - Failing through an account's email address also locks its username, so someone who knows both can
   confirm they belong together.
 - One guess against each of many accounts is only slowed by the gateway limit.
+- **Timing tells whether an account exists**, on sign-in and on password reset. For an unknown name
+  Authentik hashes a throwaway password; for a known one it does not, and then a reset also makes a
+  link and renders a mail. The pages are identical; the response times are not. Accepted: a hash for
+  known names would not cover the second part.
 - Provider-specific aliases, such as dots in Gmail addresses, count as separate mailboxes.
 - Requests in flight at the same instant can overshoot a limit by a few.
 - A network that shares one public address shares the gateway limit.
@@ -2652,6 +2669,91 @@ be somebody else's. Opening the sign-up link while signed in therefore signs tha
 authentik's own sign-out link already allows.
 
 Both are checked against a real authentik by `infra/ci/authentik-sign-in-pages-test.py`.
+
+## 8.24 As built (#883) — resetting a forgotten password
+
+"Forgot password?" on the sign-in and password pages opens `beekeepingit-recovery` (the brand's
+recovery flow): email address or username → an emailed link, valid for 30 minutes and used up by its
+"Continue" page → the new password, with registration's rule → the sign-in page (FR-ONB-1, NFR-SEC-1,
+D-7). Nothing signs anybody in, so email verification, the lockout and any second step still apply.
+The link keeps the pending sign-in (`next`), so signing in leads back to the app; the link on the
+password page carries none, and ends on Authentik's own page.
+
+| Rule                                                                                         | How                                                                                                                                                                       |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The answer never says whether an account exists                                              | `pretend_user_exists` with no password stage; for an account that must not get mail, `policy-recovery-send` swaps in an unsaved account, which Authentik never mails      |
+| No reset by mail for disabled, superuser, `platform-operator` or service accounts            | the same swap, checked again when the link is used; operators keep the [kubectl route](../../infra/README.md#the-platform-operator-account-899)                           |
+| A full mailbox or the daily ceiling answers the same                                         | the mail throttle swaps instead of refusing                                                                                                                               |
+| Asking for a reset cannot show later whether the address has an account                      | a sign-up or sign-in does not count reset links or reset mails                                                                                                            |
+| The new password needs the link's proof, for that account, as it is now                      | `policy-recovery-proof`, the only policy on the prompt and write stages; it reads the account again                                                                       |
+| The write holds the new password and nothing else                                            | the same policy: the page starts empty, the write keeps `password` only, and only after the page was asked for this link                                                  |
+| A password changed since the link was made ends the link, open or not                        | the same policy                                                                                                                                                           |
+| A sign-in that passed the old password, left unfinished, does not finish                     | `policy-login-own-account`, on the login stage of sign-in and sign-up; an app password must still exist too                                                               |
+| The reset ends login sessions, both apps' refresh and access tokens, app passwords and links | the same policy, just before the write (the rows `authentik-end-sessions.py` deletes). Authentik itself would keep them                                                   |
+| Signed out only, and the refusal says to sign out first                                      | a policy on the flow, and on the email and new-password stages for a link opened in a signed-in browser (a restored plan is not planned again). That link is then used up |
+| A later request in the same browser does not spoil an earlier link                           | the link sets the pending account back to its own                                                                                                                         |
+
+The mail is our `password_reset.html` and `.txt` (§8.20): authentik's translated greeting, button and
+expiry sentence, and the product named only in the logo and the sender. The greeting keeps the
+username, because two accounts may share an address (§8.11) and the reset goes to the first one
+found: to reach the other, enter its username.
+
+**What a reset does not do.**
+
+- The mailbox is a full key to the account, also for one that only used Google until then.
+- A linked Google account and second factors stay.
+- An access token already issued works until it expires (15 minutes; about 20 for sync).
+- A sign-in lockout already running still ends only by itself.
+- A sign-in left unfinished since before this release is not rechecked: its plan was made without
+  the check.
+- With the mail limit reached, a reset still says "Email sent" and sends nothing.
+- A recovery link made in Authentik's admin interface now goes through this flow (not tested).
+
+**Tests.** The wiring and the policy code: `scripts/test-auth-abuse-posture.py`. Against a real
+Authentik: `infra/ci/authentik-sign-in-pages-test.py` (Helm CI), `infra/ci/authentik-abuse-probe.py`
+and [`password-reset.spec.ts`](../../client/e2e/tests/password-reset.spec.ts) (browser suite).
+
+**Undo.** Reverting the version is not enough: Authentik keeps rows removed from the file. Either
+ship a release that sets the brand's and the sign-in stage's recovery flow to null and marks the
+current-password binding `state: absent`, or do it in the admin interface: clear the brand's and the
+stage's recovery flow, and delete that binding.
+
+## 8.25 As built (#563) — a mail when a sign-in method is linked
+
+The account's address is told when a federation source is linked to it (FR-ONB-1, NFR-SEC-1, D-7):
+a first Google sign-in that finds the account (§8.14), or a link made from an open session. One
+plain-text mail in English and Portuguese, naming the source and the time (UTC). The worker has no
+browser to take a language from.
+
+Authentik's `source_linked` event runs the notification rule `beekeepingit-source-linked`. The rule
+has **no transport**: authentik's notification mail cannot name the source. Its one policy,
+`beekeepingit-source-linked-mail`, sends the mail with `ak_send_email` and matches nothing.
+
+- **The mail goes to the account that did the linking**, whatever other sign-in flow the browser
+  still has open.
+- **No mail for an account created with Google**, which also raises the event: the resolver's
+  `federated-` username, an age under 10 minutes and no other connection. A password account
+  linked minutes after it was registered is told.
+- **At most 3 a day per mailbox**; a skipped one is logged. These mails use none of the mailbox's
+  reset or verification allowance (§8.21). They do count towards the environment's daily ceiling,
+  which mirrors the relay's.
+- **A failed send never blocks a sign-in.** Rules and mail both run in the worker. A mail that
+  cannot be queued is logged; the send itself is retried, then recorded as a failed task.
+- **A sign-in method changes only by unlinking and linking**, which is mailed. The gateway refuses
+  `PUT` and `PATCH` under `/api/v3/sources/user_connections`, also for administrators; unlinking
+  (`DELETE`) works. It also serves no `/api` path of the auth host with an encoded slash, which
+  the path rules, the per-IP limits of §8.21 included, would not see. This needs Traefik and holds
+  at the gateway only, not inside the cluster.
+- A link that an administrator creates raises no event, so it sends nothing.
+
+**Tests.** `scripts/check-federation-source-posture.sh` (the wiring) and
+`infra/ci/authentik-federation-probe.py` (Helm CI: both ways of linking send one mail, signing up
+sends none, a left-open flow and the daily limit). `scripts/test-auth-abuse-posture.py` (the
+allowance), `scripts/check-gateway-connection-edits.py` (rendered routes) and a `curl` step in Helm
+E2E (the refusal at the gateway). Google is off in CI, so the stand-in source is the proof.
+
+**Undo.** Authentik keeps rows removed from the file: ship the rule with `state: absent`, or delete
+it in the admin interface under Events.
 
 ## 9. Acceptance-criteria traceability (#109)
 

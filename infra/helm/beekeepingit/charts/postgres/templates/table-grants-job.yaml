@@ -72,7 +72,7 @@ the threat history.md §7.1 exists to stop. (Self-GRANT stays blocked either
 way: nothing here is granted WITH GRANT OPTION. The exposure was direct USE of
 a temporarily-held privilege, not a durable escalation.)
 */}}
-{{- if .Values.enabled }}
+{{- if and .Values.enabled (not ((.Values.global.backups).restore)) }}
 {{- $root := . }}
 {{- range $schema := .Values.schemas }}
 ---

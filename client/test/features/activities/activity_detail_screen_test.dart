@@ -15,6 +15,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/a11y_matchers.dart';
+import '../../support/fab_clearance.dart';
 
 /// Fixtures mirroring the sibling activity/apiary widget tests (file-private
 /// there, so re-declared here).
@@ -177,6 +178,23 @@ Future<void> _tapDelete(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('the Edit button never covers the attributes (#777)', (
+    tester,
+  ) async {
+    useShortPhone(tester);
+    await tester.pumpWidget(_buildApp(activity: _harvest()));
+    await tester.pumpAndSettle();
+    GoRouter.of(tester.element(find.byType(Scaffold).first))
+        .go('/apiaries/a1/activities/act1');
+    await tester.pumpAndSettle();
+
+    await expectFabNeverCovers(
+      tester,
+      fab: find.byKey(const Key('activity-detail-edit-button')),
+      target: find.byKey(const Key('activity-detail-attributes')),
+    );
+  });
+
   group('activity detail screen (#310, FR-AC-3/5/6, FR-TEN-2)', () {
     testWidgets(
       'tapping a row in the main all-apiaries Activities tab opens the detail',

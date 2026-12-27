@@ -23,6 +23,14 @@ admin_sql() {
   kubectl -n "$ns" exec "$pod" -c postgres -- psql -U postgres -d postgres -tAX -v ON_ERROR_STOP=1 -c "$1"
 }
 
+# The roles connect through the Service, as the workloads do. After a restart it gets its endpoint a
+# moment after the pod is ready, and until then every connection is refused. A database that never
+# comes back still fails the checks below.
+for _ in $(seq 1 60); do
+  if kubectl -n "$ns" exec "$pod" -c postgres -- pg_isready -q -h "$cluster-rw"; then break; fi
+  sleep 2
+done
+
 # 1 when `grantee` (a pg_roles name, or PUBLIC) is named in the database's own ACL. A NULL ACL
 # means the built-in default, which includes CONNECT for PUBLIC.
 holds_connect() {

@@ -1,0 +1,63 @@
+{{/*
+What the gateway refuses on the auth host (NFR-SEC-1).
+
+A linked sign-in method changes only by unlinking and linking, which is mailed (#563, auth.md
+§8.25). So PUT and PATCH on authentik's source connections are refused; nothing of ours edits
+one, and DELETE, which unlinks, is untouched.
+
+Traefik matches paths with an encoded slash still encoded, and authentik decodes it. So the
+connection path is matched in both spellings, and no /api path with an encoded slash is served:
+the per-IP limits (auth-rate-limit.yaml, §8.21) and any other path rule would not see it.
+
+IngressRoutes, because a plain Ingress cannot match a method or a pattern. The middleware admits
+no client address, so Traefik answers 403 itself. One route with TLS and one without, like the
+auth host's Ingress, which answers on both entrypoints; the priority puts them above it. Gated on
+the CRD like revoke-route.yaml.
+*/}}
+{{- if and .Values.enabled (.Capabilities.APIVersions.Has "traefik.io/v1alpha1/Middleware") }}
+{{- $name := printf "%s-connection-edit" (include "gateway.fullname" .) }}
+{{- $matches := list
+  "PathRegexp(`(?i)^/api(/|%2F)v3(/|%2F)sources(/|%2F)user_connections`) && (Method(`PUT`) || Method(`PATCH`))"
+  "PathRegexp(`(?i)^/api.*%2F`)" }}
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "beekeepingit.labels" . | nindent 4 }}
+    app.kubernetes.io/name: gateway
+spec:
+  ipAllowList:
+    sourceRange:
+      - 255.255.255.255/32
+{{- range $tls := list true false }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ $name }}{{ if not $tls }}-plain{{ end }}
+  namespace: {{ $.Values.global.namespace }}
+  labels:
+    {{- include "beekeepingit.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: gateway
+spec:
+  routes:
+    {{- range $match := $matches }}
+    - kind: Rule
+      match: Host(`{{ $.Values.authHost }}`) && {{ $match }}
+      priority: 10000
+      middlewares:
+        - name: {{ $name }}
+      services:
+        {{- range $.Values.authRoutes }}
+        - name: {{ .service }}
+          port: {{ .port }}
+        {{- end }}
+    {{- end }}
+  {{- if $tls }}
+  tls:
+    secretName: {{ include "gateway.fullname" $ }}-tls
+  {{- end }}
+{{- end }}
+{{- end }}
