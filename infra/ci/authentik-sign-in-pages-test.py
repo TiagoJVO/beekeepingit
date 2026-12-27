@@ -436,6 +436,48 @@ def end_every_session():
     check("everybody: people can sign in again", None if "refresh_token" in tokens else f"{tokens}")
 
 
+def verification_writes_only_what_it_proved():
+    """The emailed link marks its own account verified and changes nothing else (NFR-SEC-1)."""
+    user = User.objects.create(username="not-verified", email="not-verified@example.test")
+    user.set_password(PASSWORD)
+    user.save()
+    browser = Browser()
+    browser.flow(LOGIN, "")
+    browser.flow(LOGIN, "", {"component": "ak-stage-identification", "uid_field": user.email})
+    page = browser.flow(LOGIN, "", {"component": "ak-stage-password", "password": PASSWORD})
+    check("verification: setup", None if page["component"] == "ak-stage-email" else f"{page}")
+    token = FlowToken.objects.get(user=user)
+
+    # A sign-up form sent from the same browser and left there.
+    browser.flow(ENROLL, "")
+    form = {
+        "component": "ak-stage-prompt",
+        "username": "typed-elsewhere",
+        "email": "typed-elsewhere@example.test",
+        "password": "a-long-throwaway-password",
+        "password_repeat": "a-long-throwaway-password",
+    }
+    url = f"/api/v3/flows/executor/{ENROLL}/?query="
+    browser.http.post(url, json.dumps(form), content_type="application/json", secure=True)
+
+    page = browser.flow(LOGIN, urlencode({"flow_token": token.key}))
+    if page["component"] == "ak-stage-consent":
+        body = {"component": "ak-stage-consent", "token": page["token"]}
+        browser.flow(LOGIN, "", body)
+    user.refresh_from_db()
+    check(
+        "verification: the link verifies its account",
+        None if user.attributes.get("email_verified") is True else f"{user.attributes}",
+    )
+    got = (user.username, user.email, user.attributes.get("known_emails"))
+    want = ("not-verified", "not-verified@example.test", ["not-verified@example.test"])
+    check("verification: and writes nothing else", None if got == want else f"{got}")
+    check(
+        "verification: the password is unchanged",
+        None if user.check_password(PASSWORD) else "changed",
+    )
+
+
 apps.get_app_config("authentik_crypto").self_signed()
 post_save.disconnect(Shell.post_save_handler)
 upstream = sorted(
@@ -453,6 +495,7 @@ for scenario in (
     create_account_with_an_old_login,
     account_page,
     end_every_session,
+    verification_writes_only_what_it_proved,
 ):
     try:
         scenario()

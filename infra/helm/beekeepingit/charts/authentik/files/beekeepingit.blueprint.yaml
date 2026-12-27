@@ -1006,11 +1006,11 @@ entries:
   # itself already denies a token/user mismatch. Without that evidence (e.g. the
   # email stage was skipped by an evaluation error) nothing is written — the
   # attribute can never be set by merely reaching this point in the flow.
-  # Injecting via prompt_data is the documented user_write contract; no prompt
-  # stage participates in this flow, so nothing user-supplied is merged. The
-  # write is MERGED into any existing prompt_data (setdefault + key assignment),
-  # never assigned over it — assignment would silently discard whatever a
-  # future stage placed in the plan (review finding on #361).
+  # Injecting via prompt_data is the documented user_write contract. The write
+  # holds ONLY what this policy sets: prompt_data is replaced, never merged into,
+  # and the other keys user_write reads are removed. The plan of an opened link
+  # can also carry data from elsewhere in the same browser session, of any flow
+  # (authentik's executor merges the two), and none of it may reach the account.
   #
   # KNOWN-EMAIL HISTORY (#364). This is also the ONLY writer of
   # `attributes.known_emails` — the per-account list of addresses whose inbox
@@ -1043,8 +1043,11 @@ entries:
         restore_token = flow_plan.context.get("is_restored")
         if not restore_token or restore_token.user != user:
             return False
-        prompt_data = flow_plan.context.setdefault("prompt_data", {})
-        prompt_data["attributes.email_verified"] = True
+        from authentik.core.sources.stage import PLAN_CONTEXT_SOURCES_CONNECTION
+
+        for key in ("groups", "user_type", "user_path", PLAN_CONTEXT_SOURCES_CONNECTION):
+            flow_plan.context.pop(key, None)
+        prompt_data = flow_plan.context["prompt_data"] = {"attributes.email_verified": True}
 
         # The address just proven is `user.email` — the email stage sends to
         # exactly that, and the token/user match was checked above.
