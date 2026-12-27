@@ -47,6 +47,7 @@ jobs:
               - 'scripts/check-pod-token-mount.sh'
               - 'scripts/check-gateway-connection-edits.py'
               - 'mise.toml'
+              - 'contracts/openapi/**'
               - 'infra/ci/authentik-blueprint-order-test.*'
               - 'infra/ci/authentik-sign-in-pages-test.py'
               - 'infra/cluster/authentik-end-sessions.py'
@@ -342,11 +343,12 @@ jobs:
       # The internal resolve endpoints trust their caller (#280, auth.md §5.1), so no route may
       # reach a service's /internal and only the listed pods may reach a service. Every ingress
       # policy that selects a pod counts. The check also breaks three renders, to see it fail.
+      # And every path of the API contracts reaches its service (#1097).
       - name: Internal endpoints are not exposed
         if: steps.changes.outputs.helm == 'true'
         run: |
           python3 - <<'PY'
-          import copy, subprocess, yaml
+          import copy, glob, os, subprocess, yaml
 
           # service -> who may reach its pods. A new Go service or caller is added here on purpose.
           callers = {
@@ -355,10 +357,20 @@ jobs:
               "apiaries": {"gateway", "sync", "activities", "journeys", "todos"},
               "activities": {"gateway", "sync"},
               "journeys": {"gateway", "sync", "activities"},
-              "todos": {"sync"},
+              "todos": {"gateway", "sync"},
               "sync": {"gateway", "powersync"},
           }
           other_backends = {"pwa", "admin", "powersync", "authentik-server"}
+
+          # Every path that a contract promises, and the service its file is named after.
+          contracts = []
+          for file in glob.glob("../../../contracts/openapi/*.openapi.yaml"):
+              with open(file, encoding="utf-8") as f:
+                  spec = yaml.safe_load(f)
+              contracts += [(spec["servers"][0]["url"] + path, os.path.basename(file).split(".")[0])
+                            for path in spec["paths"]]
+          if not contracts:
+              raise SystemExit("::error::no contract paths were read")
 
           def selects(selector, labels):
               ops = {"In": lambda v, vs: v in vs, "NotIn": lambda v, vs: v not in vs,
@@ -433,6 +445,17 @@ jobs:
                                   found.append(f"route {path['path']} goes to an unlisted service, {to}")
               if not seen:
                   found.append("no ingress route was rendered")
+              rules = [rule for d in docs if d["kind"] == "Ingress" for rule in d["spec"].get("rules", [])]
+              app_hosts = {r["host"] for r in rules
+                           for p in r["http"]["paths"] if p["backend"]["service"]["name"] == "pwa"}
+              routes = [(p["path"], p["backend"]["service"]["name"])
+                        for r in rules if r["host"] in app_hosts for p in r["http"]["paths"]]
+              for path, service in contracts:
+                  # As an Ingress `Prefix` path: whole segments, and the longest one wins.
+                  matching = [r for r in routes if f"{path}/".startswith(r[0].rstrip("/") + "/")]
+                  to = max(matching, key=lambda r: len(r[0]))[1] if matching else None
+                  if to != service:
+                      found.append(f"contract path {path} reaches {to}, not {service}")
               deny = [p for p in policies if p["metadata"]["name"] == "default-deny-all"
                       and not p["spec"].get("ingress")]
               for service, allowed in callers.items():
@@ -457,6 +480,13 @@ jobs:
                           for p in rule["http"]["paths"]:
                               if p["backend"]["service"]["name"] == "identity":
                                   p["path"] = path
+
+          def no_route(docs, service):
+              for d in docs:
+                  if d["kind"] == "Ingress":
+                      for rule in d["spec"]["rules"]:
+                          paths = rule["http"]["paths"]
+                          paths[:] = [p for p in paths if p["backend"]["service"]["name"] != service]
 
           def extra_caller(docs):
               docs.append({"kind": "NetworkPolicy", "metadata": {"name": "extra"}, "spec": {
@@ -491,6 +521,7 @@ jobs:
                   raise SystemExit("\n".join(f"::error::{env}: {p}" for p in found))
               for what, breaker in (("an /internal route", lambda d: route(d, "/internal")),
                                     ("a / route to identity", lambda d: route(d, "/")),
+                                    ("a contract without its route", lambda d: no_route(d, "todos")),
                                     ("an extra caller", extra_caller),
                                     ("an unlisted Go service", new_service),
                                     ("an IngressRoute to identity", ingress_route(

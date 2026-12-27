@@ -498,6 +498,7 @@ class ThirdPartyImages(unittest.TestCase):
         description: a field in a CRD
       image: docker.io/traefik:v3.8.3
       image: "quay.test/jetstack/controller:v1.2.3"
+  SIDECAR_IMAGE: "ghcr.test/pg/sidecar:v0.16.0"
 """
 
     def listed(self, files, envs=("staging",)):
@@ -515,6 +516,7 @@ class ThirdPartyImages(unittest.TestCase):
             ("jetstack-controller", "quay.test/jetstack/controller:v1.2.3"),
             ("jetstack-solver", "quay.test/jetstack/solver:v1.2.3"),
             ("pg-postgis", "ghcr.test/pg/postgis:18.4-3.6.4-system-trixie"),
+            ("pg-sidecar", "ghcr.test/pg/sidecar:v0.16.0"),
             ("traefik", "docker.io/traefik:v3.8.3")])
         self.assertTrue(all(i["third_party"] and i["env"] == "staging"
                             and i["newest"] == f"{i['ref']}-new" for i in found))

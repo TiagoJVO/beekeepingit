@@ -4,8 +4,8 @@
 #
 #   render-third-party.sh <env> <gitops checkout> <out folder>    (run from the repository root)
 #
-# One <out>/<source>.yaml per chart. A chart that cannot be rendered leaves <source>.failed, which
-# the report shows as not scanned.
+# One <out>/<source>.yaml per chart, and one for Flux. What cannot be rendered leaves <source>.failed,
+# which the report shows as not scanned.
 set -euo pipefail
 
 env="$1" gitops="$2" out="$3"
@@ -78,3 +78,7 @@ render cnpg-operator from_cluster_script cnpg-operator oci://ghcr.io/cloudnative
 render traefik from_cluster_script traefik traefik --repo https://traefik.github.io/charts
 render cert-manager from_cluster_script cert-manager cert-manager --repo https://charts.jetstack.io \
   --set crds.enabled=true
+render plugin-barman-cloud from_cluster_script plugin-barman-cloud \
+  oci://ghcr.io/cloudnative-pg/charts/plugin-barman-cloud
+# The controllers of `flux install`, as the cluster scripts run it, with the CLI that mise.toml pins.
+render flux flux install --export

@@ -313,19 +313,21 @@ class Weekly(Base):
         self.assertEqual(self.github.open, [])
 
     def test_each_check_is_read_from_its_repository(self):
-        for name in ("backup-drill.yml", "minio-image.yml"):
+        for name in ("backup-drill.yml", "minio-image.yml", "deploy-token.yml"):
             self.github.weekly[name] = {"runs": [("schedule", "cancelled", TODAY)]}
         self.run_maintenance()
         self.assertEqual(sorted(i["title"] for i in self.github.open),
                          ["The MinIO image check needs attention",
-                          "The backup drill needs attention"])
+                          "The backup drill needs attention",
+                          "The deploy token check needs attention"])
         for repo, name in (("owner/repo", "backup-drill.yml"),
-                           ("TiagoJVO/beekeepingit-gitops", "minio-image.yml")):
+                           ("TiagoJVO/beekeepingit-gitops", "minio-image.yml"),
+                           ("TiagoJVO/beekeepingit-gitops", "deploy-token.yml")):
             self.assertIn(f"repos/{repo}/actions/workflows/{name}", self.github.asked)
         # A filter on the status would hide a run that has not ended.
         self.assertNotIn("status=", "".join(self.github.asked))
         runs = [path for path in self.github.asked if "/runs" in path]
-        self.assertEqual(len(runs), 2)
+        self.assertEqual(len(runs), 3)
         for path in runs:
             self.assertIn("branch=main", path)
 
