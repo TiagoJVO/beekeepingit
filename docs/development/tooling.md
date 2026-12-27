@@ -149,7 +149,7 @@ needs `k3d`, `kubectl`, and `helm` on `PATH`; these are pinned in [`mise.toml`](
 
 The [`ci`](../../.github/workflows/ci.yml) workflow runs `task ci` (lint + test) on every PR
 via `mise-action`. A pull request into `main` that changes only documentation runs
-`task repo:docs` (Prettier, markdownlint, gitleaks) in its place; the security scans still run.
+`task repo:docs` (Prettier, markdownlint, gitleaks) in its place. The security scans still run.
 [`docs-only.sh`](../../scripts/docs-only.sh) lists what counts as documentation, and a file that a
 script or test starts to read must leave that list. `ci` does **not** cover Helm charts — those
 have their own path-filtered [`helm-ci.yml`](../../.github/workflows/helm-ci.yml), triggered only
