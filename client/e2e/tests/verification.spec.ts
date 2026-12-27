@@ -170,8 +170,14 @@ test.describe("email verification at login (#361)", () => {
       // too, so the assertion doesn't depend on the app's internal timing —
       // the accept is idempotent.
       await expect.poll(() => userToken, { timeout: 30_000 }).not.toBe("");
+      // Asked again until it answers 200: before the app's first GET /v1/profile
+      // has made the user's row, the answer is the 404 of "no organization".
+      await expect
+        .poll(async () => (await apiJson(page, userToken, "GET", "/organizations/me")).status, {
+          timeout: 30_000,
+        })
+        .toBe(200);
       const mine = await apiJson(page, userToken, "GET", "/organizations/me");
-      expect(mine.status).toBe(200);
       expect(mine.json.id).toBe(orgId);
       expect(mine.json.role).toBe("user");
       await expect
