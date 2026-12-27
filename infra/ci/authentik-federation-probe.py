@@ -222,12 +222,13 @@ def _run():
     class StubRestoreToken:
         """Stand-in for the FlowToken the executor restores the plan from.
 
-        The policy only compares `.user`; the token/user match itself is
-        authentik's own check inside the email stage (auth.md §8.10).
+        The policy reads whose link it is and the address it was sent to.
         """
 
         def __init__(self, user):
-            self.user = user
+            self.user_id = user.pk
+            self.plan = StubPlan()
+            self.plan.context["pending_user"] = user
 
     def sweep():
         UserOAuthSourceConnection.objects.filter(identifier__startswith=prefix).delete()
