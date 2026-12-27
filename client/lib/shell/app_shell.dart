@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import '../core/widgets/actions_speed_dial.dart';
 import '../core/widgets/app_toast.dart';
 import '../core/widgets/tap_target.dart';
-import '../core/widgets/unsaved_changes.dart';
 import '../features/apiaries/apiaries_list_screen.dart';
 import '../features/notifications/notification_events.dart';
 import '../features/notifications/notification_feed_provider.dart';
@@ -157,8 +156,8 @@ void _openNewTodo(BuildContext context) => context.go('/todos/new');
 /// widths >= [BrandDimens.breakpointExpanded] `build()` swaps the bottom
 /// [NavigationBar] for a side [NavigationRail] built from the very same list,
 /// so both chromes render the same five destinations in the same order and
-/// share [_onSelectTab] verbatim (the unsaved-changes guard and the
-/// `initialLocation: true` scope reset behave identically either way). See
+/// share [_onSelectTab] verbatim (the `initialLocation: true` scope reset
+/// behaves identically either way). See
 /// [BrandDimens.breakpointExpanded]'s own doc for why 840, not the more
 /// commonly cited 600, is the threshold.
 class AppShell extends ConsumerWidget {
@@ -251,8 +250,8 @@ class AppShell extends ConsumerWidget {
       appBar: _ShellHeader(
         title: _titleFor(routeName, activeTab, l10n),
         onBack: canGoBack ? () => _popBranch() : null,
-        onSyncTap: () => _guardedGo(context, ref, '/account'),
-        onAccountTap: () => _guardedGo(context, ref, '/account'),
+        onSyncTap: () => context.go('/account'),
+        onAccountTap: () => context.go('/account'),
       ),
       // #650: at expanded widths the rail sits beside the content, so the
       // offline/needs-fix banners move inside this Row's content column
@@ -294,8 +293,7 @@ class AppShell extends ConsumerWidget {
                   key: const Key('shell-nav-rail'),
                   labelType: NavigationRailLabelType.all,
                   selectedIndex: navigationShell.currentIndex,
-                  onDestinationSelected: (index) =>
-                      _onSelectTab(context, ref, index),
+                  onDestinationSelected: (index) => _onSelectTab(index),
                   destinations: [
                     for (final tab in tabs)
                       NavigationRailDestination(
@@ -362,8 +360,7 @@ class AppShell extends ConsumerWidget {
                 NavigationBar(
                   key: const Key('shell-bottom-nav'),
                   selectedIndex: navigationShell.currentIndex,
-                  onDestinationSelected: (index) =>
-                      _onSelectTab(context, ref, index),
+                  onDestinationSelected: (index) => _onSelectTab(index),
                   destinations: [
                     for (final tab in tabs)
                       NavigationDestination(
@@ -382,10 +379,7 @@ class AppShell extends ConsumerWidget {
   // Pops the active branch's own Navigator (via the key StatefulShellRoute
   // assigns each branch) — not the root GoRouter, since a shell branch's
   // pushed pages live in a nested Navigator the root router doesn't directly
-  // control. Uses `maybePop` (not `pop`) so a pushed edit/create screen's
-  // [PopScope] unsaved-changes guard (#345) is consulted — a plain `pop`
-  // bypasses PopScope and would discard edits silently. Read-only pushed
-  // screens have no PopScope, so `maybePop` just pops them as before.
+  // control. `maybePop`, so a form route's `onExit` can ask first.
   void _popBranch() {
     final navigatorKey = navigationShell
         .route
@@ -394,45 +388,10 @@ class AppShell extends ConsumerWidget {
     navigatorKey.currentState?.maybePop();
   }
 
-  // Switching primary tabs (#345, FR-UX-2): two behaviors bundled here.
-  // (1) Scope reset — `initialLocation: true` always resets the target branch
-  // to its root, so a tab never carries over the previous session's scoped
-  // state (the product owner's directed change: a fresh tab, not wherever it
-  // was last left). (2) Unsaved-changes guard — a tab-switch is a
-  // `context.go`-style route change no PopScope sees, so if the current
-  // edit/create screen has pending edits, prompt confirm-discard first and
-  // only switch if the user confirms.
-  Future<void> _onSelectTab(
-    BuildContext context,
-    WidgetRef ref,
-    int index,
-  ) async {
-    if (!await _confirmLeaveIfDirty(context, ref)) return;
-    navigationShell.goBranch(index, initialLocation: true);
-  }
-
-  // Guards a header `context.go` (account/sync) the same way as a tab-switch:
-  // these too are route changes a PopScope never sees (#345).
-  Future<void> _guardedGo(
-    BuildContext context,
-    WidgetRef ref,
-    String location,
-  ) async {
-    if (!await _confirmLeaveIfDirty(context, ref)) return;
-    if (context.mounted) context.go(location);
-  }
-
-  // Returns whether it's OK to leave the current screen: true immediately when
-  // nothing is dirty (read-only screens never set the flag), otherwise prompts
-  // the confirm-discard dialog and clears the flag on confirmation (#345).
-  Future<bool> _confirmLeaveIfDirty(BuildContext context, WidgetRef ref) async {
-    if (!ref.read(unsavedChangesProvider)) return true;
-    final discard = await showDiscardChangesDialog(context);
-    if (discard) {
-      ref.read(unsavedChangesProvider.notifier).markClean();
-    }
-    return discard;
-  }
+  // `initialLocation: true` always resets the target branch to its root, so a
+  // tab never carries over the previous session's scoped state (#345).
+  void _onSelectTab(int index) =>
+      navigationShell.goBranch(index, initialLocation: true);
 
   // Extracted out of build() (MEDIUM-7: oversized build()) — a self-contained
   // concern that doesn't need to sit inline in the widget-building method.

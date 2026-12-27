@@ -58,6 +58,15 @@ func TestInvitationEmail_NamesOrganizationInviterAndLinksToSignUp(t *testing.T) 
 			t.Errorf("%s does not name the organization: %q", part.name, part.body)
 		}
 	}
+	// D-34: the English copy is British.
+	for _, part := range []struct{ name, body string }{
+		{"text", msg.TextBody},
+		{"html", msg.HTMLBody},
+	} {
+		if !strings.Contains(part.body, "organisation") || strings.Contains(part.body, "organization") {
+			t.Errorf("%s does not use the British spelling: %q", part.name, part.body)
+		}
+	}
 	for _, part := range []struct{ name, body string }{
 		{"text", msg.TextBody},
 		{"html", msg.HTMLBody},

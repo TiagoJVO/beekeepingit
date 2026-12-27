@@ -23,7 +23,7 @@ map an item to its requirement IDs first — see the **requirements-folder** ski
 ## The hierarchy & the native mechanisms
 
 ```text
-Milestone (M0…M11)           thin, incremental, per-feature delivery slice (D-14)
+Milestone (M… or H…)         M = feature slice, H = hardening of what is built (D-14)
 └─ Epic                      issue, label type/epic, titled "EPIC-XX — Name"
    └─ Story / Task           issue, linked as a native SUB-ISSUE of the epic
       └─ Sub-task            sub-issue of a story (only when a story needs breaking down)
@@ -108,6 +108,8 @@ bar + the Project grouped by epic. Pick one assignment policy and apply it consi
 **feature** epic stays in its **first** milestone; per-phase work is carried by the **sub-issues'
 own** milestones — that is exactly what `**Spans:**` documents. A **cross-cutting** epic instead
 carries the `stream` label and **no** milestone at all (D-14) — only its sub-issues are milestoned.
+A fix or closing task on a built feature goes to the **H** milestone whose outcome it serves; new
+features go to an **M** milestone.
 
 ## Tooling recipes (`gh` has no first-class sub-issue commands)
 
