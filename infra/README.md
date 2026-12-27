@@ -499,7 +499,10 @@ _Settings → Change password_. Later deploys keep it, and the Secret above goes
 **Lost password.** Sign in at `https://<AUTH_HOST>/if/admin/` as `akadmin` (password in the
 `beekeepingit-authentik-config` Secret, key `AUTHENTIK_BOOTSTRAP_PASSWORD`) and reset it under
 _Directory → Users_. The Secret above holds only the first password: if it was changed since, or if
-the Secret was deleted and a deploy made a new one, it does not open the account.
+the Secret was deleted and a deploy made a new one, it does not open the account. "Forgot
+password?" sends nothing to this account or to `akadmin`; everybody else resets their own
+([auth.md §8.24](../docs/architecture/auth.md)). A session from a recovery link cannot change the
+password without the current one.
 
 **Locked out.** Too many wrong passwords lock this account like any other
 ([auth.md §8.21](../docs/architecture/auth.md)): wait 15 minutes, or try another connection. Its

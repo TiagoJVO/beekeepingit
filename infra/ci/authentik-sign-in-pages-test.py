@@ -1,12 +1,15 @@
 # What people see when they sign in, sign up and sign out, and how every session is ended
-# (#981, #856, #816, #980; FR-ONB-1, FR-UX-1, NFR-SEC-1).
+# (#981, #856, #816, #980; FR-ONB-1, FR-UX-1, NFR-SEC-1). Also resetting a forgotten password
+# (#883) and changing one (#947).
 #
 # Drives authentik's real views and flow executor with the blueprint applied, from `ak shell`
 # against an empty, migrated database: see authentik-blueprint-order-test.sh.
 import base64
+import contextlib
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -21,8 +24,17 @@ from authentik.blueprints.models import BlueprintInstance
 from authentik.blueprints.v1.importer import Importer
 from authentik.blueprints.v1.tasks import blueprints_find
 from authentik.core.management.commands.shell import Command as Shell
-from authentik.core.models import AuthenticatedSession, Token, TokenIntents, User, UserTypes
+from authentik.flows.models import FlowStageBinding
+from authentik.core.models import (
+    AuthenticatedSession,
+    Group,
+    Token,
+    TokenIntents,
+    User,
+    UserTypes,
+)
 from authentik.flows.models import FlowToken
+from authentik.policies.models import PolicyBinding
 from authentik.policies.expression.models import ExpressionPolicy
 from authentik.providers.oauth2.models import AuthorizationCode, RefreshToken
 from authentik.stages.password.models import PasswordDevice
@@ -36,6 +48,11 @@ PASSWORD = "dev-password123"
 LOGIN = "default-authentication-flow"
 ENROLL = "beekeepingit-enrollment"
 SETTINGS = "default-user-settings-flow"
+RECOVERY = "beekeepingit-recovery"
+CHANGE = "default-password-change"
+NEW_PASSWORD = "a-brand-new-password"
+SIGN_OUT_FIRST = "Sign out first"
+NOT_VALID = "no longer valid"
 END_SESSIONS = "/blueprints/mounted/ours/authentik-end-sessions.py"
 CLIENTS = {
     "pwa": ("beekeepingit-pwa", APP),
@@ -49,6 +66,69 @@ def check(label, problem):
     print(("ok   " if not problem else "FAIL ") + label + (f" -- {problem}" if problem else ""))
     if problem:
         failed.append(label)
+
+
+def account(name, password=PASSWORD, **fields):
+    """A verified person with a password of their own."""
+    user = User.objects.create(
+        username=name,
+        email=fields.pop("email", f"{name}@example.test"),
+        name=name,
+        attributes={"email_verified": True, "upn": f"upn-{name}"},
+        **fields,
+    )
+    if password:
+        PasswordDevice.set_password(user, password, signal=False)
+    return user
+
+
+@contextlib.contextmanager
+def outbox():
+    """The mail the email stage hands to the worker."""
+    sent = []
+    with mock.patch("authentik.stages.email.stage.send_mails", lambda _, m: sent.append(m)):
+        yield sent
+
+
+def refusal(page):
+    return str(page.get("error_message")) if page["component"] == "ak-stage-access-denied" else ""
+
+
+def ask_reset(browser, name, query=""):
+    """"Forgot password?": the name, then whatever the next page is."""
+    page = browser.flow(RECOVERY, query)
+    if page["component"] != "ak-stage-identification":
+        return page
+    body = {"component": page["component"], "uid_field": name}
+    return browser.flow(RECOVERY, query, body)
+
+
+def link_of(user):
+    token = FlowToken.objects.filter(user=user, flow__slug=RECOVERY).order_by("expires").last()
+    return token.key if token else None
+
+
+def open_link(browser, key, query=""):
+    """Open the emailed link and get past authentik's guard against mail scanners."""
+    page = browser.flow(RECOVERY, "&".join(filter(None, [query, urlencode({"flow_token": key})])))
+    if page["component"] == "ak-stage-consent":
+        body = {"component": "ak-stage-consent", "token": page["token"]}
+        page = browser.flow(RECOVERY, query, body)
+    return page
+
+
+def choose(browser, slug, query="", password=NEW_PASSWORD):
+    body = {"component": "ak-stage-prompt", "password": password, "password_repeat": password}
+    return browser.flow(slug, query, body)
+
+
+def works(user, password):
+    return User.objects.get(pk=user.pk).check_password(password)
+
+
+def shape(page):
+    """What a visitor can tell from a page."""
+    return {k: v for k, v in page.items() if k not in ("flow_info", "response_errors")}
 
 
 class Browser:
@@ -432,6 +512,279 @@ def end_every_session():
     check("everybody: people can sign in again", None if "refresh_token" in tokens else f"{tokens}")
 
 
+def reset_reveals_nothing():
+    """#883: every name is answered alike, and only an ordinary account is mailed."""
+    known = account("reset-known")
+    admin = account("reset-admin")
+    Group.objects.create(name="reset-superusers", is_superuser=True).users.add(admin)
+    operator = account("reset-operator")
+    Group.objects.get(name="platform-operator").users.add(operator)
+    disabled = account("reset-disabled", is_active=False)
+    robot = account("reset-robot", type=UserTypes.SERVICE_ACCOUNT)
+
+    with outbox() as sent:
+        unknown = ask_reset(Browser(), "nobody-at-all@example.test")
+        check(
+            "reset: an unknown name is told the mail was sent",
+            None if unknown["component"] == "ak-stage-email" and not sent else f"{unknown}",
+        )
+        for label, user, name in (
+            ("by email", known, known.email),
+            ("by username", known, known.username),
+        ):
+            page = ask_reset(Browser(), name)
+            check(
+                f"reset {label}: the same page as an unknown name",
+                None if shape(page) == shape(unknown) else f"{page} vs {unknown}",
+            )
+        check("reset: the account is mailed", None if len(sent) == 2 else f"{len(sent)} mails")
+        for user in (admin, operator, disabled, robot):
+            sent.clear()
+            page = ask_reset(Browser(), user.username)
+            check(
+                f"reset of {user.username}: the same page, and no mail or link",
+                None
+                if shape(page) == shape(unknown) and not sent and not link_of(user)
+                else f"{page}, {len(sent)} mails, link {link_of(user)}",
+            )
+        # Past the mailbox limit the answer stays the same: a refusal would name the account.
+        crowded = account("reset-crowded")
+        pages = [ask_reset(Browser(), crowded.email) for _ in range(7)]
+        links = FlowToken.objects.filter(user=crowded).count()
+        check(
+            "reset: a full mailbox is answered like any other",
+            None if all(shape(p) == shape(unknown) for p in pages) else f"{pages[-1]}",
+        )
+        check("reset: and gets no more than 5 links", None if links == 5 else f"{links}")
+
+
+def reset_mail():
+    person = account("reset-mail")
+    for language, words in (("en", "Reset Password"), ("pt-PT", "Redefinir palavra-passe")):
+        browser = Browser()
+        browser.http.defaults["HTTP_ACCEPT_LANGUAGE"] = language
+        with outbox() as sent:
+            ask_reset(browser, person.email)
+        if not sent:
+            check(f"reset mail {language}", "nothing was sent")
+            continue
+        html, text = sent[0].alternatives[0][0], sent[0].body
+        check(
+            f"reset mail {language}: our design, its words and the link",
+            None if "#F0A81F" in html and words in html and "flow_token=" in html else html[:300],
+        )
+        leak = [p for p in (html, text) if re.search(r"authentik|\{[#%{]", p, re.I)]
+        check(
+            f"reset mail {language}: neither part names another product or shows template code",
+            None if not leak and person.username in text and "flow_token=" in text else text[:300],
+        )
+
+
+def reset_password():
+    """#883: the link sets the password, ends what was signed in, and leaves the person out."""
+    person = account("reset-me")
+    old = session_of(person.username, person.email)
+    api_token = Token.objects.create(
+        identifier="reset-me-api", user=person, intent=TokenIntents.INTENT_API
+    )
+    query = urlencode({"next": "/if/user/"})
+    browser = Browser()
+    with outbox() as sent:
+        ask_reset(browser, person.email, query)
+    check("reset: the link is mailed", None if sent and link_of(person) else "no mail")
+    key = link_of(person)
+
+    page = Browser()
+    page.sign_in("", email=person.username)
+    refused_page = page.flow(RECOVERY, query)
+    check(
+        "signed in: the reset page says to sign out first",
+        None if SIGN_OUT_FIRST in refusal(refused_page) else f"{refused_page}",
+    )
+
+    page = open_link(browser, key, query)
+    check(
+        "reset: the link asks for the new password",
+        None if page["component"] == "ak-stage-prompt" else f"{page}",
+    )
+    page = choose(browser, RECOVERY, query, "too-short")
+    check(
+        "reset: a short password is refused",
+        None if "at least 12" in str(page.get("response_errors")) else f"{page}",
+    )
+    page = choose(browser, RECOVERY, query)
+    check("reset: then back to where sign-in was asked for", redirected_to(page, "/if/user/"))
+    check("reset: not signed in by it", "signed in" if browser.signed_in() else None)
+    check("reset: the new password works", None if works(person, NEW_PASSWORD) else "it does not")
+    check("reset: the old one does not", "it works" if works(person, PASSWORD) else None)
+    refused("reset", old)
+    check(
+        "reset: an API token made before is gone",
+        "it works" if Token.objects.filter(pk=api_token.pk).exists() else None,
+    )
+    page = open_link(Browser(), key)
+    check(
+        "reset: the link works once",
+        None if page["component"] != "ak-stage-prompt" else f"{page}",
+    )
+    sign_in = Browser()
+    sign_in.sign_in("", email=person.email, password=NEW_PASSWORD)
+    check("reset: sign-in with the new password", None if sign_in.signed_in() else "refused")
+
+
+def reset_refusals():
+    """#883: who the link must not work for."""
+    person = account("reset-signed-in")
+    browser = Browser()
+    browser.sign_in("", email=person.username)
+    anonymous = Browser()
+    with outbox():
+        ask_reset(anonymous, person.email)
+    page = open_link(browser, link_of(person))
+    check(
+        "signed in: the emailed link says to sign out first",
+        None if SIGN_OUT_FIRST in refusal(page) else f"{page}",
+    )
+    check("signed in: the password is unchanged", None if works(person, PASSWORD) else "changed")
+
+    # The link carries the account as it was when it was asked for.
+    late = account("reset-disabled-later")
+    browser = Browser()
+    with outbox():
+        ask_reset(browser, late.email)
+    User.objects.filter(pk=late.pk).update(is_active=False)
+    page = open_link(browser, link_of(late))
+    check("disabled afterwards: refused", None if NOT_VALID in refusal(page) else f"{page}")
+    late.refresh_from_db()
+    check("disabled afterwards: still disabled", "enabled again" if late.is_active else None)
+    check("disabled afterwards: password unchanged", None if works(late, PASSWORD) else "changed")
+
+    # Disabled or made an operator while the new-password page is open.
+    mid = account("reset-operator-later")
+    browser = Browser()
+    with outbox():
+        ask_reset(browser, mid.email)
+    open_link(browser, link_of(mid))
+    Group.objects.get(name="platform-operator").users.add(mid)
+    page = choose(browser, RECOVERY)
+    check("made an operator meanwhile: refused", None if NOT_VALID in refusal(page) else f"{page}")
+    check("made an operator meanwhile: unchanged", None if works(mid, PASSWORD) else "changed")
+
+    # A later request in the same browser must not spoil an earlier link.
+    first, second = account("reset-first"), account("reset-second")
+    browser = Browser()
+    with outbox():
+        ask_reset(browser, first.email)
+        browser.http.get("/flows/-/cancel/", secure=True)
+        for name in ("nobody@example.test", second.email):
+            ask_reset(browser, name)
+            page = open_link(browser, link_of(first))
+            if page["component"] == "ak-stage-prompt":
+                break
+    check(
+        "an earlier link still opens after asking for another account",
+        None if page["component"] == "ak-stage-prompt" else f"{page}",
+    )
+    choose(browser, RECOVERY)
+    check(
+        "and it sets its own account's password only",
+        None if works(first, NEW_PASSWORD) and works(second, PASSWORD) else "wrong account",
+    )
+
+    # If the email step were ever skipped, a typed name must not be enough.
+    victim = account("reset-no-mail")
+    deciding = PolicyBinding.objects.filter(
+        policy__name="beekeepingit-always-run",
+        target_id__in=FlowStageBinding.objects.filter(
+            target__slug=RECOVERY, stage__name="beekeepingit-recovery-email"
+        ).values("policybindingmodel_ptr_id"),
+    )
+    check("skipped mail step: setup", None if deciding.count() == 1 else f"{deciding.count()}")
+    deciding.update(enabled=False)
+    try:
+        browser = Browser()
+        page = ask_reset(browser, victim.email)
+        check(
+            "skipped mail step: the new password is refused",
+            None if NOT_VALID in refusal(page) else f"{page}",
+        )
+        choose(browser, RECOVERY)
+        check("skipped mail step: unchanged", None if works(victim, PASSWORD) else "changed")
+    finally:
+        deciding.update(enabled=True)
+
+
+def change_password():
+    """#947: the current password, for whoever has one."""
+    person = account("change-me")
+    browser = Browser()
+    browser.sign_in("", email=person.username)
+    page = browser.flow(CHANGE)
+    check(
+        "change: the current password is asked for",
+        None if page["component"] == "ak-stage-password" else f"{page}",
+    )
+    choose(browser, CHANGE)
+    check("change: not without it", None if works(person, PASSWORD) else "changed")
+    browser.flow(CHANGE)
+    page = browser.flow(CHANGE, data={"component": "ak-stage-password", "password": "not-it-at-all"})
+    check(
+        "change: a wrong one is refused",
+        None if page["component"] == "ak-stage-password" else f"{page}",
+    )
+    page = browser.flow(CHANGE, data={"component": "ak-stage-password", "password": PASSWORD})
+    check(
+        "change: the right one leads to the new password",
+        None if page["component"] == "ak-stage-prompt" else f"{page}",
+    )
+    page = choose(browser, CHANGE)
+    check(
+        "change: and it is changed",
+        None
+        if page["component"] == "xak-flow-redirect" and works(person, NEW_PASSWORD)
+        else f"{page}",
+    )
+
+    guessed = account("change-guessed")
+    browser = Browser()
+    browser.sign_in("", email=guessed.username)
+    wrong = {"component": "ak-stage-password", "password": "not-it-at-all"}
+    pages = []
+    for _ in range(11):
+        browser.flow(CHANGE)
+        pages.append(browser.flow(CHANGE, data=wrong))
+    check(
+        "change: the first 10 wrong passwords are not locked",
+        None if not any("Too many failed" in refusal(p) for p in pages[:10]) else f"{pages[:10]}",
+    )
+    check(
+        "change: the 11th is",
+        None if "Too many failed" in refusal(pages[10]) else f"{pages[10]}",
+    )
+
+    for label, strip in (
+        ("an unusable password", lambda u: PasswordDevice.set_unusable_password(u)),
+        ("no password at all", lambda u: PasswordDevice.objects.filter(user=u).delete()),
+    ):
+        google = account(f"federated-{label.split()[0]}")
+        browser = Browser()
+        browser.sign_in("", email=google.username)
+        strip(google)
+        page = browser.flow(CHANGE)
+        check(
+            f"change with {label}: straight to the new password",
+            None if page["component"] == "ak-stage-prompt" else f"{page}",
+        )
+        choose(browser, CHANGE)
+        check(f"change with {label}: set", None if works(google, NEW_PASSWORD) else "not set")
+
+    page = Browser().flow(CHANGE)
+    check(
+        "change: nothing for a visitor who is not signed in",
+        None if page["component"] == "ak-stage-access-denied" else f"{page}",
+    )
+
+
 apps.get_app_config("authentik_crypto").self_signed()
 post_save.disconnect(Shell.post_save_handler)
 upstream = sorted(
@@ -449,6 +802,11 @@ for scenario in (
     create_account_with_an_old_login,
     account_page,
     end_every_session,
+    reset_reveals_nothing,
+    reset_mail,
+    reset_password,
+    reset_refusals,
+    change_password,
 ):
     try:
         scenario()
