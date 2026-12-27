@@ -3021,6 +3021,56 @@ entries:
       stage: !KeyOf stage-user-settings-prompt
       order: 20
 
+  # === A mail when a sign-in method is linked (#563, NFR-SEC-1, D-7) ==========
+  #
+  # An upstream address that changes hands can link into an account (auth.md §8.14), so its
+  # owner is told. Authentik's own notification mail cannot name the provider, so the rule has
+  # no transport: its one policy sends the mail and matches nothing. The worker has no browser
+  # language, so the mail is in both. A failed send is logged and blocks no sign-in: rules run
+  # in the worker, after the sign-in.
+  - model: authentik_events.notificationrule
+    id: rule-source-linked
+    identifiers: { name: beekeepingit-source-linked }
+    attrs:
+      name: beekeepingit-source-linked
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-source-linked-mail
+    identifiers: { name: beekeepingit-source-linked-mail }
+    attrs:
+      name: beekeepingit-source-linked-mail
+      expression: |
+        from datetime import timedelta
+
+        event = request.context.get("event")
+        if not event or event.action != "source_linked" or not request.user.email:
+            return False
+        # Signing up with Google links too, and says nothing new to its owner. Only the
+        # resolver makes `federated-` usernames; the age keeps a later link of that account.
+        user = request.user
+        if user.username.startswith("federated-") and event.created - user.date_joined < timedelta(minutes=10):
+            return False
+        provider = event.context["source"]["name"]
+        when = event.created.strftime("%Y-%m-%d %H:%M UTC")
+        body = "\n\n".join(
+            [
+                "A new sign-in method was added to your BeekeepingIT account. "
+                f"{provider} was linked on {when}. If this was not you, open Manage account, "
+                "remove it, and change your password.",
+                "Foi adicionado um novo método de início de sessão à sua conta BeekeepingIT. "
+                f"{provider} foi associado em {when}. Se não foi você, abra Gerir conta, "
+                "remova-o e altere a palavra-passe.",
+            ]
+        )
+        subject = "New sign-in method / Novo método de início de sessão"
+        if not ak_send_email(user.email, subject, body=body):
+            ak_logger.warning("sign-in method linked, but the mail was not sent", user=user.pk)
+        return False
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-source-linked-mail
+      target: !KeyOf rule-source-linked
+      order: 0
+
   # === The login session ends 8 hours after sign-in (NFR-SEC-1, D-7) ==========
   #
   # Authentik's own login stage, used by the default login flow and both

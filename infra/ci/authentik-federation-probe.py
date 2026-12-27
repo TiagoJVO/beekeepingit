@@ -66,6 +66,12 @@
 #      "true", no prompt_data, ...) — the real flow cannot produce them, and
 #      an ungated `user_write` is exactly what they exist to stop.
 #
+#   9. THE OWNER IS TOLD (#563). Linking a source to an existing account mails its address,
+#      in both languages, naming the source and the time: on a first sign-in through the
+#      source and from an open session. Creating an account through the source mails
+#      nothing. The mail is read back from authentik's own `email_sent` event, which the
+#      worker writes once the SMTP server has taken it.
+#
 # WHY THE POSITIVE CASES ARE LOAD-BEARING, NOT DECORATION. The resolver's whole
 # body runs inside a blanket `except: return {"username": None}`, and
 # `username_link` with no username DENIES. So ANY error in the resolver — an
@@ -111,11 +117,14 @@ import sys
 def _run():
     """Returns the list of failed assertion labels (empty == pass)."""
     import json
+    import time
 
     from django.contrib.auth.models import AnonymousUser
+    from django.utils.timezone import now
 
     from authentik.core.models import Application, Group, User, UserSourceConnection, UserTypes
     from authentik.brands.models import Brand
+    from authentik.events.models import Event, EventAction
     from authentik.core.sources.flow_manager import Action
     from authentik.flows.models import FlowStageBinding
     from authentik.policies.expression.models import ExpressionPolicy
@@ -138,6 +147,7 @@ def _run():
     # run is swept before a new one starts and nothing leaks into the specs
     # that share this cluster.
     prefix = "ci-probe-364-"
+    link_subject = "New sign-in method / Novo método de início de sessão"
     addr_current = prefix + "current@example.invalid"
     addr_former = prefix + "former@example.invalid"
     addr_unverified = prefix + "unverified@example.invalid"
@@ -146,6 +156,7 @@ def _run():
     addr_nobody = prefix + "nobody@example.invalid"
 
     failures = []
+    started = now()
 
     def check(label, ok, detail=""):
         if ok:
@@ -293,6 +304,45 @@ def _run():
         if verified_key is not None:
             payload[verified_key] = verified_value
         return payload
+
+    def link_mails(address):
+        return [
+            event
+            for event in Event.objects.filter(
+                action=EventAction.EMAIL_SENT,
+                context__subject=link_subject,
+                created__gte=started,
+            )
+            if address in str(event.context.get("to_email"))
+        ]
+
+    def check_link_mail(label, user):
+        """The worker sends the mail, some time after the link."""
+        linked = Event.objects.filter(
+            action=EventAction.SOURCE_LINKED, user__pk=user.pk, created__gte=started
+        ).first()
+        for _ in range(60):
+            mails = link_mails(user.email)
+            if mails:
+                break
+            time.sleep(1)
+        body = str(mails[0].context.get("body")) if mails else ""
+        source_name = OAuthSource.objects.get(slug=source_slug).name
+        stamp = linked.created.strftime("%Y-%m-%d %H:%M UTC") if linked else "no link event"
+        check(
+            "#563 {}: one mail, in both languages, naming the source and the time".format(label),
+            len(mails) == 1
+            and all(
+                part in body
+                for part in (
+                    "{} was linked on {}".format(source_name, stamp),
+                    "{} foi associado em {}".format(source_name, stamp),
+                    "If this was not you",
+                    "Se não foi você",
+                )
+            ),
+            "{} mail(s): {!r}".format(len(mails), body),
+        )
 
     def probe():
         rf = RequestFactory()
@@ -958,6 +1008,8 @@ def _run():
             "got {!r}".format((persist_user.attributes or {}).get("email_verified")),
         )
 
+        check_link_mail("a first sign-in through the source links it", persist_user)
+
         # ---------- #365: enrollment is actually EXECUTED, and well-formed ----
         # Everything above stops at get_action()'s ENROLL verdict. This drives
         # one enrollment END TO END through the real FlowExecutorView — the
@@ -1052,6 +1104,28 @@ def _run():
                     action_again, getattr(connection_again, "user_id", None)
                 ),
             )
+
+        # ---------- #563: none for an account created through the source ------
+        # Linking from an open session afterwards is the second way to link, and its mail
+        # shows that the worker has got past the enrollment's event.
+        session_user = make_user("session", prefix + "session@example.invalid")
+        OAuthSourceFlowManager(
+            source,
+            rf.get("/", user=session_user),
+            prefix + "sub-session",
+            {"info": upstream(session_user.email)},
+            {},
+        ).get_flow()
+        check_link_mail("linking from an open session", session_user)
+        check(
+            "#563 an account created through the source was linked, and got no mail",
+            enrolled is not None
+            and Event.objects.filter(
+                action=EventAction.SOURCE_LINKED, user__pk=enrolled.pk, created__gte=started
+            ).exists()
+            and not link_mails(enroll_addr),
+            "got {!r}".format([e.context.get("body") for e in link_mails(enroll_addr)]),
+        )
 
         # ---------- #365 gate 2: the write guard, negative cases -------------
         # The enrollment above is the guard's happy path. The guard exists for
