@@ -86,6 +86,12 @@ const kNotificationDedupStateKey = 'bk.notification_state';
 /// in the case where logout's own best-effort store wipe failed.
 const kLocalStoreSubjectKey = 'bk.local_store_subject';
 
+/// The organization the on-device local store was filled for. Durable, so a
+/// move to another organization is seen across restarts
+/// (`local_data_purge.dart`, #990, FR-TEN-1). Not in [kPerUserPrefsKeys]: it
+/// names no person, and forgetting it would hide the next move.
+const kLocalStoreOrgKey = 'bk.local_store_org';
+
 /// Every key above that belongs to **one signed-in user** rather than to the
 /// device, in one list so the two places that must forget a user cannot drift
 /// apart: `AuthController._clearLocalSession()` (logout) and the shared-device

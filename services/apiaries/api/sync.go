@@ -137,7 +137,7 @@ type ApplyResponse struct {
 // so the caller's org is resolved and re-checked here (zero-trust, §4.3).
 func InternalSyncRouter(pool *pgxpool.Pool) http.Handler {
 	r := chi.NewRouter()
-	r.Post("/validate", validateBatch())
+	r.Post("/validate", validateBatch(pool))
 	r.Post("/apply", applyBatch(pool))
 	return r
 }
@@ -145,9 +145,10 @@ func InternalSyncRouter(pool *pgxpool.Pool) http.Handler {
 // validateBatch dry-runs every op against the same rules as the online write
 // path, returning field-level RFC 9457 detail on the first-failing batch — and
 // writing nothing (§6.2). On success it returns 200.
-func validateBatch() http.HandlerFunc {
+func validateBatch(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, _, ok := requireOrg(w, r); !ok {
+		org, _, ok := requireOrg(w, r)
+		if !ok {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxSyncBatchBodyBytes)
@@ -164,6 +165,13 @@ func validateBatch() http.HandlerFunc {
 		for i, op := range batch.Ops {
 			fieldErrs = append(fieldErrs, validateOp(i, op)...)
 		}
+		refused, err := refusedEdits(r.Context(), sqlcgen.New(pool), org, batch)
+		if err != nil {
+			logging.FromContext(r.Context()).ErrorContext(r.Context(), "validate sync batch: look up records failed", slog.Any("error", err))
+			problem.Write(w, r, problem.Internal())
+			return
+		}
+		fieldErrs = append(fieldErrs, refused...)
 		if len(fieldErrs) > 0 {
 			problem.Write(w, r, problem.ValidationFailed("one or more ops are invalid", fieldErrs...))
 			return
@@ -373,6 +381,14 @@ func applyBatch(pool *pgxpool.Pool) http.HandlerFunc {
 		var results []OpResult
 		capped := 0
 		err := withTx(r.Context(), pool, func(q *sqlcgen.Queries) error {
+			// Again, with the rows locked: one may have been deleted since validate.
+			refused, err := refusedEdits(r.Context(), q, org, batch)
+			if err != nil {
+				return err
+			}
+			if len(refused) > 0 {
+				return errMissingRecord
+			}
 			results = make([]OpResult, 0, len(batch.Ops))
 			for _, op := range batch.Ops {
 				if capOp(&op, time.Now().UTC()) {
@@ -497,6 +513,9 @@ func applyOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, userID st
 		if op.Op == "delete" {
 			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil // nothing to tombstone
 		}
+		if op.Op == "patch" {
+			return OpResult{}, errMissingRecord
+		}
 		want := mergeOp(rowState{}, op, data)
 		if err := q.InsertApiary(ctx, sqlcgen.InsertApiaryParams{
 			ID: pgID, OrganizationID: org, Name: want.name,
@@ -620,6 +639,20 @@ func applyCounterOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, us
 	counterType := *data.CounterType
 	incomingTS := pgtype.Timestamptz{Time: op.UpdatedAt, Valid: true}
 
+	// Tenancy guard (FR-TEN-2, CRITICAL): the client-supplied apiary_id must
+	// belong to the caller's org before any counter is read or written.
+	// GetApiaryCounter is org-scoped, so a foreign apiary would otherwise look
+	// like a new counter and upsert over that org's row. A foreign apiary fails
+	// exactly as an unknown one does (ADR-0002 scope-hiding).
+	if _, err := q.GetApiaryForUpdate(ctx, sqlcgen.GetApiaryForUpdateParams{
+		OrganizationID: org, ID: pgApiaryID,
+	}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return OpResult{}, errMissingRecord
+		}
+		return OpResult{}, err
+	}
+
 	// value is optional on a patch (#378 — see validateCounterOp): a
 	// value-less patch carries nothing for this apply to act on, so it's a
 	// no-op rather than a write. This can only happen for op.Op == "patch";
@@ -628,30 +661,6 @@ func applyCounterOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, us
 		return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
 	}
 	incomingValue := *data.Value
-
-	// Tenancy guard (FR-TEN-2, CRITICAL fix): the client-supplied apiary_id
-	// must actually belong to the caller's org BEFORE any counter data is
-	// read or written for it. Without this, an unknown/foreign apiary_id
-	// makes GetApiaryCounter below miss (its own WHERE is org-scoped, so a
-	// row that belongs to a different org simply never matches) and the
-	// missing-branch below would treat that as "offline create" and upsert
-	// UNCONDITIONALLY — letting any org inject/overwrite another org's
-	// hive-count data via the table's ON CONFLICT (apiary_id, counter_type)
-	// target, with no LWW check at all (mirrors applyOp's own org-scoped
-	// GetApiaryForUpdate lookup, sync.md §4.3's zero-trust re-check). An
-	// unknown/foreign apiary_id is a no-op (mirrors
-	// TestApiariesSlice_CrossOrg_SyncApplyCannotMutateOtherOrgsRow's "missing
-	// row ⇒ nothing to do" convention for apiary ops) rather than a
-	// distinguishable error — ADR-0002 scope-hiding, same as every other
-	// cross-org read/write path in this service.
-	if _, err := q.GetApiaryForUpdate(ctx, sqlcgen.GetApiaryForUpdateParams{
-		OrganizationID: org, ID: pgApiaryID,
-	}); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil // unknown/foreign apiary: no-op
-		}
-		return OpResult{}, err
-	}
 
 	stored, err := q.GetApiaryCounter(ctx, sqlcgen.GetApiaryCounterParams{OrganizationID: org, ApiaryID: pgApiaryID, CounterType: counterType})
 	missing := errors.Is(err, pgx.ErrNoRows)

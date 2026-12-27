@@ -354,9 +354,11 @@ func TestApiariesSlice_CounterOp_ValidateRejectsPutWithoutValue(t *testing.T) {
 // counter_type) — no value — is no longer rejected.
 func TestApiariesSlice_CounterOp_ValidateAcceptsValuelessPatch(t *testing.T) {
 	f := newApiariesFixture(t)
+	apiaryID := uuid.NewString()
+	f.apply(t, putOp(apiaryID, "Encosta Nova", 5, time.Now().UTC()))
 	op := api.Op{
 		Op: "patch", EntityType: "apiary_counter", ID: uuid.NewString(),
-		Data:      json.RawMessage(`{"apiary_id":"` + uuid.NewString() + `","counter_type":"hive"}`),
+		Data:      json.RawMessage(`{"apiary_id":"` + apiaryID + `","counter_type":"hive"}`),
 		UpdatedAt: time.Now(),
 	}
 	rec := f.do(t, http.MethodPost, "/internal/sync/validate", api.Batch{Ops: []api.Op{op}})
@@ -780,9 +782,10 @@ func TestApiariesSlice_CrossOrg_CounterOpCannotMutateOtherOrgsCounter(t *testing
 	// cross-tenant write attempt, at a timestamp far in the future so LWW
 	// alone (were it even consulted) would let it win.
 	attack := counterOp(apiaryID, counterTypeHive, 9999, t0.Add(time.Hour))
-	got := f.applyAs(t, other, attack)
-	if got.Results[0].Result != "applied" {
-		t.Fatalf("cross-org counter attack result = %q, want applied (no-op, not rejected -- matches the existing cross-org delete convention, TestApiariesSlice_CrossOrg_SyncApplyCannotMutateOtherOrgsRow)", got.Results[0].Result)
+	// Refused with the same body as an apiary nobody has (#990).
+	unknown := f.assertRefused(t, other, "ops[0].data.apiary_id", counterOp(uuid.NewString(), counterTypeHive, 9999, t0.Add(time.Hour)))
+	if foreign := f.assertRefused(t, other, "ops[0].data.apiary_id", attack); foreign != unknown {
+		t.Fatalf("foreign apiary = %s, unknown apiary = %s, want identical", foreign, unknown)
 	}
 
 	// Org A's counter must be completely unaffected: same value, same row id.

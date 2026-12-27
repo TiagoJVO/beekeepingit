@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
 import {
@@ -10,6 +12,7 @@ import {
   submitIdpCredentials,
   waitForUrlCommitted,
   redeemRefreshToken,
+  submitAuthentikForm,
   type RefreshCredential,
 } from "./helpers";
 
@@ -540,6 +543,61 @@ test("signing out offline revokes the refresh token once back online (#830, NFR-
     status: 400,
     error: "invalid_grant",
   });
+});
+
+// #980: the incident runbook's script, run against this cluster for the signed-in person.
+test("ending every session refuses the old refresh token and keeps unsent work (#980, NFR-SEC-1)", async ({
+  page,
+  context,
+}) => {
+  const namespace = process.env.E2E_KUBE_NAMESPACE;
+  test.skip(!namespace, "E2E_KUBE_NAMESPACE not set — no cluster to run the script in");
+  const name = `Incident ${Date.now()}`;
+
+  await login(page);
+  const credential = await readRefreshCredential(page);
+  await goToApiariesTab(page);
+  await page.getByRole("button", { name: "Actions" }).click();
+  await page.getByRole("button", { name: "Add apiary" }).click();
+  await enableSemantics(page);
+  await page.getByLabel("Name").click();
+  await page.keyboard.type(name, { delay: 80 });
+  await setApiaryLocation(page);
+  await context.setOffline(true);
+  await page.getByText("Save", { exact: true }).click();
+  await expect(page.getByText(name)).toBeVisible();
+
+  execFileSync("kubectl", [
+    ...["-n", namespace!, "exec", "deploy/authentik-server", "--"],
+    ...["env", `END_SESSIONS_FOR=${TEST_USER}`, "ak", "shell", "-c"],
+    readFileSync("../../infra/cluster/authentik-end-sessions.py", "utf8"),
+  ]);
+
+  // Access tokens already issued last up to 15 minutes; a reload asks for a new one now.
+  await context.setOffline(false);
+  expect(await redeemRefreshToken(page, credential)).toEqual({
+    status: 400,
+    error: "invalid_grant",
+  });
+  await page.reload();
+  await waitForUrlCommitted(page, /\/login/);
+  await enableSemantics(page);
+
+  // The same person signs in again, and the change made offline arrives.
+  let token = "";
+  page.on("request", (req) => {
+    const auth = req.headers()["authorization"];
+    if (auth?.startsWith("Bearer ") && req.url().includes("/v1/")) {
+      token = auth.slice("Bearer ".length);
+    }
+  });
+  await page.getByRole("button", { name: /sign in/i }).click();
+  await submitAuthentikForm(page, TEST_USER, TEST_PASS);
+  await waitForUrlCommitted(page, APP_ORIGIN_RE);
+  await expect.poll(() => token, { timeout: 60_000 }).not.toBe("");
+  await expect
+    .poll(async () => (await serverApiary(page, token, name))?.id ?? null, { timeout: 90_000 })
+    .not.toBeNull();
 });
 
 async function readRefreshCredential(page: Page): Promise<RefreshCredential> {

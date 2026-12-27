@@ -35,6 +35,7 @@ seed_tree() {
   mkdir -p "${root}/${chart_rel}/files/email" "${root}/${chart_rel}/templates" \
     "${root}/infra/helm/beekeepingit/environments" \
     "${root}/client/lib/theming" "${root}/client/web/icons"
+  cp "${repo_root}/.sourceignore" "${root}/"
   cp "${repo_root}/${chart_rel}/files/beekeepingit.blueprint.yaml" "${root}/${chart_rel}/files/"
   cp "${repo_root}/${chart_rel}/files/beekeepingit-mark.png" "${root}/${chart_rel}/files/"
   cp "${repo_root}/${chart_rel}/files/email/account_confirmation.html" "${root}/${chart_rel}/files/email/"
@@ -157,6 +158,8 @@ expect_reject "logo swapped for a remote URL (off-origin fetch on the password p
   'sed -i "s|url(\"data:image/png;base64.*b64enc }}\")|url(\"https://example.invalid/logo.png\")|" "$BP"'
 expect_reject "chart copy of the mark drifts from the client icon" \
   'printf drift >> "$MK"'
+expect_reject "Flux no longer keeps the chart's images" \
+  ': > "$R/.sourceignore"'
 
 # --- the email override ------------------------------------------------------------------------
 expect_reject "AUTHENTIK_EMAIL__TEMPLATE_DIR dropped (branded template goes inert)" \
