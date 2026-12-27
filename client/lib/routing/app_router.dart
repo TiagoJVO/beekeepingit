@@ -211,6 +211,11 @@ final routerProvider = Provider<GoRouter>((ref) {
   final refresh = ValueNotifier<int>(0);
   ref.onDispose(refresh.dispose);
   ref.listen(isAuthenticatedProvider, (_, _) => refresh.value++);
+  // A failed code exchange ends the loading without changing the line above.
+  ref.listen(
+    authControllerProvider.select((auth) => auth.isLoading),
+    (_, _) => refresh.value++,
+  );
   ref.listen(profileProvider, (_, _) => refresh.value++);
   ref.listen(organizationProvider, (_, _) => refresh.value++);
   ref.listen(leavingForProviderProvider, (_, _) => refresh.value++);
@@ -275,7 +280,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       // Before every other rule: the sign-in page must not show while the
       // browser is still on its way (#1106).
       final atLeaving = state.matchedLocation == '/leaving';
-      if (ref.read(leavingForProviderProvider)?.takesOverScreen ?? false) {
+      // Also while a returning code is exchanged.
+      final returning =
+          ref.read(authControllerProvider).isLoading &&
+          ref.read(authControllerProvider.notifier).isReturningFromProvider;
+      if (returning ||
+          (ref.read(leavingForProviderProvider)?.takesOverScreen ?? false)) {
         return atLeaving ? null : '/leaving';
       }
       final authed = ref.read(isAuthenticatedProvider);

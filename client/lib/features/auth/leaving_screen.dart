@@ -8,7 +8,7 @@ import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 
 /// Shown instead of every other screen while the browser is on its way to the
-/// provider (#1105, #1106). It reads no session and no stored data: a sign-out
+/// provider, and while the code it came back with is exchanged (#1105, #1106). It reads no session and no stored data: a sign-out
 /// clears both behind it.
 class LeavingScreen extends ConsumerStatefulWidget {
   const LeavingScreen({super.key});
@@ -35,9 +35,9 @@ class _LeavingScreenState extends ConsumerState<LeavingScreen> {
     final l10n = AppLocalizations.of(context);
     final brand = context.brand;
     _why = ref.watch(leavingForProviderProvider) ?? _why;
-    final message = _why == Leaving.restartingSignIn
-        ? l10n.leavingSigningIn
-        : l10n.leavingSigningOut;
+    final message = _why == Leaving.signingOut
+        ? l10n.leavingSigningOut
+        : l10n.leavingSigningIn;
     return Scaffold(
       backgroundColor: brand.heroSurface,
       body: SafeArea(

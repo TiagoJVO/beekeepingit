@@ -88,8 +88,10 @@ test("signing in while a slow sign-out is leaving still asks for the password", 
   expect(endSession).toBe("pending");
 
   log("held; pressing where Sign in is, at", page.url());
+  const shown = page.url();
   await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
-  // Long enough for a press that is obeyed to replace the sign-out.
+  // Long enough for a press that is obeyed to replace the sign-out, and well inside the 20 s after
+  // which the app stops waiting for the browser to leave.
   await page.waitForTimeout(3_000);
   log("release; end-session is", endSession, "at", short(page.url()));
   release();
@@ -108,8 +110,9 @@ test("signing in while a slow sign-out is leaving still asks for the password", 
       message: "the new sign-in replaced the sign-out, so the provider's session was never ended",
     })
     .toBe("answered");
+  expect(shown, "the app must say it is signing out, not offer a sign-in").toMatch(/\/leaving/);
 
-  await waitForUrlCommitted(page, /^https:\/\/app\.beekeepingit\.local[^/]*\/login/);
+  await waitForUrlCommitted(page, /^https:\/\/app\.beekeepingit\.local.*\/login/);
   await enableSemantics(page);
   await expect(signIn).toBeVisible();
   await signIn.click();

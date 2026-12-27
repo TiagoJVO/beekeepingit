@@ -94,6 +94,14 @@ const _kTokenRequestLimit = Duration(seconds: 60);
 /// there, so a navigation that never happens does not lock the sign-in page.
 const _kLeavingLimit = Duration(seconds: 20);
 
+/// How long a press on a sign-in action waits for discovery. Shorter than
+/// [_kLeavingLimit], so the press ends with the error rather than in silence.
+const _kSignInDiscoveryLimit = Duration(seconds: 15);
+
+/// How long a returning code may take to become a session, so the "Signing you
+/// in" screen never stays for ever.
+const _kExchangeLimit = Duration(seconds: 20);
+
 /// Starts the `state` of the sign-in that replaces a callback this tab did not
 /// start (#1105). Such a `state` is never answered with another one, so it
 /// cannot loop.
@@ -341,8 +349,21 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     }
   }
 
+  bool _returning = false;
+
+  /// Whether [build] started from a callback with a code. The router reads it
+  /// while [build] still runs, so it is set before the first await.
+  bool get isReturningFromProvider => _returning;
+
+  Future<void> _reportSignInFailure(Object error) async {
+    // [build] may not touch another provider's state while it is still running.
+    await Future<void>.value();
+    if (ref.mounted) ref.read(loginErrorProvider.notifier).state = error;
+  }
+
   @override
   Future<AuthSession?> build() async {
+    _returning = false;
     try {
       final platform = _platform = _injectedPlatform ?? createAuthPlatform();
       final uri = platform.currentUri;
@@ -366,12 +387,26 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       ref.onDispose(() => unawaited(restored.cancel()));
       unawaited(_flushRevocations(platform));
       final code = uri.queryParameters['code'];
+      _returning = code != null;
       final startedHere =
           code != null &&
           (platform.readSession(_kVerifier) != null ||
               platform.readSession(_kState) != null);
       if (startedHere) {
-        final session = await _exchangeCallback(platform, uri.queryParameters);
+        final AuthSession? session;
+        try {
+          session = await _exchangeCallback(
+            platform,
+            uri.queryParameters,
+          ).timeout(_kExchangeLimit);
+        } on TimeoutException {
+          // A late answer must not be stored behind the sign-in page.
+          _sessionEpoch++;
+          rethrow;
+        }
+        if (session == null) {
+          await _reportSignInFailure(StateError('no session from the code'));
+        }
         // The current address, not the one read at boot: the router may have
         // added its route since (#912).
         platform.replaceLocation(withoutCallbackParams(platform.currentUri));
@@ -389,40 +424,46 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       final refresh = _readLocalWithMigration(platform, _kRefresh);
       if (refresh != null) {
         try {
-          return await _refresh(
+          final restored = await _refresh(
             platform,
             refresh,
             idToken: _readLocalWithMigration(platform, _kIdToken) ?? '',
             signIn: platform.readLocal(_kSignIn),
             timeout: _authNetworkTimeout,
           );
+          if (restored != null) return restored;
         } on Exception catch (e, st) {
           // The token may have been rejected, or signed out in another tab,
           // while boot waited. A stale session would then have no id token, and
           // its store, unproven, would be purged with the unsynced work.
-          if (platform.readLocal(_kRefresh) == null) return null;
-          // _refresh() already handles a genuine provider rejection
-          // (OpenIdException) internally — wiping the stored tokens and
-          // returning null — so anything that reaches here is a network/
-          // discovery/timeout failure while restoring the session on boot.
-          // The refresh token itself was never rejected: keep the app usable
-          // against local PowerSync data (a stale placeholder session,
-          // expired by construction so the next accessToken() call retries
-          // the refresh) rather than bouncing an offline beekeeper to
-          // /login just because they lack signal right now (#390).
-          appLog(
-            'build(): session restore failed (offline?) — falling back to '
-            'a stale local session so the shell stays reachable',
-            name: 'auth',
-            error: e,
-            stackTrace: st,
-          );
-          return _staleSession(platform, refresh);
+          if (platform.readLocal(_kRefresh) != null) {
+            // _refresh() already handles a genuine provider rejection
+            // (OpenIdException) internally — wiping the stored tokens and
+            // returning null — so anything that reaches here is a network/
+            // discovery/timeout failure while restoring the session on boot.
+            // The refresh token itself was never rejected: keep the app usable
+            // against local PowerSync data (a stale placeholder session,
+            // expired by construction so the next accessToken() call retries
+            // the refresh) rather than bouncing an offline beekeeper to
+            // /login just because they lack signal right now (#390).
+            appLog(
+              'build(): session restore failed (offline?) — falling back to '
+              'a stale local session so the shell stays reachable',
+              name: 'auth',
+              error: e,
+              stackTrace: st,
+            );
+            return _staleSession(platform, refresh);
+          }
         }
       }
       final state = uri.queryParameters['state'] ?? '';
-      if (code != null && !state.startsWith(_kRestartState)) {
-        await _restartSignIn();
+      if (code != null) {
+        if (state.startsWith(_kRestartState)) {
+          await _reportSignInFailure(StateError('the restart did not sign in'));
+        } else {
+          await _restartSignIn();
+        }
       }
     } catch (e, st) {
       // Deliberately catch-all (not narrowed to Exception): the non-web
@@ -437,6 +478,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
         error: e,
         stackTrace: st,
       );
+      if (_returning) await _reportSignInFailure(e);
     }
     return null;
   }
@@ -544,6 +586,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       left = await _startAuthorize(
         forRegistration: action == Leaving.createAccount,
         idpHint: idpHint,
+        discoveryLimit: _kSignInDiscoveryLimit,
       );
     } finally {
       if (!left) _setLeaving(null);
@@ -613,6 +656,8 @@ class AuthController extends AsyncNotifier<AuthSession?> {
         error: e,
         stackTrace: st,
       );
+      // A discovery still unanswered would be waited for again by the next try.
+      if (e is TimeoutException) ref.invalidate(oidcIssuerProvider);
       ref.read(loginErrorProvider.notifier).state = e;
       return false;
     }
@@ -894,6 +939,8 @@ class AuthController extends AsyncNotifier<AuthSession?> {
         // By way of the provider's cancel step (#958), which only follows a
         // return reference that names no host, hence the path.
         const via = AppConfig.oidcSignOutViaPath;
+        // Armed again: the steps above may have used most of the bound.
+        _setLeaving(Leaving.signingOut);
         platform.assignLocation(
           (via.isEmpty
                   ? logoutUrl
@@ -1071,6 +1118,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     AuthPlatform platform,
     Map<String, String> params,
   ) async {
+    final epoch = _sessionEpoch;
     final issuer = await _issuer();
     final verifier = platform.readSession(_kVerifier);
     final expectedState = platform.readSession(_kState);
@@ -1089,6 +1137,11 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     // mismatch; build() swallows it and resolves logged-out.
     final credential = await flow.callback(params);
     final token = await credential.getTokenResponse();
+    if (epoch != _sessionEpoch) {
+      _revocations(platform).add([?token.refreshToken]);
+      unawaited(_flushRevocations(platform));
+      return null;
+    }
 
     platform.removeSession(_kVerifier);
     platform.removeSession(_kState);
