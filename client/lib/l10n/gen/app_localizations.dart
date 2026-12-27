@@ -2239,6 +2239,12 @@ abstract class AppLocalizations {
   /// **'This field is required'**
   String get activityFieldRequired;
 
+  /// Validation message for an activity's notes or lot/batch over its length limit (#1002)
+  ///
+  /// In en, this message translates to:
+  /// **'This text is too long'**
+  String get activityFieldTooLong;
+
   /// Generic validation message for an activity attribute the client-side mirror (activity_attributes.dart) rejects for a reason other than being required (#39)
   ///
   /// In en, this message translates to:

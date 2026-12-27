@@ -806,9 +806,9 @@ reasoning.
   columns by a test): the wire envelope (`op`/`id`/`updated_at`) is never
   reported, and a column with no field of its own is left to the pre-push pass and the server — the
   property that keeps a defect here from making a form unsaveable, on top of the fail-open evaluator
-  itself. What this buys in practice is the class of failure the widgets could not see: every string
-  cap is measured in **UTF-8 bytes** server-side while a `maxLength` counts characters, so an
-  accented Portuguese name inside the field's allowance was silently over the server's.
+  itself. Every text limit counts **characters** (Unicode code points), in the services, the database,
+  the description and the app's fields (`client/lib/core/widgets/character_limit.dart`), so the check
+  covers what a field cannot: values that did not come from typing, and fields without a cap.
   Covered today: the **apiary**, **todo** and **journey** forms (and the journey quick-create
   sheet). Not yet: the activity form, the stock declaration and the apiary counters — see the
   open-items table below for why.

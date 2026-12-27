@@ -389,7 +389,10 @@ void main() {
         expectReservesBottomBand(
           tester,
           lastRow: find.byKey(const Key('activity-a11')),
-          scrollable: list,
+          // The band is partly outside the list, under the button (#777).
+          scrollable: find
+              .ancestor(of: list, matching: find.byType(Padding))
+              .first,
           reason:
               'the activity list must leave the shell chrome a band of its '
               'own, not end flush against the bottom navigation',

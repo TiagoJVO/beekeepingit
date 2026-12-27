@@ -149,19 +149,21 @@ void main() {
       );
     });
 
-    test('name length is measured in UTF-8 BYTES, matching Go len() — an '
-        'accented Portuguese name is not silently let through', () {
-      // 150 two-byte characters = 300 UTF-8 bytes, but only 150 UTF-16 units.
-      final data = {...validPut, 'name': 'á' * 150};
-      expect(
-        _failures(_op(apiaryEntityType, 'put', data: data)),
-        contains(('data.name', 'too_long')),
-      );
-    });
-
-    test('a 200-byte name passes — the cap is inclusive', () {
-      final data = {...validPut, 'name': 'a' * 200};
-      expect(_failures(_op(apiaryEntityType, 'put', data: data)), isEmpty);
+    test('a length cap counts characters, not bytes or UTF-16 units', () {
+      for (final unit in ['á', '🐝']) {
+        final atLimit = {...validPut, 'name': unit * 200};
+        expect(
+          _failures(_op(apiaryEntityType, 'put', data: atLimit)),
+          isEmpty,
+          reason: unit,
+        );
+        final over = {...validPut, 'name': unit * 201};
+        expect(
+          _failures(_op(apiaryEntityType, 'put', data: over)),
+          contains(('data.name', 'too_long')),
+          reason: unit,
+        );
+      }
     });
 
     test(

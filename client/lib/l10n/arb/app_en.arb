@@ -1638,6 +1638,10 @@
   "@activityFieldRequired": {
     "description": "Validation message for a required activity attribute left empty (#39, FR-AC-2 AC: required attributes are validated before save)"
   },
+  "activityFieldTooLong": "This text is too long",
+  "@activityFieldTooLong": {
+    "description": "Validation message for an activity's notes or lot/batch over its length limit (#1002)"
+  },
   "activityFieldInvalid": "This value isn't valid",
   "@activityFieldInvalid": {
     "description": "Generic validation message for an activity attribute the client-side mirror (activity_attributes.dart) rejects for a reason other than being required (#39)"

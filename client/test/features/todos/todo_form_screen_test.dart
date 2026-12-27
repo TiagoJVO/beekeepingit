@@ -947,9 +947,53 @@ void main() {
   /// evaluator and the same shared description the pre-push check runs, moved
   /// to the moment the beekeeper presses Save.
   group('save-time validation parity (#597)', () {
-    /// 300 'ç' are 300 characters — inside the field's 500-character
-    /// `maxLength` — and 600 UTF-8 bytes, over `todo.title`'s 500-**byte** cap.
-    final overlongTitle = 'ç' * 300;
+    /// One over `todo.title`'s limit, set on the controller because typing
+    /// stops at the limit.
+    final overlongTitle = '🐝' * 501;
+
+    testWidgets('a title of exactly the limit, accented, saves (#1002)', (
+      tester,
+    ) async {
+      final repo = _FakeTodosRepository();
+      await _goToNewForm(tester, repo: repo);
+      await tester.enterText(
+        find.byKey(const Key('todo-title-field')),
+        'ç' * 500,
+      );
+      await tester.tap(find.byKey(const Key('todo-save-button')));
+      await _pumpBounded(tester);
+
+      expect(repo.created.single.title, 'ç' * 500);
+    });
+
+    testWidgets('deleting from an over-long title keeps its end (#1002)', (
+      tester,
+    ) async {
+      await _goToNewForm(tester, repo: _FakeTodosRepository());
+      final title = find.descendant(
+        of: find.byKey(const Key('todo-title-field')),
+        matching: find.byType(EditableText),
+      );
+      final controller = tester.widget<EditableText>(title).controller;
+      controller.text = '${'a' * 510}end';
+
+      await tester.enterText(title, '${'a' * 509}end');
+
+      expect(controller.text, '${'a' * 509}end');
+    });
+
+    testWidgets('typing stops at the limit counted in characters (#1002)', (
+      tester,
+    ) async {
+      await _goToNewForm(tester, repo: _FakeTodosRepository());
+      await tester.enterText(
+        find.byKey(const Key('todo-title-field')),
+        '👨‍👩‍👧' * 101,
+      );
+      await tester.pump();
+
+      expect(find.text('👨‍👩‍👧' * 100), findsOneWidget);
+    });
 
     testWidgets(
       'a title the server would reject is caught in the form — the todo is '
@@ -957,10 +1001,16 @@ void main() {
       (tester) async {
         final repo = _FakeTodosRepository();
         await _goToNewForm(tester, repo: repo);
-        await tester.enterText(
-          find.byKey(const Key('todo-title-field')),
-          overlongTitle,
-        );
+        tester
+                .widget<EditableText>(
+                  find.descendant(
+                    of: find.byKey(const Key('todo-title-field')),
+                    matching: find.byType(EditableText),
+                  ),
+                )
+                .controller
+                .text =
+            overlongTitle;
         await tester.tap(find.byKey(const Key('todo-save-button')));
         await tester.pumpAndSettle();
 
@@ -1027,10 +1077,16 @@ void main() {
     ) async {
       final repo = _FakeTodosRepository();
       await _goToNewForm(tester, repo: repo);
-      await tester.enterText(
-        find.byKey(const Key('todo-title-field')),
-        overlongTitle,
-      );
+      tester
+              .widget<EditableText>(
+                find.descendant(
+                  of: find.byKey(const Key('todo-title-field')),
+                  matching: find.byType(EditableText),
+                ),
+              )
+              .controller
+              .text =
+          overlongTitle;
       await tester.tap(find.byKey(const Key('todo-save-button')));
       await tester.pumpAndSettle();
       expect(repo.created, isEmpty);

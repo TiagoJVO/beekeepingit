@@ -415,6 +415,7 @@
   "activityLotBatchLabel": "Identificador de lote",
   "activityNotesLabel": "Notas",
   "activityFieldRequired": "Este campo é obrigatório",
+  "activityFieldTooLong": "Este texto é demasiado longo",
   "activityFieldInvalid": "Este valor não é válido",
   "activitySaveSuccess": "Atividade guardada",
   "activitySaveError": "Não foi possível guardar a atividade: {error}",

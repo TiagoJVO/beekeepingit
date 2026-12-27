@@ -276,7 +276,6 @@ export function OrganizationSettings({ config, orgId }: OrganizationSettingsProp
           ref={nameRef}
           onChange={(e) => handleNameChange(e.target.value)}
           required
-          maxLength={ORG_NAME_MAX_LENGTH}
           aria-required="true"
           aria-invalid={fieldMessages.name ? true : undefined}
           aria-describedby={fieldMessages.name ? "org-name-error" : undefined}
@@ -297,7 +296,6 @@ export function OrganizationSettings({ config, orgId }: OrganizationSettingsProp
           ref={addressRef}
           onChange={(e) => handleAddressChange(e.target.value)}
           rows={3}
-          maxLength={ORG_ADDRESS_MAX_LENGTH}
           aria-invalid={fieldMessages.address ? true : undefined}
           aria-describedby={fieldMessages.address ? "org-address-error" : undefined}
         />

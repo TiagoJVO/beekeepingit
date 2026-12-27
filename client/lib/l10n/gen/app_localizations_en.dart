@@ -1321,6 +1321,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityFieldRequired => 'This field is required';
 
   @override
+  String get activityFieldTooLong => 'This text is too long';
+
+  @override
   String get activityFieldInvalid => 'This value isn\'t valid';
 
   @override

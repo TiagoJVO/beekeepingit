@@ -922,10 +922,37 @@ void main() {
   /// evaluator and the same shared description the pre-push check runs, moved
   /// to the moment the beekeeper presses Save.
   group('save-time validation parity (#597)', () {
-    /// 150 'ç' are 150 characters — inside the field's 200-character
-    /// `maxLength` — and 300 UTF-8 bytes, over `journey.name`'s 200-**byte**
-    /// cap.
-    final overlongName = 'ç' * 150;
+    /// One over `journey.name`'s limit, set on the controller because typing
+    /// stops at the limit.
+    final overlongName = '🐝' * 201;
+
+    testWidgets('a name of exactly the limit, accented, saves (#1002)', (
+      tester,
+    ) async {
+      final repo = _FakeJourneysRepository();
+      await _openNewJourneyForm(tester, repo: repo);
+      await tester.enterText(
+        find.byKey(const Key('journey-name-field')),
+        'ç' * 200,
+      );
+      await tester.tap(find.byKey(const Key('journey-save-button')));
+      await tester.pumpAndSettle();
+
+      expect(repo.created, hasLength(1));
+    });
+
+    testWidgets('typing stops at the limit counted in characters (#1002)', (
+      tester,
+    ) async {
+      await _openNewJourneyForm(tester, repo: _FakeJourneysRepository());
+      await tester.enterText(
+        find.byKey(const Key('journey-name-field')),
+        '👨‍👩‍👧' * 41,
+      );
+      await tester.pump();
+
+      expect(find.text('👨‍👩‍👧' * 40), findsOneWidget);
+    });
 
     testWidgets(
       'a name the server would reject is caught in the form — the journey is '
@@ -933,10 +960,16 @@ void main() {
       (tester) async {
         final repo = _FakeJourneysRepository();
         await _openNewJourneyForm(tester, repo: repo);
-        await tester.enterText(
-          find.byKey(const Key('journey-name-field')),
-          overlongName,
-        );
+        tester
+                .widget<EditableText>(
+                  find.descendant(
+                    of: find.byKey(const Key('journey-name-field')),
+                    matching: find.byType(EditableText),
+                  ),
+                )
+                .controller
+                .text =
+            overlongName;
         await tester.tap(find.byKey(const Key('journey-save-button')));
         await tester.pumpAndSettle();
 

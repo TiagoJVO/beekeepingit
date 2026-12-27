@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -302,7 +303,7 @@ func validateCreate(body apiaryCreateRequest) (uuid.UUID, []problem.FieldError) 
 	switch {
 	case strings.TrimSpace(name) == "":
 		errs = append(errs, problem.FieldError{Field: "name", Code: "required", Message: "name must not be empty"})
-	case len(name) > maxNameLength:
+	case utf8.RuneCountInString(name) > maxNameLength:
 		errs = append(errs, problem.FieldError{Field: "name", Code: "too_long", Message: "name must be at most 200 characters"})
 	}
 	if body.HiveCount != nil && *body.HiveCount < 0 {
@@ -311,13 +312,13 @@ func validateCreate(body apiaryCreateRequest) (uuid.UUID, []problem.FieldError) 
 	if body.HiveCount != nil && *body.HiveCount > maxCounterValue {
 		errs = append(errs, problem.FieldError{Field: "hive_count", Code: "too_large", Message: "hive_count must be at most 1000"})
 	}
-	if body.Notes != nil && len(*body.Notes) > maxNotesLength {
+	if body.Notes != nil && utf8.RuneCountInString(*body.Notes) > maxNotesLength {
 		errs = append(errs, problem.FieldError{Field: "notes", Code: "too_long", Message: "notes must be at most 10000 characters"})
 	}
-	if body.PlaceLabel != nil && len(*body.PlaceLabel) > maxPlaceLabelLength {
+	if body.PlaceLabel != nil && utf8.RuneCountInString(*body.PlaceLabel) > maxPlaceLabelLength {
 		errs = append(errs, problem.FieldError{Field: "place_label", Code: "too_long", Message: "place_label must be at most 200 characters"})
 	}
-	if body.RegistrationNumber != nil && len(*body.RegistrationNumber) > maxRegistrationNumberLength {
+	if body.RegistrationNumber != nil && utf8.RuneCountInString(*body.RegistrationNumber) > maxRegistrationNumberLength {
 		errs = append(errs, problem.FieldError{Field: "registration_number", Code: "too_long", Message: "registration_number must be at most 50 characters"})
 	}
 	// Location is mandatory on create (FR-AP-7, #341 — the product owner's
@@ -486,7 +487,7 @@ func validateUpdate(fields map[string]json.RawMessage, body apiaryUpdateRequest,
 		switch {
 		case body.Name == nil || strings.TrimSpace(*body.Name) == "":
 			errs = append(errs, problem.FieldError{Field: "name", Code: "required", Message: "name must not be empty"})
-		case len(*body.Name) > maxNameLength:
+		case utf8.RuneCountInString(*body.Name) > maxNameLength:
 			errs = append(errs, problem.FieldError{Field: "name", Code: "too_long", Message: "name must be at most 200 characters"})
 		}
 	}
@@ -496,13 +497,13 @@ func validateUpdate(fields map[string]json.RawMessage, body apiaryUpdateRequest,
 	if body.HiveCount != nil && *body.HiveCount > maxCounterValue {
 		errs = append(errs, problem.FieldError{Field: "hive_count", Code: "too_large", Message: "hive_count must be at most 1000"})
 	}
-	if body.Notes != nil && len(*body.Notes) > maxNotesLength {
+	if body.Notes != nil && utf8.RuneCountInString(*body.Notes) > maxNotesLength {
 		errs = append(errs, problem.FieldError{Field: "notes", Code: "too_long", Message: "notes must be at most 10000 characters"})
 	}
-	if body.PlaceLabel != nil && len(*body.PlaceLabel) > maxPlaceLabelLength {
+	if body.PlaceLabel != nil && utf8.RuneCountInString(*body.PlaceLabel) > maxPlaceLabelLength {
 		errs = append(errs, problem.FieldError{Field: "place_label", Code: "too_long", Message: "place_label must be at most 200 characters"})
 	}
-	if body.RegistrationNumber != nil && len(*body.RegistrationNumber) > maxRegistrationNumberLength {
+	if body.RegistrationNumber != nil && utf8.RuneCountInString(*body.RegistrationNumber) > maxRegistrationNumberLength {
 		errs = append(errs, problem.FieldError{Field: "registration_number", Code: "too_long", Message: "registration_number must be at most 50 characters"})
 	}
 	// Location is mandatory (FR-AP-7, #341): a PATCH may leave it untouched

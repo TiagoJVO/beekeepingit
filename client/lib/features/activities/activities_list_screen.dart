@@ -74,6 +74,7 @@ class ActivitiesListScreen extends ConsumerWidget {
               viewModel: viewModel,
               emptyText: l10n.activitiesEmpty,
               showApiary: true,
+              underFloatingButton: true,
               apiaryNameOf: (id) => apiaryNames[id],
             ),
           ),

@@ -195,95 +195,99 @@ class _ActivityDetailBody extends ConsumerWidget {
         constraints: const BoxConstraints(
           maxWidth: BrandDimens.maxWidthContent,
         ),
-        child: SingleChildScrollView(
-          // The shared reserved band, not a local 96 (#631): the last card
-          // here is the change history, and a confirmation toast is wider
-          // than 96 at the larger text sizes the field UX supports.
-          padding: const EdgeInsets.fromLTRB(
-            24,
-            24,
-            24,
-            BrandDimens.scrollBottomInset,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              HeroCard(
-                key: const Key('activity-detail-header'),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      typeLabel,
-                      style: TextStyle(
-                        fontFamily: AppTheme.displayFontFamily,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 24,
-                        color: brand.onHeroSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _HeaderRow(
-                      icon: Icons.event_outlined,
-                      label: l10n.activityOccurredAtLabel,
-                      value: dateText,
-                    ),
-                    const SizedBox(height: 8),
-                    _HeaderRow(
-                      key: const Key('activity-detail-attribution'),
-                      icon: Icons.person_outline,
-                      label: l10n.activityPerformedByLabel,
-                      value: attribution,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              if (rows.isEmpty)
-                BrandCard(
-                  key: const Key('activity-detail-no-attributes'),
-                  child: Text(
-                    l10n.activityNoAttributesSummary,
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                )
-              else
-                BrandCard(
-                  key: const Key('activity-detail-attributes'),
+        // Nothing scrolls under the floating button (#777).
+        child: Padding(
+          padding: EdgeInsets.only(bottom: BrandDimens.fabBandOf(context)),
+          child: SingleChildScrollView(
+            // The shared reserved band, not a local 96 (#631): the last card
+            // here is the change history, and a confirmation toast is wider
+            // than 96 at the larger text sizes the field UX supports.
+            padding: EdgeInsets.fromLTRB(
+              24,
+              24,
+              24,
+              BrandDimens.scrollBottomInset - BrandDimens.fabBandOf(context),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                HeroCard(
+                  key: const Key('activity-detail-header'),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SectionHeader(l10n.activityDetailAttributesHeader),
+                      Text(
+                        typeLabel,
+                        style: TextStyle(
+                          fontFamily: AppTheme.displayFontFamily,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 24,
+                          color: brand.onHeroSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _HeaderRow(
+                        icon: Icons.event_outlined,
+                        label: l10n.activityOccurredAtLabel,
+                        value: dateText,
+                      ),
                       const SizedBox(height: 8),
-                      for (final row in rows) ...[
-                        _AttributeRow(label: row.label, value: row.value),
-                        if (row != rows.last) const SizedBox(height: 12),
-                      ],
+                      _HeaderRow(
+                        key: const Key('activity-detail-attribution'),
+                        icon: Icons.person_outline,
+                        label: l10n.activityPerformedByLabel,
+                        value: attribution,
+                      ),
                     ],
                   ),
                 ),
-              const SizedBox(height: 14),
-              // This activity's change history (#60, FR-HIS-1, history.md
-              // §8) — same per-entity timeline component the apiary detail
-              // screen embeds, pointed at this entity instead. Sits after
-              // the content cards and before the destructive delete action.
-              HistorySection(
-                entityType: activityEntityType,
-                entityId: activity.id,
-                onViewAll: () => context.go(
-                  '/apiaries/${activity.apiaryId}/activities/${activity.id}/history',
+                const SizedBox(height: 14),
+                if (rows.isEmpty)
+                  BrandCard(
+                    key: const Key('activity-detail-no-attributes'),
+                    child: Text(
+                      l10n.activityNoAttributesSummary,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  )
+                else
+                  BrandCard(
+                    key: const Key('activity-detail-attributes'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SectionHeader(l10n.activityDetailAttributesHeader),
+                        const SizedBox(height: 8),
+                        for (final row in rows) ...[
+                          _AttributeRow(label: row.label, value: row.value),
+                          if (row != rows.last) const SizedBox(height: 12),
+                        ],
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 14),
+                // This activity's change history (#60, FR-HIS-1, history.md
+                // §8) — same per-entity timeline component the apiary detail
+                // screen embeds, pointed at this entity instead. Sits after
+                // the content cards and before the destructive delete action.
+                HistorySection(
+                  entityType: activityEntityType,
+                  entityId: activity.id,
+                  onViewAll: () => context.go(
+                    '/apiaries/${activity.apiaryId}/activities/${activity.id}/history',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 24),
-              SecondaryActionButton(
-                key: const Key('activity-detail-delete-button'),
-                label: l10n.deleteActivity,
-                icon: Icons.delete_outline,
-                destructive: true,
-                busy: busy,
-                onPressed: onDelete,
-              ),
-            ],
+                const SizedBox(height: 24),
+                SecondaryActionButton(
+                  key: const Key('activity-detail-delete-button'),
+                  label: l10n.deleteActivity,
+                  icon: Icons.delete_outline,
+                  destructive: true,
+                  busy: busy,
+                  onPressed: onDelete,
+                ),
+              ],
+            ),
           ),
         ),
       ),
