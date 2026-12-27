@@ -33,8 +33,9 @@ name: Helm E2E
 # Order before the cluster (#1023): the PWA and admin images are built in the background
 # while the e2e tooling is installed and the service images are built; then the CSP
 # browser proof; only then the cluster, because the proof's stub needs port 8443, which
-# the cluster takes. A background step has its own log, and its failure fails the job at
-# the `wait` that names it.
+# the cluster takes. After it, the umbrella install runs in the background while Authentik
+# starts, and is waited for before anything uses it. A background step has its own log, and
+# its failure fails the job at the `wait` that names it.
 
 on:
   pull_request:
@@ -493,7 +494,9 @@ jobs:
       # service's `{{ registry }}/{{ component }}:{{ tag }}` ref land on its own
       # in-job image — no per-service repository override needed.
       - name: Install the umbrella release
+        id: umbrella
         if: steps.changes.outputs.e2e == 'true'
+        background: true
         env:
           PWA_IMAGE_REPOSITORY: ${{ steps.pwa_image.outputs.repository }}
           PWA_IMAGE_TAG: ${{ steps.pwa_image.outputs.tag }}
@@ -511,20 +514,33 @@ jobs:
             --namespace beekeepingit-dev --create-namespace \
             --timeout 15m
 
-      # Explicit readiness gate (the install above already blocked on the grants hook,
-      # so the pod exists by now — but assert condition=ready before testing against it).
-      - name: Wait for Postgres
+      # Authentik starts while the install above is still running (#1023), but not before
+      # the install has created what its HelmRelease reads. Helm creates these early, then
+      # spends minutes in its hooks. An install that fails before creating them shows its
+      # error in its own step's log.
+      - name: Wait for what Authentik is started from
         if: steps.changes.outputs.e2e == 'true'
         run: |
-          kubectl -n beekeepingit-dev wait --for=condition=ready pod \
-            -l cnpg.io/cluster=beekeepingit-postgres --timeout=300s
+          set -euo pipefail
+          deadline=$((SECONDS + 300))
+          for object in secret/beekeepingit-authentik-config \
+            configmap/beekeepingit-authentik-blueprint \
+            configmap/beekeepingit-authentik-email-templates; do
+            until kubectl -n beekeepingit-dev get "$object" -o name; do
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "::error::$object was not created within 300s, see the log of Install the umbrella release"
+                exit 1
+              fi
+              sleep 5
+            done
+          done
 
       # Authentik is its own Flux HelmRelease (ADR-0012/0016), so — to exercise its
       # `helm test` readiness hook below — bring it up here the same way dev-up.sh does
       # for the local loop: install the Flux controllers, then apply the HelmRelease with
       # its `dependsOn: [beekeepingit]` stripped (that guard targets a GitOps-bootstrapped
-      # HelmRelease object this direct-apply path doesn't create; the umbrella install
-      # above already created the config/Postgres Secrets + blueprint ConfigMap it needs).
+      # HelmRelease object this direct-apply path doesn't create; the wait above saw the
+      # config Secret and the ConfigMaps it needs, and Helm creates Secrets before those).
       - name: Set up Flux CLI
         if: steps.changes.outputs.e2e == 'true'
         uses: fluxcd/flux2/action@efb8df68d7ecc2ad693d86f8472d27f6b65236ac # v2.10.2
@@ -543,6 +559,18 @@ jobs:
             sleep 5
           done
           kubectl -n beekeepingit-dev rollout status deployment/authentik-server --timeout=600s
+
+      # Everything from here on uses the umbrella release, the rollout restart below first.
+      - name: Wait for the umbrella release
+        wait: umbrella
+
+      # Explicit readiness gate (the wait for the install above covers the grants hook,
+      # so the pod exists by now — but assert condition=ready before testing against it).
+      - name: Wait for Postgres
+        if: steps.changes.outputs.e2e == 'true'
+        run: |
+          kubectl -n beekeepingit-dev wait --for=condition=ready pod \
+            -l cnpg.io/cluster=beekeepingit-postgres --timeout=300s
 
       # The server being Ready is NOT enough for the domain services: the WORKER applies
       # the blueprint (provider/application/seed user) asynchronously after boot, and

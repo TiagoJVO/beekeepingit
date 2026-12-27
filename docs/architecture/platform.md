@@ -258,7 +258,8 @@ GitHub Actions runs a **path-filtered monorepo** pipeline (#88, D-9; see
   touch `infra/helm/**`, `infra/cluster/**`, or `client/**`, reporting success in seconds for
   those. All images are built before the cluster exists, the web ones in background steps
   alongside the service ones; the CSP browser proof runs next, while port 8443 is still free for
-  its stub, and only then does the cluster come up (`#1023`).
+  its stub, and only then does the cluster come up. The umbrella release then installs in the
+  background while Authentik starts, once its Secret and ConfigMaps exist (`#1023`).
   The whole client tree gates the run (not just `client/e2e/**`) because the PWA image
   under test is built in-job from the PR's own checkout (`#236`) — a client-only PR that skipped
   the e2e would ship the one artifact the test exists to exercise unverified (`#245`).
