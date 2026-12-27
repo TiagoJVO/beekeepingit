@@ -32,12 +32,25 @@ BOT = {"login": "github-actions[bot]"}
 
 
 class GitHub:
-    """Issues, comments and cluster-ops runs, as the REST API gives them."""
+    """Issues, comments, workflows and their runs, as the REST API gives them."""
 
     def __init__(self):
         self.issues, self.comments, self.runs, self.broken = {}, {}, [], ""
         self.started = []  # run_started_at per run; by default the list is newest first
         self.today = TODAY
+        self.weekly, self.asked = {}, []  # per workflow file: what differs from a healthy one
+
+    def workflow(self, path):
+        self.asked.append(path)
+        name = path.split("/actions/workflows/")[1].split("/")[0]
+        check = {"state": "active", "created_at": date(2026, 1, 1),
+                 "runs": [("schedule", "success", self.today)], **self.weekly.get(name, {})}
+        if "/runs" not in path:
+            return {"state": check["state"], "created_at": f"{check['created_at']}T05:00:00Z"}
+        return {"workflow_runs": [  # no conclusion: not completed yet
+            {"event": event, "conclusion": conclusion, "run_started_at": f"{day}T05:00:00Z",
+             "status": "completed" if conclusion else "in_progress"}
+            for event, conclusion, day in check["runs"]]}
 
     def __call__(self, method, path, payload=None):
         if self.broken and self.broken in path:
@@ -45,6 +58,8 @@ class GitHub:
         if "/workflows/cluster-ops.yml/runs" in path:
             started = self.started or [f"2026-11-{30 - i:02}" for i in range(len(self.runs))]
             return {"workflow_runs": [{"id": i, "run_started_at": s} for i, s in enumerate(started)]}
+        if "/actions/workflows/" in path:
+            return self.workflow(path)
         if path.endswith("/jobs"):
             name, conclusion, *runner = self.runs[int(path.split("/")[-2])]
             return {"jobs": [{"name": "validate & route", "conclusion": "success"},
@@ -274,6 +289,104 @@ class Sites(Base):
         self.assertEqual(self.check(), 1)
         [issue] = self.github.open
         self.assertEqual(issue["title"], "The maintenance check is broken")
+
+
+class Weekly(Base):
+    def check(self, *runs, days=0, name="backup-drill.yml", **other):
+        self.github.weekly[name] = {"runs": list(runs), **other}
+        return self.run_maintenance(today=TODAY + timedelta(days))
+
+    def assert_one_quiet_issue(self, *words):
+        [issue] = self.github.open
+        for word in words:
+            self.assertIn(word, issue["body"])
+        self.assertEqual(self.github.comments, {})
+
+    def test_a_failed_run_opens_one_issue_and_a_later_success_closes_it(self):
+        failed = ("schedule", "failure", date(2026, 11, 30))
+        self.assertEqual(self.check(failed), 1)
+        self.check(failed, days=1)
+        self.assert_one_quiet_issue("2026-11-30", "#a-weekly-check-fails-or-is-off")
+        self.assertEqual(self.github.open[0]["title"], "The backup drill needs attention")
+        self.assertEqual(self.github.open[0]["assignees"], ["Owner"])
+        self.assertEqual(self.check(failed, ("schedule", "success", TODAY), days=2), 0)
+        self.assertEqual(self.github.open, [])
+
+    def test_each_check_is_read_from_its_repository(self):
+        for name in ("backup-drill.yml", "minio-image.yml"):
+            self.github.weekly[name] = {"runs": [("schedule", "cancelled", TODAY)]}
+        self.run_maintenance()
+        self.assertEqual(sorted(i["title"] for i in self.github.open),
+                         ["The MinIO image check needs attention",
+                          "The backup drill needs attention"])
+        for repo, name in (("owner/repo", "backup-drill.yml"),
+                           ("TiagoJVO/beekeepingit-gitops", "minio-image.yml")):
+            self.assertIn(f"repos/{repo}/actions/workflows/{name}", self.github.asked)
+        # A filter on the status would hide a run that has not ended.
+        self.assertNotIn("status=", "".join(self.github.asked))
+
+    def test_a_switched_off_schedule_is_reported_although_the_last_run_passed(self):
+        for state in ("disabled_inactivity", "disabled_manually"):
+            self.github = GitHub()
+            self.check(("schedule", "success", TODAY), name="minio-image.yml", state=state)
+            self.assert_one_quiet_issue(state)
+
+    def test_no_run_for_more_than_10_days(self):
+        self.assertEqual(self.check(("schedule", "success", date(2026, 11, 21))), 0)
+        self.assertEqual(self.github.issues, {})
+        old = ("schedule", "success", date(2026, 11, 20))
+        self.assertEqual(self.check(old), 1)
+        self.check(old, days=1)  # the date, not the age: no comment on the second day
+        self.assert_one_quiet_issue("2026-11-20")
+
+    def test_never_ran_counts_once_the_workflow_is_over_10_days_old(self):
+        self.assertEqual(self.check(created_at=date(2026, 11, 21)), 0)
+        self.assertEqual(self.github.issues, {})
+        self.assertEqual(self.check(created_at=date(2026, 11, 20)), 1)
+        self.check(created_at=date(2026, 11, 20), days=1)
+        self.assert_one_quiet_issue("never ran", "2026-11-20")
+
+    def test_a_pull_request_run_is_ignored(self):
+        good, bad = ("schedule", "success", date(2026, 11, 30)), ("schedule", "failure", TODAY)
+        # A fork may call its branch `main`, so the branch filter is not enough.
+        self.assertEqual(self.check(good, ("pull_request", "failure", TODAY)), 0)
+        self.assertEqual(self.check(bad, ("pull_request", "success", TODAY)), 1)
+
+    def test_a_push_does_not_count(self):
+        newer = ("push", "success", TODAY)
+        for runs in ([("schedule", "failure", date(2026, 11, 30)), newer],
+                     [("schedule", "success", date(2026, 11, 1)), newer]):
+            self.github = GitHub()
+            self.assertEqual(self.check(*runs), 1, runs)
+        self.github = GitHub()
+        self.assertEqual(self.check(("push", "failure", TODAY), created_at=TODAY), 0)
+        self.assertEqual(self.check(("schedule", "success", date(2026, 11, 30)),
+                                    ("push", "failure", TODAY)), 0)
+        self.assertEqual(self.github.issues, {})
+
+    def test_a_run_by_hand_counts(self):
+        failed = ("schedule", "failure", date(2026, 11, 30))
+        self.assertEqual(self.check(failed), 1)
+        self.assertEqual(self.check(failed, ("workflow_dispatch", "success", TODAY)), 0)
+        self.assertEqual(self.github.open, [])
+
+    def test_a_run_that_has_not_ended_leaves_the_issue_as_it_is(self):
+        going = ("workflow_dispatch", None, TODAY)
+        self.assertEqual(self.check(("schedule", "success", date(2026, 11, 1)), going), 0)
+        self.assertEqual(self.github.issues, {})
+        failed = ("schedule", "failure", date(2026, 11, 30))
+        self.check(failed)
+        body = self.github.open[0]["body"]
+        self.assertEqual(self.check(failed, going), 0)
+        self.assert_one_quiet_issue()
+        self.assertEqual(self.github.open[0]["body"], body)
+
+    def test_an_unreadable_repository_does_not_stop_the_other(self):
+        self.github.broken = "beekeepingit-gitops"
+        self.assertEqual(self.check(("schedule", "failure", TODAY)), 1)
+        self.assertEqual([i["title"] for i in self.github.open],
+                         ["The backup drill needs attention", "The maintenance check is broken"])
+        self.assertIn("minio-image.yml", self.github.open[1]["body"])
 
 
 class Probe(unittest.TestCase):
