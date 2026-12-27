@@ -1238,6 +1238,22 @@ def field_names_by_language():
             )
 
 
+def the_language_changes_on_an_open_form():
+    """The language picker reloads the flow: the saved form must follow, both ways."""
+
+    def switched(label, slug, browser, page):
+        check(f"language change, {label}: Portuguese first", misnamed(page, "pt-PT"))
+        for language in ("en-GB", "pt-PT"):
+            browser.http.defaults["HTTP_ACCEPT_LANGUAGE"] = language
+            check(f"language change, {label}: then {language}", misnamed(browser.flow(slug), language))
+
+    forget_authentik_limit()
+    browser = speaking("pt-PT")
+    switched("sign-up", ENROLL, browser, browser.flow(ENROLL))
+    for label, slug, browser, page, _person in new_password_pages("switch", "pt-PT"):
+        switched(label, slug, browser, page)
+
+
 def the_language_choice_fails():
     """An error in it gives the English page, with its rules, and never skips the step."""
     names = ["beekeepingit-enrollment-prompt-pt", "beekeepingit-password-change-prompt-pt"]
@@ -1467,6 +1483,7 @@ for scenario in (
     registration_after_resets,
     change_password,
     field_names_by_language,
+    the_language_changes_on_an_open_form,
     the_language_choice_fails,
     verification_writes_only_what_it_proved,
     a_link_signs_in_only_its_own_account,

@@ -167,23 +167,29 @@ def portuguese_problems(by_id, bound, require, live):
     """Portuguese field names (#1083): the same form, the same rules, never a skipped step."""
     found = []
     prompts = [f"prompt-enrollment-{x}" for x in ("username", "email", "password", "password-repeat")]
+    stages = ("stage-enrollment-prompt", "stage-password-change-prompt")
+
+    def rule(ident, words):
+        attrs = by_id.get(ident, "").split("    attrs:\n", 1)[-1].split("\n")
+        return sorted(x for x in attrs if x.strip() and x.strip().split(":")[0] not in words)
+
+    # A twin that is removed or absent leaves the English words, or an old rule.
+    for twin in [*prompts, PASSWORD_RULE, *stages]:
+        entry = by_id.get(f"{twin}-pt", "")
+        if not entry or not live(entry):
+            found.append(f"{twin}-pt is missing")
     for prompt in prompts:
         english, portuguese = by_id.get(prompt, ""), by_id.get(f"{prompt}-pt", "")
-        for key in ("field_key", "type", "required", "order", "placeholder_expression"):
-            if field(portuguese, key) != field(english, key):
-                found.append(f"{prompt}-pt must have the `{key}` of {prompt}")
+        words = ("name", "label", "placeholder")
+        if rule(f"{prompt}-pt", words) != rule(prompt, words):
+            found.append(f"{prompt}-pt must differ from {prompt} in its words only")
         if field(portuguese, "name") != f"{field(english, 'name')}-pt":
             found.append(f"{prompt}-pt must be named after {prompt}")
 
-    def rule(ident):
-        entry = by_id.get(ident, "")
-        attrs = entry.split("    attrs:\n", 1)[-1].split("\n")
-        own = ("name", "error_message")
-        return sorted(x for x in attrs if x.strip() and x.strip().split(":")[0] not in own)
-
-    if not live(by_id.get(f"{PASSWORD_RULE}-pt", "")) or rule(f"{PASSWORD_RULE}-pt") != rule(PASSWORD_RULE):
+    words = ("name", "error_message")
+    if rule(f"{PASSWORD_RULE}-pt", words) != rule(PASSWORD_RULE, words):
         found.append(f"{PASSWORD_RULE}-pt must be the rule of {PASSWORD_RULE}")
-    for stage in ("stage-enrollment-prompt", "stage-password-change-prompt"):
+    for stage in stages:
         english, portuguese = by_id.get(stage, ""), by_id.get(f"{stage}-pt", "")
         if field(portuguese, "name") != f"{field(english, 'name')}-pt":
             found.append(f"{stage}-pt must be named after {stage}")
@@ -439,9 +445,13 @@ def model(name):
 
 
 class PromptStage(types.SimpleNamespace):
-    """The Portuguese stages that exist, looked up by name."""
+    """The stages that exist, looked up by name."""
 
-    names = ("beekeepingit-enrollment-prompt-pt", "beekeepingit-password-change-prompt-pt")
+    names = tuple(
+        f"beekeepingit-{form}-prompt{twin}"
+        for form in ("enrollment", "password-change")
+        for twin in ("", "-pt")
+    )
     broken = False
 
     class objects:  # noqa: N801 - as in Django
@@ -512,7 +522,8 @@ class PolicyCase(unittest.TestCase):
         exec(compile(code, self.policy, "exec"), scope)  # noqa: S102 - our own blueprint
         http = None if no_http else http
         request = Obj(context={"flow_plan": plan, **context}, http_request=http)
-        logger = Obj(warning=lambda *a, **k: None)
+        self.warnings = []
+        logger = Obj(warning=lambda *a, **k: self.warnings.append(a))
         given = () if no_http else (http,)
         return scope["handler"](request, *given, ip, logger), plan
 
@@ -862,7 +873,7 @@ class ResetProof(PolicyCase):
         self.assertIsNone(self.check({"pending_user": user, "is_restored": self.link(user)}))
 
     def check(self, context, stage=None, **kwargs):
-        stage = stage or Obj(name="prompt")
+        stage = stage or Obj(name="beekeepingit-password-change-prompt")
         result, plan = self.evaluate(context, stage=stage, **kwargs)
         # It decides, so a refusal replaces the stage: False would skip it without a word.
         self.assertIs(result, True)
@@ -947,6 +958,17 @@ class PortugueseResetPage(ResetProof):
                 self.assertEqual(stage.name, name)
                 self.assertEqual(context["password_asked"], "link")
 
+    def test_the_page_follows_a_change_of_language(self):
+        user = account()
+        context = {"pending_user": user, "is_restored": self.link(user)}
+        english = "beekeepingit-password-change-prompt"
+        stage = Obj(name=english)
+        for lang, name in (("pt", f"{english}-pt"), ("en", english), ("pt", f"{english}-pt")):
+            with self.subTest(lang=lang):
+                _, plan = self.evaluate(context, stage=stage, lang=lang)
+                stage = plan.bindings[0].stage
+                self.assertEqual(stage.name, name)
+
     def test_an_error_keeps_the_english_page(self):
         PromptStage.broken = True
         self.addCleanup(setattr, PromptStage, "broken", False)
@@ -984,6 +1006,8 @@ class PortugueseStage(PolicyCase):
             with self.subTest(name):
                 self.assertEqual(self.stage(name, "pt"), f"{name}-pt")
                 self.assertEqual(self.stage(f"{name}-pt", "pt"), f"{name}-pt")
+                # The language picker, after the Portuguese form was saved with the plan.
+                self.assertEqual(self.stage(f"{name}-pt", "en"), name)
                 self.assertEqual(self.stage(name, "en"), name)
                 self.assertEqual(self.stage(name, None), name)
 
@@ -993,13 +1017,17 @@ class PortugueseStage(PolicyCase):
         self.assertIs(result, True)
         self.assertIs(plan.bindings[0].stage, stage)
 
-    def test_an_error_leaves_the_stage_for_the_binding_to_run(self):
+    def test_an_error_keeps_the_stage_and_is_only_logged(self):
         PromptStage.broken = True
         self.addCleanup(setattr, PromptStage, "broken", False)
         stage = Obj(name="beekeepingit-enrollment-prompt")
-        # authentik turns the error into the binding's failure_result, which must be true.
-        with self.assertRaises(LookupError):
-            self.evaluate({}, stage=stage, lang="pt")
+        result, plan = self.evaluate({}, stage=stage, lang="pt")
+        self.assertIs(result, True)
+        self.assertIs(plan.bindings[0].stage, stage)
+        self.assertEqual(len(self.warnings), 1)
+        # In the language of the stage there is nothing to load.
+        self.evaluate({}, stage=stage, lang="en")
+        self.assertEqual(self.warnings, [])
 
 
 class ReservedUsername(PolicyCase):
@@ -1351,6 +1379,22 @@ class Posture(unittest.TestCase):
                 "        - !KeyOf policy-enrollment-password-pt\n",
             ),
             ("        - !KeyOf prompt-enrollment-email-pt\n", ""),
+            (
+                "      name: beekeepingit-enrollment-field-email-pt\n",
+                "      name: beekeepingit-enrollment-field-email-pt\n      initial_value: x\n",
+            ),
+            (
+                "      name: beekeepingit-enrollment-field-password-pt\n",
+                "      name: beekeepingit-enrollment-field-password-pt\n      sub_text: x\n",
+            ),
+            (
+                "    id: prompt-enrollment-username-pt\n",
+                "    id: prompt-enrollment-username-pt\n    state: absent\n",
+            ),
+            (
+                "    id: stage-password-change-prompt-pt\n",
+                "    id: stage-password-change-prompt-pt\n    state: absent\n",
+            ),
         ):
             with self.subTest(old=old):
                 self.assertEqual(self.text.count(old), 1)

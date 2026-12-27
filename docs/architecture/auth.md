@@ -2772,12 +2772,13 @@ length, reserved username) in European Portuguese on sign-up, password reset and
 in the app's words (NFR-I18N-1, D-34). Authentik does not translate prompt labels, so each of the two
 forms has a twin with the same field keys, types and password rules
 (`beekeepingit-enrollment-prompt-pt`, `beekeepingit-password-change-prompt-pt`). The twin takes the
-stage's place when the stage is reached and the request's language starts with `pt`.
+stage's place when the stage is reached and the request's language starts with `pt`, and gives it
+back when the language changes on an open form.
 
-| Page                        | Who chooses the twin                                        | On an error                                      |
-| --------------------------- | ----------------------------------------------------------- | ------------------------------------------------ |
-| Sign-up, change of password | `policy-portuguese-prompt`, the only policy on the stage    | the English stage runs (`failure_result: true`)  |
-| Password reset              | `policy-recovery-proof`, after its checks; no second policy | the English stage runs (caught inside the check) |
+| Page                        | Who chooses the twin                                        | On an error                                     |
+| --------------------------- | ----------------------------------------------------------- | ----------------------------------------------- |
+| Sign-up, change of password | `policy-portuguese-prompt`, the only policy on the stage    | the stage stays as it was, and a line is logged |
+| Password reset              | `policy-recovery-proof`, after its checks; no second policy | the stage stays as it was, and a line is logged |
 
 **What stays as it was.** Page titles (#860: one database string per flow) and Authentik's own texts,
 which its web interface has in Brazilian Portuguese only, the buttons included.
@@ -2789,7 +2790,10 @@ looks at the sign-up page in a Portuguese browser.
 
 **Undo.** Reverting the version is not enough: Authentik keeps rows removed from the file. Ship a
 release that marks the two `policy-portuguese-prompt` bindings `state: absent`, or delete them in the
-admin interface. The reset page follows the reverted `policy-recovery-proof` by itself.
+admin interface. After a revert the policy is gone from the file, so such an entry names it and its
+binding with `!Find`, not `!KeyOf`. Until the bindings are removed, a later change to the English
+password rule does not reach the Portuguese form. The reset page follows the reverted
+`policy-recovery-proof` by itself.
 
 ## 9. Acceptance-criteria traceability (#109)
 

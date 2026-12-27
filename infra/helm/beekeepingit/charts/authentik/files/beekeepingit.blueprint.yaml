@@ -1313,9 +1313,9 @@ entries:
   # strings Authentik renders as-is (no gettext lookup), and the flow
   # executor's own UI strings ("Need an account? Sign up.", "Continue", ...)
   # translate only into the web catalogs Authentik ships — which at the
-  # pinned 2026.11.1 include pt-BR but NOT pt-PT — so the registration screens
-  # render in English for a pt-PT browser today (auth.md §8.11, #860; re-check
-  # on version bumps). The verification email does have Portuguese.
+  # pinned 2026.11.1 include pt-BR but NOT pt-PT — so a pt-PT browser gets English
+  # titles and Brazilian texts (#860; re-check on version bumps). The field names
+  # have Portuguese twins (auth.md §8.26). The verification email does have Portuguese.
   # It is the SAME stage object as login-time verification (msgid subject — see its entry above).
   - model: authentik_flows.flow
     id: flow-enrollment
@@ -3000,23 +3000,28 @@ entries:
         - !KeyOf prompt-enrollment-password-repeat-pt
       validation_policies:
         - !KeyOf policy-enrollment-password-pt
-  # The choice, for sign-up and change of password. It always lets the stage run. An error leaves
-  # the English stage in place, and `failure_result: true` on its bindings runs it. The reset page
-  # is chosen inside policy-recovery-proof, which must stay the only policy there.
+  # The choice, for sign-up and change of password, made both ways: the chosen stage is saved with
+  # the plan and the language can change. It always lets the stage run, and an error leaves the stage
+  # as it was; `failure_result: true` on its bindings is the backup. The reset page is chosen inside
+  # policy-recovery-proof, which must stay the only policy there.
   - model: authentik_policies_expression.expressionpolicy
     id: policy-portuguese-prompt
     identifiers: { name: beekeepingit-portuguese-prompt }
     attrs:
       name: beekeepingit-portuguese-prompt
       expression: |
-        flow_plan = request.context.get("flow_plan")
-        language = getattr(request.http_request, "LANGUAGE_CODE", "") or ""
-        if flow_plan and flow_plan.bindings and language.startswith("pt"):
+        try:
             from authentik.stages.prompt.models import PromptStage
 
-            binding = flow_plan.bindings[0]
-            name = binding.stage.name.removesuffix("-pt") + "-pt"
-            binding.stage = PromptStage.objects.get(name=name)
+            binding = request.context["flow_plan"].bindings[0]
+            language = getattr(request.http_request, "LANGUAGE_CODE", "") or ""
+            name = binding.stage.name.removesuffix("-pt")
+            if language.startswith("pt"):
+                name += "-pt"
+            if name != binding.stage.name:
+                binding.stage = PromptStage.objects.get(name=name)
+        except Exception:
+            ak_logger.warning("could not choose the language of the form, showing it as it was")
         return True
   - model: authentik_policies.policybinding
     identifiers:
@@ -3169,17 +3174,18 @@ entries:
         flow_plan.context["prompt_data"] = dict(password=password) if writing else {}
         if not writing:
             flow_plan.context["password_asked"] = token.identifier
-        if portuguese and not writing:
-            # The page's Portuguese twin (#1083), only after every check above. An error must not
-            # leave this policy: here that would skip the page.
+        if not writing:
+            # The page or its Portuguese twin (#1083), only after every check above; the saved plan
+            # may hold the other one. An error must not leave this policy: that would skip the page.
             try:
                 from authentik.stages.prompt.models import PromptStage
 
-                flow_plan.bindings[0].stage = PromptStage.objects.get(
-                    name="beekeepingit-password-change-prompt-pt"
-                )
+                binding = flow_plan.bindings[0]
+                name = "beekeepingit-password-change-prompt" + ("-pt" if portuguese else "")
+                if name != binding.stage.name:
+                    binding.stage = PromptStage.objects.get(name=name)
             except Exception:
-                ak_logger.warning("no Portuguese password page, showing the English one")
+                ak_logger.warning("could not choose the language of the password page")
         if writing:
             # The same rows as infra/cluster/authentik-end-sessions.py.
             Session.objects.filter(authenticatedsession__user=user).delete()
