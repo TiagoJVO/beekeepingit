@@ -40,7 +40,7 @@ rule _data_ on the device cannot drift from this file. A stale copy fails
 5. `go test ./api/...` in the owning service, `go test ./syncvalidation/...` in
    `services/shared`, and `flutter test` in `client/` must pass.
 
-CI runs all of that whenever anything in the parity surface changes — this directory,
+CI runs all of that whenever anything in the parity surface changes — this directory (not this README),
 `services/shared/syncvalidation/`, any service's sync validators, or the client's validation
 layer — via the `ci` job's parity steps (`.github/workflows/ci.yml`). It has to be wired
 explicitly there: `build-publish.yml` picks a component up only when a changed path is
