@@ -193,7 +193,7 @@ test.describe("field app", () => {
     await enableSemantics(page);
     const form = `${APP_ORIGIN}/#/apiaries/new`;
     await expect.poll(() => page.evaluate(() => location.href)).toBe(form);
-    const name = page.getByRole("textbox", { name: "Name" });
+    const name = page.getByRole("textbox", { name: "Name", exact: true });
     await name.click();
     await name.pressSequentially("Serra Nova");
     await context.setOffline(true);

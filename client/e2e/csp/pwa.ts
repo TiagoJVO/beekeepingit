@@ -33,7 +33,7 @@ export async function fillNewApiary(page: Page, name: string) {
   await page.getByRole("button", { name: "Actions" }).click();
   await page.getByRole("button", { name: "Add apiary" }).click();
   await enableSemantics(page);
-  const field = page.getByRole("textbox", { name: "Name" });
+  const field = page.getByRole("textbox", { name: "Name", exact: true });
   await field.click();
   await field.pressSequentially(name);
   await page.getByText("Set on map", { exact: true }).click();
