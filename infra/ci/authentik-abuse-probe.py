@@ -244,9 +244,15 @@ def tab_icon():
 
     It needs the external release's mount of `beekeepingit-authentik-media`.
     """
-    page = requests.get(f"{HOST}/if/flow/{LOGIN}/", timeout=60).text
-    icons = re.findall(r'<link rel="(?:shortcut )?icon" href="([^"]*)"', page)
     ours = "/files/media/public/beekeepingit/favicon.png?token="
+    # Each server process keeps the brand for 30 seconds, and the first page after that still shows
+    # the kept one: here, the brand from before our blueprint. So ask again for up to a minute.
+    for _ in range(30):
+        page = requests.get(f"{HOST}/if/flow/{LOGIN}/", timeout=60).text
+        icons = re.findall(r'<link rel="(?:shortcut )?icon" href="([^"]*)"', page)
+        if icons and all(i.startswith(ours) for i in icons):
+            break
+        time.sleep(2)
     check("the sign-in page names our icon", icons and all(i.startswith(ours) for i in icons), icons)
     urls = re.findall(r'<(?:link|script|img)\b[^>]*?(?:src|href)="((?:https?:)?//[^"]*)"', page)
     other = [u for u in urls if not u.startswith(HOST + "/")]
