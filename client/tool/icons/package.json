@@ -9,7 +9,7 @@
     "check": "node generate-app-icons.mjs --check"
   },
   "devDependencies": {
-    "@napi-rs/canvas": "1.0.8",
+    "@napi-rs/canvas": "1.2.1",
     "pdfjs-dist": "3.11.174"
   },
   "overrides": {
