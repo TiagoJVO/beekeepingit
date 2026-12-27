@@ -871,23 +871,19 @@ entries:
       #   #F0A81F BrandTokens.honey     — "the primary action + highlights (one accent)"
       #   #F7B637 BrandTokens.honeyHover— hover/pressed state of honey
       #   #3A2E14 BrandTokens.onHoney   — the ink that sits on honey at 6.5:1
-      #   #221D31 BrandTokens.plum950   — the app frame / darkest ground
+      #   #4A3F63 BrandTokens.plum700   — the ground, as on the app's sign-in page; with the app it
+      #                                   moves to #50446D (#1078)
       #   #F6F3EC BrandTokens.cream     — body text on the plum ground
       # That makes the primary control on the password page the SAME honey fill as the
       # app's PrimaryActionButton, which is the "one honey primary action" rule the blue
-      # Bootstrap default was breaking. Contrast is AA-or-better in the pairs used here:
-      # onHoney on honey 6.5:1 (measured in the client's own contrast test), cream on
-      # plum950 13.6:1, honey on plum950 8.02:1 (both recorded in brand_tokens.dart).
+      # Bootstrap default was breaking. On the ground: cream 8.7:1, muted #D9D2E6 6.6:1,
+      # errors #F2C7C3 6.3:1, honey links 4.7:1, field borders #B7AFC7 4.6:1.
       #
-      # TYPOGRAPHY. The app bundles Archivo (body) and Playfair Display (display/brand) —
-      # see client/lib/theming/app_theme.dart. Those font files are in the PWA bundle, not
-      # in the Authentik pod, and this page deliberately fetches NOTHING from a third party
-      # (a Google Fonts <link> on the password-entry page would leak every sign-in to a
-      # third party — NFR-SEC-1, and the consent path in Q-AICLOUD's spirit). So the family
-      # NAMES lead each stack and degrade to a system face when the OS does not have them:
-      # the shape is right where the fonts exist, and nothing is fetched where they do not.
-      # Page titles are the exception (#1082): without the brand face they fell back to a
-      # Times-like serif, so they use the sans stack until it is served here.
+      # TYPOGRAPHY (#1082). The app's own faces, Archivo and Playfair Display, inlined as
+      # WOFF2 data URIs from files/fonts/ (see SOURCES.txt there). A media file cannot be
+      # named from static CSS (Authentik serves those only with a signed, expiring address),
+      # and nothing may come from a third party (NFR-SEC-1). The system stacks stay as
+      # fallback.
       #
       # i18n (#412, D-34). Nothing here introduces a translatable string: the only literal
       # text is the product name "BeekeepingIT", a proper noun in both en-GB and pt-PT.
@@ -944,13 +940,17 @@ entries:
           # own theme still wins.
           theme: { base: dark }
       branding_custom_css: |
+        @font-face{font-family:'Archivo';font-weight:400;font-display:swap;src:url("data:font/woff2;base64,{{ .Files.Get "files/fonts/Archivo-Regular.woff2" | required "the sign-in fonts are not in the chart" | b64enc }}") format("woff2")}
+        @font-face{font-family:'Archivo';font-weight:600;font-display:swap;src:url("data:font/woff2;base64,{{ .Files.Get "files/fonts/Archivo-SemiBold.woff2" | required "the sign-in fonts are not in the chart" | b64enc }}") format("woff2")}
+        @font-face{font-family:'Archivo';font-weight:700;font-display:swap;src:url("data:font/woff2;base64,{{ .Files.Get "files/fonts/Archivo-Bold.woff2" | required "the sign-in fonts are not in the chart" | b64enc }}") format("woff2")}
+        @font-face{font-family:'Playfair Display';font-weight:600;font-display:swap;src:url("data:font/woff2;base64,{{ .Files.Get "files/fonts/PlayfairDisplay-SemiBold.woff2" | required "the sign-in fonts are not in the chart" | b64enc }}") format("woff2")}
         .pf-c-brand img{display:none!important}
-        .pf-c-brand{display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:12px}
-        .pf-c-brand::before{content:'';flex:0 0 72px;width:72px;height:72px;border-radius:21px;background:url("data:image/png;base64,{{ .Files.Get "files/beekeepingit-mark.png" | required "the sign-in logo is not in the chart: see .sourceignore" | b64enc }}") center/contain no-repeat}
+        .pf-c-brand{display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:20px}
+        .pf-c-brand::before{content:'';flex:0 0 96px;width:96px;height:96px;border-radius:28px;background:url("data:image/png;base64,{{ .Files.Get "files/beekeepingit-mark.png" | required "the sign-in logo is not in the chart: see .sourceignore" | b64enc }}") center/contain no-repeat}
         .pf-c-brand::after{--bkit-name:url("data:image/svg+xml;base64,{{ .Files.Get "files/beekeepingit-name.svg" | required "the sign-in name is not in the chart: see .sourceignore" | b64enc }}");content:var(--bkit-name);line-height:0}
         @supports (content:'a' / 'b'){.pf-c-brand::after{content:var(--bkit-name) / "BeekeepingIT"}}
         .pf-c-login__footer{display:none!important}
-        :root{--ak-global--background-image:none!important;--bkit-ground:#221D31;--bkit-border:#7A6E99;--bkit-error:#E88A84}
+        :root{--ak-global--background-image:none!important;--bkit-ground:#4A3F63;--bkit-border:#B7AFC7;--bkit-error:#F2C7C3}
         .pf-c-background-image,.pf-c-background-image::before{background:var(--bkit-ground)!important;background-image:none!important}
         .ak-static-page,body{background:var(--bkit-ground)!important;font-family:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif}
         .pf-c-button.pf-m-primary{background:#F0A81F!important;border-color:#F0A81F!important;color:#3A2E14!important;font-weight:600;min-height:44px}
@@ -959,28 +959,33 @@ entries:
         .pf-c-login__main-footer-links-item a,.pf-c-login__main-footer-band a,.ak-static-page a{display:inline-flex;align-items:center;min-height:44px}
         .pf-c-button:focus-visible,.pf-c-form-control:focus-visible,a:focus-visible{outline:3px solid #F7B637!important;outline-offset:2px!important}
         :root[data-theme="dark"]{--pf-global--BackgroundColor--100:#3D3454;--pf-global--BackgroundColor--150:var(--bkit-ground);--pf-global--BackgroundColor--200:var(--bkit-ground);--pf-global--BackgroundColor--300:var(--bkit-ground);--pf-global--BackgroundColor--light-100:var(--bkit-ground);--pf-global--BackgroundColor--light-200:var(--bkit-ground);--pf-global--BackgroundColor--light-300:#3D3454;--pf-global--BackgroundColor--dark-100:var(--bkit-ground);--pf-global--BackgroundColor--dark-200:var(--bkit-ground);--pf-global--BackgroundColor--dark-300:#3D3454}
-        :root[data-theme="dark"]{--pf-global--Color--100:#F6F3EC;--pf-global--Color--200:#B7AFC7;--pf-global--Color--dark-100:#F6F3EC;--pf-global--Color--dark-200:#B7AFC7;--pf-global--Color--light-100:#F6F3EC;--pf-global--Color--light-200:#B7AFC7;--pf-global--BorderColor--100:var(--bkit-border);--pf-global--BorderColor--200:var(--bkit-border);--pf-global--BorderColor--300:var(--bkit-border);--pf-global--BorderColor--dark-100:var(--bkit-border);--pf-global--BorderColor--light-100:var(--bkit-border)}
+        :root[data-theme="dark"]{--pf-global--Color--100:#F6F3EC;--pf-global--Color--200:#D9D2E6;--pf-global--Color--dark-100:#F6F3EC;--pf-global--Color--dark-200:#D9D2E6;--pf-global--Color--light-100:#F6F3EC;--pf-global--Color--light-200:#D9D2E6;--pf-global--BorderColor--100:var(--bkit-border);--pf-global--BorderColor--200:var(--bkit-border);--pf-global--BorderColor--300:var(--bkit-border);--pf-global--BorderColor--dark-100:var(--bkit-border);--pf-global--BorderColor--light-100:var(--bkit-border)}
         :root[data-theme="dark"]{--pf-global--primary-color--100:#F0A81F;--pf-global--primary-color--light-100:#F0A81F;--pf-global--primary-color--dark-100:#F0A81F;--pf-global--active-color--100:#F0A81F;--pf-global--link--Color:#F0A81F;--pf-global--link--Color--hover:#F7B637;--pf-global--link--Color--visited:#F0A81F;--pf-global--link--Color--light:#F0A81F;--pf-global--link--Color--light--hover:#F7B637;--pf-global--link--Color--dark:#F0A81F;--pf-global--link--Color--dark--hover:#F7B637}
-        :root[data-theme="dark"]{--pf-global--FontFamily--sans-serif:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif;--pf-global--FontFamily--redhat-updated--sans-serif:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif;--pf-global--FontFamily--heading--sans-serif:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif;--pf-global--FontFamily--redhat-updated--heading--sans-serif:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif}
+        :root[data-theme="dark"]{--pf-global--FontFamily--sans-serif:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif;--pf-global--FontFamily--redhat-updated--sans-serif:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif;--pf-global--FontFamily--heading--sans-serif:'Playfair Display',Georgia,'Times New Roman',serif;--pf-global--FontFamily--redhat-updated--heading--sans-serif:'Playfair Display',Georgia,'Times New Roman',serif}
         :root[data-theme="dark"]{--ak-c-login--MaxWidth:28.5rem;--ak-c-login__main--BoxShadow:none;--ak-c-login__main--brand-PaddingIdeal:1rem}
         .pf-c-login__main{--pf-global--BackgroundColor--100:var(--bkit-ground);--bkit-field-height:56px;--bkit-field-radius:14px;--bkit-align:center;--bkit-label-gap:6px}
-        .pf-c-card{--bkit-field-border:#B7AFC7;--pf-global--BackgroundColor--dark-100:#3D3454;border-radius:16px}
+        .pf-c-card{--pf-global--BackgroundColor--dark-100:#3D3454;border-radius:16px}
         select.pf-c-form-control{padding-left:16px!important}
-        .pf-c-form-control{--pf-c-form-control--PaddingLeft:16px;height:auto;min-height:var(--bkit-field-height,44px);border:1px solid var(--bkit-field-border,var(--bkit-border))!important;border-radius:var(--bkit-field-radius,12px)!important}
+        .pf-c-form-control{--pf-c-form-control--PaddingLeft:16px;height:auto;min-height:var(--bkit-field-height,44px);border:1px solid var(--bkit-border)!important;border-radius:var(--bkit-field-radius,12px)!important}
         .pf-c-button{border-radius:12px}
         a.pf-c-button{display:inline-flex;align-items:center;justify-content:center}
         a.pf-c-button.pf-m-block{display:flex}
         .pf-c-button::after{border-radius:inherit}
         .pf-c-title{font-weight:600!important}
-        .pf-c-form-control[aria-invalid="true"]{border-color:var(--bkit-error)!important}
-        .pf-c-button.pf-m-block{min-height:56px;border-radius:16px}
-        .pf-c-button.pf-m-primary[part~="source-item-promoted"]{background:transparent!important;border:1px solid var(--bkit-border)!important;color:#F6F3EC!important}
+        .pf-c-form-control[aria-invalid="true"]{border-color:var(--bkit-error)!important;background-image:none}
+        .pf-c-button.pf-m-block{min-height:56px;border-radius:16px;font-size:18px;font-weight:700}
+        @media (pointer:fine){.pf-c-button.pf-m-block{min-height:48px}}
+        .pf-c-button.pf-m-primary[part~="source-item-promoted"]{background:transparent!important;border:1px solid var(--bkit-border)!important;color:#F6F3EC!important;font-size:16px;font-weight:600}
         .pf-c-button.pf-m-primary[part~="source-item-promoted"]:hover,.pf-c-button.pf-m-primary[part~="source-item-promoted"]:active{background:#3D3454!important;border-color:#B7AFC7!important;color:#F6F3EC!important}
         .pf-c-form__helper-text.pf-m-error{color:var(--bkit-error)!important}
         .pf-c-alert.pf-m-danger{--pf-c-alert--BorderTopColor:var(--bkit-error)!important;--pf-c-alert__icon--Color:var(--bkit-error)!important;--pf-c-alert__title--Color:var(--bkit-error)!important}
         .pf-c-form__label{--pf-c-form__label-required--Color:var(--bkit-error)}
         .pf-c-login__main-header{text-align:center;column-gap:0}
         .pf-c-form p:not([class]),.pf-c-form__group h3{text-align:var(--bkit-align,start)}
+        .pf-c-form p:not([class]){color:var(--pf-global--Color--200)}
+        .pf-c-form__group h3{font-family:var(--pf-global--FontFamily--sans-serif)!important;font-size:1rem!important;font-weight:400!important}
+        fieldset[name="login-sources"]{padding-top:0!important;margin-top:calc(12px - var(--pf-c-form--GridGap,24px))}
+        .pf-c-form-control::placeholder{font-style:normal}
         .pf-c-form__label{display:inline-block;margin-bottom:var(--bkit-label-gap,0)}
         .pf-c-page{--ak-user-interface--slant-m-dark:var(--bkit-ground)!important;--ak-user-interface--slant-m-light:var(--bkit-ground)!important}
         .pf-c-page__header-brand .pf-c-brand{height:36px!important;width:auto}

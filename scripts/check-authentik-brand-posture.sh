@@ -101,6 +101,7 @@ media_configmap="${chart}/templates/media-configmap.yaml"
 logo_chart="${chart}/files/beekeepingit-logo.svg"
 logo_source="${repo_root}/docs/brand/logos/beekeepingit-on-dark.svg"
 name_chart="${chart}/files/beekeepingit-name.svg"
+fonts="${chart}/files/fonts"
 
 fail() {
   printf '✗ [authentik-brand] %s\n' "$1" >&2
@@ -513,5 +514,32 @@ grep -qF '{{ .Files.Get "files/beekeepingit-name.svg" | required' <<<"${css}" ||
 # Only the main button is honey: the promoted Google button is outlined.
 grep -qF '.pf-c-button.pf-m-primary[part~="source-item-promoted"]{background:transparent!important' <<<"${css}" || fail \
   "the Google button is no longer outlined, so the sign-in page has two honey buttons."
+
+# --- (10) the app's ground and faces (#1082) --------------------------------------------------
+# The flow pages' ground is the app's sign-in ground, whatever value that token has.
+plum="$(sed -nE 's/.*static const plum700 = Color\(0xFF([0-9A-F]{6})\).*/\1/p' "${tokens}")"
+grep -qF -- "--bkit-ground:#${plum};" <<<"${css}" || fail \
+  "the flow pages' ground is not BrandTokens.plum700 (#${plum})."
+# The chart's fonts are the client's: SOURCES.txt says which, and how they were made.
+[ -f "${fonts}/SOURCES.txt" ] || fail "files/fonts/SOURCES.txt is missing."
+listed=0
+while read -r source_sum source copy_sum copy; do
+  case "${source_sum}" in '' | '#'*) continue ;; esac
+  [ "$(sha256sum "${repo_root}/client/fonts/${source}" | cut -d' ' -f1)" = "${source_sum}" ] || fail \
+    "client/fonts/${source} changed: remake ${copy} as files/fonts/SOURCES.txt says."
+  [ "$(sha256sum "${fonts}/${copy}" | cut -d' ' -f1)" = "${copy_sum}" ] || fail \
+    "files/fonts/${copy} is not the copy that SOURCES.txt records."
+  grep -qF "{{ .Files.Get \"files/fonts/${copy}\" | required" <<<"${css}" || fail \
+    "the brand CSS no longer inlines files/fonts/${copy}."
+  family="${source%%/*}"
+  cmp -s "${repo_root}/client/fonts/${family}/OFL.txt" "${fonts}/OFL-${family}.txt" || fail \
+    "files/fonts/OFL-${family}.txt is not the licence beside the client's font."
+  listed=$((listed + 1))
+done <"${fonts}/SOURCES.txt"
+[ "${listed}" -eq "$(find "${fonts}" -name '*.woff2' | wc -l)" ] || fail \
+  "files/fonts has a .woff2 that SOURCES.txt does not account for."
+if grep -F '@font-face{' <<<"${css}" | grep -qvF 'font-display:swap;'; then
+  fail "a @font-face has no \`font-display:swap\`, so text is hidden while it loads."
+fi
 
 printf '✓ [authentik-brand] flow pages + confirmation email carry BeekeepingIT branding, every hex is a brand token, sender stays split for #417\n'

@@ -100,8 +100,6 @@ See [palette.md](palette.md), settled by the product owner. The three rules that
 | Brand name, screen and section titles | Playfair Display | 600, 700           | Georgia, Times New Roman, serif |
 | Everything else                       | Archivo          | 400, 500, 600, 700 | Segoe UI, system sans-serif     |
 
-- Proposed: on the sign-in server's pages the titles use the sans stack at 600, not Playfair Display,
-  until the face is served there; the name keeps the logo's lettering.
 - Settled: controls, labels and body are never in Playfair Display
   ([#628](https://github.com/TiagoJVO/beekeepingit/issues/628)).
 - Settled: fonts are bundled, never fetched from a third party.
@@ -141,7 +139,7 @@ All three are Proposed:
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | App                           | Full system, light and dark                                                                                                             | [`client/lib/theming/`](../../client/lib/theming/)                                                      |
 | Installed app, browser tab    | Bee mark, honey theme colour, product name                                                                                              | [`client/web/`](../../client/web/)                                                                      |
-| Sign-in and sign-up           | Mark and wordmark on plum 950, honey primary button, nothing from the provider's own brand                                              | [Authentik blueprint](../../infra/helm/beekeepingit/charts/authentik/files/beekeepingit.blueprint.yaml) |
+| Sign-in and sign-up           | Mark and wordmark on plum 700, the app's sign-in ground, honey primary button, nothing from the provider's own brand                    | [Authentik blueprint](../../infra/helm/beekeepingit/charts/authentik/files/beekeepingit.blueprint.yaml) |
 | Email from the sign-in server | Text wordmark, cream ground, white card, honey button                                                                                   | [`files/email/`](../../infra/helm/beekeepingit/charts/authentik/files/email/)                           |
 | Email from our services       | The same frame as above — Proposed                                                                                                      | [`invitation_email.go`](../../services/organizations/api/invitation_email.go)                           |
 | Admin app                     | The same palette, faces, icons and logo as the app — Settled by the product owner, not built yet. A denser layout is allowed — Proposed | [`admin/src/styles.css`](../../admin/src/styles.css)                                                    |

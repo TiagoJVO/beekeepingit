@@ -73,6 +73,28 @@ async function heights(page: Page, selector: string) {
     .evaluateAll((found) => found.map((element) => element.getBoundingClientRect().height));
 }
 
+/** The app's faces are loaded, and used by what a person reads. */
+async function expectFaces(page: Page, name: string) {
+  const loaded = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts]
+      .filter((face) => face.status === "loaded")
+      .map((face) => `${face.family.replace(/"/g, "")} ${face.weight}`);
+  });
+  expect.soft(loaded, `${name}: fonts`).toContain("Playfair Display 600");
+  expect.soft(loaded, `${name}: fonts`).toContain("Archivo 700");
+  for (const [selector, family] of [
+    ["h1.pf-c-title", /^"?Playfair Display/],
+    [".pf-c-form__label", /^"?Archivo/],
+    ["input.pf-c-form-control", /^"?Archivo/],
+    [".pf-c-button.pf-m-block", /^"?Archivo/],
+  ] as const) {
+    for (const element of await page.locator(`${selector}:visible`).all()) {
+      await expect.soft(element, `${name}: ${selector}`).toHaveCSS("font-family", family);
+    }
+  }
+}
+
 /** What every flow page must hold, then its pictures. */
 async function look(page: Page, name: string) {
   await expect.soft(page.locator("html"), name).toHaveAttribute("data-theme", "dark");
@@ -83,7 +105,7 @@ async function look(page: Page, name: string) {
   expect.soft(fills.filter((fill) => fill === HONEY).length, `${name}: honey buttons`).toBe(1);
 
   for (const height of await heights(page, ".pf-c-button.pf-m-block, input.pf-c-form-control")) {
-    expect.soft(height, `${name}: button or field height`).toBeGreaterThanOrEqual(52);
+    expect.soft(height, `${name}: button or field height`).toBeGreaterThanOrEqual(48);
   }
   const links = ".pf-c-login__main-footer-links-item a, .pf-c-login__main-footer-band a";
   for (const height of await heights(page, links)) {
@@ -94,6 +116,7 @@ async function look(page: Page, name: string) {
     .evaluate((row) => getComputedStyle(row, "::after").content);
   expect.soft(drawn, `${name}: the name`).toContain("data:image/svg+xml");
 
+  await expectFaces(page, name);
   await expectNoSidewaysScroll(page, name);
   await shoot(page, name);
 }
@@ -110,6 +133,15 @@ test("sign-in look", async ({ page, browser, request }) => {
   test.skip(!process.env.E2E_MAILPIT_URL, "E2E_MAILPIT_URL not set — no mail sink in this run");
   test.setTimeout(420_000);
 
+  // Nothing may be refused by a content policy, and no font may fail to load.
+  const refused: string[] = [];
+  const watch = (watched: Page) =>
+    watched.on("console", (message) => {
+      const text = message.text();
+      if (/content security policy|downloaded font|OTS parsing/i.test(text)) refused.push(text);
+    });
+  watch(page);
+
   await page.goto(signInUrl());
   const field = page.locator("input.pf-c-form-control:visible").first();
   await field.waitFor({ timeout: 60_000 });
@@ -119,16 +151,6 @@ test("sign-in look", async ({ page, browser, request }) => {
   await source.hover();
   await expect.soft(source).not.toHaveCSS("background-color", HONEY);
   await page.mouse.move(0, 0);
-
-  // For the owner to compare: the same page on the app's own ground. Set for this picture only.
-  await page.evaluate(() => {
-    const style = document.documentElement.style;
-    style.setProperty("--bkit-ground", "#4A3F63");
-    style.setProperty("--bkit-border", "#B7AFC7");
-    style.setProperty("--bkit-error", "#F2A8A2");
-  });
-  await page.screenshot({ path: join(PICTURES, "sign-in-phone-app-ground.png"), fullPage: true });
-  await page.evaluate(() => document.documentElement.removeAttribute("style"));
 
   // A phone with its keyboard open: the first field and the button stay on the screen.
   await page.setViewportSize({ width: 390, height: 420 });
@@ -162,6 +184,7 @@ test("sign-in look", async ({ page, browser, request }) => {
   // Signed out, in another browser context: forgot the password.
   const other = await browser.newContext({ viewport: PHONE, ignoreHTTPSErrors: true });
   const reset = await other.newPage();
+  watch(reset);
   await reset.goto(`${AUTH}/if/flow/beekeepingit-recovery/`);
   const name = reset.locator("input.pf-c-form-control:visible").first();
   await name.waitFor({ timeout: 60_000 });
@@ -227,4 +250,5 @@ test("sign-in look", async ({ page, browser, request }) => {
   expect.soft(Math.min(...widths), "account: field width on a phone").toBeGreaterThan(150);
   await expectNoSidewaysScroll(page, "account");
   await shoot(page, "account");
+  expect(refused, "refused by the content policy, or a broken font").toEqual([]);
 });

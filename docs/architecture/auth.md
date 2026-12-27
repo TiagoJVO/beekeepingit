@@ -2341,8 +2341,8 @@ page's logo are what CSS cannot reach, so those two are mounted files (§8.20).
 **The look (#1082).** `attributes.settings.theme.base: dark` fixes the dark theme whatever the device
 asks for (a plain `theme: dark` is ignored). It is per brand, so Authentik's admin pages are dark too.
 Colours are set on PatternFly's variables, with class rules only where no variable reaches. The flow
-pages show the bee above the logo's own lettering, cut from the logo as an SVG because not every
-device has a serif face like Playfair Display. The one honey button is the main one: the promoted
+pages' ground is the app's sign-in ground (plum 700, `#50446D` when the app moves, #1078). They show the
+bee above the logo's own lettering, cut from the logo as an SVG. The one honey button is the main one: the promoted
 Google button is outlined. Authentik calls CSS injected into its components deprecated, so look at the
 pictures that `client/e2e/tests/sign-in-look.spec.ts` saves (the `sign-in-look` artifact of
 `helm-e2e`) at every version bump.
@@ -2369,12 +2369,14 @@ so each component keeps its own pairs.
 appear nowhere in the app. They read as brand colours and were nobody's brand. Every hex on both
 branded surfaces is now a token in
 [`client/lib/theming/brand_tokens.dart`](../../client/lib/theming/brand_tokens.dart) — honey
-`#F0A81F` / honeyHover `#F7B637` / onHoney `#3A2E14` / plum950 `#221D31` / cream `#F6F3EC` on the
+`#F0A81F` / honeyHover `#F7B637` / onHoney `#3A2E14` / plum700 `#4A3F63` / cream `#F6F3EC` on the
 flow pages, plus paper, ink, muted and hairline in the email — which is the file that carries the
 measured contrast ratios and the role rules, so the primary control on the password page is the
-**same** honey fill as the app's `PrimaryActionButton`. Typography names Archivo with system fallbacks,
-for page titles too until Playfair Display is served here: those faces are bundled in the PWA, not in the Authentik pod,
-and a Google Fonts `<link>` on the password page would leak every sign-in to a third party.
+**same** honey fill as the app's `PrimaryActionButton`. The faces are the app's: Archivo, with
+Playfair Display for page titles, the client's own files as whole WOFF2 copies in `files/fonts/`,
+inlined as `data:` URIs. Authentik serves a media file only at a signed address that expires, which
+static CSS cannot hold, and a Google Fonts `<link>` on the password page would leak every sign-in to
+a third party. The system stacks stay as fallback.
 Accessibility (D-18) rides along — stock PatternFly controls are ~36px and the flow footer links have
 no hit box, so a 44x44 floor and a 3px `:focus-visible` ring are applied to these pages too.
 

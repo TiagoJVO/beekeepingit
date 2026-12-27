@@ -34,7 +34,9 @@ seed_tree() {
   rm -rf "${root}"
   mkdir -p "${root}/${chart_rel}/files/email" "${root}/${chart_rel}/templates" \
     "${root}/infra/helm/beekeepingit/environments" \
-    "${root}/client/lib/theming" "${root}/client/web/icons" "${root}/docs/brand/logos"
+    "${root}/client/lib/theming" "${root}/client/web/icons" "${root}/docs/brand/logos" "${root}/client/fonts"
+  cp -r "${repo_root}/client/fonts/Archivo" "${repo_root}/client/fonts/PlayfairDisplay" "${root}/client/fonts/"
+  cp -r "${repo_root}/${chart_rel}/files/fonts" "${root}/${chart_rel}/files/" 2>/dev/null || true
   cp "${repo_root}/docs/brand/logos/beekeepingit-on-dark.svg" "${root}/docs/brand/logos/"
   cp "${repo_root}/${chart_rel}/files/beekeepingit-logo.svg" "${root}/${chart_rel}/files/" 2>/dev/null || true
   cp "${repo_root}/${chart_rel}/files/beekeepingit-name.svg" "${root}/${chart_rel}/files/" 2>/dev/null || true
@@ -141,7 +143,7 @@ expect_reject "primary-button rule deleted outright" \
 
 # --- brand values stay tokens ---------------------------------------------------------------
 expect_reject "an invented ground hex on the flow pages" \
-  'sed -i "s/--bkit-ground:#221D31/--bkit-ground:#1a120b/" "$BP"'
+  'sed -i "s/--bkit-ground:#4A3F63/--bkit-ground:#1a120b/" "$BP"'
 expect_reject "an invented hex in the branded email" \
   'sed -i "s/#F6F3EC/#EFEAE0/g" "$ET"'
 
@@ -265,6 +267,23 @@ expect_reject "the name no longer inlined" \
   'sed -i "s|files/beekeepingit-name.svg|files/missing-name.svg|g" "$BP"'
 expect_reject "the Google button is honey again" \
   'sed -i "/source-item-promoted/d" "$BP"'
+
+# --- the app's ground and faces (#1082) ----------------------------------------------------------
+F="${chart_rel}/files/fonts"
+expect_reject "the ground is not the app's plum" \
+  'sed -i "s/--bkit-ground:#4A3F63/--bkit-ground:#221D31/" "$BP"'
+expect_reject "a chart font differs from what was made of the client's" \
+  'printf drift >> "$R/'"$F"'/Archivo-Regular.woff2"'
+expect_reject "the client's font changed and the chart's copy was not remade" \
+  'printf drift >> "$R/client/fonts/Archivo/Archivo-Regular.ttf"'
+expect_reject "a font in the chart that no line of SOURCES.txt accounts for" \
+  'cp "$R/'"$F"'/Archivo-Bold.woff2" "$R/'"$F"'/Other.woff2"'
+expect_reject "a font licence that is not the client's" \
+  'printf drift >> "$R/'"$F"'/OFL-PlayfairDisplay.txt"'
+expect_reject "a font no longer inlined" \
+  'sed -i "/files\/fonts\/Archivo-Bold.woff2/d" "$BP"'
+expect_reject "text hidden while a font loads" \
+  'sed -i "s/font-display:swap;//" "$BP"'
 
 # --- and the clean tree must PASS ------------------------------------------------------------------
 clean="${work}/clean"

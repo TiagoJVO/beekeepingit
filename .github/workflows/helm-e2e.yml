@@ -932,10 +932,12 @@ jobs:
           out="$(kubectl -n beekeepingit-dev exec "$WORKER" -- ak shell -c "$probe")" \
             || { echo "$out"; exit 1; }
           before="$(sed -n 's/^SEED_PROBE_BEFORE=//p' <<<"$out")"
+          # `replace`, not `apply`: with the sign-in fonts (#1082) the blueprint is too big for the
+          # annotation that a client-side apply writes.
           helm template beekeepingit infra/helm/beekeepingit \
             -f infra/helm/beekeepingit/environments/dev.yaml --set global.seedDevData=false \
             --show-only charts/authentik/templates/blueprint-configmap.yaml \
-            | kubectl apply -f -
+            | kubectl replace -f -
           kubectl -n beekeepingit-dev exec "$WORKER" -- \
             env "SEED_PROBE_BEFORE=$before" ak shell -c "$probe"
 

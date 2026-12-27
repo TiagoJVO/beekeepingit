@@ -1,0 +1,10 @@
+# The fonts of the sign-in pages (#1082): the client's own, whole (no subsetting, so the names stay
+# valid under the OFL), compressed to WOFF2. Licences: the OFL-*.txt files beside this one.
+# To remake one after client/fonts changes (wawoff2 2.0.1), then update both sums:
+#   npm install --no-save --ignore-scripts wawoff2@2.0.1
+#   node node_modules/wawoff2/bin/woff2_compress.js <source> <copy>
+# sha256 of the source  source in client/fonts  sha256 of the copy  copy in this folder
+a4ddd2ab36547795b9a9ad55ea64472d331a3c95bd1eb7876851c65fc27fb1b6 Archivo/Archivo-Regular.ttf 97c0a4fdaca78e06701a4f3ef074aa6dfe5644d415562c95bab3ee18db429f31 Archivo-Regular.woff2
+884ef2f4a4a07625d0f6badf7f74910d43a650bf8e62ee841bae027843271be3 Archivo/Archivo-SemiBold.ttf f039ad088d5df51d5869b3a0d261c7a39eb99234b0f8af1f8ddafdfb2e6401d7 Archivo-SemiBold.woff2
+ae5d4ca599028eb989fe1c573ea72d466e31f79ecd13f87a54bef27f88bed62e Archivo/Archivo-Bold.ttf f36199e0504fcb16488febdcb44a3119cbdcd8d679cc5948550b83a066e21955 Archivo-Bold.woff2
+0633be8cb14b2c059d463767e1bf10446c4530816eb5eedd4d2e74dd8985c7b9 PlayfairDisplay/PlayfairDisplay-SemiBold.ttf f32c68d91597d4e8292768e243b00d03c349bf5d05408d281477fa0723113ccc PlayfairDisplay-SemiBold.woff2
