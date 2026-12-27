@@ -714,7 +714,7 @@ screen + bot detection). Run this by hand after step 3, and record the result on
 `scaleway-up.sh` ends fully **GitOps-bootstrapped** (it applies the
 [`beekeepingit-gitops`](https://github.com/TiagoJVO/beekeepingit-gitops) repo's `clusters/<env>/`
 — Flux sources + the cert-manager `ClusterIssuer`), so a fresh cluster converges on its own;
-`SKIP_GITOPS_BOOTSTRAP=1` opts out. With the bootstrap on, it then waits (up to 15 minutes) for
+`SKIP_GITOPS_BOOTSTRAP=1` opts out. With the bootstrap on, it then waits (up to 30 minutes) for
 Authentik to apply our blueprint, and applies it once more if a first-run deadlock stopped it (#956).
 It never fails on this: it prints a `::warning::` with the command to run. This is the opposite of `dev-up.sh`, which deliberately skips
 bootstrap so the local checkout (not `main`) is what gets deployed.
@@ -778,16 +778,18 @@ login screen, and its unsent changes are lost when the new account signs in.
 
 Do not delete only the databases: the running 2026.5 pods would migrate the empty one again, which
 2026.11 then refuses, and Flux does not recreate a deleted CNPG cluster. First merge the gitops
-change that sets `global.authOrigin`, then release the chart and promote it. Then:
+change that sets `global.authOrigin`, and release the chart, but do not promote it yet: a release that
+needs 2026.11 must not run beside 2026.5. Then:
 
 1. Ask the owner.
 2. The owner runs the `cluster-ops` workflow, `down`, for staging, with
    `confirm=beekeepingit-staging`. It ends once the cluster is gone; if it fails while waiting, do
    not go on until `scw k8s cluster list name=beekeepingit-staging` is empty.
-3. Merge **both** gitops changes, now: after `down` and before `up`. One moves the Authentik release
-   to the new version; the other gives it its own database (`authentikCnpgCluster`,
-   `postgresql.enabled: false`, the volumes; [backups.md](../docs/operations/backups.md)). Whichever
-   is missing at `up` cannot be added later without a second wipe.
+3. Merge the promotion and then **both** gitops changes, now: after `down` and before `up`. One moves
+   the Authentik release to the new version; the other gives it its own database
+   (`authentikCnpgCluster`, `postgresql.enabled: false`, the volumes;
+   [backups.md](../docs/operations/backups.md)). Whichever is missing at `up` cannot be added later
+   without a second wipe.
 4. `cluster-ops`, `up`.
 5. Check that the pods run the new version, that our blueprint is `successful`, the sign-in host in
    `AUTHENTIK_WEB__BASE_URL` (Authentik stores the first value it gets; change a wrong one in its
@@ -796,9 +798,9 @@ change that sets `global.authOrigin`, then release the chart and promote it. The
 A local cluster made before the update, or before Authentik had its own database (`#92`), is deleted
 and created again (`dev-down.sh`, `dev-up.sh`).
 
-**The way back** is the same route: ask the owner, `down` with the same confirmation, revert
-**both** gitops changes (version with chart release, and Authentik's own database) before `up`. Whatever was created on
-2026.11 is lost; no way back keeps the data.
+**The way back** is the same route: ask the owner, `down` with the same confirmation, then, before
+`up`, revert the promotion and **both** gitops changes (the version, and Authentik's own database).
+Whatever was created on 2026.11 is lost; no way back keeps the data.
 
 **Avatars.** A new database takes `AUTHENTIK_AVATARS=initials` from the chart, so nothing is asked of
 gravatar.com. On a database made without it, the owner sets **System settings > Avatars** to

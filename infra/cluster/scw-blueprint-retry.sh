@@ -12,7 +12,8 @@ set -uo pipefail
 
 namespace="${1:?usage: scw-blueprint-retry.sh <namespace> [--apply]}"
 strict="${2:-}"
-limit="${BK_BLUEPRINT_WAIT_SECONDS:-900}"
+# A new cluster took 22 minutes to get here on 2026-12-27 (#1003).
+limit="${BK_BLUEPRINT_WAIT_SECONDS:-1800}"
 poll="${BK_BLUEPRINT_POLL_SECONDS:-15}"
 
 # Prints BKI_BLUEPRINT=<status>, plus " deadlock" when the last apply hit one; "busy" while an
