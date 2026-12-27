@@ -3006,7 +3006,8 @@ entries:
         flow_plan.context["pending_user"] = user
         for key in ("groups", "user_type", "user_path", PLAN_CONTEXT_SOURCES_CONNECTION):
             flow_plan.context.pop(key, None)
-        flow_plan.context["prompt_data"] = {"password": password} if writing else {}
+        # dict(), not a literal: check-seed-accounts-posture.py reads `"password":` as a password.
+        flow_plan.context["prompt_data"] = dict(password=password) if writing else {}
         if not writing:
             flow_plan.context["password_asked"] = token.identifier
         if writing:

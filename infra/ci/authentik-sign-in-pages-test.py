@@ -26,6 +26,7 @@ from authentik.blueprints.models import BlueprintInstance
 from authentik.blueprints.v1.importer import Importer
 from authentik.blueprints.v1.tasks import blueprints_find
 from authentik.core.management.commands.shell import Command as Shell
+from authentik.events.models import Event, EventAction
 from authentik.flows.models import FlowStageBinding
 from authentik.core.models import (
     AuthenticatedSession,
@@ -639,6 +640,31 @@ def reset_reveals_nothing():
             None if all(shape(p) == shape(unknown) for p in pages) else f"{pages[-1]}",
         )
         check("reset: and gets no more than 5 links", None if links == 5 else f"{links}")
+
+
+def reset_at_the_daily_limit():
+    """The environment's daily limit (#417): a reset says the mail was sent and sends nothing."""
+    person = account("reset-daily-limit")
+    policy = ExpressionPolicy.objects.get(name="beekeepingit-email-send-throttle")
+    original = policy.expression
+    # The harness renders dev, which has no limit: set one that is already reached.
+    full = original.replace("MAX_ALL_PER_DAY = 0", "MAX_ALL_PER_DAY = 1")
+    check("daily limit: setup", None if full != original else "no limit to set in the policy")
+    Event.new(EventAction.EMAIL_SENT, to_email=["someone@example.test"], body="another").save()
+    ExpressionPolicy.objects.filter(pk=policy.pk).update(expression=full)
+    try:
+        with outbox() as sent:
+            page = ask_reset(Browser(), person.email)
+        check(
+            "daily limit: a reset says the mail was sent",
+            None if page["component"] == "ak-stage-email" else f"{page}",
+        )
+        check(
+            "daily limit: and sends none, with no link",
+            None if not sent and not link_of(person) else f"{len(sent)} mails, {link_of(person)}",
+        )
+    finally:
+        ExpressionPolicy.objects.filter(pk=policy.pk).update(expression=original)
 
 
 def reset_mail():
@@ -1279,6 +1305,7 @@ for scenario in (
     reused_refresh_tokens,
     end_every_session,
     reset_reveals_nothing,
+    reset_at_the_daily_limit,
     reset_mail,
     reset_password,
     reset_refusals,
