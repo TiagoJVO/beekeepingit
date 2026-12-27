@@ -96,9 +96,11 @@ What runs is scanned, and where it has findings, the newest version of the same 
 Postgres and PostGIS, the newest of the same major). A finding gets a deadline only if that newest
 version no longer has it. The issue has one line per image to move; the run summary lists each
 finding. Move the version where it is pinned: the chart values here, the cluster script, `mise.toml`
-(Flux), or `beekeepingit-gitops`. Everything else is listed as waiting for the vendor, end-of-life systems
-with nothing newer included. The CloudNativePG operator is listed as held until `#890`, with no
-deadline. Moving the database image restarts the database once. When a hold ends, remove it from `HOLDS` in `scripts/image-rescan.py`.
+(Flux), or `beekeepingit-gitops`. Everything else is listed as waiting for the vendor, end-of-life
+systems with nothing newer included. The CloudNativePG operator is listed as held until `#890`, with
+no deadline. Moving the database image restarts the database once. When a hold ends, remove it from
+`HOLDS` in `scripts/image-rescan.py`. The backup plugin is scanned also while backups are off and it
+is not installed.
 
 ## Merge the updates
 
@@ -153,15 +155,15 @@ does for us. A supplier that changes also changes the privacy policy (`#487`).
 Once a year, and at once if one may have leaked. Create the new one, store it, check it, then delete
 the old one.
 
-| What                                                         | Where it is stored                                                           | How to check it                  |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------- | -------------------------------- |
-| Email key                                                    | `staging-gate`, see [Replace the key](../../infra/README.md#replace-the-key) | **Email check**                  |
-| Scaleway API key, Cloudflare token                           | gate environments, see below                                                 | `cluster-ops` `up`               |
-| Google client secret                                         | gate environments                                                            | `cluster-ops` `up`, then sign in |
-| Platform operator, and `akadmin` if you changed its password | [Authentik](../../infra/README.md#the-platform-operator-account-899)         | Sign in                          |
-| Backup key, once there is one                                | gate environments, see [Replace the key](backups.md#replace-the-key)         | `cluster-ops` `up`               |
-| `GITOPS_PR_TOKEN`                                            | this repository's secrets                                                    | Run **maintenance**              |
-| `DEPLOY_NOTIFY_TOKEN`                                        | `beekeepingit-gitops` secrets                                                | Run `deploy-token.yml` there     |
+| What                                                         | Where it is stored                                                           | How to check it                                                     |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Email key                                                    | `staging-gate`, see [Replace the key](../../infra/README.md#replace-the-key) | **Email check**                                                     |
+| Scaleway API key, Cloudflare token                           | gate environments, see below                                                 | `cluster-ops` `up`                                                  |
+| Google client secret                                         | gate environments                                                            | `cluster-ops` `up`, then sign in                                    |
+| Platform operator, and `akadmin` if you changed its password | [Authentik](../../infra/README.md#the-platform-operator-account-899)         | Sign in                                                             |
+| Backup key, once there is one                                | gate environments, see [Replace the key](backups.md#replace-the-key)         | `cluster-ops` `up`                                                  |
+| `GITOPS_PR_TOKEN`                                            | this repository's secrets                                                    | Run **maintenance**                                                 |
+| `DEPLOY_NOTIFY_TOKEN`                                        | `beekeepingit-gitops` secrets                                                | Run `deploy-token.yml` there; the next release records a deployment |
 
 A token is a fine-grained one, limited to one repository
 ([ADR-0018](../adr/0018-release-triggered-deploy-pipeline.md)).

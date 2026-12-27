@@ -335,7 +335,7 @@ def main(argv):
     env = os.environ
     if argv == ["token"]:
         state = token_state(env.get("TOKEN", ""))
-        print(f"release token: {state}")  # a date or a word, never the token
+        print(f"token: {state}")  # a date or a word, never the token
         with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             output.write(f"state={state}\n")
         return 0

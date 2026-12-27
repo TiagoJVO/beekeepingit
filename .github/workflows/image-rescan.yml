@@ -69,7 +69,7 @@ jobs:
           path: gitops
           persist-credentials: false
 
-      # What does not install is listed as not scanned, like what does not render.
+      # Without Flux its images are listed as not scanned. Without our Helm the runner's own is used.
       - name: Set up Helm and Flux from mise.toml
         continue-on-error: true
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
