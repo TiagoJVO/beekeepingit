@@ -15,7 +15,8 @@ Each has a backup of its own; one switch, folder name and restore time cover bot
 What an environment keeps: its Scaleway project and bucket, both `beekeepingit-backups-<env>`, with
 a full backup of each database every night and its WAL about every 5 minutes, for 7 days (staging)
 or 14 (prod). Data on a device is not backed up: it reaches the server by sync. Authentik's secret
-key is not in it either: a rebuilt cluster makes a new one, which only signs everyone out.
+key is not in it either: a rebuilt cluster makes a new one, which voids browsers' sign-in cookies
+but not the restored refresh tokens, so it does **not** end every session.
 
 Commands run in WSL (bash) from the repository root; start the scripts with `mise exec --`, which
 gives them the pinned tools. Below, `<env>` is `staging` or `prod`, `<ns>` is `beekeepingit-<env>`, and "gitops" is
@@ -32,6 +33,16 @@ where Authentik's database is new (a new or wiped environment), in one gitops ch
 - `spec.values.postgres.authentikDatabase.storageSize: 10Gi` in the `beekeepingit` release.
 
 Nothing is copied from the bundled database: on a running environment every account would seem gone.
+The chart therefore refuses the value while the bundled volume (`data-authentik-postgresql-0`) is
+there and `authentik-db` is not. Start from a new environment; a local cluster is made again with
+`infra/cluster/dev-down.sh`, then `dev-up.sh`.
+
+**Off is not the way back.** Turning the value off, or rolling back to a chart without it, leaves
+`authentik-db` and its accounts in place (Helm does not delete it), but without its network rules it
+stops working until the value is on again. **The old bundled volume must not come back into use:** it
+holds the accounts, passwords and tokens as they were before the move, removed ones included. Delete
+it (`kubectl -n <ns> delete pvc data-authentik-postgresql-0`) before turning the value off for any
+reason. To drop `authentik-db` for good, delete its `Cluster` by hand.
 
 ## The folder
 
@@ -90,8 +101,73 @@ In this order, or the database is left with a key that no longer works:
 2. Run `cluster-ops` `up`, which puts the new key into the cluster.
 3. Delete the old key in the Scaleway console (IAM application `beekeepingit-backups-<env>`).
 
-After a leak, the files the old key overwrote are old versions in the bucket for 7 or 14 days: get
-them back with your own key before then.
+After a leak of the key, follow [After a leak](#after-a-leak) too.
+
+## After a leak
+
+Whoever held the storage key could **read both databases**: the files are compressed, not encrypted
+by us, and one key serves both (`#1035`). So treat everything in them as known: password hashes,
+second-factor secrets, Authentik's signing key and tokens, the Google client secret, and all personal
+data (which may have to be reported under GDPR). The key could also overwrite files: the earlier
+versions stay in the bucket for 7 or 14 days, so get them back with your own key before then.
+
+[Replace the key](#replace-the-key) first, then, in this order. `ak` runs as
+`kubectl -n <ns> exec -i deploy/authentik-worker -- ak shell -c "$(cat <file>)"`, with each block
+below saved as that file.
+
+1. **Authentik's signing key pair**, under the same name (the blueprint finds it by name, and
+   Authentik makes a new one only when none has it):
+
+   ```python
+   from authentik.crypto.builder import CertificateBuilder
+   from authentik.crypto.models import CertificateKeyPair
+   from authentik.lib.generators import generate_id
+
+   pair = CertificateKeyPair.objects.get(name="authentik Self-signed Certificate")
+   new = CertificateBuilder(pair.name)
+   new.build(subject_alt_names=[generate_id() + ".self-signed.goauthentik.io"])
+   pair.certificate_data, pair.key_data = new.certificate, new.private_key
+   pair.save()
+   ```
+
+   The services keep the old public key until they are restarted, and accept tokens signed with it
+   until then: `kubectl -n <ns> rollout restart deployment -l app.kubernetes.io/part-of=beekeepingit`.
+
+2. **The bootstrap token**, an administrator's API token. The blueprint only creates it, so a deploy
+   neither replaces it nor puts the old one back. The one in the cluster's Secret is then of no use:
+
+   ```python
+   from authentik.core.models import Token
+   from authentik.lib.generators import generate_id
+
+   token = Token.objects.get(identifier="authentik-bootstrap-token")
+   token.key = generate_id(60)
+   token.save()
+   ```
+
+3. **The Google client secret**, where Google sign-in is set up: add a new one in Google Cloud, store
+   it as the GitHub secret `AUTHENTIK_GOOGLE_CLIENT_SECRET`, run `cluster-ops` `up`, check a Google
+   sign-in, then delete the old one in Google Cloud.
+4. [**End every session**](../../infra/README.md#end-every-session-980), everybody.
+5. **Every password and second factor**, the admin's and the operator's included. There is no
+   self-service password reset yet, so after this block nobody signs in with a password:
+
+   ```python
+   from authentik.core.models import User
+   from authentik.stages.authenticator_static.models import StaticDevice
+   from authentik.stages.authenticator_totp.models import TOTPDevice
+   from authentik.stages.password.models import PasswordDevice
+
+   for user in User.objects.filter(type__in=["internal", "external"]).exclude(username="AnonymousUser"):
+       PasswordDevice.set_password(user, None)
+       print(user.username)
+   TOTPDevice.objects.all().delete()
+   StaticDevice.objects.all().delete()
+   ```
+
+   Then, for `akadmin`, `platform-operator` and each person who does not use Google, make a link and
+   send it to them alone; they open it and set a new password in their settings:
+   `kubectl -n <ns> exec deploy/authentik-worker -- ak create_recovery_key 30 <username>`.
 
 ## Restore
 
@@ -132,6 +208,29 @@ limit, and the other loses that much too. A time with no commit after it makes t
   ```
 
 Without one, do not delete the databases: there is nothing to restore them from.
+
+### Save what happened since
+
+Before deleting anything, and only if the databases still answer: keep what the restore is about to
+lose, to redo it afterwards. Authentik's events (sign-ins, password and account changes) and the
+app's audit rows since `targetTime`:
+
+```bash
+umask 077 && mkdir -p ~/beekeepingit-restore && cd ~/beekeepingit-restore
+since=<targetTime>
+kubectl -n <ns> exec authentik-db-1 -c postgres -- psql -U postgres -d authentik -c \
+  "COPY (SELECT * FROM authentik_events_event WHERE created >= '$since') TO STDOUT WITH CSV HEADER" \
+  >authentik-events.csv
+for schema in identity organizations apiaries activities journeys todos; do
+  kubectl -n <ns> exec beekeepingit-postgres-1 -c postgres -- psql -U postgres -d beekeepingit -c \
+    "COPY (SELECT * FROM $schema.audit_log WHERE recorded_at >= '$since') TO STDOUT WITH CSV HEADER" \
+    >"$schema-audit.csv"
+done
+```
+
+They hold personal data: keep them only there, on the owner's own machine, never in the repository,
+an issue or a chat, and **delete them once the redoing is done**. What was damaged is in them too, so
+read them; do not replay them.
 
 ### The change
 
@@ -215,8 +314,23 @@ kubectl -n <ns> exec deploy/authentik-server -- ak shell -c \
 - **In Authentik only:** delete the account or invite the person again, before reopening.
 - **Emails differ:** correct one side, or invitations reach the wrong address.
 
+**Redo before reopening** what the restore undid since `targetTime`, from the saved files. A restore
+brings back what was taken away:
+
+- changed passwords, which is the old one working again;
+- removed second factors and removed Google links;
+- removed members and lowered roles;
+- rotated keys: the signing key pair, the bootstrap token, the Google client secret;
+- deactivations and erasures.
+
+If you do not know what changed, or the restore follows a compromise, do steps 1 to 5 of
+[After a leak](#after-a-leak), which reset everybody's password.
+
+**Always replace the bootstrap token** (step 2 there): the restored one may be an old one, and no
+deploy changes it.
+
 Then [end every session](../../infra/README.md#end-every-session-980), set new passwords for the
-admin and the platform operator, and redo any deactivation or erasure made after `targetTime`. After
+admin and the platform operator. After
 a lost cluster the passwords of these two in the cluster's Secrets are new ones that the restored
 accounts do not have.
 

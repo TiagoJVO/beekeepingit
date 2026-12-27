@@ -19,8 +19,10 @@ global:
   # Authentik's database on a CloudNativePG cluster of its own, `authentik-db`, with the same
   # backup and restore as the app's (D-40, #92). Off, Authentik uses the Postgres bundled with its
   # Helm chart. Set it together with `postgresql.enabled: false` in the Authentik HelmRelease, and
-  # only where Authentik's database is new: nothing is copied over, so on a running environment
-  # every account would seem gone.
+  # only where Authentik's database is new: nothing is copied over, so the chart refuses it while the
+  # bundled database's volume is there and `authentik-db` is not.
+  # Off again is not a way back: `authentik-db` stays (Helm does not delete it) but loses its network
+  # rules, and the old bundled volume must not come back into use (docs/operations/backups.md).
   authentikCnpgCluster: false
 
   # Backups of the databases to object storage, off until there are users (NFR-DR-1, #92).

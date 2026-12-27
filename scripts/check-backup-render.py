@@ -5,11 +5,16 @@ chart (NFR-DR-1, D-40, #92).
 Run by helm-ci.yml. HELM overrides the helm command.
 """
 
+import contextlib
+import http.server
+import json
 import os
 import re
 import shlex
 import subprocess
 import sys
+import tempfile
+import threading
 
 import yaml
 
@@ -233,6 +238,13 @@ def check_authentik_database(env):
         f"{env}: unexpected {spec['bootstrap']}")
     check(spec["resources"]["requests"]["memory"] == "256Mi"
           and spec["resources"]["limits"]["memory"] == "512Mi", f"{env}: unexpected resources")
+    # What the bundled Postgres it replaces allows (authentik's chart, `extendedConfiguration`).
+    check(spec["postgresql"]["parameters"] == {"max_connections": "500"},
+          f"{env}: unexpected {spec.get('postgresql')}")
+    # Helm must not delete the accounts when the value goes off or the chart is rolled back.
+    annotations = on[("Cluster", AUTHENTIK_CLUSTER)]["metadata"].get("annotations", {})
+    check(annotations.get("helm.sh/resource-policy") == "keep",
+          f"{env}: Helm would delete {AUTHENTIK_CLUSTER}")
 
     server = {"app.kubernetes.io/name": "authentik", "app.kubernetes.io/instance": "authentik",
               "app.kubernetes.io/component": "server"}
@@ -264,6 +276,105 @@ def check_authentik_database(env):
                for rule in p.get("egress") or [] if "to" in rule
                for peer in peers(rule["to"]) for port in rule["ports"]}
     check((itself, 5432) in leaving, f"{env}: the jobs cannot leave for the database")
+
+
+BUNDLED_PVC = "data-authentik-postgresql-0"
+
+
+def discovery():
+    """The API server's answers to helm asking what it serves: every kind the chart renders."""
+    kinds = {"v1": {"PersistentVolumeClaim", "Secret"}, "postgresql.cnpg.io/v1": {"Cluster"}}
+    for doc in yaml.safe_load_all(helm("dev", []).stdout):
+        if doc:
+            kinds.setdefault(doc["apiVersion"], set()).add(doc["kind"])
+
+    def plural(kind):
+        name = kind.lower()
+        return name[:-1] + "ies" if name.endswith("y") else name + ("es" if name.endswith("s") else "s")
+
+    groups = {}
+    for api_version in kinds:
+        if "/" in api_version:
+            group, version = api_version.split("/")
+            groups.setdefault(group, []).append({"groupVersion": api_version, "version": version})
+    answers = {
+        "/version": {"major": "1", "minor": "34", "gitVersion": "v1.34.0"},
+        "/api": {"kind": "APIVersions", "versions": ["v1"]},
+        "/apis": {"kind": "APIGroupList", "groups": [
+            {"name": name, "versions": versions, "preferredVersion": versions[0]}
+            for name, versions in groups.items()]},
+    }
+    for api_version, served in kinds.items():
+        answers[("/apis/" if "/" in api_version else "/api/") + api_version] = {
+            "kind": "APIResourceList", "groupVersion": api_version, "resources": [
+                {"name": plural(kind), "kind": kind, "namespaced": True, "verbs": ["get", "list"]}
+                for kind in sorted(served)]}
+    return answers
+
+
+class FakeCluster(http.server.BaseHTTPRequestHandler):
+    """Enough of the Kubernetes API for the chart's `lookup`: `server.objects` maps a path to an
+    object, and every other object is not found."""
+
+    def do_GET(self):
+        body = self.server.objects.get(self.path.split("?")[0])
+        status = 200 if body else 404
+        body = body or {"kind": "Status", "apiVersion": "v1", "status": "Failure",
+                        "reason": "NotFound", "code": 404}
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(body).encode())
+
+    def log_message(self, *args):
+        pass
+
+
+@contextlib.contextmanager
+def fake_cluster(objects):
+    """Yields the helm arguments that render against a cluster holding `objects`."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeCluster)
+    server.objects = discovery() | objects
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            kubeconfig = os.path.join(directory, "kubeconfig")
+            with open(kubeconfig, "w", encoding="utf-8") as file:
+                yaml.safe_dump({"apiVersion": "v1", "kind": "Config", "current-context": "fake",
+                                "clusters": [{"name": "fake", "cluster": {
+                                    "server": f"http://127.0.0.1:{server.server_port}"}}],
+                                "users": [{"name": "fake", "user": {}}],
+                                "contexts": [{"name": "fake", "context": {
+                                    "cluster": "fake", "user": "fake"}}]}, file)
+            yield ["--dry-run=server", "--disable-openapi-validation", "--kubeconfig", kubeconfig]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def check_guard():
+    """Never an empty database over the bundled one: its volume is there and `authentik-db` is not."""
+    namespace = "/namespaces/beekeepingit-dev"
+    volume = {f"/api/v1{namespace}/persistentvolumeclaims/{BUNDLED_PVC}": {
+        "apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": {"name": BUNDLED_PVC}}}
+    cluster = {f"/apis/postgresql.cnpg.io/v1{namespace}/clusters/{AUTHENTIK_CLUSTER}": {
+        "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+        # Owned by the release, or helm would refuse to take it over.
+        "metadata": {"name": AUTHENTIK_CLUSTER, "labels": {"app.kubernetes.io/managed-by": "Helm"},
+                     "annotations": {"meta.helm.sh/release-name": "beekeepingit",
+                                     "meta.helm.sh/release-namespace": "default"}}}}
+    for what, objects, authentik, renders in (
+        ("a new environment", {}, True, True),
+        ("the bundled database is there", volume, True, False),
+        ("the bundled database is there, and stays in use", volume, False, True),
+        ("the move is already made", volume | cluster, True, True),
+    ):
+        with fake_cluster(objects) as args:
+            result = helm("dev", own(authentik) + args)
+        check((result.returncode == 0) == renders,
+              f"{what}: renders={result.returncode == 0}, expected {renders}\n{result.stderr}")
+        check(renders or BUNDLED_PVC in result.stderr,
+              f"{what}: refused for another reason\n{result.stderr}")
 
 
 def check_values():
@@ -300,10 +411,15 @@ def main():
             check_environment(env, authentik)
         check_authentik_database(env)
         print(f"{env}: backups off, on and restore render as expected")
-    # dev.yaml turns it on, so that CI runs with it. Everywhere else it is off by default.
-    for env in ("dev", "staging", "prod"):
-        check((("Cluster", AUTHENTIK_CLUSTER) in render(env)) == (env == "dev"),
-              f"{env}: unexpected default of global.authentikCnpgCluster")
+    # The chart has it off. dev.yaml turns it on, so that CI runs with it; the other overlays follow
+    # their environment's gitops values.
+    result = subprocess.run(HELM + ["template", "beekeepingit", CHART], capture_output=True,
+                            text=True, check=True)
+    check(f"name: {AUTHENTIK_CLUSTER}\n" not in result.stdout,
+          "global.authentikCnpgCluster is on by default")
+    check(("Cluster", AUTHENTIK_CLUSTER) in render("dev"), "dev.yaml must have CI run with it")
+    check_guard()
+    print("an empty database over the bundled one is refused")
     check_values()
     print("bad values are refused")
 

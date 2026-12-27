@@ -37,6 +37,12 @@ The steps are in [operations/backups.md](../operations/backups.md).
 - A leaked cluster key can read the backups and add or overwrite files, not destroy them: what it
   overwrites stays as an old version for 7 or 14 days, long enough to notice and get it back. The
   Scaleway owner account can still delete everything.
+- **The files are compressed, not encrypted by us, and one key serves both databases.** A leaked
+  cluster key therefore gives away the sign-in data too (password hashes, signing keys, tokens),
+  and recovering means replacing them all (runbook, "After a leak"). Whether that stays so is
+  decided in `#1035`, before production.
+- `authentik-db` is kept when its value goes off or the chart is rolled back, so Helm never deletes
+  the accounts; the chart refuses to start it empty beside the bundled volume.
 - The price of that: the files, personal data included, are removed after 14 days (staging) or 28
   (prod), twice the time they can be restored from, and take about twice the storage.
 - Backups expire also while off, paused or destroyed. Nothing has to be purged, and after 7 or 14

@@ -108,8 +108,8 @@ sed '/^  dependsOn:$/,+1d' "$gitops_dir/apps/dev/minio-helmrelease.yaml" \
 kubectl --context k3d-beekeeping -n beekeepingit-dev rollout status deployment/beekeepingit-powersync --timeout=180s
 
 # 8. Wait for Authentik/MinIO (see step 5's note on the pod-exists-first race), then
-#    smoke-test the backing services (Postgres/PostGIS; #84). Authentik + its bundled
-#    Postgres takes a few minutes to boot (bootstrap migrations + blueprint apply), so
+#    smoke-test the backing services (Postgres/PostGIS; #84). Authentik and its database
+#    take a few minutes to boot (bootstrap migrations + blueprint apply), so
 #    allow more time. MinIO's vendored chart predates the app.kubernetes.io/* label
 #    convention — it only sets the legacy app=minio,release=<release-name> labels.
 kubectl --context k3d-beekeeping -n beekeepingit-dev wait --for=condition=ready pod -l app.kubernetes.io/instance=authentik --timeout=420s
@@ -776,16 +776,20 @@ change that sets `global.authOrigin`, then release the chart and promote it. The
 2. The owner runs the `cluster-ops` workflow, `down`, for staging, with
    `confirm=beekeepingit-staging`. It ends once the cluster is gone; if it fails while waiting, do
    not go on until `scw k8s cluster list name=beekeepingit-staging` is empty.
-3. Merge the gitops change that moves the Authentik release to the new version.
+3. Merge **both** gitops changes, now: after `down` and before `up`. One moves the Authentik release
+   to the new version; the other gives it its own database (`authentikCnpgCluster`,
+   `postgresql.enabled: false`, the volumes; [backups.md](../docs/operations/backups.md)). Whichever
+   is missing at `up` cannot be added later without a second wipe.
 4. `cluster-ops`, `up`.
 5. Check that the pods run the new version, that our blueprint is `successful`, the sign-in host in
    `AUTHENTIK_WEB__BASE_URL` (Authentik stores the first value it gets; change a wrong one in its
    system settings), sign-up, a Google sign-in and sign-out.
 
-A local cluster made before the update is deleted and created again (`dev-down.sh`, `dev-up.sh`).
+A local cluster made before the update, or before Authentik had its own database (`#92`), is deleted
+and created again (`dev-down.sh`, `dev-up.sh`).
 
-**The way back** is the same route: ask the owner, `down` with the same confirmation, revert the
-gitops commits (version and chart release, in one pull request), `up`. Whatever was created on
+**The way back** is the same route: ask the owner, `down` with the same confirmation, revert
+**both** gitops changes (version with chart release, and Authentik's own database) before `up`. Whatever was created on
 2026.11 is lost; no way back keeps the data.
 
 **Avatars.** A new database takes `AUTHENTIK_AVATARS=initials` from the chart, so nothing is asked of

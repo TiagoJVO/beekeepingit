@@ -42,7 +42,7 @@ jobs:
   live-cluster-test:
     name: k3d cluster + helm test
     runs-on: ubuntu-latest
-    # Authentik + its own bundled Postgres is heavier to boot than the previous IdP
+    # Authentik + its own database is heavier to boot than the previous IdP
     # (bootstrap migrations + blueprint apply), so the whole job gets more room
     # (ADR-0016, oidc-integration.md §8). The in-job Flutter web build + image
     # import (#236) adds a few more minutes on top of the cluster bring-up.

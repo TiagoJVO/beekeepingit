@@ -323,6 +323,18 @@ retry 60 make_bucket
 step "3. Both databases with backups off, as today"
 helm dependency build infra/helm/beekeepingit >/dev/null
 prepare_namespace
+# Never an empty database over the bundled one: with its volume there the release is refused.
+k -n "$ns" apply -f - <<YAML
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: data-authentik-postgresql-0 }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 1Mi } }
+YAML
+if refusal="$(install 2>&1)"; then fail "installed over the bundled database's volume"; fi
+grep -q data-authentik-postgresql-0 <<<"$refusal" || fail "refused for another reason: $refusal"
+k -n "$ns" delete pvc data-authentik-postgresql-0 --timeout=120s
 install
 wait_ready
 sidecars absent || fail "a database has the backup sidecar with backups off"
@@ -460,6 +472,10 @@ install "${on[@]}" --set-string global.backups.folder=5 --set-string global.back
   --set-string "global.backups.restore.targetTime=$target"
 wait_ready
 assert_markers before,second,off,off,off,on-again
+
+step "11. Turn Authentik's own database off: Helm does not delete it"
+install --set-string global.backups.folder=5 --set global.authentikCnpgCluster=false
+k -n "$ns" get cluster.postgresql.cnpg.io "$ak" -o name >/dev/null || fail "Helm deleted $ak"
 
 echo "::endgroup::"
 echo "backup, restore, switching off and on again all passed"

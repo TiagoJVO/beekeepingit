@@ -35,12 +35,12 @@ Selector shapes an edge's `from`/`to` can take:
   - { cnpgCluster: true }                         -> resolves to this
                                                       release's real CNPG
                                                       cluster label
-  - { cnpgCluster: <name> }                       -> that CNPG cluster
     (`cnpg.io/cluster: {{ include "postgres.fullname" . }}`, not a static
     string values.yaml can express — postgres.fullname is release-name-
     derived, defined in charts/postgres/templates/_helpers.tpl and visible
     here because Helm's named templates share one global namespace across
     every chart in a release, not per-subchart).
+  - { cnpgCluster: <name> }                       -> that CNPG cluster
 
 Applies namespace-wide by design, not just to this umbrella's own subcharts:
 several edges' `to`/`from` selectors match pods owned by the STANDALONE
