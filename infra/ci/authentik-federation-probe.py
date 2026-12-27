@@ -69,8 +69,8 @@
 #   9. THE OWNER IS TOLD (#563). Linking a source to an existing account mails its address,
 #      in both languages, naming the source and the time: on a first sign-in through the
 #      source and from an open session. Creating an account through the source mails
-#      nothing, but a later link of such an account does. A flow left open in the browser does
-#      not change who is told, and a mailbox gets at most 3 of these a day. The mail is read
+#      nothing, but a later link of such an account does. The account that was linked is told,
+#      whatever else the browser has open or the request is signed in as, and a mailbox gets at most 3 of these a day. The mail is read
 #      back from authentik's own `email_sent` event, which the worker writes once the SMTP
 #      server has taken it.
 #
@@ -129,6 +129,8 @@ def _run():
         Application,
         Group,
         Source,
+        Token,
+        TokenIntents,
         User,
         UserSourceConnection,
         UserTypes,
@@ -939,7 +941,7 @@ def _run():
 
         from authentik.flows.views.executor import FlowExecutorView
 
-        def complete_flow(identifier, payload):
+        def complete_flow(identifier, payload, **signed_in):
             """Plan a federated sign-in and drive the REAL FlowExecutorView.
 
             Returns (planned, executed): `planned` is get_flow()'s response,
@@ -970,7 +972,7 @@ def _run():
             view = FlowExecutorView.as_view()
             executed = None
             for _hop in range(12):
-                hop_request = rf.get(path, user=AnonymousUser())
+                hop_request = rf.get(path, user=AnonymousUser(), **signed_in)
                 hop_request.session = session
                 executed = view(hop_request, flow_slug=slug)
                 if getattr(executed, "status_code", None) not in (301, 302):
@@ -1164,6 +1166,28 @@ def _run():
         link_from_session(rf, owner, prefix + "sub-owner", bystander)
         check_link_mail("a flow left open for another account", owner)
         check("#563 the other account got no mail", not link_mails(bystander.email))
+
+        # A first sign-in whose requests are also signed in as somebody else.
+        linked_account = make_user("flow", prefix + "flow@example.invalid")
+        caller = make_user("caller", prefix + "caller@example.invalid")
+        token = Token.objects.create(
+            identifier=prefix + "token", user=caller, intent=TokenIntents.INTENT_API
+        )
+        complete_flow(
+            prefix + "sub-flow",
+            upstream(linked_account.email),
+            HTTP_AUTHORIZATION="Bearer " + token.key,
+        )
+        check(
+            "#563 the sign-in's requests really were signed in as the other account",
+            Event.objects.filter(
+                action=EventAction.SOURCE_LINKED,
+                user__authenticated_as__pk=caller.pk,
+                created__gte=started,
+            ).exists(),
+        )
+        check_link_mail("a first sign-in signed in as somebody else", linked_account)
+        check("#563 and that other account got no mail", not link_mails(caller.email))
 
         # Signed up with the source minutes ago, but it is not this account's only connection.
         second = make_user("second", prefix + "second@example.invalid")

@@ -3198,11 +3198,16 @@ entries:
         event = request.context.get("event")
         if not event or event.action != "source_linked":
             return False
-        # The account that linked: `event.user` may name that of another flow still open.
-        actor = event.user.get("authenticated_as")
-        if not actor or actor.get("is_anonymous"):
-            actor = event.user
-        actor = actor.get("on_behalf_of") or actor
+        # The account that was linked. A flow writes the event for the account it is signing in,
+        # `event.user`, whoever the request is signed in as. Elsewhere the link is made from an
+        # open session, and `event.user` may name the account of another flow still open.
+        actor = event.user
+        path = event.context.get("http_request", {}).get("path", "")
+        if not path.startswith("/api/v3/flows/executor/"):
+            signed_in = actor.get("authenticated_as")
+            if signed_in and not signed_in.get("is_anonymous"):
+                actor = signed_in
+            actor = actor.get("on_behalf_of") or actor
         owner = User.objects.filter(pk=actor.get("pk")).first()
         if not owner or not owner.email:
             return False
