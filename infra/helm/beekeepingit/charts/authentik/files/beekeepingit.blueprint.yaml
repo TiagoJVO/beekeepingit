@@ -968,6 +968,8 @@ entries:
         .pf-c-button.pf-m-primary[part~="source-item-promoted"]{background:transparent!important;border:1px solid #7A6E99!important;color:#F6F3EC!important}
         .pf-c-button.pf-m-primary[part~="source-item-promoted"]:hover,.pf-c-button.pf-m-primary[part~="source-item-promoted"]:active{background:#3D3454!important;border-color:#B7AFC7!important;color:#F6F3EC!important}
         .pf-c-form__helper-text.pf-m-error{color:#E88A84!important}
+        .pf-c-form__label{--pf-c-form__label-required--Color:#E88A84}
+        .pf-c-login__main-header,.pf-c-form p:not([class]){text-align:center}
         .pf-c-page{--ak-user-interface--slant-m-dark:#221D31!important;--ak-user-interface--slant-m-light:#221D31!important}
         .pf-c-page__header-brand .pf-c-brand{height:36px!important;width:auto}
         @media (max-height:440px){.pf-c-login__main-header.pf-c-brand{flex-direction:row}.pf-c-login__main-header.pf-c-brand::before{flex-basis:40px;width:40px;height:40px;border-radius:12px}}

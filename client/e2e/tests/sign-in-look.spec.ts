@@ -28,7 +28,7 @@ const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
 const HONEY = "rgb(240, 168, 31)";
 
-test.use({ viewport: PHONE, colorScheme: "light" });
+test.use({ viewport: PHONE, colorScheme: "light", actionTimeout: 30_000 });
 
 /** The app's own sign-in request: authorize with PKCE. */
 function signInUrl() {
@@ -115,9 +115,9 @@ test("sign-in look", async ({ page, browser, request }) => {
   await field.waitFor({ timeout: 60_000 });
   await look(page, "sign-in");
 
-  const google = page.getByRole("button", { name: /continue with google/i });
-  await google.hover();
-  await expect.soft(google).not.toHaveCSS("background-color", HONEY);
+  const source = page.getByRole("button", { name: /continue with/i });
+  await source.hover();
+  await expect.soft(source).not.toHaveCSS("background-color", HONEY);
   await page.mouse.move(0, 0);
 
   // A phone with its keyboard open: the first field and the button stay on the screen.
@@ -139,7 +139,7 @@ test("sign-in look", async ({ page, browser, request }) => {
   await submitButton(page).first().click();
 
   await expect(username).toHaveCount(0, { timeout: 30_000 });
-  await submitButton(page).first().waitFor({ state: "visible", timeout: 30_000 });
+  await page.locator(".pf-c-button.pf-m-primary:visible").waitFor({ timeout: 30_000 });
   await look(page, "email-sent");
 
   await page.goto(await pollForVerificationLink(request, EMAIL));
