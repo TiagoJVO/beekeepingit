@@ -69,8 +69,16 @@ and the APIs, and drives sign-in, the local database, the sync connection, a map
 and an offline boot, then tries an inline script, a foreign script, `eval`, a
 foreign connection and a blob worker, all of which must be blocked. The sign-in
 flows also run in Firefox, because Flutter decodes images differently outside
-Chromium (through `blob:` URLs) and a policy can blank the map there alone. To run it
-locally, build both bundles with their dev URLs, then:
+Chromium (through `blob:` URLs) and a policy can blank the map there alone.
+
+The same suite holds two specs that need a real image and no cluster, in Chromium only:
+`two-tabs.spec.ts` (#1064, #1067) requires a change made in either of two tabs to be sent at once
+and only once, and a tab to wait while another version of the sync library has the data, and `update.spec.ts` (#1067) requires an apiary saved but not sent under main's published
+image to survive the switch to the new one and be sent exactly once. So the helpers in `csp/pwa.ts`
+must work on both main's image and this build: a rename in the UI accepts the old and the new text
+until it is on main.
+
+To run it locally, build both bundles with their dev URLs, then:
 
 ```bash
 docker build --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 -t csp-pwa client
@@ -80,8 +88,9 @@ docker build --build-arg CSP_OIDC_ORIGIN=https://auth.beekeepingit.local:8443 \
 restricted="--read-only --cap-drop ALL --user 101 --tmpfs /tmp --sysctl net.ipv4.ip_unprivileged_port_start=0"
 docker run -d $restricted -p 127.0.0.1:18080:80 csp-pwa
 docker run -d $restricted -p 127.0.0.1:18081:80 csp-admin
+docker run -d $restricted -p 127.0.0.1:18082:80 ghcr.io/tiagojvo/beekeepingit/client:latest
 cd client/e2e && CSP_PWA_UPSTREAM=http://127.0.0.1:18080 CSP_ADMIN_UPSTREAM=http://127.0.0.1:18081 \
-  npm run test:csp
+  CSP_PWA_OLD_UPSTREAM=http://127.0.0.1:18082 npm run test:csp
 ```
 
 It needs port 8443 free (no local cluster running) and `openssl` on the `PATH`.

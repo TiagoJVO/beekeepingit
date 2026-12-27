@@ -11,6 +11,7 @@ import '../diagnostics/log.dart';
 import '../storage/local_prefs.dart';
 import 'connectivity_probe.dart';
 import 'connectivity_signal.dart';
+import 'data_version_lock.dart';
 import 'local_store.dart';
 import 'local_store_owner.dart';
 import 'powersync_connector.dart';
@@ -387,6 +388,12 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
   final auth = ref.read(authControllerProvider.notifier);
   final subject = owner is KnownOwner ? owner.subject : null;
   bool stillCurrent() => !auth.isStoredForAnother(subject);
+
+  // Not while another version of the sync library has the data open (#1067).
+  // Staying pending also keeps whatever is queued on this provider, a purge
+  // above all, away from it; the page reloads when the other version is gone.
+  final mayOpen = await ref.read(dataVersionGateProvider).enter();
+  if (!mayOpen || !ref.mounted || !stillCurrent()) return _abandoned();
   final pending = opening = _openOwnedDatabase(
     owner,
     prefs,

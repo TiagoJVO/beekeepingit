@@ -17,7 +17,7 @@
 #
 # shellcheck disable=SC2016
 # Every mutation below is a shell snippet passed to an inner `bash -c`, so its `$BP`/`$CV`/
-# `$ET`/`$MK`/`$R` are DELIBERATELY single-quoted: they must expand in that inner shell
+# `$ET`/`$MK`/`$MC`/`$R` are DELIBERATELY single-quoted: they must expand in that inner shell
 # against the temp-tree paths exported for it, not in this one.
 set -uo pipefail
 
@@ -41,6 +41,7 @@ seed_tree() {
   cp "${repo_root}/${chart_rel}/files/email/account_confirmation.html" "${root}/${chart_rel}/files/email/"
   cp "${repo_root}/${chart_rel}/values.yaml" "${root}/${chart_rel}/"
   cp "${repo_root}/${chart_rel}/templates/config-secret.yaml" "${root}/${chart_rel}/templates/"
+  cp "${repo_root}/${chart_rel}/templates/media-configmap.yaml" "${root}/${chart_rel}/templates/" 2>/dev/null || true
   cp "${repo_root}/infra/helm/beekeepingit/values.yaml" "${root}/infra/helm/beekeepingit/"
   cp "${repo_root}"/infra/helm/beekeepingit/environments/*.yaml "${root}/infra/helm/beekeepingit/environments/"
   cp "${repo_root}/client/lib/theming/brand_tokens.dart" "${root}/client/lib/theming/"
@@ -62,6 +63,7 @@ expect_reject() {
     CS="${root}/${chart_rel}/templates/config-secret.yaml" \
     ET="${root}/${chart_rel}/files/email/account_confirmation.html" \
     MK="${root}/${chart_rel}/files/beekeepingit-mark.png" \
+    MC="${root}/${chart_rel}/templates/media-configmap.yaml" \
     bash -c "${mutation}"
   if "${guard}" "${root}" >/dev/null 2>&1; then
     printf '✗ [authentik-brand/test] MUTANT SURVIVED: %s\n' "${desc}" >&2
@@ -85,6 +87,7 @@ expect_accept() {
     CS="${root}/${chart_rel}/templates/config-secret.yaml" \
     ET="${root}/${chart_rel}/files/email/account_confirmation.html" \
     MK="${root}/${chart_rel}/files/beekeepingit-mark.png" \
+    MC="${root}/${chart_rel}/templates/media-configmap.yaml" \
     bash -c "${mutation}"
   if "${guard}" "${root}" >/dev/null 2>&1; then
     accepted=$((accepted + 1))
@@ -195,34 +198,50 @@ expect_reject "AUTHENTIK_EMAIL__FROM no longer composed from name + address" \
 # an icon, it rolls the WHOLE blueprint back (Importer.apply is atomic: no provider, no
 # application, no login). The guard has to be the thing that says so, because on a feature
 # branch nothing else can.
-expect_reject "branding_favicon as a data: URI (the guess #648's comment warned about)" \
-  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_favicon: data:image/png;base64,AAAA\n      branding_title: BeekeepingIT|" "$BP"'
-expect_reject "branding_favicon as an absolute pod path (rides the #858 mount)" \
-  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_favicon: /templates/email/favicon.png\n      branding_title: BeekeepingIT|" "$BP"'
+expect_reject "branding_logo as a data: URI (the guess #648's comment warned about)" \
+  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: data:image/png;base64,AAAA\n      branding_title: BeekeepingIT|" "$BP"'
+expect_reject "branding_logo as an absolute pod path (rides the #858 mount)" \
+  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: /templates/email/favicon.png\n      branding_title: BeekeepingIT|" "$BP"'
 expect_reject "branding_logo as a Helm expression the guard cannot evaluate" \
   'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: \"{{ .Values.global.appOrigin }}/icons/Icon-192.png\"\n      branding_title: BeekeepingIT|" "$BP"'
 expect_reject "branding_default_flow_background emptied" \
   'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_default_flow_background: \"\"\n      branding_title: BeekeepingIT|" "$BP"'
-expect_reject "branding_favicon with a parent-directory escape" \
-  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_favicon: ../etc/passwd\n      branding_title: BeekeepingIT|" "$BP"'
+expect_reject "branding_logo with a parent-directory escape" \
+  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: ../etc/passwd\n      branding_title: BeekeepingIT|" "$BP"'
 # Authentik ACCEPTS these two; this deployment must not. An off-origin subresource on the
 # credential page is a per-sign-in request logged by whoever serves it (NFR-SEC-1) — the same
 # invariant that keeps the mark inlined and a Google Fonts <link> out of the CSS.
-expect_reject "branding_favicon on another origin (off-origin fetch on the password page)" \
-  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_favicon: https://app.beekeepingit.local:8443/favicon.png\n      branding_title: BeekeepingIT|" "$BP"'
+expect_reject "branding_logo on another origin (off-origin fetch on the password page)" \
+  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: https://app.beekeepingit.local:8443/favicon.png\n      branding_title: BeekeepingIT|" "$BP"'
 expect_reject "branding_logo over plaintext http (the validator's prefix test is literally http:)" \
   'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: http://example.test/logo.svg\n      branding_title: BeekeepingIT|" "$BP"'
 
 # ...and the three shapes the serializer DOES accept must not be rejected — a guard that says
 # no to everything would just move #859's blocker from the cluster to the lint gate.
-expect_accept "branding_favicon as a /static path (StaticBackend)" \
-  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_favicon: /static/dist/assets/icons/icon.png\n      branding_title: BeekeepingIT|" "$BP"'
-expect_accept "branding_favicon as a relative media name (FileBackend)" \
-  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_favicon: beekeepingit-favicon.png\n      branding_title: BeekeepingIT|" "$BP"'
+expect_accept "branding_logo as a /static path (StaticBackend)" \
+  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: /static/dist/assets/icons/icon.png\n      branding_title: BeekeepingIT|" "$BP"'
+expect_accept "branding_logo as a relative media name (FileBackend)" \
+  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: beekeepingit-favicon.png\n      branding_title: BeekeepingIT|" "$BP"'
 expect_accept "branding_logo as an fa:// icon (bundled Font Awesome, no fetch)" \
   'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: fa://fa-hive\n      branding_title: BeekeepingIT|" "$BP"'
-expect_accept "branding_favicon as a themed media name (%(theme)s is folded before the charset check)" \
-  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_favicon: icons/favicon-%(theme)s.png\n      branding_title: BeekeepingIT|" "$BP"'
+expect_accept "branding_logo as a themed media name (%(theme)s is folded before the charset check)" \
+  'sed -i "s|^      branding_title: BeekeepingIT\$|      branding_logo: icons/favicon-%(theme)s.png\n      branding_title: BeekeepingIT|" "$BP"'
+
+# --- the tab icon (#859) -----------------------------------------------------------------------
+expect_reject "tab icon no longer set (authentik's own icon comes back)" \
+  'sed -i "/^      branding_favicon:/d" "$BP"'
+expect_reject "tab icon pointed at a file that is not mounted" \
+  'sed -i "s|^      branding_favicon: .*|      branding_favicon: beekeepingit-favicon.png|" "$BP"'
+expect_reject "tab icon set twice (last wins)" \
+  'sed -i "s|^      branding_favicon: .*|&\n&|" "$BP"'
+expect_reject "icon ConfigMap renamed (the external release mounts it by name)" \
+  'sed -i "s|^  name: beekeepingit-authentik-media\$|  name: beekeepingit-authentik-icons|" "$MC"'
+expect_reject "icon ConfigMap key renamed (the brand asks for favicon.png)" \
+  'sed -i "s|^  favicon.png: |  icon.png: |" "$MC"'
+expect_reject "icon read from a path not in the chart (renders an EMPTY file, no error)" \
+  'sed -i "s|files/beekeepingit-mark.png|files/missing-mark.png|" "$MC"'
+expect_reject "icon ConfigMap deleted" \
+  'rm -f "$MC"'
 
 # --- and the clean tree must PASS ------------------------------------------------------------------
 clean="${work}/clean"

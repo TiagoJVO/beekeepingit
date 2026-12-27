@@ -335,6 +335,9 @@ jobs:
       # (#462, NFR-SEC-1), with a stub standing in for the IdP and the APIs. Runs
       # before the cluster exists on purpose: a policy that breaks either app fails
       # here in a minute, whatever state the cluster bring-up is in.
+      #
+      # The same suite checks two tabs (#1064) and an update over unsent work
+      # (#1067), which starts from main's published PWA image.
       - name: Prove the enforcing CSP in a real browser (both web images)
         if: steps.changes.outputs.e2e == 'true'
         env:
@@ -348,10 +351,23 @@ jobs:
             --sysctl net.ipv4.ip_unprivileged_port_start=0)
           docker run -d --name csp-pwa "${restricted[@]}" -p 127.0.0.1:18080:80 "$PWA_IMAGE"
           docker run -d --name csp-admin "${restricted[@]}" -p 127.0.0.1:18081:80 "$ADMIN_IMAGE"
-          trap 'docker rm -f csp-pwa csp-admin' EXIT
+          # A registry blip must not fail the job: three attempts.
+          old_image="${PWA_IMAGE%:*}:latest"
+          for attempt in 1 2 3; do
+            docker pull -q "$old_image" && break
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::could not pull $old_image after 3 attempts"
+              exit 1
+            fi
+            echo "warning: pull of $old_image failed (attempt ${attempt}/3) — retrying"
+            sleep 5
+          done
+          docker run -d --name csp-pwa-old "${restricted[@]}" -p 127.0.0.1:18082:80 "$old_image"
+          trap 'docker rm -f csp-pwa csp-admin csp-pwa-old' EXIT
           cd client/e2e
           CSP_PWA_UPSTREAM=http://127.0.0.1:18080 \
             CSP_ADMIN_UPSTREAM=http://127.0.0.1:18081 \
+            CSP_PWA_OLD_UPSTREAM=http://127.0.0.1:18082 \
             npm run test:csp
 
       # Create the k3d cluster and install the CNPG operator by running the exact
@@ -740,9 +756,9 @@ jobs:
             ak shell -c "$(cat infra/ci/authentik-federation-probe.py)"
 
       # Login lockout + verification-mail throttle (#416, NFR-SEC-1) and the rule for changing a
-      # password (#941), against the live
+      # password (#941), and the sign-in page's tab icon (#859), against the live
       # server. Runs in the SERVER pod over its own loopback port; see the script header.
-      - name: Verify auth abuse controls (lockout, mail throttle, password rule)
+      - name: Verify auth abuse controls (lockout, mail throttle, password rule, tab icon)
         if: steps.changes.outputs.e2e == 'true'
         run: |
           SERVER=$(kubectl -n beekeepingit-dev get pod \
