@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../core/widgets/tap_target.dart';
@@ -362,7 +363,8 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
                             key: const Key('journey-name-field'),
                             controller: _nameController,
                             maxLength: 200,
-                            buildCounter: fieldCounter,
+                            inputFormatters: [CharacterLimitFormatter(200)],
+                            buildCounter: characterCounter(_nameController),
                             autovalidateMode:
                                 AutovalidateMode.onUserInteraction,
                             // The form's own "required" rule first, then whatever

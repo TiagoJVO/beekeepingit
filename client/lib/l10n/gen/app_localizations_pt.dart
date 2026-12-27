@@ -1330,6 +1330,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get activityFieldRequired => 'Este campo é obrigatório';
 
   @override
+  String get activityFieldTooLong => 'Este texto é demasiado longo';
+
+  @override
   String get activityFieldInvalid => 'Este valor não é válido';
 
   @override

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/locale_formatting.dart';
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/content_column.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
@@ -392,6 +393,8 @@ class _RecordDeclarationDialogState extends State<_RecordDeclarationDialog> {
                 key: const Key('stock-declaration-notes-field'),
                 controller: _notesController,
                 maxLength: 2000,
+                inputFormatters: [CharacterLimitFormatter(2000)],
+                buildCounter: characterCounter(_notesController),
                 maxLines: 2,
                 decoration: InputDecoration(
                   hintText: l10n.stockDeclarationNotesHint,

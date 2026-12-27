@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -211,7 +212,8 @@ class _JourneyQuickCreateSheetState
                           key: const Key('journey-quick-create-name-field'),
                           controller: _nameController,
                           maxLength: 200,
-                          buildCounter: fieldCounter,
+                          inputFormatters: [CharacterLimitFormatter(200)],
+                          buildCounter: characterCounter(_nameController),
                           autovalidateMode: AutovalidateMode.onUserInteraction,
                           // Announced, not just painted (#750, FR-AX-1,
                           // D-18).

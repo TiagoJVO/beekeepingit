@@ -6,6 +6,7 @@ import '../../core/diagnostics/log.dart';
 import '../../core/l10n/locale_formatting.dart';
 import '../../core/l10n/localized_number_input.dart';
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../core/widgets/tap_target.dart';
@@ -457,9 +458,11 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
       _buildAttributes(),
     )) {
       if (e.field == 'attributes.$key') {
-        return e.code == 'required'
-            ? l10n.activityFieldRequired
-            : l10n.activityFieldInvalid;
+        return switch (e.code) {
+          'required' => l10n.activityFieldRequired,
+          'too_long' => l10n.activityFieldTooLong,
+          _ => l10n.activityFieldInvalid,
+        };
       }
     }
     return null;
@@ -1082,7 +1085,8 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
               key: const Key('activity-lot-batch-field'),
               controller: _lotBatchController,
               maxLength: 100,
-              buildCounter: fieldCounter,
+              inputFormatters: [CharacterLimitFormatter(100)],
+              buildCounter: characterCounter(_lotBatchController),
               autovalidateMode: AutovalidateMode.onUserInteraction,
               // Announced, not just painted (#750, FR-AX-1, D-18) — and this
               // field's own `onUserInteraction` errors are exactly the ones
@@ -1229,7 +1233,8 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
       minLines: 3,
       maxLines: 6,
       maxLength: 10000,
-      buildCounter: fieldCounter,
+      inputFormatters: [CharacterLimitFormatter(10000)],
+      buildCounter: characterCounter(_notesController),
       textInputAction: TextInputAction.newline,
       autovalidateMode: AutovalidateMode.onUserInteraction,
       // Announced, not just painted (#750, FR-AX-1, D-18).

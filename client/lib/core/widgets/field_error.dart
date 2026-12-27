@@ -12,7 +12,7 @@ import 'package:material_ui/material_ui.dart';
 /// )
 /// ```
 ///
-/// A field that also has a `maxLength` sets `buildCounter: fieldCounter` too.
+/// A field that also has a `maxLength` follows character_limit.dart.
 ///
 /// The signature matches [FormFieldErrorBuilder] exactly, which is why call
 /// sites read `errorBuilder: announcedFieldError` with no closure. Both

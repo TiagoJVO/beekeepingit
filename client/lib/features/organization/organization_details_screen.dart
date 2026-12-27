@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../core/widgets/unsaved_changes.dart';
@@ -203,6 +204,10 @@ class _OrganizationDetailsScreenState
                       enabled: editable,
                       onChanged: (_) => markUnsavedChanges(),
                       maxLength: 50,
+                      inputFormatters: [CharacterLimitFormatter(50)],
+                      buildCounter: characterCounter(
+                        _registrationNumberController,
+                      ),
                       decoration: InputDecoration(
                         helperText: l10n.organizationRegistrationNumberHint,
                       ),

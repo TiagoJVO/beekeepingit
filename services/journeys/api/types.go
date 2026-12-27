@@ -27,6 +27,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -180,7 +181,7 @@ func validateJourneyFields(name, mainActivityType string, apiaryIDs []string) (p
 	switch {
 	case strings.TrimSpace(name) == "":
 		errs = append(errs, problem.FieldError{Field: "name", Code: "required", Message: "name must not be empty"})
-	case len(name) > maxNameLength:
+	case utf8.RuneCountInString(name) > maxNameLength:
 		errs = append(errs, problem.FieldError{Field: "name", Code: "too_long", Message: fmt.Sprintf("name must be at most %d characters", maxNameLength)})
 	}
 

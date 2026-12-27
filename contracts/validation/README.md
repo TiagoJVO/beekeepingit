@@ -103,8 +103,9 @@ notion. A RawMessage field left at the default keeps the stricter reading: a pre
 is present-and-not-an-object. Both readings are live, one per field — see
 [`journey.default_attributes` and an explicit `null`](#journeydefault_attributes-and-an-explicit-null).
 
-**Field checks:** `required` (with `on`: the op kinds it applies to), `maxLength` (UTF-8
-**bytes**, matching Go's `len()`), `maxBytes`, `min`, `max` (highest number allowed, code
+**Field checks:** `required` (with `on`: the op kinds it applies to), `maxLength` (**characters**, meaning
+Unicode code points, as JSON Schema's `maxLength`, Postgres `char_length`, Go's
+`utf8.RuneCountInString` and Dart's `runes.length` count them), `maxBytes`, `min`, `max` (highest number allowed, code
 `too_large`), `range` (with `onlyWithAll`), `uuid`, `date` (`YYYY-MM-DD`), `dateTime` (RFC 3339), `jsonObject`.
 
 **Entity checks:** `requiredGroup` (several fields required together, reported under one

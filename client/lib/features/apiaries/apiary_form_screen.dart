@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/geo/device_location.dart';
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../core/widgets/tap_target.dart';
@@ -605,7 +606,10 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                 focusNode: _syncErrorFocusNodes['place_label'],
                                 textInputAction: TextInputAction.next,
                                 maxLength: 200,
-                                buildCounter: fieldCounter,
+                                inputFormatters: [CharacterLimitFormatter(200)],
+                                buildCounter: characterCounter(
+                                  _placeLabelController,
+                                ),
                                 decoration: InputDecoration(
                                   hintText: l10n.apiaryPlaceLabelHint,
                                 ),
@@ -743,7 +747,12 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                 minLines: 3,
                                 maxLines: 6,
                                 maxLength: 10000,
-                                buildCounter: fieldCounter,
+                                inputFormatters: [
+                                  CharacterLimitFormatter(10000),
+                                ],
+                                buildCounter: characterCounter(
+                                  _notesController,
+                                ),
                                 textInputAction: TextInputAction.newline,
                                 // No alignLabelWithHint: that only ever
                                 // positioned the floating label this field
@@ -779,7 +788,10 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                     _syncErrorFocusNodes['registration_number'],
                                 textInputAction: TextInputAction.done,
                                 maxLength: 50,
-                                buildCounter: fieldCounter,
+                                inputFormatters: [CharacterLimitFormatter(50)],
+                                buildCounter: characterCounter(
+                                  _registrationNumberController,
+                                ),
                                 decoration: InputDecoration(
                                   hintText: l10n.apiaryRegistrationNumberHint,
                                 ),

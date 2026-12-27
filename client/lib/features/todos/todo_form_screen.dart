@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/locale_formatting.dart';
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../core/widgets/tap_target.dart';
@@ -392,7 +393,8 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
                             key: const Key('todo-title-field'),
                             controller: _titleController,
                             maxLength: 500,
-                            buildCounter: fieldCounter,
+                            inputFormatters: [CharacterLimitFormatter(500)],
+                            buildCounter: characterCounter(_titleController),
                             autovalidateMode:
                                 AutovalidateMode.onUserInteraction,
                             // The form's own "required" rule first, then whatever
@@ -419,7 +421,10 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
                             minLines: 3,
                             maxLines: 6,
                             maxLength: 10000,
-                            buildCounter: fieldCounter,
+                            inputFormatters: [CharacterLimitFormatter(10000)],
+                            buildCounter: characterCounter(
+                              _descriptionController,
+                            ),
                             textInputAction: TextInputAction.newline,
                             // Announced, not just painted (#750, FR-AX-1,
                             // D-18).
