@@ -32,6 +32,7 @@ LOCKOUT = "policy-login-lockout"
 THROTTLE = "policy-email-send-throttle"
 ALWAYS = "policy-always-run"
 USER_TYPE = "policy-internal-user-type"
+OWN_ACCOUNT = "policy-login-own-account"
 NEVER = "policy-never-run"
 PASSWORD_RULE = "policy-enrollment-password"
 CONFIG_SECRET = ROOT / "infra/helm/beekeepingit/charts/authentik/templates/config-secret.yaml"
@@ -158,6 +159,15 @@ def problems(text):
     ours = by_id.get("binding-user-settings-prompt", "")
     if field(ours, "stage") != "!KeyOf stage-user-settings-prompt" or not live(ours):
         found.append("our account prompt is not bound to the user-settings flow")
+    # The login stage after an emailed link: the only policy there, and it fails closed.
+    for target in ("binding-auth-login", "binding-enrollment-user-login"):
+        require(OWN_ACCOUNT, target)
+        others = [p for (p, t), e in bound.items() if t == target and p != OWN_ACCOUNT and live(e)]
+        if others:
+            found.append(f"only {OWN_ACCOUNT} may be bound to {target}, not {others}")
+        for flag in ("negate", "failure_result"):
+            if field(bound.get((OWN_ACCOUNT, target), ""), flag) == "true":
+                found.append(f"{OWN_ACCOUNT} -> {target} must not set {flag}: true")
     # And none of these policies may ever decide that a stage runs.
     for (policy, target), entry in bound.items():
         for flag in ("negate", "failure_result"):
@@ -200,6 +210,9 @@ class Rows(list):
     def exists(self):
         return bool(self)
 
+    def first(self):
+        return self[0] if self else None
+
 
 class DenyStage:
     def __init__(self, name="", deny_message=""):
@@ -210,7 +223,7 @@ class Obj(types.SimpleNamespace):
     pass
 
 
-EVENTS, TOKENS = Rows(), Rows()
+EVENTS, TOKENS, USERS = Rows(), Rows(), Rows()
 
 
 def install_stubs():
@@ -219,6 +232,8 @@ def install_stubs():
         "authentik.events.models": {"Event": Obj(objects=EVENTS)},
         "authentik.flows.models": {"FlowToken": Obj(objects=TOKENS)},
         "authentik.stages.deny.models": {"DenyStage": DenyStage},
+        "authentik.core.sources.stage": {"PLAN_CONTEXT_SOURCES_CONNECTION": "connection"},
+        "authentik.core.models": {"User": Obj(objects=USERS)},
     }
     for name, attrs in modules.items():
         parts = name.split(".")
@@ -234,6 +249,7 @@ class PolicyCase(unittest.TestCase):
         install_stubs()
         EVENTS.clear()
         TOKENS.clear()
+        USERS.clear()
 
     daily_ceiling = 0
 
@@ -444,6 +460,88 @@ class EnvironmentCeiling(PolicyCase):
         self.assertIsNone(self.send())
 
 
+class VerifiedEmailWrite(PolicyCase):
+    """The write after an emailed link holds only what the link proved (NFR-SEC-1)."""
+
+    def decide(self, stored_email="ana@example.org", token_user=7, **context):
+        stored = Obj(pk=7, is_superuser=False, email=stored_email, attributes={})
+        USERS.append(stored)
+        older = Obj(pk=7, email="ana@example.org")
+        token = Obj(user_id=token_user, plan=Obj(context={"pending_user": older}))
+        context = {"pending_user": older, "is_restored": token, **context}
+        code = expression(BLUEPRINT.read_text(encoding="utf-8"), "policy-mark-email-verified")
+        scope = {}
+        exec("def handler(request):\n" + re.sub(r"^", "    ", code, flags=re.M), scope)  # noqa: S102
+        plan = Obj(context=context)
+        return scope["handler"](Obj(context={"flow_plan": plan})), context, stored
+
+    def test_the_account_is_written_as_it_is_now_with_nothing_else(self):
+        extra = {
+            "prompt_data": {"email": "other@example.org", "password": "x"},
+            "groups": ["g"],
+            "user_type": "internal",
+            "user_path": "p",
+            "connection": object(),
+        }
+        result, context, stored = self.decide(**extra)
+        self.assertIs(result, True)
+        self.assertEqual(sorted(context), ["is_restored", "pending_user", "prompt_data"])
+        self.assertIs(context["pending_user"], stored)
+        self.assertEqual(
+            context["prompt_data"],
+            {"attributes.email_verified": True, "attributes.known_emails": ["ana@example.org"]},
+        )
+
+    def test_only_the_address_the_link_was_sent_to(self):
+        self.assertIs(self.decide(stored_email="new@example.org")[0], False)
+
+    def test_only_the_links_own_account(self):
+        self.assertIs(self.decide(token_user=8)[0], False)
+
+
+class NeedsVerification(PolicyCase):
+    def test_a_link_of_another_account_reaches_the_stage_that_refuses_it(self):
+        code = expression(
+            BLUEPRINT.read_text(encoding="utf-8"), "policy-needs-email-verification"
+        )
+        scope = {}
+        exec("def handler(request):\n" + re.sub(r"^", "    ", code, flags=re.M), scope)  # noqa: S102
+        verified = Obj(pk=7, is_superuser=False, attributes={"email_verified": True})
+        superuser = Obj(pk=8, is_superuser=True, attributes={})
+        for user in (verified, superuser):
+            for token_user, runs in ((9, True), (user.pk, False), (None, False)):
+                with self.subTest(user=user.pk, token_user=token_user):
+                    context = {"pending_user": user}
+                    if token_user:
+                        context["is_restored"] = Obj(user_id=token_user)
+                    plan = Obj(context=context)
+                    self.assertIs(scope["handler"](Obj(context={"flow_plan": plan})), runs)
+
+
+class LoginOwnAccount(PolicyCase):
+    policy = OWN_ACCOUNT
+
+    def login(self, context, lang="en"):
+        code = expression(BLUEPRINT.read_text(encoding="utf-8"), self.policy)
+        stage = object()
+        plan = Obj(context=context, bindings=[Obj(stage=stage)])
+        scope = {}
+        head = "def handler(request, http_request):\n"
+        exec(head + re.sub(r"^", "    ", code, flags=re.M), scope)  # noqa: S102
+        http = Obj(LANGUAGE_CODE=lang)
+        self.assertIs(scope["handler"](Obj(context={"flow_plan": plan}), http), True)
+        after = plan.bindings[0].stage
+        return None if after is stage else after.deny_message
+
+    def test_a_link_signs_in_its_own_account_only(self):
+        token = Obj(user_id=7)
+        self.assertIsNone(self.login({"pending_user": Obj(pk=7)}), "no link: not its business")
+        self.assertIsNone(self.login({"is_restored": token, "pending_user": Obj(pk=7)}))
+        for context in ({"is_restored": token, "pending_user": Obj(pk=8)}, {"is_restored": token}):
+            self.assertIn("another account", self.login(context))
+        self.assertIn("outra conta", self.login({"is_restored": token}, lang="pt"))
+
+
 class Posture(unittest.TestCase):
     def setUp(self):
         self.text = BLUEPRINT.read_text(encoding="utf-8")
@@ -473,6 +571,11 @@ class Posture(unittest.TestCase):
     def test_guard_rejects_the_verification_bypass(self):
         self.assertTrue(problems(self.drop(ALWAYS, "binding-enrollment-email")))
         self.assertTrue(problems(self.text.replace("        return True\n", "        return False\n")))
+
+    def test_guard_rejects_a_login_stage_open_to_another_account(self):
+        for target in ("binding-auth-login", "binding-enrollment-user-login"):
+            with self.subTest(target=target):
+                self.assertTrue(problems(self.drop(OWN_ACCOUNT, target)))
 
     def test_guard_rejects_a_google_sign_in_without_a_login_stage(self):
         self.assertTrue(problems(self.drop(ALWAYS, "binding-source-authentication-login")))
