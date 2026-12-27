@@ -84,19 +84,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       showAppToast(ScaffoldMessenger.of(context), l10n.profileSaveSuccess);
       final complete = ref.read(profileCompleteProvider);
       if (complete) {
-        // Re-fetch the organization state before moving on (#366): for a
-        // BRAND-NEW user the router's boot-time `GET /v1/organizations/me`
-        // races the identity-row-creating first `GET /v1/profile` — the
-        // organizations service then can't resolve the caller yet, answers
-        // the same 404 as "no org", and that resolved answer stays cached,
-        // permanently routing a user with a pending invitation to
-        // /organization/new instead of auto-joining (FR-ONB-3
-        // accept-on-login; caught live by the registration e2e's trace).
-        // Profile completion is the first moment the identity row is
-        // GUARANTEED to exist server-side, so refreshing here makes the org
-        // gate's answer — join via invitation, or genuinely create — always
-        // computed from a resolvable caller. The router treats the resulting
-        // loading state as "wait, don't bounce" (app_router.dart).
+        // Re-fetch the organization before moving on (#366): the answer given
+        // while the profile was still incomplete may be out of date (FR-ONB-3
+        // accept-on-login). The router treats the resulting loading state as
+        // "wait, don't bounce" (app_router.dart).
         ref.invalidate(organizationProvider);
         // Next onboarding step: the router's own redirect (app_router.dart)
         // sends a profile-complete, no-organization user to

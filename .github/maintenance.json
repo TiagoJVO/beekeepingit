@@ -21,6 +21,20 @@
     "runbook": "docs/operations/maintenance.md#email-reputation"
   },
   {
+    "id": "real-restore",
+    "title": "Restore a real backup",
+    "every_months": 3,
+    "first": "2027-04-01",
+    "runbook": "docs/operations/maintenance.md#restore-a-real-backup"
+  },
+  {
+    "id": "data-agreements",
+    "title": "Review the agreements on personal data",
+    "every_months": 3,
+    "first": "2027-02-01",
+    "runbook": "docs/operations/maintenance.md#agreements-on-personal-data"
+  },
+  {
     "id": "keys",
     "title": "Replace the keys and passwords",
     "every_months": 12,
