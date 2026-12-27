@@ -778,16 +778,18 @@ login screen, and its unsent changes are lost when the new account signs in.
 
 Do not delete only the databases: the running 2026.5 pods would migrate the empty one again, which
 2026.11 then refuses, and Flux does not recreate a deleted CNPG cluster. First merge the gitops
-change that sets `global.authOrigin`, then release the chart and promote it. Then:
+change that sets `global.authOrigin`, and release the chart, but do not promote it yet: a release that
+needs 2026.11 must not run beside 2026.5. Then:
 
 1. Ask the owner.
 2. The owner runs the `cluster-ops` workflow, `down`, for staging, with
    `confirm=beekeepingit-staging`. It ends once the cluster is gone; if it fails while waiting, do
    not go on until `scw k8s cluster list name=beekeepingit-staging` is empty.
-3. Merge **both** gitops changes, now: after `down` and before `up`. One moves the Authentik release
-   to the new version; the other gives it its own database (`authentikCnpgCluster`,
-   `postgresql.enabled: false`, the volumes; [backups.md](../docs/operations/backups.md)). Whichever
-   is missing at `up` cannot be added later without a second wipe.
+3. Merge the promotion and then **both** gitops changes, now: after `down` and before `up`. One moves
+   the Authentik release to the new version; the other gives it its own database
+   (`authentikCnpgCluster`, `postgresql.enabled: false`, the volumes;
+   [backups.md](../docs/operations/backups.md)). Whichever is missing at `up` cannot be added later
+   without a second wipe.
 4. `cluster-ops`, `up`.
 5. Check that the pods run the new version, that our blueprint is `successful`, the sign-in host in
    `AUTHENTIK_WEB__BASE_URL` (Authentik stores the first value it gets; change a wrong one in its
