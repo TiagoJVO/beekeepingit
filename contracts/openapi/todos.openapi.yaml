@@ -210,14 +210,14 @@ components:
           type: string
           minLength: 1
           maxLength: 500
-          description: Not blank; the service counts UTF-8 bytes.
+          description: Not blank.
         priority:
           type: string
           enum: [low, medium, high]
         description:
           type: [string, 'null']
           maxLength: 10000
-          description: Omitted, null or empty means none. The service counts UTF-8 bytes.
+          description: Omitted, null or empty means none.
         due_date:
           type: [string, 'null']
           description: A YYYY-MM-DD date; omitted, null or empty means none.
@@ -237,14 +237,14 @@ components:
           type: string
           minLength: 1
           maxLength: 500
-          description: Not blank; the service counts UTF-8 bytes.
+          description: Not blank.
         priority:
           type: string
           enum: [low, medium, high]
         description:
           type: [string, 'null']
           maxLength: 10000
-          description: Omitted, null or empty means none. The service counts UTF-8 bytes.
+          description: Omitted, null or empty means none.
         due_date:
           type: [string, 'null']
           description: A YYYY-MM-DD date; omitted, null or empty means none.

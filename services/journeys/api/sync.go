@@ -29,6 +29,7 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -275,7 +276,7 @@ func validateJourneyOp(i int, op Op) []problem.FieldError {
 		if op.Op == "put" {
 			errs = append(errs, problem.FieldError{Field: prefix + ".data.name", Code: "required", Message: "name is required"})
 		}
-	} else if len(*data.Name) > maxNameLength {
+	} else if utf8.RuneCountInString(*data.Name) > maxNameLength {
 		errs = append(errs, problem.FieldError{Field: prefix + ".data.name", Code: "too_long", Message: fmt.Sprintf("name must be at most %d characters", maxNameLength)})
 	}
 	if data.MainActivityType == nil {

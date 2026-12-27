@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -318,10 +319,10 @@ func validateTodoOp(i int, op Op, owned, ownedApiaries map[string]bool) []proble
 	switch {
 	case op.Op == "put" && (data.Title == nil || strings.TrimSpace(*data.Title) == ""):
 		errs = append(errs, problem.FieldError{Field: prefix + ".data.title", Code: "required", Message: "title is required"})
-	case data.Title != nil && len(*data.Title) > maxTitleLength:
+	case data.Title != nil && utf8.RuneCountInString(*data.Title) > maxTitleLength:
 		errs = append(errs, problem.FieldError{Field: prefix + ".data.title", Code: "too_long", Message: fmt.Sprintf("title must be at most %d characters", maxTitleLength)})
 	}
-	if data.Description != nil && len(*data.Description) > maxDescriptionLength {
+	if data.Description != nil && utf8.RuneCountInString(*data.Description) > maxDescriptionLength {
 		errs = append(errs, problem.FieldError{Field: prefix + ".data.description", Code: "too_long", Message: fmt.Sprintf("description must be at most %d characters", maxDescriptionLength)})
 	}
 	if data.DueDate != nil && *data.DueDate != "" {

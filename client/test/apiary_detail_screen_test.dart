@@ -13,6 +13,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/a11y_matchers.dart';
+import 'support/fab_clearance.dart';
 
 /// Fixtures mirroring widget_test.dart's/app_shell_test.dart's own — kept
 /// local rather than imported since those files' fixtures are file-private.
@@ -201,6 +202,26 @@ Widget _buildApp({
 }
 
 void main() {
+  testWidgets('the Actions button never covers the date filter (#777)', (
+    tester,
+  ) async {
+    useShortPhone(tester);
+    await tester.pumpWidget(
+      _buildApp(
+        apiaries: const [Apiary(id: 'a1', name: 'Serra Norte', hiveCount: 3)],
+      ),
+    );
+    await tester.pumpAndSettle();
+    GoRouter.of(tester.element(find.byType(Scaffold).first)).go('/apiaries/a1');
+    await tester.pumpAndSettle();
+
+    await expectFabNeverCovers(
+      tester,
+      fab: find.byKey(const Key('actions-speed-dial-toggle')),
+      target: find.byKey(const Key('activity-filter-date-range-field')),
+    );
+  });
+
   _registrationNumberTests();
   _layoutTests();
   testWidgets('tapping an apiary in the list opens its detail screen (#32)', (

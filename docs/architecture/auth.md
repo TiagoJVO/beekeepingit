@@ -922,7 +922,11 @@ makes the claim mean something and revives that gate.
   stamps `attributes.email_verified: true` — **only** when the plan carries the restored
   flow-token evidence (`is_restored`) that the link was actually used, so no partial failure can
   mark an address verified without inbox control. Superusers bypass the stage (operator-lockout
-  guard if SMTP is down; they never log into the PWA).
+  guard if SMTP is down; they never log into the PWA). The write holds **only** what the stamp
+  sets: authentik's executor merges the browser session's earlier plan into the restored one, so
+  whatever else the plan holds is dropped before it can reach the account. For the same reason the
+  write loads the account again and marks only the address the link was sent to, and the login
+  stage signs in only the account the link belongs to (`policy-login-own-account`).
 - **Self-service email change is disabled — the #170-shape guard.** A verified user re-pointing
   their own IdP email at a victim's pending invitation while keeping `email_verified: true` (the
   #170 shape one layer down) is blocked at the source: the default user-settings flow's own
@@ -2136,9 +2140,21 @@ CORS, stayed green.
   rotated token it returns is revoked instead of persisted. The same holds for a refresh in
   **another tab**, which sees the sign-out through the shared storage.
 - **One refresh at a time (#889).** Callers in a tab share one refresh. A tab holding an older token
-  revokes it and uses the newer stored one if that belongs to the same user; signing in over an
-  existing session revokes the token it replaces; and a rejection never deletes a token other than
-  the rejected one. A refresh that outlives the 5s boot limit still stores its result.
+  uses the newer stored one if that belongs to the same user; signing in over an existing session
+  revokes the token it replaces; and a rejection never deletes a token other than the rejected one.
+  A refresh that outlives the 5s boot limit still stores its result.
+- **Never the sign-in in use (#1008).** From authentik 2026.11 on, revoking any refresh token of a
+  sign-in, a spent one included, ends them all. So each sign-in gets a random id in the shared
+  storage (`bk.sign_in`), which renewals leave alone. A tab revokes its older token only when the
+  stored one is another user's or has another id. The tokens are opaque, and `sid` and `auth_time`
+  are shared by separate sign-ins of one provider session, so neither can tell. Two tokens of one
+  user with no id (stored before #1008) count as the same sign-in: a wrong guess that way leaves a
+  token its replacing sign-in has already revoked, a wrong guess the other way signs the user out.
+  [`authentik-two-tabs-test.sh`](../../infra/ci/authentik-two-tabs-test.sh) checks it against a real
+  authentik; it is run by hand, before an authentik update.
+  On authentik 2026.5 the spare token of an overlapping renewal outlives a sign-out for up to 30
+  days; it takes a browser without Web Locks, it is never stored, and 2026.11 (#1003) ends it with
+  the family. After #1003 the id may no longer be needed.
 - **Honest offline.** If the provider is unreachable the app skips the end-session redirect and stays
   on the login screen. It used to navigate to the browser's error page.
 

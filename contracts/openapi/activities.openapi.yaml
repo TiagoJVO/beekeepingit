@@ -165,9 +165,9 @@ components:
               type: object
               description: >-
                 Keys depend on `type` (FR-AC-1); an unknown key or a wrong value is refused. Every
-                type takes `notes`; `harvest`, `feeding` and `treatment` take `hives_involved` (integer, 0
+                type takes `notes` (at most 10000 characters); `harvest`, `feeding` and `treatment` take `hives_involved` (integer, 0
                 or more). `harvest`: `honey_supers` (required, integer, 0 or more), `honey_kg`, `lot_batch`
-                (at most 100 bytes). `feeding`: `feed_type` (required: `Xarope 1:1`, `Xarope 2:1`, `Candi`
+                (at most 100 characters). `feeding`: `feed_type` (required: `Xarope 1:1`, `Xarope 2:1`, `Candi`
                 or `Pólen`) and `feed_amount` (required, 0 or more). `treatment`: `treatment_context`
                 (required: `general_preventive`, `disease_specific` or `detection_only`); `treatment_type`
                 (`Apivar/amitraz`, `Ácido oxálico`, `Timol` or `Outro`), required unless the context is
@@ -197,9 +197,9 @@ components:
           type: object
           description: >-
             Keys depend on `type` (FR-AC-1); an unknown key or a wrong value is refused. Every
-            type takes `notes`; `harvest`, `feeding` and `treatment` take `hives_involved` (integer, 0
+            type takes `notes` (at most 10000 characters); `harvest`, `feeding` and `treatment` take `hives_involved` (integer, 0
             or more). `harvest`: `honey_supers` (required, integer, 0 or more), `honey_kg`, `lot_batch`
-            (at most 100 bytes). `feeding`: `feed_type` (required: `Xarope 1:1`, `Xarope 2:1`, `Candi`
+            (at most 100 characters). `feeding`: `feed_type` (required: `Xarope 1:1`, `Xarope 2:1`, `Candi`
             or `Pólen`) and `feed_amount` (required, 0 or more). `treatment`: `treatment_context`
             (required: `general_preventive`, `disease_specific` or `detection_only`); `treatment_type`
             (`Apivar/amitraz`, `Ácido oxálico`, `Timol` or `Outro`), required unless the context is
@@ -226,9 +226,9 @@ components:
           type: object
           description: >-
             Keys depend on `type` (FR-AC-1); an unknown key or a wrong value is refused. Every
-            type takes `notes`; `harvest`, `feeding` and `treatment` take `hives_involved` (integer, 0
+            type takes `notes` (at most 10000 characters); `harvest`, `feeding` and `treatment` take `hives_involved` (integer, 0
             or more). `harvest`: `honey_supers` (required, integer, 0 or more), `honey_kg`, `lot_batch`
-            (at most 100 bytes). `feeding`: `feed_type` (required: `Xarope 1:1`, `Xarope 2:1`, `Candi`
+            (at most 100 characters). `feeding`: `feed_type` (required: `Xarope 1:1`, `Xarope 2:1`, `Candi`
             or `Pólen`) and `feed_amount` (required, 0 or more). `treatment`: `treatment_context`
             (required: `general_preventive`, `disease_specific` or `detection_only`); `treatment_type`
             (`Apivar/amitraz`, `Ácido oxálico`, `Timol` or `Outro`), required unless the context is

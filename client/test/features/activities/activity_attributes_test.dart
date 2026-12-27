@@ -98,6 +98,25 @@ void main() {
     });
   });
 
+  test('lot_batch and notes count characters, not UTF-16 units', () {
+    for (final unit in ['ã', '🐝']) {
+      for (final (key, limit) in [('lot_batch', 100), ('notes', 10000)]) {
+        List<ActivityAttributeError> check(int length) =>
+            validateActivityAttributes(activityTypeHarvest, {
+              'honey_supers': 1,
+              key: unit * length,
+            });
+
+        expect(check(limit), isEmpty, reason: '$key $unit');
+        expect(
+          hasFieldCode(check(limit + 1), 'attributes.$key', 'too_long'),
+          isTrue,
+          reason: '$key $unit',
+        );
+      }
+    }
+  });
+
   group('validateActivityAttributes: feeding', () {
     test('valid with required fields only', () {
       final errors = validateActivityAttributes(activityTypeFeeding, {
