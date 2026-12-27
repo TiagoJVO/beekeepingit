@@ -7,6 +7,13 @@ const _retry = Duration(milliseconds: 5);
 
 Future<void> _aFewRetries() => Future<void>.delayed(_retry * 10);
 
+Future<void> _until(bool Function() done) async {
+  for (var i = 0; i < 3000 && !done(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  expect(done(), isTrue, reason: 'timed out waiting');
+}
+
 void main() {
   late FakeOrigin origin;
 
@@ -32,8 +39,7 @@ void main() {
       expect(next.reloads, 0);
 
       old.close();
-      await _aFewRetries();
-      expect(next.reloads, 1);
+      await _until(() => next.reloads == 1);
     },
   );
 

@@ -4,6 +4,7 @@ import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/sync/data_version_lock.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:beekeepingit_client/shell/other_version_notice.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -55,12 +56,13 @@ void main() {
     WidgetTester tester, {
     String language = 'en',
     bool signedIn = true,
+    Size window = const Size(360, 640),
     VoidCallback? onTap,
   }) async {
     final origin = FakeOrigin();
     await FakeTab(origin).hold('bk-data-old');
     final gate = DataVersionGate(FakeTab(origin), version: 'new');
-    tester.view.physicalSize = const Size(360, 640);
+    tester.view.physicalSize = window;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -74,6 +76,12 @@ void main() {
         ],
         child: MaterialApp(
           locale: Locale(language),
+          // As on the web, where an arrow key scrolls.
+          shortcuts: const {
+            SingleActivator(LogicalKeyboardKey.arrowDown): ScrollIntent(
+              direction: AxisDirection.down,
+            ),
+          },
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           builder: (context, child) => MediaQuery(
@@ -131,6 +139,26 @@ void main() {
     expect(taps, 0);
     expect(tester.testTextInput.hasAnyClients, isFalse);
     expect(find.text('half typed'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('in a short window, the keyboard scrolls the message', (
+    tester,
+  ) async {
+    final gate = await pump(tester, window: const Size(360, 300));
+    await _enter(tester, gate);
+    final scroll = tester.state<ScrollableState>(
+      find.ancestor(
+        of: find.text(_words['en']!.$1),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(scroll.position.pixels, 0);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+
+    expect(scroll.position.pixels, greaterThan(0));
     await tester.pumpWidget(const SizedBox());
   });
 

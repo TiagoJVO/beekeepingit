@@ -48,27 +48,31 @@ class _Notice extends StatelessWidget {
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 16,
-                children: [
-                  Semantics(
-                    header: true,
-                    liveRegion: true,
-                    child: Text(
-                      l10n.otherVersionTitle,
-                      style: text.headlineSmall,
+            // Focus, so that the keyboard can scroll it.
+            child: Focus(
+              autofocus: true,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 16,
+                  children: [
+                    Semantics(
+                      header: true,
+                      liveRegion: true,
+                      child: Text(
+                        l10n.otherVersionTitle,
+                        style: text.headlineSmall,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                    Text(
+                      l10n.otherVersionBody,
+                      style: text.bodyLarge,
                       textAlign: TextAlign.center,
                     ),
-                  ),
-                  Text(
-                    l10n.otherVersionBody,
-                    style: text.bodyLarge,
-                    textAlign: TextAlign.center,
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
