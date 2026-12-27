@@ -994,7 +994,8 @@ matches an invitation, before the emailed one-time link is used.
 
 - **Enrollment flow, config-as-code.** The blueprint
   ([`charts/authentik/files/beekeepingit.blueprint.yaml`](../../infra/helm/beekeepingit/charts/authentik/files/beekeepingit.blueprint.yaml))
-  declares flow `beekeepingit-enrollment` (designation `enrollment`, `require_unauthenticated`):
+  declares flow `beekeepingit-enrollment` (designation `enrollment`, open to anyone and signing out
+  whoever is signed in first, §8.23):
   a prompt stage (username / email / password / repeat, with a **length-only ≥ 12** password
   policy — deterministic static rule; HIBP/zxcvbn deliberately off, and the final strength
   policy is EPIC-14 [#15](https://github.com/TiagoJVO/beekeepingit/issues/15) security-review
@@ -2238,6 +2239,16 @@ What this means:
 `infra/ci/authentik-blueprint-order-test.py` checks it in the database, and
 `client/e2e/tests/admin-session.spec.ts` checks the expiry of the session cookie.
 
+### The account page shows no username (#816)
+
+`username` is written once, at enrollment: by the person for a password sign-up, by the resolver
+for a Google one. After that only an operator may write it. The account page's prompt is ours
+(`beekeepingit-user-settings`): name, email, locale and a **hidden** username, which authentik
+overwrites with the account's value, so a submitted one is ignored, not refused. It keeps
+authentik's `default-user-settings-authorization` policy, which refuses an email change and, with
+`Tenant.default_user_change_username` off (the default, checked by
+`infra/ci/authentik-abuse-probe.py`), a changed username too.
+
 ## 8.19 As built (#648) — the IdP surfaces look like this product
 
 **The finding.** Every Authentik page a user passes through was stock: the red **authentik**
@@ -2571,6 +2582,22 @@ tab whose user has been replaced does only that: no wipe, no token removal, no r
 **The callback parameters leave the address alone otherwise (#912).** After the code
 exchange the app removes `code`, `state`, `session_state` and `iss` from the address as it
 is then, keeping the `#` route and the history entry's state.
+
+## 8.23 Signing up and signing out with a session left behind (#981, #856)
+
+**Sign-out after the login session has ended** (after 8 hours, or when the other app signed out
+first). Authentik's end-session page asks an anonymous visitor to sign in. That page's "Sign up"
+link and confirmation email would carry the sign-out address with the previous person's
+`id_token_hint`. So `beekeepingit-signed-out-redirect`, on the login flow's first stage, redirects
+to the return address that `EndSessionView`'s own checks accept, and to the field app when they
+refuse the address or the token, or fail in any other way.
+
+**"Create account" with an old login still open.** A logout stage runs first in
+`beekeepingit-enrollment`: the old login ends and the form shows. On a shared phone that login may
+be somebody else's. Opening the sign-up link while signed in therefore signs that person out, which
+authentik's own sign-out link already allows.
+
+Both are checked against a real authentik by `infra/ci/authentik-sign-in-pages-test.py`.
 
 ## 9. Acceptance-criteria traceability (#109)
 
