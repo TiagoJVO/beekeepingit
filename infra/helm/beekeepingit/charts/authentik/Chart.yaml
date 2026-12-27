@@ -20,7 +20,7 @@ description: >-
   Postgres, security review) stays EPIC-14 (#15).
 type: application
 version: 0.1.0
-# Aligned with the pinned upstream Authentik chart/app version validated end-to-end
-# with the blueprint (files/beekeepingit.blueprint.yaml) — see the Flux HelmRelease
-# and oidc-integration.md §8.
-appVersion: "2026.5.10"
+# The Authentik version we run. CI and dev-up.sh install chart and image at this version,
+# whatever the gitops repository pins (infra/cluster/authentik-release.sh, #1003); staging and
+# prod take it from their gitops HelmRelease. See oidc-integration.md §8.
+appVersion: "2026.11.1"

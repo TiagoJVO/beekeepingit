@@ -7,7 +7,7 @@
 # WHAT THIS PREVENTS, concretely — the entry this guard was written for shipped
 # `{ matching_mode: regex, url: "http://localhost:.*" }` on BOTH providers, in
 # EVERY environment, and that is a complete account-takeover chain, verified
-# against the pinned authentik 2026.5.4 source:
+# against authentik 2026.5.4 source (points 1 to 3 re-checked at the pinned 2026.11.1):
 #
 #   1. An authorization redirect URI is matched with `re.fullmatch`
 #      (`providers/oauth2/views/authorize.py::check_redirect_uri`, which
@@ -27,7 +27,7 @@
 #   attacker to control the victim's machine, and nothing in review reliably
 #   catches one `.*` in a URL that "obviously" only means localhost.
 #
-#   The same entry also broke CORS loudly: `cors_allow`
+#   Up to 2026.5 the same entry also broke CORS loudly: `cors_allow`
 #   (`providers/oauth2/utils.py`) compares `scheme`, then `hostname`, then
 #   `urlparse(entry).port` — and `urlparse("http://localhost:.*").port` raises
 #   ValueError, while scheme and hostname match first for any

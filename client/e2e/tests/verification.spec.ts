@@ -32,11 +32,11 @@ import {
  *   7. SELF-SERVICE EMAIL CHANGE IS DISABLED: a verified user's attempt to
  *      change their own email through Authentik's real user-settings flow is
  *      rejected ("Not allowed to change email address." —
- *      Tenant.default_user_change_email defaults to false on the pinned
- *      2026.5.4), which closes the #170-shape attack (re-pointing one's own
+ *      SystemSettings.default_user_change_email defaults to false on the
+ *      pinned 2026.11.1), which closes the #170-shape attack (re-pointing one's own
  *      verified address at a victim's pending invitation) one level EARLIER
  *      than any reset-on-change policy could. This test is the live pin on
- *      that control: the setting is not blueprint-manageable (the Tenant
+ *      that control: the setting is not blueprint-manageable (that
  *      model is InternallyManagedMixin-excluded — see the blueprint's
  *      comment), so a version bump that flips the default turns this red
  *      instead of silently opening the path.
@@ -217,8 +217,8 @@ test.describe("email verification at login (#361)", () => {
     // path the /if/user/#/settings UI posts to (same session cookie + CSRF
     // header the SPA would send), minus the brittle shadow-DOM driving.
     //
-    // Expected: REJECTED. Tenant.default_user_change_email defaults to false
-    // on the pinned 2026.5.4, so the flow's own validation policy
+    // Expected: REJECTED. SystemSettings.default_user_change_email defaults to false
+    // on the pinned 2026.11.1, so the flow's own validation policy
     // (default-user-settings-authorization) refuses any email change — the
     // control that closes the #170-shape attack (see the blueprint's
     // "Self-service email change is DISABLED" section for why this cannot be

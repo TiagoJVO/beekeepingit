@@ -87,7 +87,9 @@ request is present), and `pt-PT` can never negotiate (Django's default `LANGUAGE
 `pt-pt`; Authentik ships `pt_PT` but no plain `pt` catalog) — so verification emails render in
 English regardless of user/browser locale until an upstream fix or a deployment-level
 `LANGUAGES` override. Recorded on the oidc-integration.md §8 watch-list; the msgid subject
-choice stands either way. _Limitation:_ the mail is also Authentik-branded — custom
+choice stands either way. _From 2026.11 (#1003):_ `User.locale()` prefers the recipient's saved
+locale over the request's, so the account page's language choice decides (read in the source, not
+tested with a mail). _Limitation:_ the mail is also Authentik-branded — custom
 BeekeepingIT templates would need volume mounts on the external HelmRelease; deferred until
 branding matters.
 

@@ -78,8 +78,12 @@ test("a forged sign-out address is never followed (#981)", async ({ page }) => {
     id_token_hint: "forged",
     post_logout_redirect_uri: "https://evil.example/",
   });
-  await page.goto(`${AUTH_ORIGIN}/application/o/beekeepingit/end-session/?${query}`);
-  await waitForUrlCommitted(page, APP_ORIGIN_RE);
+  const response = await page.goto(
+    `${AUTH_ORIGIN}/application/o/beekeepingit/end-session/?${query}`,
+  );
+  // Authentik's error page: not the address, and not the login page, which would carry the token.
+  expect(response?.status()).toBe(400);
+  expect(new URL(page.url()).hostname).toBe(AUTH_HOST);
 });
 
 test("Create account with an old login open ends it and shows the form (#856)", async ({

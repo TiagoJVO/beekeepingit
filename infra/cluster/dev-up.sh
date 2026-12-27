@@ -103,10 +103,11 @@ gitops_dir="$("$script_dir/gitops-dir.sh")"
 # all `dependsOn` was ensuring in the first place. Applied one file at a time
 # (not piped together) since neither file ends with its own trailing `---`, so
 # concatenating them loses the document boundary between the two.
-for f in authentik-helmrelease.yaml minio-helmrelease.yaml; do
-  sed '/^  dependsOn:$/,+1d' "$gitops_dir/apps/dev/$f" \
-    | "$script_dir/with-lock.sh" kubectl --context "$kube_context" apply -f -
-done
+# Authentik's chart and image version come from this repository (authentik-release.sh).
+"$script_dir/authentik-release.sh" manifest "$gitops_dir/apps/dev/authentik-helmrelease.yaml" \
+  | "$script_dir/with-lock.sh" kubectl --context "$kube_context" apply -f -
+sed '/^  dependsOn:$/,+1d' "$gitops_dir/apps/dev/minio-helmrelease.yaml" \
+  | "$script_dir/with-lock.sh" kubectl --context "$kube_context" apply -f -
 
 echo
 echo "waiting for the PowerSync rollout"
@@ -123,6 +124,8 @@ echo "can take a few minutes on a cold pull) and MinIO"
 # convention — it only sets the legacy app=minio,release=<release-name> labels.
 wait_for_pod app.kubernetes.io/instance=authentik 420s
 kubectl --context "$kube_context" -n "$namespace" rollout status deployment/authentik-server --timeout=420s
+kubectl --context "$kube_context" -n "$namespace" rollout status deployment/authentik-worker --timeout=420s
+"$script_dir/authentik-release.sh" check --context "$kube_context" -n "$namespace"
 wait_for_pod app=minio,release=minio 180s
 
 echo

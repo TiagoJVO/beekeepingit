@@ -12,7 +12,7 @@ on somebody remembering: it runs in GitHub and reaches the owner as an assigned 
 | Sites and certificates             | `maintenance.yml`, daily                                                   | One issue per environment |
 | Token for the release pull request | `maintenance.yml`, daily                                                   | One issue, 30 days ahead  |
 | Email login and key                | [`email-check.yml`](../../.github/workflows/email-check.yml), daily        | One issue                 |
-| Our released images                | [`image-rescan.yml`](../../.github/workflows/image-rescan.yml), weekly     | One issue with deadlines  |
+| Images that run, ours and others'  | [`image-rescan.yml`](../../.github/workflows/image-rescan.yml), weekly     | One issue with deadlines  |
 | Dependencies                       | Dependabot                                                                 | Pull requests             |
 | Email bounces and reputation       | Scaleway                                                                   | Email from Scaleway       |
 
@@ -30,12 +30,26 @@ started from a workstation is not seen.
 - Nothing outside GitHub notices if the daily run itself stops (`#993`).
 - The scheduled workflow of the `beekeepingit-gitops` repository can be switched off by GitHub after
   60 days without activity, and the token kept there has no expiry check.
-- Third-party images (`#994`), chart and operator versions (`#996`), backups (`#92`).
+- Flux's controllers and what Scaleway runs in the cluster are not scanned.
+- Chart and operator versions (`#996`), backups (`#92`).
+
+## A third-party image is vulnerable
+
+What runs is scanned, and where it has findings, the newest version of the same image too (for
+Postgres and PostGIS, the newest of the same major). A finding gets a deadline only if that newest
+version no longer has it. The issue has one line per image to move; the run summary lists each
+finding. Move the version where it is pinned: the chart values here, the cluster script, or
+`beekeepingit-gitops`. Everything else is listed as waiting for the vendor, end-of-life systems
+with nothing newer included. The CloudNativePG operator is listed as held until `#890`, with no
+deadline. Moving the database image restarts the database once. When a hold ends, remove it from `HOLDS` in `scripts/image-rescan.py`.
 
 ## Merge the updates
 
 Merge or close the open pull requests of the update bots, in this repository and in
 `beekeepingit-gitops`. Dependabot pauses after about 90 days without that.
+
+An Authentik update starts with the pull request in this repository, one feature line at a time; the
+gitops version then goes into the release's promotion pull request.
 
 ## Update Kubernetes
 

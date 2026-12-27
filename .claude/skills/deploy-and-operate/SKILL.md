@@ -192,7 +192,8 @@ gh api repos/TiagoJVO/beekeepingit-gitops/contents/clusters/staging/flux-system.
 8. **If the delta touched the authentik blueprint**
    (`infra/helm/beekeepingit/charts/authentik/files/beekeepingit.blueprint.yaml`), confirm it
    re-applied — it does so on its own, no restart: authentik hashes the mounted file and
-   re-applies when the hash moves (rc14's applied 5 minutes after the merge, worker pod untouched).
+   re-applies when the hash moves (from authentik 2026.11 the hash also covers the `!Env` values it
+   reads; rc14's applied 5 minutes after the merge, worker pod untouched).
 
    ```sh
    kubectl exec -n beekeepingit-staging deploy/authentik-worker -- ak shell -c "from authentik.blueprints.models import BlueprintInstance; [print(i.path, '|', i.status, '|', i.last_applied) for i in BlueprintInstance.objects.filter(path__icontains='beekeepingit')]"

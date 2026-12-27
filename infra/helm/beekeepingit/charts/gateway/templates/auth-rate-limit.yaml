@@ -12,7 +12,7 @@ Ingress owns the shared TLS Secret.
 No `sourceCriterion`: Traefik then keys on the connection's peer address, which a client
 cannot forge. X-Forwarded-For must not be used here.
 */}}
-{{- if and .Values.enabled .Values.authRateLimits.enabled (.Capabilities.APIVersions.Has "traefik.io/v1alpha1/Middleware") }}
+{{- if and .Values.enabled (not ((.Values.global.backups).restore)) .Values.authRateLimits.enabled (.Capabilities.APIVersions.Has "traefik.io/v1alpha1/Middleware") }}
 {{- $name := include "gateway.fullname" . }}
 {{- range .Values.authRateLimits.limits }}
 ---
