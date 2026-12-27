@@ -105,8 +105,12 @@ async function look(page: Page, name: string) {
     .evaluateAll((found) => found.map((element) => getComputedStyle(element).backgroundColor));
   expect.soft(fills.filter((fill) => fill === HONEY).length, `${name}: honey buttons`).toBe(1);
 
-  for (const height of await heights(page, ".pf-c-button.pf-m-block, input.pf-c-form-control")) {
-    expect.soft(height, `${name}: button or field height`).toBeGreaterThanOrEqual(48);
+  // The app's button is 48px high with a mouse; fields keep the brand guide's 52.
+  for (const height of await heights(page, ".pf-c-button.pf-m-block")) {
+    expect.soft(height, `${name}: button height`).toBeGreaterThanOrEqual(48);
+  }
+  for (const height of await heights(page, "input.pf-c-form-control")) {
+    expect.soft(height, `${name}: field height`).toBeGreaterThanOrEqual(52);
   }
   const links = ".pf-c-login__main-footer-links-item a, .pf-c-login__main-footer-band a";
   for (const height of await heights(page, links)) {
