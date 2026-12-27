@@ -873,8 +873,8 @@ jobs:
             beekeepingit-platform-operator -o jsonpath='{.data.password}' | base64 -d)
           echo "::add-mask::$E2E_OPERATOR_PASS"
           export E2E_OPERATOR_PASS
-          # The password reset runs on its own, after the suite: see the step below.
-          npm test -- --grep-invert "password reset"
+          # The password reset and the look of the sign-in pages run on their own: see below.
+          npm test -- --grep-invert "password reset|sign-in look"
 
       # On its own: it ends every session of the user that the other specs share (#980).
       - name: Verify that ending every session refuses the old refresh token
@@ -893,6 +893,25 @@ jobs:
           E2E_MAILPIT_URL: http://localhost:8025
           E2E_AUTH_ORIGIN: https://auth.beekeepingit.local:8443
         run: npx playwright test password-reset.spec.ts
+
+      # Also on its own, after the reset: it registers, resets and saves a picture of each sign-in
+      # page (#1082).
+      - name: Check and picture the sign-in pages
+        if: steps.changes.outputs.e2e == 'true'
+        working-directory: client/e2e
+        env:
+          E2E_MAILPIT_URL: http://localhost:8025
+          E2E_AUTH_ORIGIN: https://auth.beekeepingit.local:8443
+        run: npx playwright test sign-in-look.spec.ts
+
+      - name: Upload the pictures of the sign-in pages
+        if: always() && steps.changes.outputs.e2e == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sign-in-look
+          path: client/e2e/sign-in-look/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Verify where the platform operator's credentials come from
         if: steps.changes.outputs.e2e == 'true'
@@ -913,10 +932,12 @@ jobs:
           out="$(kubectl -n beekeepingit-dev exec "$WORKER" -- ak shell -c "$probe")" \
             || { echo "$out"; exit 1; }
           before="$(sed -n 's/^SEED_PROBE_BEFORE=//p' <<<"$out")"
+          # `replace`, not `apply`: with the sign-in fonts (#1082) the blueprint is too big for the
+          # annotation that a client-side apply writes.
           helm template beekeepingit infra/helm/beekeepingit \
             -f infra/helm/beekeepingit/environments/dev.yaml --set global.seedDevData=false \
             --show-only charts/authentik/templates/blueprint-configmap.yaml \
-            | kubectl apply -f -
+            | kubectl replace -f -
           kubectl -n beekeepingit-dev exec "$WORKER" -- \
             env "SEED_PROBE_BEFORE=$before" ak shell -c "$probe"
 

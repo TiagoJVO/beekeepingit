@@ -257,6 +257,16 @@ def tab_icon():
     urls = re.findall(r'<(?:link|script|img)\b[^>]*?(?:src|href)="((?:https?:)?//[^"]*)"', page)
     other = [u for u in urls if not u.startswith(HOST + "/")]
     check("the sign-in page loads nothing from another origin", not other, other)
+    # The account page's logo is ours too, served from the same mount (#1082).
+    logo = requests.get(f"{HOST}/api/v3/core/brands/current/", timeout=60).json()["branding_logo"]
+    check("the brand names our logo", logo.startswith("/files/media/public/beekeepingit/logo.svg?"), logo)
+    image = requests.get(HOST + logo, timeout=60)
+    kind = image.headers.get("Content-Type", "")
+    check(
+        "and authentik serves it as an image",
+        image.status_code == 200 and kind.startswith("image/svg+xml"),
+        f"{image.status_code} {kind}",
+    )
     if icons:
         got = requests.get(HOST + html.unescape(icons[0]), timeout=60)
         check(
