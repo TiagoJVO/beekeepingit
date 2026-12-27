@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/auth_controller.dart';
 import '../../core/storage/local_prefs.dart';
+import '../profile/profile_repository.dart';
 
 /// The caller's organization
 /// (contracts/openapi/organizations.openapi.yaml's Organization schema,
@@ -284,6 +285,9 @@ final organizationRepositoryProvider = Provider<OrganizationRepository>((ref) {
 /// error — everything else rethrows). `AsyncNotifier` so the onboarding form
 /// can create one and refresh state, matching `ProfileController`'s shape.
 class OrganizationController extends AsyncNotifier<Organization?> {
+  /// What [submit] or [refresh] got since the latest [build] started.
+  Organization? _arrived;
+
   @override
   Future<Organization?> build() async {
     // Same logged-out gate as ProfileController.build (see its comment):
@@ -294,7 +298,37 @@ class OrganizationController extends AsyncNotifier<Organization?> {
     if (!ref.watch(isAuthenticatedProvider)) {
       return Completer<Organization?>().future;
     }
-    return _fetch();
+    _arrived = null;
+    // `GET /v1/profile` creates the user, so "no organization" answered before
+    // the profile was there may be wrong: ask once more after it (#1073).
+    // Read only if there, so a found organization costs no request of its own.
+    final profile = ref.read(profileProvider.exists)
+        ? ref.read(profileProvider)
+        : null;
+    final profileLoaded =
+        profile != null && profile.hasValue && !profile.isLoading;
+    // Taken now: a rebuild while waiting makes this one unmounted.
+    final buildRef = ref;
+    final organization = await _fetch();
+    if (organization != null || profileLoaded || !buildRef.mounted) {
+      return organization;
+    }
+    var profileFailed = false;
+    try {
+      await buildRef.read(profileProvider.future);
+    } catch (_) {
+      profileFailed = true;
+    }
+    if (!buildRef.mounted) return null;
+    // An organization that arrived meanwhile wins over "none" or an error,
+    // which would read as a lost membership and erase the device's data.
+    if (profileFailed) return _arrived;
+    try {
+      return await _fetch() ?? _arrived;
+    } catch (_) {
+      if (_arrived == null) rethrow;
+      return _arrived;
+    }
   }
 
   /// The fetch itself, without the logged-out gate, so [refresh] can re-run
@@ -320,6 +354,7 @@ class OrganizationController extends AsyncNotifier<Organization?> {
   /// check the user did not navigate away from.
   Future<void> refresh() async {
     state = await AsyncValue.guard(_fetch);
+    if (!state.hasError) _arrived = state.value;
   }
 
   /// Creates the organization and refreshes state with the server's
@@ -328,6 +363,7 @@ class OrganizationController extends AsyncNotifier<Organization?> {
   Future<void> submit({required String name, String? address}) async {
     final repo = ref.read(organizationRepositoryProvider);
     final created = await repo.create(name: name, address: address);
+    _arrived = created;
     state = AsyncData(created);
   }
 
