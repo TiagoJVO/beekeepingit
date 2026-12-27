@@ -303,6 +303,28 @@ Membership resolution is a hot path → **cache** it briefly (short TTL, per-ins
 [#108](https://github.com/TiagoJVO/beekeepingit/issues/108)/`#28` build detail — the **rule** (active
 membership ⇒ org + role) is fixed here.
 
+#### Internal endpoints: why they trust their caller (#280)
+
+Services call each other on `/internal/*`. The lookups, identity's `/internal/users/*` and
+organizations' `/internal/memberships/active`, take the identifier from the caller and do not compare
+it with the token's own user. `/internal` also exists on apiaries, activities, journeys and todos
+(sync write-back, and activities' validate), where the organization still comes from the token. Two
+controls guard them, and for now they are judged enough:
+
+- **A valid user token**, forwarded by the calling service. The one exception is sync's
+  `/internal/sync/jwks.json`, which holds public keys only.
+- **The network.** The gateway routes only `/v1/*` to a service, and `charts/networkpolicy` denies
+  all traffic by default and names the pods that may reach each service. `helm-ci.yml` fails a render
+  that changes either one without changing its list.
+
+What this does not cover:
+
+- A compromised pod on a service's list that holds any valid token can look up any user and any
+  user's membership. There is no service-to-service credential.
+- Every pod in the gateway's namespace can reach the services' pods, so only the routes keep
+  `/internal` closed to the internet.
+- All of it depends on the cluster enforcing network policies.
+
 ### 5.2 The authorization pipeline
 
 ```mermaid

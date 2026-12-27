@@ -4,7 +4,7 @@
 STARTTLS, log in, `MAIL FROM`, `RSET`: no email is sent. The workflow logs are public, so only
 the failing step and the SMTP code are printed, never the relay's text or the login.
 Run by `.github/workflows/email-check.yml`; settings come from the environment. The key's expiry
-date (`KEY_EXPIRES`) is the switch: without it the relay is not in use yet and nothing is checked.
+date (`KEY_EXPIRES`) must be set: without it the check fails.
 """
 
 import os
@@ -55,9 +55,6 @@ def key_is_fresh(expires, today):
 
 
 def main(env, today):
-    if not env.get("KEY_EXPIRES"):
-        print("email relay not in use: AUTHENTIK_EMAIL_KEY_EXPIRES is not set, nothing checked")
-        return 0
     if not env.get("SMTP_USERNAME") or not env.get("SMTP_PASSWORD"):
         print("::error::AUTHENTIK_EMAIL_USERNAME or AUTHENTIK_EMAIL_PASSWORD is not set")
         return fail("config")
