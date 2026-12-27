@@ -29,8 +29,11 @@ LABELS = ["type/task", "priority/high", "area/infra"]
 LATE_DAYS = 14
 LATE = "<!-- maintenance-late -->"
 BOT = "github-actions[bot]"
-CERT_DAYS = 21  # cert-manager renews with 30 days left
 TOKEN_DAYS = 30
+WEEKLY_DAYS = 10  # a weekly run, plus three days for one that starts late
+# (marker, name, repository, workflow file). No repository: this one. Both repositories are public.
+WEEKLY = (("backup-drill", "backup drill", None, "backup-drill.yml"),
+          ("minio-image", "MinIO image check", "TiagoJVO/beekeepingit-gitops", "minio-image.yml"))
 HOSTS = ("appHost", "authHost", "adminHost")
 DOCS = "docs/operations/maintenance.md"
 
@@ -153,28 +156,29 @@ def cluster_state(env, name, gh):
 
 
 def https_get(host):
-    """(the certificate's end, the status of GET /). Verifies the chain and the name."""
+    """(the certificate's start and end, the status of GET /). Verifies the chain and the name."""
     connection = http.client.HTTPSConnection(host, timeout=15, context=ssl.create_default_context())
     try:
         connection.connect()
-        end = connection.sock.getpeercert()["notAfter"]
+        cert = connection.sock.getpeercert()
         connection.request("GET", "/")
-        return end, connection.getresponse().status
+        return cert["notBefore"], cert["notAfter"], connection.getresponse().status
     finally:
         connection.close()
 
 
 def look(host, today, fetch):
     try:
-        end, status = fetch(host)
+        start, end, status = fetch(host)
     except socket.gaierror as error:
         return "DNS did not answer" if error.errno == socket.EAI_AGAIN else "no DNS record"
     except ssl.SSLCertVerificationError:
         return "the certificate is not valid for this name, or has ended"
     except (OSError, http.client.HTTPException):
         return "no answer"
-    end = date.fromtimestamp(ssl.cert_time_to_seconds(end))
-    if (end - today).days <= CERT_DAYS:
+    start, end = (date.fromtimestamp(ssl.cert_time_to_seconds(t)) for t in (start, end))
+    # cert-manager renews with a third of the lifetime left, whatever the lifetime is.
+    if (end - today).days <= (end - start).days / 4:
         return f"the certificate ends on {end} and was not renewed"
     return f"answers with error {status}" if status >= 400 else None
 
@@ -187,6 +191,36 @@ def probe(host, today, fetch=https_get, wait=time.sleep):
             wait(10)
             problem = look(host, today, fetch)
     return problem
+
+
+# --- the weekly checks ---
+
+
+def weekly_problem(gh, repo, workflow, today):
+    """What is wrong with a weekly check, "" when nothing is, None while its last run goes on.
+    The words hold dates and no ages, so that they are the same from one day to the next."""
+    path = f"repos/{repo}/actions/workflows/{workflow}"
+    found = gh("GET", path)
+    where = f"[`{workflow}`](https://github.com/{repo}/actions/workflows/{workflow})"
+    if found["state"] != "active":
+        return f"{where} is switched off (`{found['state']}`)."
+    # Not `push`: it does not show that the schedule runs. No status filter: it would hide a run
+    # that has not ended.
+    runs = [r for r in gh("GET", f"{path}/runs?branch=main&per_page=100")["workflow_runs"]
+            if r["event"] in ("schedule", "workflow_dispatch")]
+    last = max(runs, key=lambda r: r["run_started_at"], default=None)
+    since = date.fromisoformat((last["run_started_at"] if last else found["created_at"])[:10])
+    if (today - since).days > WEEKLY_DAYS:
+        if last:
+            return f"{where} has not run since {since}."
+        return f"{where} never ran since it was added on {since}."
+    if not last:
+        return ""
+    if last["status"] != "completed":
+        return None
+    if last["conclusion"] == "success":
+        return ""
+    return f"The run of {where} on {since} did not pass (`{last['conclusion']}`)."
 
 
 # --- the release token ---
@@ -255,11 +289,22 @@ def run(tasks, hosts, env, today, gh, probe=probe):
                              "\n".join(f"- `{host}`: {why}" for host, why in wrong if why),
                              f"{DOCS}#a-certificate-or-a-site-fails")
 
+    def weekly(key, name, repo, workflow):
+        repo = repo or env["GITHUB_REPOSITORY"]
+        problem = weekly_problem(gh, repo, workflow, today)
+        if problem is None:
+            print(f"{key}: a run has not ended, left as it is")
+            return 0
+        return condition(env, today, gh, issues, key, f"The {name} needs attention", problem,
+                         f"{DOCS}#a-weekly-check-fails-or-is-off")
+
     for task in tasks:
         status |= attempt(f"the table row `{task.get('id', '?')}` failed",
                           lambda: due_task(env, gh, issues, task, today))
     for name, gateway in hosts.items():
         status |= attempt(f"the {name} site was not checked", lambda: site(name, gateway))
+    for check in WEEKLY:
+        status |= attempt(f"the weekly check `{check[3]}` was not checked", lambda: weekly(*check))
     status |= attempt("the release token was not reported", lambda: condition(
         env, today, gh, issues, "release-token", "The release token needs attention",
         token_problem(env.get("TOKEN_STATE", ""), today), f"{DOCS}#replace-keys-and-passwords"))

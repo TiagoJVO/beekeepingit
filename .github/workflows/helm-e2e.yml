@@ -478,12 +478,6 @@ jobs:
             beekeepingit-authentik-email-credentials \
             --from-literal=username=dummy --from-literal=password=dummy
 
-      # For "Bring up Authentik" below. Set up here, so that this composite action does not
-      # run beside the background install.
-      - name: Set up Flux CLI
-        if: steps.changes.outputs.e2e == 'true'
-        uses: fluxcd/flux2/action@efb8df68d7ecc2ad693d86f8472d27f6b65236ac # v2.10.2
-
       # No --wait, matching dev-up.sh: with --wait, Helm blocks on the main resources
       # (incl. PowerSync) becoming ready *before* running the postgres schema-grants
       # post-install hook — but PowerSync can't become ready until that hook has run,
