@@ -972,7 +972,7 @@ entries:
         a.pf-c-button.pf-m-block{display:flex}
         .pf-c-button::after{border-radius:inherit}
         .pf-c-title{font-weight:600!important}
-        .pf-c-form-control[aria-invalid="true"]{border-color:var(--bkit-error)!important;background-image:none}
+        .pf-c-form-control[aria-invalid="true"]{border-color:var(--bkit-error)!important;background-image:none!important}
         .pf-c-button.pf-m-block{min-height:56px;border-radius:16px;font-size:18px;font-weight:700}
         @media (pointer:fine){.pf-c-button.pf-m-block{min-height:48px}}
         .pf-c-button.pf-m-primary[part~="source-item-promoted"]{background:transparent!important;border:1px solid var(--bkit-border)!important;color:#F6F3EC!important;font-size:16px;font-weight:600}
@@ -984,7 +984,7 @@ entries:
         .pf-c-form p:not([class]),.pf-c-form__group h3{text-align:var(--bkit-align,start)}
         .pf-c-form p:not([class]){color:var(--pf-global--Color--200)}
         .pf-c-form__group h3{font-family:var(--pf-global--FontFamily--sans-serif)!important;font-size:1rem!important;font-weight:400!important}
-        fieldset[name="login-sources"]{padding-top:0!important;margin-top:calc(12px - var(--pf-c-form--GridGap,24px))}
+        fieldset[name="login-sources"]{padding-top:0!important;margin-top:calc(16px - var(--pf-c-form--GridGap,24px))}
         .pf-c-form-control::placeholder{font-style:normal}
         .pf-c-form__label{display:inline-block;margin-bottom:var(--bkit-label-gap,0)}
         .pf-c-page{--ak-user-interface--slant-m-dark:var(--bkit-ground)!important;--ak-user-interface--slant-m-light:var(--bkit-ground)!important}

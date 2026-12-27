@@ -97,6 +97,7 @@ async function expectFaces(page: Page, name: string) {
 
 /** What every flow page must hold, then its pictures. */
 async function look(page: Page, name: string) {
+  await page.mouse.move(0, 0); // A button under the pointer has its hover fill.
   await expect.soft(page.locator("html"), name).toHaveAttribute("data-theme", "dark");
 
   const fills = await page
@@ -167,6 +168,11 @@ test("sign-in look", async ({ page, browser, request }) => {
   const username = page.getByPlaceholder("Username", { exact: true });
   await username.waitFor({ state: "visible", timeout: 60_000 });
   await look(page, "sign-up");
+  // The longest page is taller than a laptop screen: scrolling must reach its button.
+  await page.setViewportSize(DESKTOP);
+  await page.mouse.wheel(0, 600);
+  await expect.soft(submitButton(page).first()).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize(PHONE);
   await username.fill(USERNAME);
   await page.getByPlaceholder("Email", { exact: true }).fill(EMAIL);
   await page.getByPlaceholder("Password", { exact: true }).fill(PASSWORD);
@@ -220,7 +226,8 @@ test("sign-in look", async ({ page, browser, request }) => {
   await expect(reset.locator(".pf-c-form__helper-text.pf-m-error")).toContainText(
     "Invalid password",
   );
-  await expect.soft(secret).toHaveCSS("border-top-color", "rgb(232, 138, 132)");
+  await expect.soft(secret).toHaveCSS("border-top-color", "rgb(242, 199, 195)");
+  await expect.soft(secret).toHaveCSS("background-image", "none");
   await reset.screenshot({ path: join(PICTURES, "password-error-phone.png"), fullPage: true });
 
   // The app's own sign-in page, to compare.
