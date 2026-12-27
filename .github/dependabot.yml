@@ -61,6 +61,10 @@ updates:
     commit-message:
       prefix: "build"
     labels: ["type/chore"]
+    ignore:
+      # client/tool/icons pins it: the committed icons must stay byte-identical to what it draws
+      # (see its README.md). Move it by hand, with the regenerated PNGs in the same change.
+      - dependency-name: "@napi-rs/canvas"
 
   # A moved tag only; image-rescan.yml finds what is vulnerable inside a pinned one (#718).
   - package-ecosystem: "docker"
