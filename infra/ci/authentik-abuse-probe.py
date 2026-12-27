@@ -244,8 +244,8 @@ def change_password():
 def username_stays():
     """Nobody changes their own username (#816): authentik's default, which no blueprint can set."""
     out = shell(
-        "from authentik.tenants.models import Tenant;"
-        "print('CHANGE=', Tenant.objects.get(schema_name='public').default_user_change_username)"
+        "from authentik.admin.utils import get_system_settings;"
+        "print('CHANGE=', get_system_settings().default_user_change_username)"
     )
     check("people may not change their username", "CHANGE= False" in out, out[-200:])
 

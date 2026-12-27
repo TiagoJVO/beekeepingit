@@ -23,8 +23,9 @@ from authentik.blueprints.v1.tasks import blueprints_find
 from authentik.core.management.commands.shell import Command as Shell
 from authentik.core.models import AuthenticatedSession, Token, TokenIntents, User, UserTypes
 from authentik.flows.models import FlowToken
+from authentik.policies.expression.models import ExpressionPolicy
 from authentik.providers.oauth2.models import AuthorizationCode, RefreshToken
-from authentik.providers.oauth2.views.end_session import EndSessionView
+from authentik.stages.password.models import PasswordDevice
 
 OURS = "mounted/ours/beekeepingit.yaml"
 AUTH = "auth.beekeepingit.local:8443"
@@ -164,7 +165,16 @@ def redirected_to(challenge, target):
 
 
 def signed_out_after_the_session_ended():
-    """#981: no login page, and so no token in a "Sign up" link or a confirmation email."""
+    """#981: no login page, and so no token in a "Sign up" link or a confirmation email.
+
+    Authentik does it by itself from 2026.8: no policy of ours is left (#1003).
+    """
+    check(
+        "session ended: no policy of ours is involved",
+        "it exists"
+        if ExpressionPolicy.objects.filter(name="beekeepingit-signed-out-redirect").exists()
+        else None,
+    )
     pwa = Browser().authorize("pwa")["id_token"]
     admin = Browser().authorize("admin")["id_token"]
     browser = Browser()
@@ -183,6 +193,7 @@ def signed_out_after_the_session_ended():
         None if page["component"] == "ak-stage-identification" else f"{page}",
     )
 
+    # An error page: neither the address nor the login page, which would carry the token.
     forged = pwa[:-8] + ("AAAAAAAA" if not pwa.endswith("AAAAAAAA") else "BBBBBBBB")
     refused = {
         "a forged return address": (pwa, "https://evil.example/"),
@@ -190,16 +201,11 @@ def signed_out_after_the_session_ended():
         "no hint": ("", CLIENTS["pwa"][1]),
     }
     for label, (hint, back) in refused.items():
+        page = sign_out(Browser(), hint, back)
         check(
-            f"{label}: our app, never the login page with the token",
-            redirected_to(sign_out(Browser(), hint, back), APP),
+            f"{label}: an error page, no redirect and no login page",
+            None if page["component"] == "http 400" else f"{page}",
         )
-
-    broken = mock.patch.object(EndSessionView, "validate", side_effect=RuntimeError("boom"))
-    with broken:
-        # The end-session page itself must still reach the login flow.
-        page = Browser().flow(LOGIN, urlencode({"next": end_session(pwa, CLIENTS["pwa"][1])}))
-    check("an unexpected error: our app, never the login page", redirected_to(page, APP))
 
     browser = Browser()
     tokens = browser.authorize("pwa")
@@ -209,16 +215,6 @@ def signed_out_after_the_session_ended():
         None if challenge.get("to", "").startswith(APP) else f"{challenge}",
     )
     check("session open: it ended", "still signed in" if browser.signed_in() else None)
-
-    browser = Browser()
-    tokens = browser.authorize("pwa")
-    page = browser.flow(
-        LOGIN, urlencode({"next": end_session(tokens["id_token"], CLIENTS["pwa"][1])})
-    )
-    check(
-        "a signed-in person is not redirected by the login flow",
-        "redirected to the app" if page.get("to") == CLIENTS["pwa"][1] else None,
-    )
 
 
 def register(browser, query, username):
@@ -379,8 +375,8 @@ def end_every_session():
     other_email = "other-person@example.test"
     other = User.objects.create(username="other-person", email=other_email, name="Other")
     other.attributes = {"email_verified": True, "upn": "other-upn"}
-    other.set_password(PASSWORD)
     other.save()
+    PasswordDevice.set_password(other, PASSWORD)
     robot = User.objects.create(username="robot", type=UserTypes.SERVICE_ACCOUNT)
     kept = [
         Token.objects.create(identifier="robot-token", user=robot, intent=TokenIntents.INTENT_API),

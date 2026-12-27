@@ -520,8 +520,9 @@ jobs:
         if: steps.changes.outputs.e2e == 'true'
         run: |
           flux install
-          sed '/^  dependsOn:$/,+1d' beekeepingit-gitops/apps/dev/authentik-helmrelease.yaml \
-            | kubectl apply -f -
+          # Our chart and image version, not the gitops pin, so that a pull request tests itself.
+          infra/cluster/authentik-release.sh manifest \
+            beekeepingit-gitops/apps/dev/authentik-helmrelease.yaml | kubectl apply -f -
           # The server Deployment is created by helm-controller a moment after the
           # HelmRelease reconciles; wait for it to appear, then for the rollout (the
           # server only goes ready once its Postgres is up, migrations have run, and the
@@ -543,6 +544,8 @@ jobs:
         if: steps.changes.outputs.e2e == 'true'
         run: |
           kubectl -n beekeepingit-dev rollout status deployment/authentik-worker --timeout=600s
+          # A green run on the wrong version would prove nothing (#1003).
+          infra/cluster/authentik-release.sh check -n beekeepingit-dev
           # Poll discovery by exec-ing INTO the authentik-server pod and asking its own
           # localhost. exec runs over the kube API (not pod networking) and localhost is
           # loopback (Python, because the image has no curl since 2026.5.6), so this is immune to the NetworkPolicy default-deny (#89) — a

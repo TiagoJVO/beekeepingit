@@ -50,7 +50,7 @@ the Authentik blueprint) but services still validate `OIDC_AUDIENCE=beekeepingit
 
 - **Application slug** `beekeepingit` → **issuer** `https://auth.beekeepingit.local:8443/application/o/beekeepingit/` (`issuer_mode: per_provider`, request-host-derived).
 - **Client** `beekeepingit-pwa` — **public**, **Authorization Code + PKCE (S256)**, **RS256**.
-- **Grant types** — `authorization_code`, `refresh_token`. **Set explicitly** — on Authentik 2026.5.x this defaults to `[]` (no grants), which rejects the authorize request with `invalid_request`.
+- **Grant types** — `authorization_code`, `refresh_token`. **Set explicitly** — since Authentik 2026.5 this defaults to `[]` (no grants), which rejects the authorize request with `invalid_request`.
 - **Token validity** — access **15m**, refresh **30d** (blueprint uses Django-timedelta strings: `minutes=15`, `days=30`).
 - **Redirect URIs** — `http://localhost:5175` (**strict**) and `http://localhost:5174` (**strict**), both only where `global.environment` is `dev` (#835), `https://app\.beekeepingit\.local:8443/.*` (regex), **and** `https://app.beekeepingit.local:8443` (**strict**). The strict bare-origin entry is required because the PWA sends the bare origin as its `redirect_uri`, and Authentik derives **CORS**-allowed origins from `redirect_uris` — an `Origin` has no path, so the `…/.*` regex never matches it.
 
@@ -228,12 +228,12 @@ optional.
 
 > **`email_verified` is REAL state since #361** ([auth.md §8.10](auth.md), ADR-0019). Authentik's
 > built-in email mapping hardcodes the claim (`true` before upstream 2025.10, `false` on the
-> pinned 2026.5.4 — either way cosmetic; the hardcoded `false` also meant the invitation
+> pinned 2026.11.1 — either way cosmetic; the hardcoded `false` also meant the invitation
 > accept-on-login gate ([auth.md §8.7](auth.md)) could never fire live). The provider now uses a
 > **custom scope mapping** emitting the `email_verified` **user attribute**, which a login-time
 > email-verification stage in the authentication flow sets on completion of the emailed one-time
 > link; self-service email changes are **disabled** (`default_user_change_email` false — upstream
-> default at 2026.5.4, e2e-pinned; [auth.md §8.10](auth.md)), so a verified address cannot be
+> default at 2026.11.1, e2e-pinned; [auth.md §8.10](auth.md)), so a verified address cannot be
 > self-re-pointed. Self-service **registration** (since #366, [auth.md §8.11](auth.md)) rides the
 > same machinery — a fresh registration is held on the emailed link and can never start verified.
 > **Password reset/recovery** flow remains **EPIC-14**
@@ -341,8 +341,8 @@ optional.
   clean). `version: 1`, timedelta validities, **object-list `redirect_uris`** with `matching_mode: regex`.
   Since #361 it also declares the custom `email` scope mapping (real `email_verified`) and the
   login-time email-verification stages/policies; self-service email change stays disabled by the
-  upstream `default_user_change_email` default, deliberately NOT a blueprint entry (the Tenant
-  model is not blueprint-manageable) — see [auth.md §8.10](auth.md). Since #366 it additionally
+  upstream `default_user_change_email` default, deliberately NOT a blueprint entry (the
+  system-settings model is not blueprint-manageable) — see [auth.md §8.10](auth.md). Since #366 it additionally
   declares the self-service **enrollment flow** `beekeepingit-enrollment` (prompts + length-only
   password policy, upn-assigning `user_write`, the reused email/stamp stages, the default
   user-login stage) and links it from the default identification stage's `enrollment_flow` —
@@ -379,26 +379,23 @@ optional.
   `redirect_uris` object form, the `email_verified` mapping (now blueprint-owned, #361 — a version
   bump must not resurrect the managed built-in on the provider), the default authentication
   flow's stage-binding shape the #361 entries splice into, **`default_user_change_email` staying
-  disabled** (upstream `Tenant` default `false` at 2026.5.4, `tenants/models.py` lines 64–66 —
-  not blueprint-pinnable, the Tenant model is `InternallyManagedMixin`-excluded from blueprint
+  disabled** (upstream `SystemSettings` default `false` at 2026.11.1, `authentik/admin/models.py` —
+  not blueprint-pinnable, that model is `InternallyManagedMixin`-excluded from blueprint
   management, so the pin is the version pin + the e2e in
   `client/e2e/tests/verification.spec.ts` asserting the email-change rejection live; if a bump
   flips the default or ops ever enable it deliberately, a reset-on-change policy on the
   user-settings write binding becomes **mandatory** — recover it from PR #411 history and
-  re-verify the binding identifiers, which at 2026.5.4 were
-  `flow-default-user-settings-flow.yaml` lines 144–148: `order: 100`), **`default_user_change_username`
+  re-verify the binding identifiers, which at 2026.11.1 are
+  `flow-default-user-settings-flow.yaml`'s write binding, `order: 100`), **`default_user_change_username`
   staying disabled** (same model; checked by `infra/ci/authentik-abuse-probe.py`), the names our
   account prompt looks up in that file (`default-user-settings` stage, its `name`, `email` and
-  `locale` fields, `default-user-settings-authorization`; [auth.md §8.14](auth.md)), the internals
-  the signed-out redirect calls (`EndSessionView.resolve_provider_application`/`validate`, the flow
-  session keys; [auth.md §8.23](auth.md)), the tables the end-every-session script deletes from
-  (`infra/cluster/authentik-end-sessions.py`). **From authentik 2026.8** `EndSessionView` handles a
-  signed-out visitor itself: the `beekeepingit-signed-out-redirect` policy goes at that update
-  (#1003) — flow-email
-  localization (2026.5.4 renders flow-triggered mail per the request's negotiated language and
-  can never reach the shipped `pt_PT` catalog — [auth.md §8.10](auth.md),
-  [#412](https://github.com/TiagoJVO/beekeepingit/issues/412); re-check whether a bump fixes
-  `User.locale()`'s in-request ordering or adds a negotiable `pt-pt`; the flow-executor **web**
+  `locale` fields, `default-user-settings-authorization`; [auth.md §8.14](auth.md)), that
+  `EndSessionView` still sends a signed-out visitor back to the app without a sign-in page
+  ([auth.md §8.23](auth.md)), the tables the end-every-session script deletes from
+  (`infra/cluster/authentik-end-sessions.py`). flow-email
+  localization (from 2026.11 the recipient's saved locale comes before the request's negotiated one — [auth.md §8.10](auth.md),
+  [#412](https://github.com/TiagoJVO/beekeepingit/issues/412); the flow titles stay
+  one untranslatable string, [#860](https://github.com/TiagoJVO/beekeepingit/issues/860); the flow-executor **web**
   catalogs similarly ship `pt-BR` but no `pt-PT`, so the enrollment UI renders English for a
   pt-PT browser) — the **bindings of authentik's own that our policies hang on** (password and MFA in
   `default-authentication-flow`, #416; the prompt in `default-password-change`, #941): if a release
@@ -420,7 +417,7 @@ optional.
   and unknown-key discard are the enrollment write-safety boundary (re-verify on bump, the #170
   shape); and identification resolves duplicate emails first-match (accounts registered here
   always have a unique username to identify by — re-check if `user_fields` ever changes). The
-  **admin client's `iss`/`aud` override (#456, §3.1)** rides two 2026.5.4 internals: a scope
+  **admin client's `iss`/`aud` override (#456, §3.1)** rides two internals, checked at 2026.11.1: a scope
   mapping's returned claims are merged **over** the token's built-in fields (`IDToken.to_dict`'s
   `id_dict.update(claims)`, no reserved-claim guard) and `get_claims` only evaluates mappings whose
   `scope_name` is in the requested scopes (the override rides `openid`). A bump that adds a
@@ -445,7 +442,7 @@ optional.
   `scripts/check-platform-operator-mapping.sh` (`task repo:lint`).
 - **Upstream federation (#363, [auth.md §8.13](auth.md)) and account linking (#364,
   [auth.md §8.14](auth.md))** add the following to the watch-list, all pinned to
-  authentik **2026.5.4** (2026.5.10 runs since 2026-12, a patch that changes none of them) and all
+  authentik **2026.11.1** and all
   re-checkable on a version bump:
   - **`BlueprintEntry.conditions` skip validation entirely** (`Importer._validate_single` returns
     before the serializer runs). That is what lets the Google source entry — whose serializer
@@ -473,7 +470,7 @@ optional.
     the raw `info` through to mappings. If either changed, every Google login would be **denied**
     — visibly broken, not silently permissive — and the fix belongs in the resolver, not in a
     matching mode. Same static pin.
-  - **Account linking (#364, [auth.md §8.14](auth.md))** rides four more 2026.5.4 internals, all in
+  - **Account linking (#364, [auth.md §8.14](auth.md))** rides four more internals (checked at 2026.11.1), all in
     `authentik/core/sources/matcher.py` + `mapper.py`:
     (a) `SourceMatcher.get_action` checks the existing `(source, identifier)` connection **first**,
     before any property — that is the subject match;

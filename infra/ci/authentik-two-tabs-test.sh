@@ -23,7 +23,7 @@ trap cleanup EXIT
 docker network create "$name" >/dev/null
 docker run -d --name "$name-db" --network "$name" \
   -e POSTGRES_USER=authentik -e POSTGRES_PASSWORD=throwaway -e POSTGRES_DB=authentik \
-  postgres:16-alpine >/dev/null
+  postgres:17-alpine >/dev/null
 docker run -d --name "$name" --network "$name" -p "127.0.0.1:$port:9000" \
   -e AUTHENTIK_POSTGRESQL__HOST="$name-db" -e AUTHENTIK_POSTGRESQL__PASSWORD=throwaway \
   -e AUTHENTIK_SECRET_KEY=throwaway -e AUTHENTIK_LOG_LEVEL=warning \
