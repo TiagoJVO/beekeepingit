@@ -385,6 +385,12 @@ jobs:
                   elif kind == "Service" and name in callers:
                       if d["spec"].get("type", "ClusterIP") != "ClusterIP":
                           found.append(f"Service {name} is not ClusterIP")
+                  elif kind == "IngressRoute":
+                      # Allowed to the IdP only, which the gateway needs to match a method (#563).
+                      for rule in d["spec"]["routes"]:
+                          for to in rule["services"]:
+                              if to["name"] != "authentik-server" or set(to) - {"name", "port"}:
+                                  found.append(f"IngressRoute {name} reaches {to['name']}")
                   elif "Route" in kind:
                       found.append(f"{kind} {name}: this check reads Ingress objects only")
                   elif kind == "Ingress":
@@ -440,6 +446,10 @@ jobs:
                   "metadata": {"labels": {}},
                   "spec": {"containers": [{"image": "ghcr.io/x/beekeepingit/services-new:v1"}]}}}})
 
+          def ingress_route(docs):
+              docs.append({"kind": "IngressRoute", "metadata": {"name": "extra"}, "spec": {
+                  "routes": [{"services": [{"name": "identity", "port": 8080}]}]}})
+
           def http_route(docs):
               docs.append({"kind": "HTTPRoute", "metadata": {"name": "extra"}, "spec": {}})
 
@@ -454,6 +464,7 @@ jobs:
                                     ("a / route to identity", lambda d: route(d, "/")),
                                     ("an extra caller", extra_caller),
                                     ("an unlisted Go service", new_service),
+                                    ("an IngressRoute to identity", ingress_route),
                                     ("an HTTPRoute", http_route)):
                   broken = copy.deepcopy(docs)
                   breaker(broken)
