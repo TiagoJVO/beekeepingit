@@ -1056,18 +1056,27 @@ entries:
       expression: |
         MAX_KNOWN_EMAILS = 10
 
+        from authentik.core.models import User
+        from authentik.core.sources.stage import PLAN_CONTEXT_SOURCES_CONNECTION
+
         flow_plan = request.context.get("flow_plan")
         if not flow_plan:
             return False
-        user = flow_plan.context.get("pending_user")
-        if not user or not user.pk or user.is_superuser:
+        restore_token = flow_plan.context.get("is_restored")
+        pending = flow_plan.context.get("pending_user")
+        if not restore_token or not pending or restore_token.user_id != pending.pk:
+            return False
+        # The account as it is now, and saved as that: the plan can carry an older copy of it.
+        user = User.objects.filter(pk=restore_token.user_id).first()
+        if not user or user.is_superuser:
             return False
         if user.attributes.get("email_verified", False) is True:
             return False
-        restore_token = flow_plan.context.get("is_restored")
-        if not restore_token or restore_token.user != user:
+        # The link proves the address it was sent to, and no other.
+        sent_to = restore_token.plan.context.get("pending_user")
+        if not sent_to or user.email != sent_to.email:
             return False
-        from authentik.core.sources.stage import PLAN_CONTEXT_SOURCES_CONNECTION
+        flow_plan.context["pending_user"] = user
 
         for key in ("groups", "user_type", "user_path", PLAN_CONTEXT_SOURCES_CONNECTION):
             flow_plan.context.pop(key, None)
@@ -1119,6 +1128,49 @@ entries:
     identifiers:
       policy: !KeyOf policy-mark-email-verified
       target: !KeyOf binding-auth-email-verification-write
+      order: 0
+
+  # --- An emailed link signs in its own account only (NFR-SEC-1) --------------
+  # On the login stage itself, because every other check before it can be skipped: the email
+  # stage only runs for an account that still needs it. It decides, so a refusal puts a deny page
+  # in the stage's place, and an error returns False, which skips the stage: no session either way.
+  # MUST stay the only policy on these two bindings: with any-mode, one passing policy would skip it.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-login-own-account
+    identifiers: { name: beekeepingit-login-own-account }
+    attrs:
+      name: beekeepingit-login-own-account
+      expression: |
+        from authentik.stages.deny.models import DenyStage
+
+        flow_plan = request.context.get("flow_plan")
+        if not flow_plan or not flow_plan.bindings:
+            return False
+        token = flow_plan.context.get("is_restored")
+        user = flow_plan.context.get("pending_user")
+        if token and (not user or token.user_id != user.pk):
+            message = "This link belongs to another account. Please sign in again."
+            if (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt"):
+                message = "Esta ligação pertence a outra conta. Inicie sessão novamente."
+            flow_plan.bindings[0].stage = DenyStage(
+                name="beekeepingit-login-own-account", deny_message=message
+            )
+        return True
+  # authentik's OWN binding of the login stage, claimed without `order` to hang the policy on it
+  # (the same as the password and MFA bindings further down).
+  - model: authentik_flows.flowstagebinding
+    id: binding-auth-login
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage:
+        !Find [authentik_stages_user_login.userloginstage, [name, default-authentication-login]]
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-login-own-account
+      target: !KeyOf binding-auth-login
       order: 0
 
   # --- Self-service email change is DISABLED (#361) — the #170 shape one layer down ---
@@ -1419,6 +1471,14 @@ entries:
       stage:
         !Find [authentik_stages_user_login.userloginstage, [name, default-authentication-login]]
       order: 100
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-login-own-account
+      target: !KeyOf binding-enrollment-user-login
+      order: 0
   # Surfaces the flow: the identification stage renders "Need an account?
   # Sign up." (inside the login card's pf-c-login__main-footer-band — NOT the
   # pf-c-login__footer the brand CSS above hides), and at 2026.11.1 the link
