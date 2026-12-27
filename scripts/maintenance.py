@@ -33,7 +33,8 @@ TOKEN_DAYS = 30
 WEEKLY_DAYS = 10  # a weekly run, plus three days for one that starts late
 # (marker, name, repository, workflow file). No repository: this one. Both repositories are public.
 WEEKLY = (("backup-drill", "backup drill", None, "backup-drill.yml"),
-          ("minio-image", "MinIO image check", "TiagoJVO/beekeepingit-gitops", "minio-image.yml"))
+          ("minio-image", "MinIO image check", "TiagoJVO/beekeepingit-gitops", "minio-image.yml"),
+          ("deploy-token", "deploy token check", "TiagoJVO/beekeepingit-gitops", "deploy-token.yml"))
 HOSTS = ("appHost", "authHost", "adminHost")
 DOCS = "docs/operations/maintenance.md"
 

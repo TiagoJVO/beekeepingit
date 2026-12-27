@@ -18,6 +18,7 @@ work. Dates that only a live system knows are looked up as the linked section sa
 | DNSSEC record at the registrar                                 | Owner              | When the DNS provider or its key moves                  | `maintenance.yml`: the sites do not answer                                 | [Steps](#a-certificate-or-a-site-fails)                                  |
 | Email key                                                      | Owner              | Yearly                                                  | [`email-check.yml`][email], daily: an issue 30 days before                 | [Steps](../../infra/README.md#replace-the-key)                           |
 | Token for the release pull request                             | Owner              | Yearly                                                  | `maintenance.yml`, daily: an issue 30 days before                          | [Steps](#replace-keys-and-passwords)                                     |
+| Token of the gitops repository (`DEPLOY_NOTIFY_TOKEN`)         | Owner              | Yearly                                                  | `maintenance.yml`: an issue when `deploy-token.yml` there fails            | [Steps](#replace-keys-and-passwords)                                     |
 | Other keys, tokens and passwords we store                      | Owner              | Yearly                                                  | `maintenance.yml`: an issue when due; before that, only what they do fails | [Steps](#replace-keys-and-passwords)                                     |
 | Sync token's signing key                                       | The `sync` service | A new one at every start                                | Nothing to notice: devices ask for a new token                             | Nothing                                                                  |
 | Authentik's signing key, and the passwords made in the cluster | Owner              | Only after a leak                                       | Not watched                                                                | [After a leak](backups.md#after-a-leak) (Authentik); the others: `#1093` |
@@ -67,7 +68,6 @@ started from a workstation is not seen.
 **Not watched yet** (known gaps):
 
 - Nothing outside GitHub notices if the daily run itself stops (`#993`).
-- The token that the `beekeepingit-gitops` repository keeps has no expiry check (`#1044`).
 - Flux's controllers and the backup plugin (`#1094`), and what Scaleway runs in the cluster, are not
   scanned.
 - Metrics and logs are kept in no environment that runs all the time (`#610`).
@@ -154,15 +154,15 @@ does for us. A supplier that changes also changes the privacy policy (`#487`).
 Once a year, and at once if one may have leaked. Create the new one, store it, check it, then delete
 the old one.
 
-| What                                                         | Where it is stored                                                           | How to check it                       |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------- |
-| Email key                                                    | `staging-gate`, see [Replace the key](../../infra/README.md#replace-the-key) | **Email check**                       |
-| Scaleway API key, Cloudflare token                           | gate environments, see below                                                 | `cluster-ops` `up`                    |
-| Google client secret                                         | gate environments                                                            | `cluster-ops` `up`, then sign in      |
-| Platform operator, and `akadmin` if you changed its password | [Authentik](../../infra/README.md#the-platform-operator-account-899)         | Sign in                               |
-| Backup key, once there is one                                | gate environments, see [Replace the key](backups.md#replace-the-key)         | `cluster-ops` `up`                    |
-| `GITOPS_PR_TOKEN`                                            | this repository's secrets                                                    | Run **maintenance**                   |
-| `DEPLOY_NOTIFY_TOKEN`                                        | `beekeepingit-gitops` secrets                                                | The next release records a deployment |
+| What                                                         | Where it is stored                                                           | How to check it                  |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------- | -------------------------------- |
+| Email key                                                    | `staging-gate`, see [Replace the key](../../infra/README.md#replace-the-key) | **Email check**                  |
+| Scaleway API key, Cloudflare token                           | gate environments, see below                                                 | `cluster-ops` `up`               |
+| Google client secret                                         | gate environments                                                            | `cluster-ops` `up`, then sign in |
+| Platform operator, and `akadmin` if you changed its password | [Authentik](../../infra/README.md#the-platform-operator-account-899)         | Sign in                          |
+| Backup key, once there is one                                | gate environments, see [Replace the key](backups.md#replace-the-key)         | `cluster-ops` `up`               |
+| `GITOPS_PR_TOKEN`                                            | this repository's secrets                                                    | Run **maintenance**              |
+| `DEPLOY_NOTIFY_TOKEN`                                        | `beekeepingit-gitops` secrets                                                | Run `deploy-token.yml` there     |
 
 A token is a fine-grained one, limited to one repository
 ([ADR-0018](../adr/0018-release-triggered-deploy-pipeline.md)).
@@ -198,14 +198,17 @@ so a certificate with a quarter or less left has failed to renew.
 
 ## A weekly check fails or is off
 
-The issue covers `backup-drill.yml` here or `minio-image.yml` in `beekeepingit-gitops`. It opens when
-the check is switched off, has not run for more than 10 days, or its last run did not pass. Only
-scheduled runs and runs started by hand count. Open the workflow from the issue.
+The issue covers `backup-drill.yml` here, or `minio-image.yml` or `deploy-token.yml` in
+`beekeepingit-gitops`. It opens when the check is switched off, has not run for more than 10 days, or
+its last run did not pass. Only scheduled runs and runs started by hand count. Open the workflow from
+the issue.
 
 - **Switched off.** Enable it on its page in the Actions tab.
 - **Backup drill.** Fix the cause, then **Run workflow**.
 - **MinIO image check.** It cannot be started by hand. If the cause was outside the repository, rerun
   the failed run. Otherwise fix it: the issue closes after the next Monday run.
+- **Deploy token check.** The run says why. Replace `DEPLOY_NOTIFY_TOKEN`
+  ([steps](#replace-keys-and-passwords)) unless GitHub did not answer, then **Run workflow**.
 
 ## An expired Scaleway or Cloudflare key
 
