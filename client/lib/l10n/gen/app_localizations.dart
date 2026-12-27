@@ -2239,7 +2239,7 @@ abstract class AppLocalizations {
   /// **'This field is required'**
   String get activityFieldRequired;
 
-  /// Validation message for an activity's notes or lot/batch over its length limit (#1002)
+  /// Validation message for a text over its length limit, on any form (#1002, #1030)
   ///
   /// In en, this message translates to:
   /// **'This text is too long'**

@@ -533,6 +533,66 @@ void _recordFlowTests() {
     });
   });
 
+  group('the note limit counts characters (#1030)', () {
+    Future<void> openDialog(WidgetTester tester) async {
+      await tester.pumpWidget(
+        _buildScreen(
+          orgRegistrationNumber: 'PT-111',
+          apiaries: const [
+            Apiary(id: 'a1', name: 'Serra Norte', hiveCount: 12),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('stock-declarations-record-PT-111')),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('one over is not recorded and says why', (tester) async {
+      await openDialog(tester);
+      // Set directly: typing is already stopped at the limit.
+      tester
+              .widget<EditableText>(
+                find.descendant(
+                  of: find.byKey(const Key('stock-declaration-notes-field')),
+                  matching: find.byType(EditableText),
+                ),
+              )
+              .controller
+              .text =
+          '🐝' * 2001;
+      await tester.tap(
+        find.byKey(const Key('stock-declaration-record-confirm')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('stock-declaration-notes-field')),
+        findsOneWidget,
+      );
+      expect(find.text('This text is too long'), findsOneWidget);
+    });
+
+    testWidgets('exactly the limit closes the dialog', (tester) async {
+      await openDialog(tester);
+      await tester.enterText(
+        find.byKey(const Key('stock-declaration-notes-field')),
+        '🐝' * 2000,
+      );
+      await tester.tap(
+        find.byKey(const Key('stock-declaration-record-confirm')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('stock-declaration-notes-field')),
+        findsNothing,
+      );
+    });
+  });
+
   // #773 (FR-UX-2, FR-AX-1): the log is a plain `ListView` that reserved
   // nothing at the bottom, so the "Declaration recorded" toast this screen
   // raises landed on the last registration-number card — the very block it

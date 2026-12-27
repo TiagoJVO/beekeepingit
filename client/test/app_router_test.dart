@@ -392,6 +392,11 @@ void main() {
       find.byKey(const Key('organization-name-field')),
       'Dev Apiary Co.',
     );
+    // The form scrolls: on this 800x600 surface Save starts below the fold.
+    await tester.ensureVisible(
+      find.byKey(const Key('organization-save-button')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('organization-save-button')));
     await tester.pumpAndSettle();
 
