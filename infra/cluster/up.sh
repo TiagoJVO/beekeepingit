@@ -82,10 +82,27 @@ echo "installing/upgrading the CloudNativePG operator"
 # Pinned, and to the same version as scw-cluster-prereqs.sh: an operator upgrade restarts every
 # database, so it is a deliberate change (docs/architecture/platform.md, #890). The override is for
 # cnpg-operator.yml, which runs the postgres chart against a newer operator too.
-# renovate: datasource=docker depName=ghcr.io/cloudnative-pg/charts/cloudnative-pg
-helm --kube-context "$kube_context" upgrade --install cnpg-operator oci://ghcr.io/cloudnative-pg/charts/cloudnative-pg \
-  --version "${CNPG_CHART_VERSION:-0.29.2}" \
-  --namespace cnpg-system --create-namespace --wait
+install_operator() {
+  # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/charts/cloudnative-pg
+  helm --kube-context "$kube_context" upgrade --install cnpg-operator oci://ghcr.io/cloudnative-pg/charts/cloudnative-pg \
+    --version "${CNPG_CHART_VERSION:-0.29.2}" \
+    --namespace cnpg-system --create-namespace --wait
+}
+
+# A new cluster can stop answering for a moment after it was ready (#1095). Only that is tried again.
+helm_log="$(mktemp)"
+trap 'rm -f "$helm_log"' EXIT
+attempt=1
+until install_operator 2>&1 | tee "$helm_log"; do
+  if [ "$attempt" -ge 3 ] || ! grep -q 'cluster unreachable' "$helm_log"; then
+    echo "error: the CloudNativePG operator was not installed (try $attempt)" >&2
+    exit 1
+  fi
+  echo "the cluster stopped answering; its last log lines, then try $((attempt + 1)) of 3:" >&2
+  docker logs --tail 30 "$kube_context-server-0" >&2 || true
+  attempt=$((attempt + 1))
+  sleep 5
+done
 
 cat <<'EOF'
 

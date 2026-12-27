@@ -32,6 +32,7 @@ tasks:
       - task: scaleway-backup
       - task: production-open
       - task: local-kube-context
+      - task: cluster-up
       - task: repo-map
       - task: docs-only-test
       - task: lockfile-integrity
@@ -207,6 +208,11 @@ tasks:
     desc: "Verify the local dev scripts only ever reach the local k3d cluster, whatever kube context is active (#914, NFR-SEC-1)"
     cmds:
       - ./scripts/test-local-kube-context.sh
+
+  cluster-up:
+    desc: "Verify up.sh repeats the operator install only while the new cluster does not answer (#1095, NFR-TST-1)"
+    cmds:
+      - ./scripts/test-cluster-up.sh
 
   docs-only-test:
     desc: "Verify only documentation skips the code checks in ci.yml (#1022, NFR-TST-1)"
