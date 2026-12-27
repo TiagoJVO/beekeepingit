@@ -101,3 +101,10 @@ Work is tracked on **GitHub** (Issues + Projects):
 - Full microservices on a single Kubernetes cluster; infra-abstracted & cloud-portable.
 - Organization = tenant boundary; RBAC (admin/user); audit history for all entities.
 - Cloud AI first (on-device later); English + Portuguese; GDPR.
+
+## Licence and trademark
+
+- **Code:** licensed under the [AGPL](LICENSE).
+- **Melargil name and logo:** Melargil® is a registered trademark for honey and natural bee products. Only the
+  owners of the trademark may use its name and logo, the bee included. The code licence gives no right to
+  them, so a copy of this project made by anyone else must use its own name and logo in their place.
