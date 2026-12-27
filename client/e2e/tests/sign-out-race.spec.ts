@@ -41,7 +41,8 @@ test("signing in while a slow sign-out is leaving still asks for the password", 
   await leaving;
   await expect.poll(() => page.url(), { timeout: 30_000 }).not.toMatch(/\/account/);
 
-  // Press "Sign in" if the screen offers it while the sign-out is still held.
+  // Press "Sign in" if the screen offers it while the sign-out is still held. It must not: the
+  // app says it is signing out until the browser has left.
   const signIn = page.getByRole("button", { name: /sign in/i });
   const offered = await signIn
     .waitFor({ state: "visible", timeout: 5_000 })
@@ -56,6 +57,10 @@ test("signing in while a slow sign-out is leaving still asks for the password", 
     predicate: (frame) => frame === page.mainFrame() && AUTH_ORIGIN_RE.test(frame.url()),
     timeout: 60_000,
   });
+  if (!offered) {
+    await expect(page.getByText("Signing out")).toBeVisible();
+    expect(page.url()).not.toMatch(/\/login/);
+  }
   release();
   if (!offered) {
     await atProvider;

@@ -18,6 +18,8 @@ onException:    any unmatched location → /home/not-found (#638; logs the attem
                 under `Router.neglect` once the app is running, and by go_router's own
                 first-report semantics on a cold load — #841)
 /login                     LoginScreen            features/auth
+/leaving                   LeavingScreen          features/auth      (only while the browser leaves
+                                                  to sign out, or to sign in again — #1105, #1106)
 /profile                   ProfileScreen          features/profile   (onboarding FR-ONB-1)
 /organization/new          OrganizationScreen     features/organization (onboarding FR-ONB-2)
 /organization/waiting      OrganizationWaitingScreen features/organization (onboarding FR-ONB-2 —

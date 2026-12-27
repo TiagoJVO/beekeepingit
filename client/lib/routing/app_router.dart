@@ -15,6 +15,7 @@ import '../features/apiaries/apiaries_list_screen.dart';
 import '../features/apiaries/apiary_activities_screen.dart';
 import '../features/apiaries/apiary_detail_screen.dart';
 import '../features/apiaries/apiary_form_screen.dart';
+import '../features/auth/leaving_screen.dart';
 import '../features/auth/login_screen.dart';
 import '../features/history/history_screen.dart';
 import '../features/home/home_screen.dart';
@@ -145,6 +146,7 @@ ExitCallback _confirmDiscardOnExit(Ref ref, Map<String, int> exits) {
     // too late to change a provider.
     final organization = ref.read(organizationProvider);
     if (!ref.read(isAuthenticatedProvider) ||
+        (ref.read(leavingForProviderProvider)?.takesOverScreen ?? false) ||
         (!organization.isLoading && organization.value == null)) {
       guard.markClean();
       return leave();
@@ -211,6 +213,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.listen(isAuthenticatedProvider, (_, _) => refresh.value++);
   ref.listen(profileProvider, (_, _) => refresh.value++);
   ref.listen(organizationProvider, (_, _) => refresh.value++);
+  ref.listen(leavingForProviderProvider, (_, _) => refresh.value++);
 
   final exits = <String, int>{};
   final confirmDiscard = _confirmDiscardOnExit(ref, exits);
@@ -269,10 +272,16 @@ final routerProvider = Provider<GoRouter>((ref) {
       _goToNotFound(router);
     },
     redirect: (context, state) {
+      // Before every other rule: the sign-in page must not show while the
+      // browser is still on its way (#1106).
+      final atLeaving = state.matchedLocation == '/leaving';
+      if (ref.read(leavingForProviderProvider)?.takesOverScreen ?? false) {
+        return atLeaving ? null : '/leaving';
+      }
       final authed = ref.read(isAuthenticatedProvider);
       final atLogin = state.matchedLocation == '/login';
       if (!authed) return atLogin ? null : '/login';
-      if (atLogin) return '/home';
+      if (atLogin || atLeaving) return '/home';
 
       final atProfile = state.matchedLocation == '/profile';
       final profileAsync = ref.read(profileProvider);
@@ -308,6 +317,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/login',
         name: 'login',
         builder: (context, state) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: '/leaving',
+        name: 'leaving',
+        builder: (context, state) => const LeavingScreen(),
       ),
       GoRoute(
         path: '/profile',

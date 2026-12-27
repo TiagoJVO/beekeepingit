@@ -49,6 +49,9 @@ class _FakeSessionPlatform implements AuthPlatform {
   Stream<void> get storageChanges => const Stream.empty();
 
   @override
+  Stream<void> get pageRestored => const Stream.empty();
+
+  @override
   Future<T> withLock<T>(
     String name,
     Duration wait,

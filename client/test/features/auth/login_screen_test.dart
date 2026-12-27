@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/core/widgets/field_action_button.dart';
@@ -10,6 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openid_client/openid_client.dart';
 
+import '../../core/auth/auth_controller_test.dart'
+    show FakeAuthPlatform, fakeIssuer;
 import '../../support/image_asset.dart';
 
 /// [LoginScreen] rendered on its own (no router/onboarding gates) with a
@@ -251,5 +255,118 @@ void main() {
         expect(find.byKey(const Key('login-button')), findsOneWidget);
       },
     );
+  });
+
+  // A slow connection leaves the page up for a while after a press (#1108).
+  group('after a press (#1108)', () {
+    const keys = [
+      Key('login-button'),
+      Key('login-google-button'),
+      Key('login-create-account-button'),
+    ];
+
+    Finder spinnerIn(Key button) => find.descendant(
+      of: find.byKey(button),
+      matching: find.byType(CircularProgressIndicator),
+    );
+
+    bool enabled(WidgetTester tester, Key button) => tester
+        .widget<ButtonStyleButton>(
+          find.descendant(
+            of: find.byKey(button),
+            matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+          ),
+        )
+        .enabled;
+
+    for (final (pressed, label) in const [
+      (Key('login-button'), 'Sign in'),
+      (Key('login-google-button'), 'Continue with Google'),
+      (Key('login-create-account-button'), 'Create account'),
+    ]) {
+      testWidgets('$label: every action is off, this one spins, and all come '
+          'back when the browser cannot leave', (tester) async {
+        final semantics = tester.ensureSemantics();
+        final discovery = Completer<Issuer>();
+        var lookups = 0;
+        await tester.pumpWidget(
+          _buildLoginScreen(
+            overrides: [
+              authControllerProvider.overrideWith(
+                () => AuthController(platform: FakeAuthPlatform()),
+              ),
+              registrationUrlProvider.overrideWithValue(
+                'https://idp.example/enroll',
+              ),
+              oidcIssuerProvider.overrideWith((ref) {
+                lookups++;
+                return discovery.future;
+              }),
+            ],
+          ),
+        );
+        await tester.pump();
+
+        await tester.tap(find.byKey(pressed));
+        await tester.pump();
+
+        for (final button in keys) {
+          expect(enabled(tester, button), isFalse, reason: '$button');
+          expect(
+            spinnerIn(button),
+            button == pressed ? findsOneWidget : findsNothing,
+          );
+        }
+        expect(
+          tester.getSemantics(find.bySemanticsLabel('$label, please wait')),
+          isSemantics(isLiveRegion: true),
+        );
+        for (final button in keys) {
+          await tester.tap(find.byKey(button), warnIfMissed: false);
+        }
+        await tester.pump();
+        expect(lookups, 1);
+
+        discovery.completeError(Exception('offline'));
+        await tester.pump();
+        await tester.pump();
+
+        for (final button in keys) {
+          expect(enabled(tester, button), isTrue, reason: '$button');
+          expect(spinnerIn(button), findsNothing);
+        }
+        expect(find.byKey(const Key('login-error-message')), findsOneWidget);
+        semantics.dispose();
+      });
+    }
+
+    testWidgets('the buttons stay off once the browser is leaving, and work '
+        'again when the page is shown again', (tester) async {
+      final platform = FakeAuthPlatform();
+      await tester.pumpWidget(
+        _buildLoginScreen(
+          overrides: [
+            authControllerProvider.overrideWith(
+              () => AuthController(platform: platform),
+            ),
+            oidcIssuerProvider.overrideWith((ref) async => fakeIssuer()),
+          ],
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('login-button')));
+      await tester.pump();
+      await tester.pump();
+
+      expect(platform.assignedLocations, hasLength(1));
+      expect(enabled(tester, const Key('login-button')), isFalse);
+
+      platform.restoredPages.add(null);
+      await tester.pump();
+      await tester.pump();
+
+      expect(enabled(tester, const Key('login-button')), isTrue);
+    });
   });
 }
