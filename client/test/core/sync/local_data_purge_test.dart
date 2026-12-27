@@ -1,4 +1,5 @@
 import 'package:beekeepingit_client/core/auth/auth_platform.dart';
+import 'package:beekeepingit_client/core/storage/local_prefs.dart';
 import 'package:beekeepingit_client/core/sync/local_data_purge.dart';
 import 'package:beekeepingit_client/core/sync/local_store.dart';
 import 'package:beekeepingit_client/core/sync/powersync_service.dart';
@@ -86,13 +87,31 @@ class _FakeLocalStoreEngine implements LocalStoreEngine {
   ]) => const Stream.empty();
 }
 
+/// Durable storage: what survives the browser being closed.
+class _FakePrefs implements LocalPrefs {
+  final Map<String, String> values = {};
+
+  @override
+  String? read(String key) => values[key];
+
+  @override
+  void write(String key, String value) => values[key] = value;
+
+  @override
+  void remove(String key) => values.remove(key);
+}
+
 class _FakeOrganizationController extends OrganizationController {
-  _FakeOrganizationController(this._initial);
+  _FakeOrganizationController(this._initial) : _fails = false;
+  _FakeOrganizationController.failing() : _initial = null, _fails = true;
+
+  final bool _fails;
 
   final Organization? _initial;
 
   @override
-  Future<Organization?> build() async => _initial;
+  Future<Organization?> build() async =>
+      _fails ? throw StateError('server error') : _initial;
 
   /// Drives a re-fetch the way the real controller's `ref.invalidateSelf()`
   /// callers do, so tests can simulate "the next fetch comes back
@@ -100,9 +119,15 @@ class _FakeOrganizationController extends OrganizationController {
   void resolveTo(Organization? org) {
     state = AsyncData(org);
   }
+
+  /// A re-fetch that failed: Riverpod keeps no organization to go by.
+  void fail() {
+    state = AsyncError(StateError('server error'), StackTrace.empty);
+  }
 }
 
-Organization _org(String id) => Organization(
+Organization _org(String id, {bool fromCache = false}) => Organization(
+  fromCache: fromCache,
   id: id,
   name: 'Apiary Co.',
   address: '',
@@ -173,36 +198,122 @@ void main() {
       },
     );
 
-    test(
-      'records the org marker again after a legitimate re-onboarding',
-      () async {
-        final platform = _FakeSessionPlatform();
+    for (final (second, purges) in [('org-2', 1), ('org-1', 0)]) {
+      test('after a restart, org-1 then $second purges $purges time(s): the '
+          'marker is durable (#990, FR-TEN-1)', () async {
+        final prefs = _FakePrefs();
         final store = _FakeLocalStoreEngine();
-        final controller = _FakeOrganizationController(_org('org-1'));
 
+        Future<void> start(String org) async {
+          // A new session each time: nothing but the durable prefs survives.
+          final container = ProviderContainer(
+            overrides: [
+              organizationProvider.overrideWith(
+                () => _FakeOrganizationController(_org(org)),
+              ),
+              authPlatformProvider.overrideWithValue(_FakeSessionPlatform()),
+              localPrefsProvider.overrideWithValue(prefs),
+              localStoreProvider.overrideWith((ref) async => store),
+            ],
+          );
+          addTearDown(container.dispose);
+          container.listen(membershipLossPurgeProvider, (_, _) {});
+          await container.read(organizationProvider.future);
+          await Future<void>.delayed(Duration.zero);
+        }
+
+        await start('org-1');
+        expect(store.clearCalls, 0);
+        await start(second);
+
+        expect(store.clearCalls, purges);
+        expect(prefs.values[kLocalStoreOrgKey], second);
+      });
+    }
+
+    group('only a fresh, successful answer purges (#990)', () {
+      late _FakePrefs prefs;
+      late _FakeSessionPlatform platform;
+      late _FakeLocalStoreEngine store;
+      late _FakeOrganizationController controller;
+
+      Future<void> start(Organization? org) async {
+        controller = _FakeOrganizationController(org);
+        platform = _FakeSessionPlatform();
         final container = ProviderContainer(
           overrides: [
             organizationProvider.overrideWith(() => controller),
             authPlatformProvider.overrideWithValue(platform),
+            localPrefsProvider.overrideWithValue(prefs),
             localStoreProvider.overrideWith((ref) async => store),
           ],
         );
         addTearDown(container.dispose);
-
         container.listen(membershipLossPurgeProvider, (_, _) {});
         await container.read(organizationProvider.future);
         await Future<void>.delayed(Duration.zero);
+      }
 
-        controller.resolveTo(_org('org-2'));
-        await Future<void>.delayed(Duration.zero);
+      Future<void> settle() => Future<void>.delayed(Duration.zero);
 
-        expect(
-          store.clearCalls,
-          0,
-          reason: 'switching to a resolved org is not a loss',
+      setUp(() {
+        prefs = _FakePrefs()..write(kLocalStoreOrgKey, 'org-2');
+        store = _FakeLocalStoreEngine();
+      });
+
+      test('a cached answer for another organization does not', () async {
+        await start(_org('org-1', fromCache: true));
+
+        expect(store.clearCalls, 0);
+        expect(prefs.values[kLocalStoreOrgKey], 'org-2');
+      });
+
+      test('an error after an organization does not', () async {
+        await start(_org('org-2'));
+
+        controller.fail();
+        await settle();
+
+        expect(store.clearCalls, 0);
+      });
+
+      test('a first load that fails does not', () async {
+        controller = _FakeOrganizationController.failing();
+        platform = _FakeSessionPlatform()
+          ..writeSession('bk.last_org_id', 'org-2');
+        final container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [
+            organizationProvider.overrideWith(() => controller),
+            authPlatformProvider.overrideWithValue(platform),
+            localPrefsProvider.overrideWithValue(prefs),
+            localStoreProvider.overrideWith((ref) async => store),
+          ],
         );
-        expect(platform.readSession('bk.last_org_id'), 'org-2');
-      },
-    );
+        addTearDown(container.dispose);
+        container.listen(membershipLossPurgeProvider, (_, _) {});
+        await expectLater(
+          container.read(organizationProvider.future),
+          throwsStateError,
+        );
+        await settle();
+
+        expect(store.clearCalls, 0);
+        expect(prefs.values[kLocalStoreOrgKey], 'org-2');
+      });
+
+      test(
+        'a fresh "no organization" does, after a cached start too',
+        () async {
+          await start(_org('org-2', fromCache: true));
+
+          controller.resolveTo(null);
+          await settle();
+
+          expect(store.clearCalls, 1);
+          expect(prefs.values[kLocalStoreOrgKey], isNull);
+        },
+      );
+    });
   });
 }

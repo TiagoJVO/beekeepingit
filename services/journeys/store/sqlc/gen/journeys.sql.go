@@ -395,6 +395,43 @@ func (q *Queries) ListEntityTimeline(ctx context.Context, arg ListEntityTimeline
 	return items, nil
 }
 
+const listExistingJourneyIDs = `-- name: ListExistingJourneyIDs :many
+SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM journeys.journeys WHERE organization_id = $1 AND id = ANY($2::uuid[])
+ORDER BY id FOR NO KEY UPDATE
+`
+
+type ListExistingJourneyIDsParams struct {
+	OrganizationID pgtype.UUID   `json:"organization_id"`
+	Ids            []pgtype.UUID `json:"ids"`
+}
+
+type ListExistingJourneyIDsRow struct {
+	ID      pgtype.UUID `json:"id"`
+	Deleted bool        `json:"deleted"`
+}
+
+// Which of these ids the organization has a row for, and which are deleted (#990).
+// Locked, so that inside an apply no delete lands before the write.
+func (q *Queries) ListExistingJourneyIDs(ctx context.Context, arg ListExistingJourneyIDsParams) ([]ListExistingJourneyIDsRow, error) {
+	rows, err := q.db.Query(ctx, listExistingJourneyIDs, arg.OrganizationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListExistingJourneyIDsRow
+	for rows.Next() {
+		var i ListExistingJourneyIDsRow
+		if err := rows.Scan(&i.ID, &i.Deleted); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listJourneyPlanItemsByJourney = `-- name: ListJourneyPlanItemsByJourney :many
 SELECT id, organization_id, journey_id, apiary_id, created_at, deleted_at
 FROM journeys.journey_plan_items

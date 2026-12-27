@@ -1027,6 +1027,90 @@ abstract class AppLocalizations {
   /// **'{label} · {name}'**
   String syncNeedsFixTitleWithName(String label, String name);
 
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'This record is no longer on the server, so your change was not saved.'**
+  String get syncNeedsFixRecordNotFound;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'This record was deleted, so your change was not saved.'**
+  String get syncNeedsFixRecordDeleted;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Fix the apiary first: it has not been saved yet.'**
+  String get syncNeedsFixParentApiaryFirst;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Fix the journey first: it has not been saved yet.'**
+  String get syncNeedsFixParentJourneyFirst;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Create again'**
+  String get syncNeedsFixCreateAgainAction;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss this change?'**
+  String get syncNeedsFixDismissTitle;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'This is the only copy. It cannot be recovered.'**
+  String get syncNeedsFixDismissBody;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get syncNeedsFixDismissCancelAction;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'The apiary was deleted.'**
+  String get syncNeedsFixApiaryDeleted;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'The journey was deleted.'**
+  String get syncNeedsFixJourneyDeleted;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Created again.'**
+  String get syncNeedsFixCreatedAgain;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Activities, to-dos and journey plans are not created again.'**
+  String get syncNeedsFixApiaryNotRecreated;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Planned apiaries and activities are not linked again.'**
+  String get syncNeedsFixJourneyNotRecreated;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'not available'**
+  String get syncNeedsFixValueUnknown;
+
   /// Needs-fix list row fallback message when the server returned no field-level detail, or none of it could be mapped to safe localized copy (#426/#443)
   ///
   /// In en, this message translates to:

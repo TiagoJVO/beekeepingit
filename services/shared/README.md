@@ -20,6 +20,8 @@ not a deployable service — it's a library other `services/*` modules import.
   organization: at most 8 calls at once, failing as a whole, under a 5 s limit per request (#318).
 - **[`synctime`](synctime/)** — caps a sync push's device date at server time plus 5 minutes
   (#894, `docs/architecture/sync.md` §4.3).
+- **[`syncrefs`](syncrefs/)** — which ops of a sync batch need a record the server does not
+  have (#990).
 - **[`mail`](mail/)** — a standard-library-only SMTP sender (`FR-ONB-3`) behind a `Config`.
   Dev/CI point it at the in-cluster Mailpit sink (no real inbox ever reachable,
   [ADR-0019](../../docs/adr/0019-outbound-email-and-real-email-verified.md)); staging and prod

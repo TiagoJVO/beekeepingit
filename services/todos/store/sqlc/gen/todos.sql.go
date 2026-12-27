@@ -204,8 +204,8 @@ func (q *Queries) InsertConflict(ctx context.Context, arg InsertConflictParams) 
 
 const insertTodo = `-- name: InsertTodo :one
 INSERT INTO todos.todos
-    (id, organization_id, title, description, due_date, priority, status, assignee_id, apiary_id, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    (id, organization_id, title, description, due_date, priority, status, completed_at, assignee_id, apiary_id, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 RETURNING id, organization_id, title, description, due_date, priority, status, completed_at,
           assignee_id, apiary_id, created_at, updated_at, recorded_at, deleted_at
 `
@@ -218,6 +218,7 @@ type InsertTodoParams struct {
 	DueDate        pgtype.Date        `json:"due_date"`
 	Priority       string             `json:"priority"`
 	Status         string             `json:"status"`
+	CompletedAt    pgtype.Timestamptz `json:"completed_at"`
 	AssigneeID     pgtype.UUID        `json:"assignee_id"`
 	ApiaryID       pgtype.UUID        `json:"apiary_id"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
@@ -241,6 +242,7 @@ func (q *Queries) InsertTodo(ctx context.Context, arg InsertTodoParams) (TodosTo
 		arg.DueDate,
 		arg.Priority,
 		arg.Status,
+		arg.CompletedAt,
 		arg.AssigneeID,
 		arg.ApiaryID,
 		arg.UpdatedAt,
@@ -302,6 +304,43 @@ func (q *Queries) ListAuditLog(ctx context.Context, arg ListAuditLogParams) ([]T
 			&i.ChangedFields,
 			&i.Change,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listExistingTodoIDs = `-- name: ListExistingTodoIDs :many
+SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM todos.todos WHERE organization_id = $1 AND id = ANY($2::uuid[])
+ORDER BY id FOR NO KEY UPDATE
+`
+
+type ListExistingTodoIDsParams struct {
+	OrganizationID pgtype.UUID   `json:"organization_id"`
+	Ids            []pgtype.UUID `json:"ids"`
+}
+
+type ListExistingTodoIDsRow struct {
+	ID      pgtype.UUID `json:"id"`
+	Deleted bool        `json:"deleted"`
+}
+
+// Which of these ids the organization has a row for, and which are deleted (#990).
+// Locked, so that inside an apply no delete lands before the write.
+func (q *Queries) ListExistingTodoIDs(ctx context.Context, arg ListExistingTodoIDsParams) ([]ListExistingTodoIDsRow, error) {
+	rows, err := q.db.Query(ctx, listExistingTodoIDs, arg.OrganizationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListExistingTodoIDsRow
+	for rows.Next() {
+		var i ListExistingTodoIDsRow
+		if err := rows.Scan(&i.ID, &i.Deleted); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

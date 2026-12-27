@@ -99,6 +99,43 @@ func (q *Queries) InsertStockDeclaration(ctx context.Context, arg InsertStockDec
 	return err
 }
 
+const listExistingStockDeclarationIDs = `-- name: ListExistingStockDeclarationIDs :many
+SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM apiaries.stock_declarations WHERE organization_id = $1 AND id = ANY($2::uuid[])
+ORDER BY id FOR NO KEY UPDATE
+`
+
+type ListExistingStockDeclarationIDsParams struct {
+	OrganizationID pgtype.UUID   `json:"organization_id"`
+	Ids            []pgtype.UUID `json:"ids"`
+}
+
+type ListExistingStockDeclarationIDsRow struct {
+	ID      pgtype.UUID `json:"id"`
+	Deleted bool        `json:"deleted"`
+}
+
+// Which of these ids the organization has a row for, and which are deleted (#990).
+// Locked, so that inside an apply no delete lands before the write.
+func (q *Queries) ListExistingStockDeclarationIDs(ctx context.Context, arg ListExistingStockDeclarationIDsParams) ([]ListExistingStockDeclarationIDsRow, error) {
+	rows, err := q.db.Query(ctx, listExistingStockDeclarationIDs, arg.OrganizationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListExistingStockDeclarationIDsRow
+	for rows.Next() {
+		var i ListExistingStockDeclarationIDsRow
+		if err := rows.Scan(&i.ID, &i.Deleted); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateStockDeclaration = `-- name: UpdateStockDeclaration :exec
 UPDATE apiaries.stock_declarations
 SET registration_number = $3,
