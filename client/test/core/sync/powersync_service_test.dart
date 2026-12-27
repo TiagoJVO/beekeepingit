@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/storage/local_prefs.dart';
 import 'package:beekeepingit_client/core/sync/connectivity_probe.dart';
+import 'package:beekeepingit_client/core/sync/data_version_lock.dart';
 import 'package:beekeepingit_client/core/sync/local_store_owner.dart';
 import 'package:beekeepingit_client/core/sync/powersync_schema.dart';
 import 'package:beekeepingit_client/core/sync/powersync_service.dart';
@@ -18,6 +19,7 @@ import 'package:http/testing.dart';
 import 'package:powersync/powersync.dart';
 
 import '../auth/auth_controller_test.dart' show FakeAuthPlatform, fakeIssuer;
+import 'fake_data_locks.dart';
 
 /// A scripted [ConnectivityProbe] — always resolves immediately with a fixed
 /// result and counts invocations, so tests can tell whether [SyncGate]'s
@@ -140,9 +142,13 @@ class _Device {
     return db;
   }
 
-  ProviderContainer container(AuthController Function() auth) {
+  ProviderContainer container(
+    AuthController Function() auth, [
+    DataVersionGate? gate,
+  ]) {
     final container = ProviderContainer(
       overrides: [
+        if (gate != null) dataVersionGateProvider.overrideWithValue(gate),
         authControllerProvider.overrideWith(auth),
         localPrefsProvider.overrideWithValue(prefs),
         hasOrganizationProvider.overrideWithValue(false),
@@ -370,6 +376,41 @@ void main() {
       await _until(() => device.opens == 2);
       final again = await container.read(powerSyncProvider.future);
       expect(await _count(again.db), (1, 1));
+    });
+
+    test('a purge queued while another version has the data never runs '
+        '(#1067)', () async {
+      final origin = FakeOrigin();
+      final old = FakeTab(origin);
+      await old.hold('bk-data-old');
+      final tab = FakeTab(origin);
+      final gate = DataVersionGate(
+        tab,
+        version: 'new',
+        retryEvery: const Duration(milliseconds: 5),
+      );
+      addTearDown(gate.dispose);
+      final container = device.container(
+        () => _SwitchableAuthController(_sessionOf('a')),
+        gate,
+      );
+      var purged = false;
+      container.listen(localStoreProvider, (_, _) {});
+      // As the logout and membership purges queue it.
+      unawaited(
+        container.read(localStoreProvider.future).then((store) async {
+          await store.clear();
+          purged = true;
+        }),
+      );
+      await _quiet();
+      expect(device.opens, 0);
+
+      old.close();
+      await _until(() => tab.reloads == 1);
+      await _quiet();
+      expect(device.opens, 0);
+      expect(purged, isFalse);
     });
 
     test('another user signing in gets an emptied store', () async {

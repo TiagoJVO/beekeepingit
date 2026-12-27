@@ -43,11 +43,27 @@ const PROFILE = {
   updated_at: NOW,
 };
 
+export interface SyncOp {
+  op: string;
+  entity_type: string;
+  id: string;
+  data?: { name?: string } | null;
+}
+
 export interface StubGateway {
   /** `METHOD origin/path` of every request the stubs (not the images) answered. */
   readonly hits: string[];
   /** `client_id grant_type` of every token request. */
   readonly grants: string[];
+  /** The ops of every `POST /v1/sync/batch` answered 200. */
+  readonly applied: SyncOp[][];
+  /** The ops of every batch answered 503, while {@link failBatches} is on. */
+  readonly refused: SyncOp[][];
+  failBatches(fail: boolean): void;
+  /** Offline drops the open connections and every new request, in any worker. */
+  setOnline(online: boolean): void;
+  /** Serves the field app from another web image, as a release does. */
+  setPwaUpstream(upstream: string): void;
   close(): Promise<void>;
 }
 
@@ -100,6 +116,11 @@ export async function startStubGateway(upstreams: {
   // The field app's refresh tokens work once, as the provider's do (#916).
   const unused = new Set<string>();
   let minted = 0;
+  const applied: SyncOp[][] = [];
+  const refused: SyncOp[][] = [];
+  let failing = false;
+  let online = true;
+  let pwa = upstreams.pwa;
   const mint = () => {
     const token = `stub-refresh-token-${++minted}`;
     unused.add(token);
@@ -209,7 +230,26 @@ export async function startStubGateway(upstreams: {
     }
   };
 
-  const api = (url: URL, response: ServerResponse) => {
+  // As the sync service answers (contracts/openapi/sync.openapi.yaml).
+  const syncBatch = async (request: IncomingMessage, response: ServerResponse) => {
+    const { ops } = JSON.parse(await readBody(request)) as { ops: SyncOp[] };
+    if (failing) {
+      refused.push(ops);
+      return json(response, 503, { title: "Service Unavailable", status: 503 });
+    }
+    applied.push(ops);
+    return json(response, 200, {
+      results: ops.map(({ id, op }) => ({ id, op, result: "applied" })),
+    });
+  };
+
+  const api = (url: URL, request: IncomingMessage, response: ServerResponse) => {
+    if (url.pathname === "/v1/sync/batch") return void syncBatch(request, response);
+    // Asked for after every upload. Without it the client retries for ever and
+    // sends whatever is queued, from any tab.
+    if (url.pathname === "/sync-stream/write-checkpoint2.json") {
+      return json(response, 200, { data: { write_checkpoint: "1" } });
+    }
     if (url.pathname === "/v1/profile") return json(response, 200, PROFILE);
     if (url.pathname === "/v1/organizations/me") return json(response, 200, ORGANIZATION);
     if (url.pathname === "/v1/sync/token") {
@@ -234,6 +274,7 @@ export async function startStubGateway(upstreams: {
   };
 
   const server = createServer(selfSignedCertificate(), (request, response) => {
+    if (!online) return void request.socket.destroy();
     const origin = `https://${request.headers.host ?? ""}`;
     const url = new URL(request.url ?? "/", origin);
     const stubbed =
@@ -241,7 +282,7 @@ export async function startStubGateway(upstreams: {
       (origin === APP_ORIGIN && /^\/(v1|sync-stream)\//.test(url.pathname));
 
     if (!stubbed) {
-      return proxy(origin === ADMIN_ORIGIN ? upstreams.admin : upstreams.pwa, request, response);
+      return proxy(origin === ADMIN_ORIGIN ? upstreams.admin : pwa, request, response);
     }
 
     hits.push(`${request.method} ${origin}${url.pathname}`);
@@ -252,7 +293,7 @@ export async function startStubGateway(upstreams: {
     response.setHeader("access-control-expose-headers", "etag");
     if (request.method === "OPTIONS") return response.writeHead(204).end();
     if (origin === AUTH_ORIGIN) return void identityProvider(url, request, response);
-    return api(url, response);
+    return api(url, request, response);
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -264,6 +305,18 @@ export async function startStubGateway(upstreams: {
   return {
     hits,
     grants,
+    applied,
+    refused,
+    failBatches: (fail) => {
+      failing = fail;
+    },
+    setOnline: (next) => {
+      online = next;
+      if (!next) server.closeAllConnections();
+    },
+    setPwaUpstream: (upstream) => {
+      pwa = upstream;
+    },
     close: () =>
       new Promise((resolve) => {
         server.close(() => resolve());

@@ -2387,6 +2387,13 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get notFoundHomeAction => 'Ir para o Início';
+
+  @override
+  String get otherVersionTitle => 'Feche os outros separadores para continuar';
+
+  @override
+  String get otherVersionBody =>
+      'Há outro separador ou janela com uma versão diferente do BeekeepingIT. Guarde o que estiver a fazer lá e feche-o, ou recarregue este separador. Depois, este abre sozinho. As alterações que já guardou estão seguras neste dispositivo.';
 }
 
 /// The translations for Portuguese, as used in Portugal (`pt_PT`).

@@ -12,6 +12,7 @@ import 'features/notifications/notification_feed_provider.dart';
 import 'features/notifications/notification_models.dart';
 import 'l10n/gen/app_localizations.dart';
 import 'routing/app_router.dart';
+import 'shell/other_version_notice.dart';
 import 'theming/app_theme.dart';
 
 /// The root messenger, held so that sign-out can take its toasts down.
@@ -78,6 +79,7 @@ class BeekeepingitApp extends ConsumerWidget {
       // `pt-BR` device resolve to Brazilian conventions again.
       supportedLocales: kSupportedLocales,
       routerConfig: router,
+      builder: (context, child) => OtherVersionNotice(child: child!),
     );
   }
 }
