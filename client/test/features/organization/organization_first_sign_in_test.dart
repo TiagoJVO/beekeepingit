@@ -3,7 +3,11 @@ import 'dart:convert';
 
 import 'package:beekeepingit_client/core/api/api_client.dart';
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
+import 'package:beekeepingit_client/core/auth/auth_platform.dart';
 import 'package:beekeepingit_client/core/storage/local_prefs.dart';
+import 'package:beekeepingit_client/core/sync/local_data_purge.dart';
+import 'package:beekeepingit_client/core/sync/local_store.dart';
+import 'package:beekeepingit_client/core/sync/powersync_service.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
 import 'package:beekeepingit_client/features/profile/profile_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,6 +28,32 @@ class _FakeLocalPrefs implements LocalPrefs {
 
   @override
   void remove(String key) => _store.remove(key);
+}
+
+class _FakeAuthPlatform implements AuthPlatform {
+  final Map<String, String> _session = {};
+
+  @override
+  String? readSession(String key) => _session[key];
+
+  @override
+  void writeSession(String key, String value) => _session[key] = value;
+
+  @override
+  void removeSession(String key) => _session.remove(key);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeStore implements LocalStoreEngine {
+  int clears = 0;
+
+  @override
+  Future<void> clear() async => clears++;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeAuthController extends AuthController {
@@ -69,9 +99,12 @@ class _Server {
   final List<http.Response Function()> organizations;
   final profile = Completer<http.Response>();
   int organizationRequests = 0;
+  final store = _FakeStore();
 
   ProviderContainer container() {
     final client = MockClient((req) async {
+      // Creating one answers with the same organization.
+      if (req.method == 'POST') return _organization();
       if (req.url.path.endsWith('/organizations/me')) {
         return organizations[organizationRequests++]();
       }
@@ -84,6 +117,9 @@ class _Server {
       overrides: [
         isAuthenticatedProvider.overrideWithValue(true),
         authControllerProvider.overrideWith(() => _FakeAuthController()),
+        authPlatformProvider.overrideWithValue(_FakeAuthPlatform()),
+        localPrefsProvider.overrideWithValue(prefs),
+        localStoreProvider.overrideWith((ref) async => store),
         apiClientProvider.overrideWith(
           (ref) => ApiClient(ref, httpClient: client),
         ),
@@ -113,7 +149,87 @@ List<AsyncValue<Organization?>> _answers(ProviderContainer container) {
   return answers;
 }
 
+/// While the first sign-in waits for the profile, gets an organization in by
+/// [arrive], then lets the wait end with [profile]. Returns the answers.
+Future<List<AsyncValue<Organization?>>> _arrivesWhileWaiting(
+  _Server server,
+  Future<void> Function(OrganizationController) arrive,
+  http.Response profile, {
+  ProviderContainer? container,
+}) async {
+  container ??= server.container();
+  container.listen(profileProvider, (_, _) {});
+  final answers = _answers(container);
+  await pumpEventQueue();
+
+  await arrive(container.read(organizationProvider.notifier));
+  server.profile.complete(profile);
+  await pumpEventQueue();
+
+  expect(container.read(organizationProvider).value?.id, 'org-1');
+  return answers;
+}
+
+Future<void> _create(OrganizationController c) => c.submit(name: 'Serra');
+
+Future<void> _refresh(OrganizationController c) => c.refresh();
+
+http.Response _serverError() => _json(500, {'code': 'internal'});
+
 void main() {
+  for (final (how, arrive, organizations) in [
+    ('created', _create, [_noOrganization]),
+    ('found by a refresh', _refresh, [_noOrganization, _organization]),
+  ]) {
+    test('$how while waiting, then the profile fails: it stays', () async {
+      final server = _Server([...organizations]);
+      final answers = await _arrivesWhileWaiting(
+        server,
+        arrive,
+        _serverError(),
+      );
+
+      expect(answers.every((a) => a.value != null), isTrue);
+    });
+
+    test(
+      '$how while waiting, then the profile fails: nothing is erased',
+      () async {
+        final server = _Server([...organizations]);
+        final container = server.container();
+        container.listen(membershipLossPurgeProvider, (_, _) {});
+        await _arrivesWhileWaiting(
+          server,
+          arrive,
+          _serverError(),
+          container: container,
+        );
+
+        expect(server.store.clears, 0);
+      },
+    );
+
+    for (final (second, answer) in [
+      ('says none', _noOrganization),
+      ('fails', _serverError),
+    ]) {
+      test(
+        '$how while waiting, then the second request $second: it stays',
+        () async {
+          final server = _Server([...organizations, answer]);
+          final answers = await _arrivesWhileWaiting(
+            server,
+            arrive,
+            _profile(),
+          );
+
+          expect(server.organizationRequests, organizations.length + 1);
+          expect(answers.every((a) => a.value != null), isTrue);
+        },
+      );
+    }
+  }
+
   test('profile still loading: asks again once it is there, and never says '
       '"no organization" in between', () async {
     final server = _Server([_noOrganization, _organization]);
