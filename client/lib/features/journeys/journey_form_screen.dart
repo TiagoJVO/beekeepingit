@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -63,6 +64,7 @@ class JourneyFormScreen extends ConsumerStatefulWidget {
 class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
     with UnsavedChangesMixin {
   final _formKey = GlobalKey<FormState>();
+  final _nameLimit = CharacterLimitFormatter(200);
   final _nameController = TextEditingController();
 
   String _mainActivityType = activityTypeHarvest;
@@ -363,15 +365,15 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
                             key: const Key('journey-name-field'),
                             controller: _nameController,
                             maxLength: 200,
-                            inputFormatters: [CharacterLimitFormatter(200)],
+                            maxLengthEnforcement: MaxLengthEnforcement.none,
+                            inputFormatters: [_nameLimit],
                             buildCounter: characterCounter(_nameController),
                             autovalidateMode:
                                 AutovalidateMode.onUserInteraction,
                             // The form's own "required" rule first, then whatever
                             // the shared sync description says about this column
-                            // (#597) — e.g. a name under the field's 200-character
-                            // allowance but over the server's 200-BYTE cap, which
-                            // only a save-time check can catch.
+                            // (#597), which also covers a
+                            // value that did not come from typing.
                             // Announced, not just painted (#750, FR-AX-1,
                             // D-18) — this field autovalidates per
                             // interaction, which the SDK's own

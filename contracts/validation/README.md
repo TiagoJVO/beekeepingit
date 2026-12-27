@@ -204,7 +204,7 @@ above) leaves three things unchecked, and the corpus closes all three at once:
    against the server, and `TestCorpusMessagesMatchTheDescription`
    (`services/shared/syncvalidation`) pins the description against the corpus.
 3. **The two evaluators reading one rule differently** — `absentWhen`, `onlyWithAll`, the
-   delete short-circuit, byte-vs-code-unit lengths, calendar-date and RFC 3339 strictness.
+   delete short-circuit, character-vs-code-unit lengths, calendar-date and RFC 3339 strictness.
    That is where two independent implementations of one description drift, and it is the only
    part no amount of constant-binding can reach.
 

@@ -122,12 +122,12 @@ Widget announcedFieldError(BuildContext context, String errorText) {
 }
 
 /// The `n/max` counter for a field with both `maxLength` and [errorBuilder].
-/// Every such field must set it:
+/// Every such field must set it, or `characterCounter`, which wraps it:
 ///
 /// ```dart
 /// TextFormField(
 ///   maxLength: 200,
-///   buildCounter: fieldCounter,
+///   buildCounter: characterCounter(controller),
 ///   errorBuilder: announcedFieldError,
 /// )
 /// ```

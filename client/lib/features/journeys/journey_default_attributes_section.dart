@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/widgets/character_limit.dart';
@@ -19,6 +20,7 @@ class JourneyDefaultAttributesController {
   String? treatmentType;
   String? disease;
   String? feedType;
+  final lotBatchLimit = CharacterLimitFormatter(100);
   final lotBatchController = TextEditingController();
 
   void dispose() => lotBatchController.dispose();
@@ -199,7 +201,8 @@ class JourneyDefaultAttributesSection extends StatelessWidget {
               key: const Key('journey-default-lot-batch-field'),
               controller: controller.lotBatchController,
               maxLength: 100,
-              inputFormatters: [CharacterLimitFormatter(100)],
+              maxLengthEnforcement: MaxLengthEnforcement.none,
+              inputFormatters: [controller.lotBatchLimit],
               buildCounter: characterCounter(controller.lotBatchController),
               onChanged: (_) => onChanged(),
             ),

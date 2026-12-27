@@ -2168,6 +2168,29 @@ void _registrationNumberFormTests() {
     },
   );
 
+  testWidgets('the name limit counts characters, emoji included (#1002)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildApp(apiaries: const []));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('shell-tab-apiaries')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('actions-speed-dial-toggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('shell-fab-new-apiary')));
+    await tester.pumpAndSettle();
+
+    // Five characters each, one grapheme: Flutter's own limit would allow 41.
+    await tester.enterText(
+      find.byKey(const Key('apiary-name-field')),
+      '👨‍👩‍👧' * 41,
+    );
+    await tester.pump();
+
+    expect(find.text('👨‍👩‍👧' * 40), findsOneWidget);
+    expect(find.text('200/200'), findsOneWidget);
+  });
+
   /// Save-time validation parity (#597, FR-OF-2, D-12, sync.md §9): the same
   /// evaluator and the same shared description the pre-push check runs, moved
   /// to the moment the beekeeper presses Save — so a rule the server would

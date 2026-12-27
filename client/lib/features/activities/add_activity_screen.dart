@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -158,6 +159,8 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
   final _honeySupersController = TextEditingController();
   final _honeyKgController = TextEditingController();
   final _hivesInvolvedController = TextEditingController();
+  final _lotBatchLimit = CharacterLimitFormatter(100);
+  final _notesLimit = CharacterLimitFormatter(10000);
   final _lotBatchController = TextEditingController();
   final _feedAmountController = TextEditingController();
   final _notesController = TextEditingController();
@@ -1085,7 +1088,8 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
               key: const Key('activity-lot-batch-field'),
               controller: _lotBatchController,
               maxLength: 100,
-              inputFormatters: [CharacterLimitFormatter(100)],
+              maxLengthEnforcement: MaxLengthEnforcement.none,
+              inputFormatters: [_lotBatchLimit],
               buildCounter: characterCounter(_lotBatchController),
               autovalidateMode: AutovalidateMode.onUserInteraction,
               // Announced, not just painted (#750, FR-AX-1, D-18) — and this
@@ -1233,7 +1237,8 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
       minLines: 3,
       maxLines: 6,
       maxLength: 10000,
-      inputFormatters: [CharacterLimitFormatter(10000)],
+      maxLengthEnforcement: MaxLengthEnforcement.none,
+      inputFormatters: [_notesLimit],
       buildCounter: characterCounter(_notesController),
       textInputAction: TextInputAction.newline,
       autovalidateMode: AutovalidateMode.onUserInteraction,

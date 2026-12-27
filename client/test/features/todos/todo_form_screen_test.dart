@@ -966,6 +966,22 @@ void main() {
       expect(repo.created.single.title, 'ç' * 500);
     });
 
+    testWidgets('deleting from an over-long title keeps its end (#1002)', (
+      tester,
+    ) async {
+      await _goToNewForm(tester, repo: _FakeTodosRepository());
+      final title = find.descendant(
+        of: find.byKey(const Key('todo-title-field')),
+        matching: find.byType(EditableText),
+      );
+      final controller = tester.widget<EditableText>(title).controller;
+      controller.text = '${'a' * 510}end';
+
+      await tester.enterText(title, '${'a' * 509}end');
+
+      expect(controller.text, '${'a' * 509}end');
+    });
+
     testWidgets('typing stops at the limit counted in characters (#1002)', (
       tester,
     ) async {

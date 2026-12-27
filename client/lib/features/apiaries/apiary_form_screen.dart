@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -105,6 +106,10 @@ class ApiaryFormScreen extends ConsumerStatefulWidget {
 class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
     with UnsavedChangesMixin {
   final _formKey = GlobalKey<FormState>();
+  final _nameLimit = CharacterLimitFormatter(200);
+  final _placeLabelLimit = CharacterLimitFormatter(200);
+  final _notesLimit = CharacterLimitFormatter(10000);
+  final _registrationNumberLimit = CharacterLimitFormatter(50);
   final _nameController = TextEditingController();
   final _notesController = TextEditingController();
   final _placeLabelController = TextEditingController();
@@ -578,13 +583,14 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                 controller: _nameController,
                                 focusNode: _syncErrorFocusNodes['name'],
                                 autofocus: !widget.isEdit,
+                                maxLength: 200,
+                                maxLengthEnforcement: MaxLengthEnforcement.none,
+                                inputFormatters: [_nameLimit],
+                                buildCounter: characterCounter(_nameController),
                                 // The form's own "required" rule first, then
                                 // whatever the shared sync description says
-                                // about this column (#597) — e.g. a name
-                                // that is under the field's 200-character
-                                // allowance but over the server's 200-BYTE
-                                // cap, which only a save-time check can
-                                // catch.
+                                // about this column (#597), which also covers
+                                // a name that did not come from typing.
                                 // Announced, not just painted (#750,
                                 // FR-AX-1, D-18) — including a save-time
                                 // sync-validation message, which is never
@@ -606,7 +612,8 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                 focusNode: _syncErrorFocusNodes['place_label'],
                                 textInputAction: TextInputAction.next,
                                 maxLength: 200,
-                                inputFormatters: [CharacterLimitFormatter(200)],
+                                maxLengthEnforcement: MaxLengthEnforcement.none,
+                                inputFormatters: [_placeLabelLimit],
                                 buildCounter: characterCounter(
                                   _placeLabelController,
                                 ),
@@ -747,9 +754,8 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                 minLines: 3,
                                 maxLines: 6,
                                 maxLength: 10000,
-                                inputFormatters: [
-                                  CharacterLimitFormatter(10000),
-                                ],
+                                maxLengthEnforcement: MaxLengthEnforcement.none,
+                                inputFormatters: [_notesLimit],
                                 buildCounter: characterCounter(
                                   _notesController,
                                 ),
@@ -788,7 +794,8 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                     _syncErrorFocusNodes['registration_number'],
                                 textInputAction: TextInputAction.done,
                                 maxLength: 50,
-                                inputFormatters: [CharacterLimitFormatter(50)],
+                                maxLengthEnforcement: MaxLengthEnforcement.none,
+                                inputFormatters: [_registrationNumberLimit],
                                 buildCounter: characterCounter(
                                   _registrationNumberController,
                                 ),

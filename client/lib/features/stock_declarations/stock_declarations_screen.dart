@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -341,6 +342,7 @@ class _RecordDeclarationDialog extends StatefulWidget {
 
 class _RecordDeclarationDialogState extends State<_RecordDeclarationDialog> {
   late DateTime _declaredOn = DateTime.now();
+  final _notesLimit = CharacterLimitFormatter(2000);
   final _notesController = TextEditingController();
 
   @override
@@ -393,7 +395,8 @@ class _RecordDeclarationDialogState extends State<_RecordDeclarationDialog> {
                 key: const Key('stock-declaration-notes-field'),
                 controller: _notesController,
                 maxLength: 2000,
-                inputFormatters: [CharacterLimitFormatter(2000)],
+                maxLengthEnforcement: MaxLengthEnforcement.none,
+                inputFormatters: [_notesLimit],
                 buildCounter: characterCounter(_notesController),
                 maxLines: 2,
                 decoration: InputDecoration(
