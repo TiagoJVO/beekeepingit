@@ -631,6 +631,13 @@ class ResetThrottle(PolicyCase):
         self.assertIsNone(context["pending_user"].pk, "no mail goes to an unsaved account")
         self.assertEqual(context["pending_user"].email, "ana@example.org")
 
+    def test_the_daily_limit_of_the_environment_is_answered_the_same(self):
+        self.daily_ceiling = 1
+        EVENTS.append(Obj(action="email_sent", created=NOW, context={"to_email": '["a@b.c"]'}))
+        context = {"pending_user": account()}
+        self.assertIsNone(self.run_policy(context, stage_name=RECOVERY_STAGE))
+        self.assertIsNone(context["pending_user"].pk, "no mail goes to an unsaved account")
+
     def test_a_free_mailbox_is_left_alone(self):
         user = account()
         context = {"pending_user": user}
