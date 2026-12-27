@@ -11,5 +11,8 @@
   "devDependencies": {
     "@napi-rs/canvas": "1.0.8",
     "pdfjs-dist": "3.11.174"
+  },
+  "overrides": {
+    "tar": "^8.0.2"
   }
 }

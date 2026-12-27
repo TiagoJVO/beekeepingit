@@ -23,4 +23,4 @@ version: 0.1.0
 # Aligned with the pinned upstream Authentik chart/app version validated end-to-end
 # with the blueprint (files/beekeepingit.blueprint.yaml) — see the Flux HelmRelease
 # and oidc-integration.md §8.
-appVersion: "2026.5.4"
+appVersion: "2026.5.10"

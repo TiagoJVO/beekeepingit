@@ -261,11 +261,16 @@ if [ -n "${offsite}" ]; then
 fi
 
 # --- (4) the mark is the app's mark, inlined through .Files.Get ---------------------------
-grep -qF 'url("data:image/png;base64,{{ .Files.Get "files/beekeepingit-mark.png" | b64enc }}")' <<<"${css}" || fail \
+grep -qF 'url("data:image/png;base64,{{ .Files.Get "files/beekeepingit-mark.png" | required "the sign-in logo is not in the chart: see .sourceignore" | b64enc }}")' <<<"${css}" || fail \
   "the brand mark is no longer inlined from \`files/beekeepingit-mark.png\` via \`.Files.Get\`." \
   "A remote URL would make the password page fetch from another origin (NFR-SEC-1) and" \
   "depend on that origin being up; a changed path renders an EMPTY data URI, because" \
-  "Helm's .Files.Get returns \"\" for a missing path and raises nothing."
+  "Helm's .Files.Get returns \"\" for a missing path and raises nothing, so \`required\` stays."
+# Flux drops every image from the chart it fetches, unless `.sourceignore` keeps it. Staging had no
+# logo for that reason, while CI, which renders the checkout, was green.
+grep -qxF '!infra/helm/**/*.png' "${repo_root}/.sourceignore" 2>/dev/null || fail \
+  ".sourceignore no longer keeps the chart's images, so the sign-in page loses its logo on a cluster." \
+  "Flux excludes *.png by default: https://fluxcd.io/flux/components/source/gitrepositories/#default-exclusions"
 cmp -s "${mark_chart}" "${mark_source}" || fail \
   "files/beekeepingit-mark.png has drifted from client/web/icons/Icon-192.png." \
   "A Helm chart cannot read files outside itself, so the copy is unavoidable — but an" \
