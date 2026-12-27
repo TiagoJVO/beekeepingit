@@ -1,0 +1,49 @@
+# ADR-0028: Database backups go to object storage through the Barman Cloud plugin, switched off by default
+
+- **Status:** accepted
+- **Date:** 2026-12-27
+- **Related:** `NFR-DR-1`, `D-40`, `D-26`, `#92`, `#990`, `#1024`
+
+## Context
+
+The databases live on one block volume each, on one node. `D-40` asks for at most 1 hour of data
+lost and 4 hours to be back, backups outside the cluster's reach to delete, and a switch that is off
+while there are no users.
+
+## Decision
+
+- **CloudNativePG's Barman Cloud plugin** (pinned): continuous WAL archiving and a nightly base
+  backup to Scaleway Object Storage, with point-in-time restore. The operator is already there.
+- **A Scaleway project and bucket per environment**, apart from the cluster's. One project for both
+  would let staging's key reach production's backups.
+- **The cluster's key reads and writes, and cannot delete.** So the plugin has no retention policy:
+  the bucket expires objects after 7 or 14 days, and versioning keeps an overwritten object one more
+  day. The setup script tries a delete and discards a key that succeeds.
+- **One switch**, `global.backups.enabled`, and a **folder** that is used once: raised for a new
+  database and at every switch-on. CloudNativePG does not catch a reused folder.
+- **A restore keeps devices away**: no service, sync or PowerSync pods and no public sign-in while
+  `global.backups.restore` is set.
+- **Bring-up never starts empty by accident**: `scaleway-up.sh` refuses to create a database over
+  backups without a restore or a confirmation.
+
+The steps are in [operations/backups.md](../operations/backups.md).
+
+## Consequences
+
+- A leaked cluster key can read the backups and add or overwrite files, not destroy them (old
+  versions stay a day). The Scaleway owner account can still delete everything.
+- Backups expire also while off, paused or destroyed. Nothing has to be purged, and after 7 or 14
+  days without backups none is left.
+- Switching on or off restarts the database, and the first base backup is taken by hand.
+- Nothing alerts on a failing backup yet (`#1024`).
+- The plugin is pre-1.0 and runs on each cluster also while backups are off.
+- Authentik's database gets its own CloudNativePG cluster and folder later (`#92`); until then it
+  has no backup.
+
+## Alternatives
+
+- **`pg_dump` on a timer:** no point-in-time restore, a thin margin on 1 hour, and an own image.
+- **Volume snapshots:** tied to the provider and the cluster, against `NFR-ARC-2`.
+- **Retention applied by the plugin:** needs a key that can delete the backups.
+- **The bucket in the cluster's own project:** its key would be one permission change from the
+  backups.

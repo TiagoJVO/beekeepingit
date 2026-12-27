@@ -29,6 +29,8 @@ global:
   # can run before the database has the plugin. Give the volume at least 10Gi first: while
   # archiving fails Postgres keeps the WAL, which fills 1Gi in about 5 hours.
   #
+  # The steps are in docs/operations/backups.md.
+  #
   # To restore, create the database anew with a new `folder` and
   #   restore:
   #     from: "1"                            # the folder to read

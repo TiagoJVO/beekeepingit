@@ -719,8 +719,8 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   the cheapest of the managed options evaluated, and its **S3-compatible Object Storage** is a
   drop-in swap for MinIO later — exactly what `NFR-ARC-2`'s "object storage now, swap to cloud
   later" already anticipated.
-- **Scope — this decision is the hosting provider only.** It does **not** resolve **Q-DR**
-  (backup/DR targets — still open) or **#90** (GDPR data export/erasure UI), both scheduled at
+- **Scope — this decision is the hosting provider only.** It does **not** resolve backup/DR targets
+  (decided later, D-40) or **#90** (GDPR data export/erasure UI), both scheduled at
   **M6 · Export** (D-14). Standing up a Scaleway cluster **ahead of that work**
   means the first real deployment should be **staging-grade** (the already-scaffolded, currently
   unused `environments/staging.yaml`) — not a `prod` environment holding real user data — until
@@ -738,6 +738,9 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   IP, delivery status, times and server answers while the sending domain is active; erasing them
   needs a support ticket (#90). Invited people are not users yet. Scaleway must be named as a
   processor in the privacy policy (#487). D-22's consent covers AI only, not this.
+- **Amendment (product owner, 2026-12-27): a second managed service, Object Storage for database
+  backups**, in a Scaleway project of its own (D-40). It stays portable: the backups use the S3
+  interface.
 - **Supersedes:** none — no `Q-*` previously tracked cloud-hosting choice; this is a new decision.
 - **Touches:** `NFR-ARC-2`, `NFR-ARC-3`, `NFR-CMP-1`, D-13 (GitOps extends to a new
   `clusters/`/`apps/` env), D-22 (analogous DPA/EU-region bar), `infra/`,
@@ -1200,6 +1203,24 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   missing: third-party images (#994), update bots for everything we run (#996), and the rest of
   #540.
 - **Touches:** `NFR-SEC-1`, `NFR-MNT-1`, `NFR-OBS-1`, D-27 (a fix still ships by a release), #993.
+
+---
+
+## D-40 — Backups and recovery of the server data
+
+- **Decision (product owner, 2026-12-26 and 2026-12-27, #92; resolves Q-DR).** At most **1 hour**
+  of server data is lost, and the service is back within **4 hours** of the owner being alerted.
+- Backups go to **Scaleway Object Storage, in a Scaleway project of its own**, so that the cluster's
+  key cannot delete them. Kept **14 days** in production and **7** in staging.
+- Scope: the server databases. The app's and Authentik's stay **separate**, each with its own backup.
+  Data on a device is not backed up: it reaches the server by sync.
+- The whole mechanism can be **switched on and off**, and stays off while there are no users. #993
+  asks for it to be on before production opens.
+- Staging is destroyed once to test a full restore, confirmed again right before.
+- **Mostly not proven live yet.** The mechanism and its weekly drill cover the app database, with
+  backups off everywhere; Authentik's database, the staging drill (#92) and alerting (#1024) are
+  still to come. As built: [ADR-0028](../docs/adr/0028-database-backups-to-object-storage.md).
+- **Touches:** `NFR-DR-1`, D-26, D-39, #990, #993.
 
 ---
 

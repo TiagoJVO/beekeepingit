@@ -35,7 +35,7 @@ confirm (`kubectl get`, `kubectl rollout status`, `flux get`, and a read-only
 - destroy a cluster (`cluster-ops` `down`, `scaleway-down.sh`);
 - handle a credential value (`gh secret set` is the user's, at a prompt);
 - release to **production** (a tag without `-rc`) unless the user said yes while the release was
-  being planned (D-27). D-26 also keeps prod closed until `Q-DR` and #90, and
+  being planned (D-27). D-26 also keeps prod closed until DR (D-40) and #90, and
   `release-deploy.yml` fails such a release unless #993 is closed as completed (#992). A tag on a
   commit older than that check has no guard; a tag ruleset (_Settings → Rules → Rulesets_) blocking
   new non-`-rc` `v*` tags covers it since 2026-12-26, and is removed when #993 closes.
@@ -68,7 +68,7 @@ release contents in chat — the release notes are that summary.
 | --------- | ---------------------------- | ---------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `dev`     | local k3d (`dev-up.sh`)      | `beekeepingit-dev`     | `app/auth/admin.beekeepingit.local:8443`                                                    | `branch: main` — deliberate, post-merge integration | every merge to `main` (only if GitOps was bootstrapped; `dev-up.sh` doesn't) | none                                                                    |
 | `staging` | Scaleway Kapsule (D-26)      | `beekeepingit-staging` | `beekeepingit-rc.melargil.pt` + the `auth.` and `admin.` prefixes (Cloudflare DNS, LE cert) | `tag: <release>` — moved by the promotion PR        | a `*-rc*` release's promotion PR merges                                      | `staging-gate` (ungated; secrets + `APP_HOST`/`AUTH_HOST`/`ADMIN_HOST`) |
-| `prod`    | none — inert scaffold (D-26) | `beekeepingit-prod`    | `*.beekeepingit.example` placeholders                                                       | `tag: v0.0.1-rc11`; images `v0.0.0` placeholders    | never, until `Q-DR` and #90 land                                             | `production-gate` (required reviewer; no secrets set today)             |
+| `prod`    | none — inert scaffold (D-26) | `beekeepingit-prod`    | `*.beekeepingit.example` placeholders                                                       | `tag: v0.0.1-rc11`; images `v0.0.0` placeholders    | never, until DR (D-40) and #90 land                                          | `production-gate` (required reviewer; no secrets set today)             |
 
 Plain `staging` / `production` GitHub environments also exist, unprotected and empty: they are the
 **deploy record** written by the gitops repo's `notify-deploy` workflow, not a place for secrets.
@@ -281,6 +281,10 @@ scripts as a local run. Staging runs immediately; prod waits for `production-gat
 | `scale-down`                | delete the node pool + LB Services; control plane stays    | **kept** |
 | `scale-up`                  | recreate the pool; fails if the cluster does not exist     | **kept** |
 | `down` / `scaleway-down.sh` | destroys cluster, volumes, load balancers; needs `confirm` | **LOST** |
+
+While database backups are on or stored, `up` refuses to create an empty database without a
+restore or `confirm` set to the cluster name —
+[`docs/operations/backups.md`](../../../docs/operations/backups.md).
 
 `scale-down` and `down` first delete the environment's Cloudflare A records and stop, with nothing
 torn down, if that fails — re-run, or see `infra/README.md` "DNS records on teardown" (#614).

@@ -626,7 +626,8 @@ case_40() {
 up() {
   local want="$1"
   shift
-  mkdir -p "${FAKE}/gitops/apps" "${FAKE}/gitops/clusters/staging"
+  mkdir -p "${FAKE}/gitops/apps/staging" "${FAKE}/gitops/clusters/staging"
+  : >"${FAKE}/gitops/apps/staging/beekeepingit-helmrelease.yaml"
   : >"${FAKE}/release"
   : >"${FAKE}/log"
   run "${want}" scaleway-up.sh BEEKEEPINGIT_GITOPS_DIR="${FAKE}/gitops" \
@@ -684,7 +685,8 @@ case_44() {
 
 case_45() {
   scenario "without a release yet there is nothing to reconcile or to mark"
-  mkdir -p "${FAKE}/gitops/apps" "${FAKE}/gitops/clusters/staging"
+  mkdir -p "${FAKE}/gitops/apps/staging" "${FAKE}/gitops/clusters/staging"
+  : >"${FAKE}/gitops/apps/staging/beekeepingit-helmrelease.yaml"
   run ok scaleway-up.sh BEEKEEPINGIT_GITOPS_DIR="${FAKE}/gitops" \
     AUTHENTIK_EMAIL_USERNAME=project-id AUTHENTIK_EMAIL_PASSWORD=relay-k3y
   not_called "flux reconcile"
@@ -791,7 +793,8 @@ case_55() {
 
 case_56() {
   scenario "without a release yet the Google credentials are not marked"
-  mkdir -p "${FAKE}/gitops/apps" "${FAKE}/gitops/clusters/staging"
+  mkdir -p "${FAKE}/gitops/apps/staging" "${FAKE}/gitops/clusters/staging"
+  : >"${FAKE}/gitops/apps/staging/beekeepingit-helmrelease.yaml"
   run ok scaleway-up.sh BEEKEEPINGIT_GITOPS_DIR="${FAKE}/gitops" \
     AUTHENTIK_GOOGLE_CLIENT_ID=client-id AUTHENTIK_GOOGLE_CLIENT_SECRET=g00gle-s3cret
   not_called "flux reconcile"

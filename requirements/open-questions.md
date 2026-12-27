@@ -59,11 +59,6 @@ where there's a sensible one.
   no longer near-term. Revisit at the native phase (model, device specs, size,
   quality) via **SP-2**.
 
-### Q-DR — Backup/DR targets
-
-- **Affects:** NFR-DR-1. RPO/RTO numbers; what is backed up (server-side org data,
-  on-device data, or both); restore testing.
-
 ### Q-PERF — Concrete performance targets
 
 - **Affects:** NFR-PER-1. Define measurable targets (screen/API latency, map with N

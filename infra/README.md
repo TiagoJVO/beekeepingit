@@ -303,7 +303,9 @@ chart (Helm `lookup` + `randAlphaNum`, preserved across upgrades; `NFR-SEC`). Th
 stored in git, GitHub, or on disk, and no bring-up script needs to supply them. The one
 out-of-band exception is `beekeepingit-authentik-email-credentials` (the email relay's login,
 #361), which `scaleway-up.sh` creates when the variables below are set
-([Outbound email](#outbound-email-417)).
+([Outbound email](#outbound-email-417)); the Google, platform-operator and database-backup Secrets
+follow the same pattern. With backups on or stored, `up` refuses to create an empty database
+([Database backups and restore](../docs/operations/backups.md)).
 
 **External credentials are plain environment variables, sourced from two places:**
 
@@ -323,6 +325,7 @@ out-of-band exception is `beekeepingit-authentik-email-credentials` (the email r
 | `AUTHENTIK_EMAIL_USERNAME` / `AUTHENTIK_EMAIL_PASSWORD`         | environment secret       | out-of-band email relay Secret (#361, #417)                                                                                                                                     |
 | `AUTHENTIK_GOOGLE_CLIENT_ID` / `AUTHENTIK_GOOGLE_CLIENT_SECRET` | environment secret       | out-of-band Google federation Secret (optional, #363/#364)                                                                                                                      |
 | `PLATFORM_OPERATOR_EMAIL` / `PLATFORM_OPERATOR_PASSWORD`        | environment secret       | first credentials of the platform operator (optional, #899; generated when unset)                                                                                               |
+| `BACKUP_ACCESS_KEY` / `BACKUP_SECRET_KEY`                       | environment secret       | database backup key Secret (optional, #92; set by `scw-backup-setup.sh`)                                                                                                        |
 | `APP_HOST` / `AUTH_HOST` / `ADMIN_HOST`                         | environment **variable** | per-environment public hostnames, scoped to each gate environment — `ADMIN_HOST` is **optional** (unset skips the admin host's A record; #556)                                  |
 | `TRAEFIK_PROXY_PROTOCOL`                                        | environment **variable** | optional; the Load Balancer passes real client addresses to Traefik unless this is `false`; `gateway.authRateLimits` needs them (#416, #882, `docs/architecture/auth.md` §8.21) |
 
@@ -410,7 +413,7 @@ additionally requires typing the exact cluster name into the `confirm` input, si
 deletes a real, billed cluster. Workflow runs for the same environment do not overlap (#903): a second
 one waits, a third replaces the one waiting (even if it then fails validation), and a prod run
 awaiting approval holds the slot. Scripts run locally are not covered. Note the D-26 scope guard: bringing up the prod _cluster_ is fine
-(it holds no user data), but deployments stay staging-grade until DR (`Q-DR`) and GDPR
+(it holds no user data), but deployments stay staging-grade until DR (`D-40`) and GDPR
 export/erasure (#90) land.
 
 ### Pausing and resuming an environment without losing data (#539)

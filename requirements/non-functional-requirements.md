@@ -107,8 +107,8 @@ to `open-questions.md`.
 
 - **NFR-DR-1** — **Backup and restore** mechanisms and the ability to recover from
   failures/disasters quickly and efficiently.
-  - _Open question (Q-DR):_ RPO/RTO targets and what is backed up (server-side org
-    data, and/or on-device data).
+  - At most 1 hour of server data lost, back within 4 hours of the alert; the server databases are
+    backed up, device data reaches them by sync (`D-40`, resolves Q-DR).
 
 ## Compliance (NFR-CMP)
 

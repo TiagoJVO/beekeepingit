@@ -23,7 +23,8 @@
 #   - secrets: SCW_ACCESS_KEY, SCW_SECRET_KEY, SCW_DEFAULT_PROJECT_ID,
 #     SCW_DEFAULT_ORGANIZATION_ID, CF_API_TOKEN, CF_ZONE_ID, and (optional)
 #     AUTHENTIK_EMAIL_USERNAME/AUTHENTIK_EMAIL_PASSWORD, and (#363/#364)
-#     AUTHENTIK_GOOGLE_CLIENT_ID/AUTHENTIK_GOOGLE_CLIENT_SECRET. Store them scoped to
+#     AUTHENTIK_GOOGLE_CLIENT_ID/AUTHENTIK_GOOGLE_CLIENT_SECRET, and (optional, #92)
+#     BACKUP_ACCESS_KEY/BACKUP_SECRET_KEY. Store them scoped to
 #     the gate ENVIRONMENTS (staging-gate/production-gate), not repo-wide: the
 #     `run` job carries the gate environment, so `secrets.X` resolves the
 #     environment copy first — and the ungated staging path then never holds
@@ -50,7 +51,7 @@
 # nothing (see infra/README.md).
 #
 # D-26 scope guard: bringing up the prod *cluster* is allowed (empty cluster,
-# no user data), but deployments stay staging-grade until DR (Q-DR) and GDPR
+# no user data), but deployments stay staging-grade until DR (D-40) and GDPR
 # export/erasure (#90) land.
 name: cluster-ops
 
@@ -70,7 +71,7 @@ on:
         required: true
         default: up
       confirm:
-        description: For `down` only — type the exact cluster name (e.g. beekeepingit-staging) to confirm PERMANENT deletion
+        description: "The exact cluster name (e.g. beekeepingit-staging): required by `down` (PERMANENT deletion), and by `up` to start an empty database although there are backups"
         type: string
         required: false
         default: ""
@@ -141,6 +142,11 @@ jobs:
       AUTHENTIK_EMAIL_PASSWORD: ${{ secrets.AUTHENTIK_EMAIL_PASSWORD }}
       AUTHENTIK_GOOGLE_CLIENT_ID: ${{ secrets.AUTHENTIK_GOOGLE_CLIENT_ID }}
       AUTHENTIK_GOOGLE_CLIENT_SECRET: ${{ secrets.AUTHENTIK_GOOGLE_CLIENT_SECRET }}
+      # Optional (#92): the key of the database backups, made by scw-backup-setup.sh.
+      BACKUP_ACCESS_KEY: ${{ secrets.BACKUP_ACCESS_KEY }}
+      BACKUP_SECRET_KEY: ${{ secrets.BACKUP_SECRET_KEY }}
+      # `up` refuses to start an empty database over backups unless this is the cluster name.
+      BK_START_EMPTY: ${{ inputs.confirm }}
       # Optional (#899): the chart generates the operator's password when unset.
       PLATFORM_OPERATOR_EMAIL: ${{ secrets.PLATFORM_OPERATOR_EMAIL }}
       PLATFORM_OPERATOR_PASSWORD: ${{ secrets.PLATFORM_OPERATOR_PASSWORD }}
@@ -162,7 +168,7 @@ jobs:
         continue-on-error: true
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: kubectl helm aqua:scaleway/scaleway-cli
+          install_args: kubectl helm yq aqua:scaleway/scaleway-cli
 
       # Retried once. The mise setup downloads a release binary from GitHub and
       # has failed transiently in CI: release-deploy run 33490109770 lost an
@@ -176,7 +182,7 @@ jobs:
         if: steps.mise.outcome == 'failure'
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: kubectl helm aqua:scaleway/scaleway-cli
+          install_args: kubectl helm yq aqua:scaleway/scaleway-cli
 
       # flux isn't in mise.toml — same dedicated action helm-e2e.yml uses.
       - name: Install the flux CLI
