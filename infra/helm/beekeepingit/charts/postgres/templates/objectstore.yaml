@@ -1,0 +1,41 @@
+{{/*
+Where the Barman Cloud plugin reads and writes backups (NFR-DR-1, #92). No retentionPolicy: the
+cluster's key must not be able to delete, so the bucket's own lifecycle rule expires old files.
+*/}}
+{{- $backups := .Values.global.backups | default dict }}
+{{- if and .Values.enabled (or $backups.enabled $backups.restore) }}
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: {{ include "postgres.fullname" . }}-backups
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "beekeepingit.labels" . | nindent 4 }}
+    app.kubernetes.io/name: postgres
+spec:
+  configuration:
+    destinationPath: s3://{{ .Values.backup.bucket | default (printf "beekeepingit-backups-%s" .Values.global.environment) }}/{{ .Values.global.environment }}/app
+    endpointURL: {{ .Values.backup.endpointURL }}
+    s3Credentials:
+      accessKeyId:
+        name: {{ .Values.backup.credentialsSecret }}
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: {{ .Values.backup.credentialsSecret }}
+        key: ACCESS_SECRET_KEY
+    data:
+      compression: gzip
+    wal:
+      compression: gzip
+  instanceSidecarConfiguration:
+    env:
+      - name: AWS_DEFAULT_REGION
+        value: {{ .Values.backup.region | quote }}
+      # Stores that only speak S3 refuse the newer AWS checksums (plugin docs, object stores).
+      - name: AWS_REQUEST_CHECKSUM_CALCULATION
+        value: when_required
+      - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+        value: when_required
+    resources:
+      {{- toYaml .Values.backup.resources | nindent 6 }}
+{{- end }}

@@ -60,6 +60,8 @@ spec:
                 port:
                   number: {{ .port }}
           {{- end }}
+    {{- /* No public sign-in or sign-up while a backup is restored (#92): use a port-forward. */}}
+    {{- if (not ((.Values.global.backups).restore)) }}
     - host: {{ .Values.authHost }}
       http:
         paths:
@@ -72,6 +74,7 @@ spec:
                 port:
                   number: {{ .port }}
           {{- end }}
+    {{- end }}
     {{- if and .Values.adminHost .Values.adminRoutes }}
     - host: {{ .Values.adminHost }}
       http:

@@ -42,6 +42,7 @@ jobs:
               - 'infra/helm/**'
               - '.github/workflows/helm-ci.yml'
               - 'scripts/check-seed-accounts-posture.py'
+              - 'scripts/check-backup-render.py'
               - 'scripts/check-pod-token-mount.sh'
               - 'mise.toml'
               - 'infra/ci/authentik-blueprint-order-test.*'
@@ -109,6 +110,12 @@ jobs:
         if: steps.changes.outputs.helm == 'true'
         working-directory: .
         run: python3 scripts/check-seed-accounts-posture.py
+
+      # Off must render what was rendered before backups existed; on and restore only what #92 says.
+      - name: helm template (backups off, on and restore)
+        if: steps.changes.outputs.helm == 'true'
+        working-directory: .
+        run: python3 scripts/check-backup-render.py
 
       # Authentik applies its own files and ours in no fixed order. A bad one left fresh clusters
       # without a login, so every order is tried here instead of left to chance in helm-e2e.

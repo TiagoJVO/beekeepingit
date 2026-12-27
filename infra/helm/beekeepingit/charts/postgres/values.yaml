@@ -101,6 +101,25 @@ syncedSchemas:
 # name here in the same change; forgetting produces a loud deploy failure, not
 # a silently mutable audit trail. A domain table must simply not take the
 # `_log` suffix — it is reserved for append-only history.
+# Where and how the database is backed up while global.backups.enabled (NFR-DR-1, #92). Nothing
+# here expires anything: the cluster's key must not be able to delete, so the bucket's lifecycle
+# rule does that.
+backup:
+  # Empty means beekeepingit-backups-<global.environment>.
+  bucket: ""
+  endpointURL: https://s3.fr-par.scw.cloud
+  region: fr-par
+  # Secret with the keys ACCESS_KEY_ID and ACCESS_SECRET_KEY, created outside the chart.
+  credentialsSecret: beekeepingit-backup-credentials
+  # The nightly base backup (seconds first).
+  schedule: "0 0 2 * * *"
+  # A row committed this often, so that an idle database still has a recent point to restore to.
+  heartbeatSchedule: "*/5 * * * *"
+  # The plugin's sidecar in the database pod.
+  resources:
+    requests: { cpu: 25m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+
 historyTables:
   - audit_log
   - sync_conflict_log
@@ -109,7 +128,14 @@ historyTables:
 # real global.* via its own values.yaml.
 global:
   namespace: beekeepingit
+  environment: dev
+  backups:
+    enabled: false
+    folder: "1"
   resources:
+    small:
+      requests: { cpu: 25m, memory: 32Mi }
+      limits: { cpu: 100m, memory: 64Mi }
     medium:
       requests: { cpu: 100m, memory: 128Mi }
       limits: { cpu: 250m, memory: 256Mi }

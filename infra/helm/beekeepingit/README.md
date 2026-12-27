@@ -107,7 +107,17 @@ check a removal on a running environment, see
 
 `values.schema.json` validates `global.environment` (`dev|staging|prod`), `global.namespace`,
 `global.seedDevData` (dev only) and the three resource tiers (`requests`/`limits` × `cpu`/`memory`) — enforced automatically by
-`helm lint`/`helm template`/`helm install`.
+`helm lint`/`helm template`/`helm install`. It also validates `global.backups`.
+
+## Backups of the app database
+
+`global.backups.enabled` (off everywhere) makes CNPG archive the app database's WAL and take a
+nightly base backup through the Barman Cloud plugin, into S3 storage set by `postgres.backup`; a
+heartbeat row is committed every 5 minutes. It needs the plugin and the credentials Secret on the
+cluster, which the cluster scripts do not create yet (#92). `folder` changes only for a new
+database, and `restore` creates one from an older folder; both are explained in `values.yaml`.
+The chart expires nothing. Authentik's database is not covered yet. `scripts/check-backup-render.py`
+checks what renders, and `backup-drill.yml` backs up and restores for real.
 
 ## Current subcharts
 

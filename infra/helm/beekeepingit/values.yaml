@@ -16,6 +16,20 @@ global:
   # deletes seed users left from an earlier deploy.
   seedDevData: false
 
+  # Backups of the app database to object storage, off until there are users (NFR-DR-1, #92).
+  # While on, the barman-cloud CNPG plugin and the credentials Secret (postgres.backup) must
+  # already be on the cluster. `folder` names the place in the store that this database writes to:
+  # raise it only for a NEW database (a restore or a rebuild), never to switch off and on.
+  # To restore, create the database anew with a new `folder` and
+  #   restore:
+  #     from: "1"                            # the folder to read
+  #     targetTime: "2026-01-02T03:04:05Z"   # optional, without it the newest point
+  # While `restore` is set the services, sync and PowerSync have no pods, sign-in has no public
+  # route and the grants and migrate Jobs do not run; removing it brings all of them back.
+  backups:
+    enabled: false
+    folder: "1"
+
   # Browser-facing origin of gateway.appHost (scheme + host + port, no trailing
   # slash) — shared across subcharts (unlike gateway.appHost, a subchart can't
   # read a sibling subchart's values, only global.*) because

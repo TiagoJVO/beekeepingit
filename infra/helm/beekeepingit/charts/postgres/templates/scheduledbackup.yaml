@@ -1,0 +1,24 @@
+{{/*
+The nightly base backup (NFR-DR-1, #92). The folder is part of the name on purpose: `immediate`
+fires only for a new ScheduledBackup, so a restored database, which writes to a new folder, gets
+its first base backup at once instead of the next night.
+*/}}
+{{- $backups := .Values.global.backups | default dict }}
+{{- if and .Values.enabled $backups.enabled }}
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ include "postgres.fullname" . }}-{{ $backups.folder }}
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "beekeepingit.labels" . | nindent 4 }}
+    app.kubernetes.io/name: postgres
+spec:
+  cluster:
+    name: {{ include "postgres.fullname" . }}
+  schedule: {{ .Values.backup.schedule | quote }}
+  immediate: true
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+{{- end }}

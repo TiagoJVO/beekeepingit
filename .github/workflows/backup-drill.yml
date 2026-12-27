@@ -1,0 +1,71 @@
+name: Backup drill
+
+# Backups and restore of the app database, end to end on k3d with an object store inside the
+# cluster (NFR-DR-1, #92). Backups are off in every environment, so this is what keeps the
+# mechanism working until they are on. Weekly, and on pull requests that change what it tests.
+# Not a required check, so the path filter can sit on the trigger.
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "infra/helm/beekeepingit/charts/postgres/**"
+      - "infra/helm/beekeepingit/charts/networkpolicy/**"
+      - "infra/cluster/up.sh"
+      - "infra/ci/backup-restore-test.sh"
+      - "infra/ci/cnpg-connect-probe.sh"
+      - ".github/workflows/backup-drill.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  drill:
+    name: k3d back up, restore, switch off
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # renovate: datasource=helm depName=cert-manager registryUrl=https://charts.jetstack.io
+      CERT_MANAGER_VERSION: v1.22.0
+      # Chart 0.9.0 is plugin 0.16.0.
+      # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/charts/plugin-barman-cloud
+      BARMAN_PLUGIN_CHART_VERSION: "0.9.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up toolchains from mise.toml (infra tools only)
+        id: mise
+        continue-on-error: true
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: kubectl helm k3d
+
+      # Retried once, for the reason given in helm-e2e.yml.
+      - name: Set up toolchains from mise.toml (infra tools only) (retry)
+        if: steps.mise.outcome == 'failure'
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: kubectl helm k3d
+
+      - name: Bring up the cluster
+        run: infra/cluster/up.sh
+
+      - name: Back up, restore and switch off
+        run: infra/ci/backup-restore-test.sh
+
+      - name: Diagnostics (on failure)
+        if: failure()
+        run: |
+          kubectl get nodes,pods,pvc,jobs -A -o wide || true
+          kubectl -n backup-drill get clusters.postgresql.cnpg.io,backups.postgresql.cnpg.io,scheduledbackups.postgresql.cnpg.io,objectstores.barmancloud.cnpg.io -o yaml || true
+          kubectl -n backup-drill get events --sort-by=.lastTimestamp || true
+          kubectl -n backup-drill logs -l cnpg.io/cluster=beekeepingit-postgres --all-containers --tail=200 --prefix || true
+          kubectl -n backup-drill-store logs deploy/minio --tail=100 || true
+          kubectl -n cnpg-system logs -l app.kubernetes.io/name=cloudnative-pg --tail=200 || true
+          kubectl -n cnpg-system logs -l app.kubernetes.io/name=plugin-barman-cloud --tail=200 || true
+
+      - name: Tear down the cluster
+        if: always()
+        run: infra/cluster/down.sh
