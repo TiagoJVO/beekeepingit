@@ -818,6 +818,9 @@ entries:
           !Find [authentik_brands.brand, [domain, authentik-default], [default, true]],
         ]
       branding_title: BeekeepingIT
+      # The tab icon (#859): a media file that the external release mounts from
+      # `ConfigMap beekeepingit-authentik-media` (templates/media-configmap.yaml).
+      branding_favicon: beekeepingit/favicon.png
       # --- The whole user-visible skin of the IdP (#648, FR-ONB-1, FR-UX-1, NFR-SEC-1,
       # D-18). ONE brand row skins EVERY page authentik renders under this domain, which
       # is why four surfaces are branded by one entry: the sign-in flow
@@ -830,16 +833,13 @@ entries:
       #
       # WHY CSS AND NOT THE IMAGE FIELDS. `branding_logo`, `branding_favicon` and
       # `branding_default_flow_background` are `authentik.admin.files.fields.FileField`
-      # (brands/models.py) — a plain `TextField` carrying
+      # (brands/models.py), a plain `TextField` carrying
       # `default_validators = [validate_file_name]`. Their value has to NAME something the
-      # AUTHENTIK pod can serve, and this chart puts no file in that pod: the Authentik
-      # workload is an external Flux HelmRelease in the beekeepingit-gitops repo
-      # (ADR-0012/ADR-0016), and this chart ships only ConfigMaps and Secrets. A value the
-      # serializer rejects is not a local failure — it fails the WHOLE blueprint
-      # (Importer.apply is atomic: no provider, no application, no login). So the branding
-      # that lands here is confined to `branding_custom_css` (a plain TextField, already
-      # proven to apply on this deployment) and the three fields stay at their defaults. The
-      # browser-tab favicon is the one surface CSS cannot reach — #859.
+      # AUTHENTIK pod can serve, and this chart owns no such pod (ADR-0012/ADR-0016). A value
+      # the serializer rejects fails the WHOLE blueprint (Importer.apply is atomic: no
+      # provider, no application, no login). So the logo and the colours live in
+      # `branding_custom_css`, and only the browser-tab icon, which CSS cannot reach, is a
+      # file (#859). The background keeps its default.
       #
       # WHAT THOSE FIELDS ACTUALLY ACCEPT (read at 2026.5.4 for #859 and unchanged at 2026.11.1, replacing
       # this comment's earlier untested claim). `validate_file_name`
@@ -858,9 +858,9 @@ entries:
       # The two shapes that survive are a `/static…` path and a relative media name; an
       # `http(s)://` URL survives the serializer but is refused HERE, because it would make
       # the password-entry page fetch from another origin (see TYPOGRAPHY below — the same
-      # argument that keeps Google Fonts out and the mark inlined). All four rules are now
-      # pinned offline by scripts/check-authentik-brand-posture.sh, so the day one of these
-      # fields IS set, the lint gate judges it instead of a live cluster.
+      # argument that keeps Google Fonts out and the mark inlined). All four rules are
+      # pinned offline by scripts/check-authentik-brand-posture.sh, so the lint gate judges a
+      # value instead of a live cluster.
       #
       # WHERE THE VALUES COME FROM. Every hex is a token from
       # client/lib/theming/brand_tokens.dart, not a hand-picked approximation (the values
