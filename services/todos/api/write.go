@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -661,7 +662,7 @@ func validateTitle(raw string) (string, []problem.FieldError) {
 	if strings.TrimSpace(raw) == "" {
 		return raw, []problem.FieldError{{Field: "title", Code: "required", Message: "title is required"}}
 	}
-	if len(raw) > maxTitleLength {
+	if utf8.RuneCountInString(raw) > maxTitleLength {
 		return raw, []problem.FieldError{{Field: "title", Code: "too_long", Message: fmt.Sprintf("title must be at most %d characters", maxTitleLength)}}
 	}
 	return raw, nil
@@ -677,7 +678,7 @@ func validateTitle(raw string) (string, []problem.FieldError) {
 func validateOptionalTodoFields(description, dueDate, assigneeID, apiaryID *string) (descOut, dueDateOut, assigneeOut, apiaryOut string, errs []problem.FieldError) {
 	if description != nil {
 		descOut = *description
-		if len(descOut) > maxDescriptionLength {
+		if utf8.RuneCountInString(descOut) > maxDescriptionLength {
 			errs = append(errs, problem.FieldError{Field: "description", Code: "too_long", Message: fmt.Sprintf("description must be at most %d characters", maxDescriptionLength)})
 		}
 	}
