@@ -40,6 +40,10 @@ data:
       Credential fingerprint — the line below is why a rotated or newly-created
       out-of-band credential actually takes effect.
 
+      From 2026.11 authentik's hash also covers the values of `!Env` tags
+      (`blueprints/v1/hash.py`), so this fingerprint may no longer be needed; it stays until that
+      is seen on a cluster. What it was written for, up to 2026.5:
+
       authentik decides whether to re-apply a blueprint by HASHING THE FILE:
       `blueprints/v1/tasks.py` computes `sha512(path.read_bytes())` and skips the
       apply unless it differs from `last_applied_hash`. The credentials reach the

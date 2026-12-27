@@ -51,6 +51,12 @@ global:
   # normally omit the port (standard 443 via a real LoadBalancer/Ingress).
   appOrigin: https://app.beekeepingit.local:8443
 
+  # Browser-facing origin of gateway.authHost, where authentik answers (NFR-SEC-1, D-7, #1003).
+  # Authentik 2026.11 does not start without it (AUTHENTIK_WEB__BASE_URL) and stores the FIRST
+  # value it is given: a later change here is ignored. templates/validate.yaml therefore refuses
+  # an origin that is not the one of services.oidc.issuerUrl. Override per environment.
+  authOrigin: https://auth.beekeepingit.local:8443
+
   # Browser-facing origin of the React admin app / gateway.adminHost (scheme + host +
   # port, no trailing slash) — the counterpart of appOrigin, defined ONCE and used for
   # two things:

@@ -88,7 +88,7 @@
 #     config. Together they are the coverage; none of the three alone is.
 #
 # WHY EVERYTHING LIVES INSIDE ONE FUNCTION. `ak shell -c` `exec()`s this whole
-# file. At authentik 2026.5.4 (django==5.2.15) Django's shell command runs
+# file. At authentik 2026.11.1 (django==5.2.20) Django's shell command runs
 # `exec(command, {**globals(), **namespace})` — ONE dict, so globals is locals
 # and top-level names would resolve fine from inside a `def`. But Django ≤4.2
 # used a bare `exec(command)`, where globals and locals are DIFFERENT dicts:
@@ -100,7 +100,7 @@
 # immediate crash. (Raised as a blocking review finding; verified not to apply
 # at the pinned version, fixed anyway because the cost is zero.)
 #
-# Pinned to authentik 2026.5.4. Upstream idiom mirrored:
+# Pinned to authentik 2026.11.1. Upstream idiom mirrored:
 # `authentik/core/tests/test_source_flow_manager.py` (`test_unauthenticated_enroll`,
 # `test_unauthenticated_auth`). `SourceFlowManager.__init__` is positional
 # `(source, request, identifier, user_info, policy_context)`; `get_action()`
@@ -110,7 +110,6 @@ import sys
 
 def _run():
     """Returns the list of failed assertion labels (empty == pass)."""
-    import contextlib
     import json
 
     from django.contrib.auth.models import AnonymousUser
@@ -401,7 +400,7 @@ def _run():
         # flows from its bundled blueprints, the certificate from
         # `crypto/apps.py` at BOOT), and `signing_key` is the one a null
         # SURVIVES — `OAuth2ProviderSerializer` has it `required=False,
-        # allow_null=True` at 2026.5.4, where both flows are `required=True`. A
+        # allow_null=True` at 2026.11.1, where both flows are `required=True`. A
         # lost race therefore left the provider with no RS256 key: `jwt_key`
         # falls back to `(client_secret, HS256)` and the JWKS serves `{}`, so
         # every relying party verifying signatures against it breaks while the
@@ -1123,27 +1122,15 @@ def _run():
                 run_guard(prompt_data, with_plan=with_plan) is not True,
             )
 
-    # Defensive: if this deployment ever runs authentik multi-tenant, pin the
-    # probe to the public schema rather than whatever `ak shell` activated.
-    ctx = contextlib.nullcontext()
+    # Sweep before AND after: a crashed earlier run must not make this one
+    # fail for the wrong reason, and nothing may leak into the specs that
+    # share this cluster.
+    sweep()
     try:
-        from django_tenants.utils import get_public_schema_name, schema_context
-
-        ctx = schema_context(get_public_schema_name())
-        print("info: pinned to schema '{}'".format(get_public_schema_name()))
-    except Exception as exc:  # noqa: BLE001 - diagnostic only, never fatal
-        print("info: no schema_context ({}), running as-is".format(exc))
-
-    with ctx:
-        # Sweep before AND after: a crashed earlier run must not make this one
-        # fail for the wrong reason, and nothing may leak into the specs that
-        # share this cluster.
+        probe()
+    finally:
         sweep()
-        try:
-            probe()
-        finally:
-            sweep()
-            print("info: swept probe fixtures ({}*)".format(prefix))
+        print("info: swept probe fixtures ({}*)".format(prefix))
 
     return failures
 

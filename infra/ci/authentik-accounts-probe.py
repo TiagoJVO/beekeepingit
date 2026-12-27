@@ -20,14 +20,14 @@ def _run():
     import json
     import os
     import time
-    from hashlib import sha512
-
     from authentik.blueprints.models import BlueprintInstance, BlueprintInstanceStatus
+    from authentik.blueprints.v1.hash import blueprint_hash
     from authentik.blueprints.v1.importer import Importer
     from authentik.core.models import AuthenticatedSession, Group, Session, User
     from authentik.policies.expression.models import ExpressionPolicy
     from authentik.policies.types import PolicyRequest
     from authentik.providers.oauth2.models import AccessToken, RefreshToken
+    from authentik.stages.password.models import PasswordDevice
     from rest_framework.test import APIClient
 
     seeds = [
@@ -59,7 +59,7 @@ def _run():
         # The admin app is in nobody's list of applications (#940).
         client = APIClient()
         client.force_authenticate(User.objects.get(username=seeds[0]))
-        listed = client.get("/api/v3/core/applications/?page_size=100").json()
+        listed = client.get("/api/v3/core/applications/@accessible/?page_size=100").json()
         slugs = sorted(app["slug"] for app in listed["results"])
         if "beekeepingit" not in slugs or "beekeepingit-admin" in slugs:
             print("FAIL: a normal user's applications are {}".format(slugs))
@@ -67,8 +67,7 @@ def _run():
         print("ok   the admin app is not in a normal user's applications")
 
         user = operator.get()
-        user.set_password(changed)
-        user.save()
+        PasswordDevice.set_password(user, changed)
         print("SEED_PROBE_BEFORE=" + json.dumps({"pks": pks, "sessions": sessions, "upn": user.attributes["upn"]}))
         return 0
 
@@ -91,7 +90,7 @@ def _run():
 
     instance = BlueprintInstance.objects.get(path__endswith="/beekeepingit.yaml")
     content = instance.retrieve()
-    digest = sha512(content.encode()).hexdigest()
+    digest = blueprint_hash(content)
 
     # The row still says SUCCESSFUL from the previous file, so compare the hash as well. It is
     # updated just after the import commits, which is when the users disappear.

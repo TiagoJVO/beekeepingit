@@ -20,6 +20,9 @@ trap 'rm -rf "${tmp}"' EXIT
 
 mkdir -p "${tmp}/bin" "${tmp}/home" "${tmp}/infra/cluster" "${tmp}/gitops/apps/dev"
 cp "${repo_root}"/infra/cluster/*.sh "${tmp}/infra/cluster/"
+# authentik-release.sh reads our Authentik version from the chart (#1003).
+mkdir -p "${tmp}/infra/helm/beekeepingit/charts/authentik"
+printf 'appVersion: "1.2.3"\n' >"${tmp}/infra/helm/beekeepingit/charts/authentik/Chart.yaml"
 for f in authentik minio; do
   printf 'kind: HelmRelease\n' >"${tmp}/gitops/apps/dev/${f}-helmrelease.yaml"
 done
@@ -40,9 +43,12 @@ done
 case "$tool ${args[*]}" in
   # These two never reach a cluster.
   "kubectl config use-context k3d-beekeeping" | "helm dependency build "*) exit 0 ;;
+  "kubectl kustomize "*) exit 0 ;;
   "kubectl apply -f -") cat >/dev/null ;;
   "kubectl get --raw=/readyz") echo ok ;;
   "kubectl "*" get pod "*) echo "a-pod 1/1 Running" ;;
+  *"get deployment/authentik-"*) echo "ghcr.io/goauthentik/server:1.2.3" ;;
+  *"exec deployment/authentik-"*) echo "1.2.3" ;;
 esac
 echo "$context|$tool ${args[*]}" >>"$CALLS"
 STUB
@@ -104,6 +110,7 @@ check dev-up.sh \
   "flux install" \
   "helm upgrade --install beekeepingit" \
   "kubectl apply -f -" \
+  "exec deployment/authentik-worker" \
   "helm test beekeepingit"
 
 if [ "${failures}" -gt 0 ]; then

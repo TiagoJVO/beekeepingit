@@ -39,7 +39,7 @@ const STUB_SLUG = "federation-stub";
 // Locale-independent pin, deliberately NOT a text selector. authentik labels
 // the button "Continue with {name}", and that template IS a localized msgid —
 // it merely happens to be untranslated in the shipped pt-BR catalog at
-// 2026.5.4, so `getByRole("button", { name: "Continue with ..." })` would pass
+// 2026.11.1, so `getByRole("button", { name: "Continue with ..." })` would pass
 // today for the wrong reason and break on a version bump that fills the
 // translation in (watch-listed in oidc-integration.md §8). The `name`
 // attribute is `source-<kebab-cased source name>` and carries no localization;

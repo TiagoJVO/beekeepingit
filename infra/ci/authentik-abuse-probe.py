@@ -244,13 +244,23 @@ def change_password():
 def username_stays():
     """Nobody changes their own username (#816): authentik's default, which no blueprint can set."""
     out = shell(
-        "from authentik.tenants.models import Tenant;"
-        "print('CHANGE=', Tenant.objects.get(schema_name='public').default_user_change_username)"
+        "from authentik.admin.utils import get_system_settings;"
+        "print('CHANGE=', get_system_settings().default_user_change_username)"
     )
     check("people may not change their username", "CHANGE= False" in out, out[-200:])
 
 
+def avatars_stay_local():
+    """No lookup at gravatar.com (NFR-SEC-1, #1003): a new database takes AUTHENTIK_AVATARS."""
+    out = shell(
+        "from authentik.admin.utils import get_system_settings;"
+        "print('AVATARS=', get_system_settings().avatars)"
+    )
+    check("avatars are initials only", "AVATARS= initials\n" in out, out[-200:])
+
+
 username_stays()
+avatars_stay_local()
 lockout()
 operator()
 change_password()

@@ -127,7 +127,10 @@ case "$*" in
   "k8s pool delete "*) echo "scw pool delete" >>"$FAKE/log"; rm -f "$FAKE/pool" ;;
   "k8s pool update "*) ;;
   "k8s pool create "*) echo "scw pool create" >>"$FAKE/log"; : >"$FAKE/pool" ;;
-  "k8s cluster delete "*) echo "scw cluster delete" >>"$FAKE/log"; rm -f "$FAKE/cluster" "$FAKE/pool" "$FAKE/lb_ip" ;;
+  "k8s cluster delete "*)
+    echo "scw cluster delete" >>"$FAKE/log"
+    # Without --wait the call returns while the cluster is still there, dying.
+    [[ " $* " != *" --wait "* ]] || rm -f "$FAKE/cluster" "$FAKE/pool" "$FAKE/lb_ip" ;;
   "lb ip list zone=all -o template={{ .IPAddress }}")
     [ -z "${SCW_LB_DOWN:-}" ] || { echo "scw: denied" >&2; exit 1; }
     cat "$FAKE/held" ;;
@@ -482,6 +485,8 @@ case_23() {
   run ok scaleway-down.sh
   gone r-app r-auth r-admin
   dns_before "scw cluster delete"
+  # An `up` right after must not find the old cluster (#1003).
+  [ ! -e "${FAKE}/cluster" ] || fail "scaleway-down.sh returned before the cluster was gone"
 }
 
 case_24() {
