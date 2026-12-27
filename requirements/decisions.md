@@ -1211,7 +1211,9 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
 - **Decision (product owner, 2026-12-26 and 2026-12-27, #92; resolves Q-DR).** At most **1 hour**
   of server data is lost, and the service is back within **4 hours** of the owner being alerted.
 - Backups go to **Scaleway Object Storage, in a Scaleway project of its own**, so that the cluster's
-  key cannot delete them. Kept **14 days** in production and **7** in staging.
+  key cannot delete them. **Restorable for 14 days** in production and **7** in staging. The files,
+  personal data included, are **removed after 28 and 14 days**: the earlier version of an expired or
+  overwritten file is kept as long again, so that what a leaked key overwrites can be got back.
 - Scope: the server databases. The app's and Authentik's stay **separate**, each with its own backup.
   Data on a device is not backed up: it reaches the server by sync.
 - The whole mechanism can be **switched on and off**, and stays off while there are no users. It must
