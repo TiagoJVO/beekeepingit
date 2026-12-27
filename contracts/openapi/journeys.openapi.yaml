@@ -192,7 +192,7 @@ components:
           type: string
           minLength: 1
           maxLength: 200
-          description: Not blank; the service counts UTF-8 bytes.
+          description: Not blank.
         main_activity_type:
           type: string
           enum: [harvest, feeding, treatment, generic]
@@ -216,7 +216,7 @@ components:
           type: string
           minLength: 1
           maxLength: 200
-          description: Not blank; the service counts UTF-8 bytes.
+          description: Not blank.
         main_activity_type:
           type: string
           enum: [harvest, feeding, treatment, generic]

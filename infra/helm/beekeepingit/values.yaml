@@ -16,6 +16,30 @@ global:
   # deletes seed users left from an earlier deploy.
   seedDevData: false
 
+  # Backups of the app database to object storage, off until there are users (NFR-DR-1, #92).
+  # While on, the barman-cloud CNPG plugin and the credentials Secret (postgres.backup) must
+  # already be on the cluster.
+  #
+  # `folder` names the place in the store that this database writes to. A folder is used ONCE:
+  # raise it for a new database (a restore or a rebuild) AND every time backups are switched on.
+  # A reused folder can spoil the backups in it, and off then on leaves a gap in it. CNPG does not
+  # catch the mistake: with backups off it drops its check for an empty folder.
+  #
+  # After switching on, take a base backup by hand and wait for it to complete: the automatic one
+  # can run before the database has the plugin. Give the volume at least 10Gi first: while
+  # archiving fails Postgres keeps the WAL, which fills 1Gi in about 5 hours.
+  #
+  # To restore, create the database anew with a new `folder` and
+  #   restore:
+  #     from: "1"                            # the folder to read
+  #     targetTime: "2026-01-02T03:04:05Z"   # required: the newest point would be the first gap
+  #                                          # in the folder, however old, without saying so
+  # While `restore` is set the services, sync and PowerSync have no pods, sign-in has no public
+  # route and the grants and migrate Jobs do not run; removing it brings all of them back.
+  backups:
+    enabled: false
+    folder: "1"
+
   # Browser-facing origin of gateway.appHost (scheme + host + port, no trailing
   # slash) — shared across subcharts (unlike gateway.appHost, a subchart can't
   # read a sibling subchart's values, only global.*) because
@@ -26,6 +50,12 @@ global:
   # host-port mapping (see charts/gateway/values.yaml) — other environments
   # normally omit the port (standard 443 via a real LoadBalancer/Ingress).
   appOrigin: https://app.beekeepingit.local:8443
+
+  # Browser-facing origin of gateway.authHost, where authentik answers (NFR-SEC-1, D-7, #1003).
+  # Authentik 2026.11 does not start without it (AUTHENTIK_WEB__BASE_URL) and stores the FIRST
+  # value it is given: a later change here is ignored. templates/validate.yaml therefore refuses
+  # an origin that is not the one of services.oidc.issuerUrl. Override per environment.
+  authOrigin: https://auth.beekeepingit.local:8443
 
   # Browser-facing origin of the React admin app / gateway.adminHost (scheme + host +
   # port, no trailing slash) — the counterpart of appOrigin, defined ONCE and used for

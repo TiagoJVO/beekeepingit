@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../../core/storage/local_prefs.dart';
+import 'notification_models.dart';
 
 /// The notification engine's durable "already notified for this condition"
 /// state (#82 AC: "once per condition change, not once per app-open" —
@@ -108,6 +109,41 @@ class NotificationDedupStore {
     } on TypeError {
       return const NotificationDedupState();
     }
+  }
+
+  /// Forgets that [unseen] were delivered, so that the next check raises them
+  /// again (D-24). The rest of the record stays. Writes nothing where there is
+  /// no record, such as after a sign-out has removed it.
+  void forget(Iterable<AppNotification> unseen) {
+    if (unseen.isEmpty || _prefs.read(kNotificationDedupStateKey) == null) {
+      return;
+    }
+    final state = read();
+    final buckets = {...state.todoDueBuckets};
+    var failureIds = state.notifiedSyncFailureIds;
+    var fullySynced = state.wasFullySynced;
+    for (final notification in unseen) {
+      switch (notification) {
+        case TodoDueAppNotification(:final todoId):
+          buckets.remove(todoId);
+        // One notice stands for every new failure, so all are forgotten.
+        case SyncResultAppNotification(
+          outcome: SyncNotificationOutcome.failure,
+        ):
+          failureIds = const {};
+        case SyncResultAppNotification(
+          outcome: SyncNotificationOutcome.success,
+        ):
+          fullySynced = false;
+      }
+    }
+    write(
+      NotificationDedupState(
+        todoDueBuckets: buckets,
+        notifiedSyncFailureIds: failureIds,
+        wasFullySynced: fullySynced,
+      ),
+    );
   }
 
   void write(NotificationDedupState state) {

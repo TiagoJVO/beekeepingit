@@ -81,7 +81,7 @@
 #      `invalidation_flow` by `!KeyOf` at the three IDENTIFIERS-ONLY pin entries,
 #      never by `!Find` (#599). `signing_key` is the one field of the three a
 #      null actually SURVIVES — `OAuth2ProviderSerializer` has it
-#      `required=False, allow_null=True` at 2026.5.4, where the two flows are
+#      `required=False, allow_null=True` at 2026.11.1, where the two flows are
 #      `required=True, allow_null=False` — so an `!Find` that lost its race left
 #      the provider with NO RS256 key: `jwt_key` falls back to
 #      `(client_secret, HS256)` and the JWKS serves `{}`, breaking every relying
@@ -92,6 +92,10 @@
 #      `last_applied_hash`, and is retried. The absence of `attrs` is therefore
 #      load-bearing and is asserted; on the certificate it is ALSO what keeps a
 #      private key out of the ConfigMap, which is asserted file-wide.
+#
+#   9. The owner of an account is told by mail when a source is linked to it (#563): a
+#      notification rule with NO transport (authentik's own mail cannot name the provider),
+#      and the one policy bound to it, which sends the mail itself.
 #
 # Deterministic and offline: asserts over the blueprint SOURCE, with no cluster
 # and no YAML parser (the file carries custom `!KeyOf`/`!Find`/`!Env` tags a
@@ -306,7 +310,7 @@ awk -v MAPPING="${link_mapping_id}" -v ENROLL_FLOW="${enroll_flow_id}" \
     # Every provider must reach all three through the pin entries, by `!KeyOf`.
     # `!Find` is rejected outright (see the file-wide rule near the bottom): for
     # `signing_key` it resolved to a SILENT null — `OAuth2ProviderSerializer` has
-    # that field `required=False, allow_null=True` at 2026.5.4 — leaving the
+    # that field `required=False, allow_null=True` at 2026.11.1 — leaving the
     # provider with no RS256 key, an HS256 fallback and an EMPTY JWKS. The two
     # flows are `required=True` there, so their null was already rejected; they
     # are pinned too because that loudness is upstream`s serializer choice, not a
@@ -516,6 +520,21 @@ awk -v MAPPING="${link_mapping_id}" -v ENROLL_FLOW="${enroll_flow_id}" \
       }
     }
 
+    # --- (9) #563: a linked source is mailed to the owner -------------------
+    if (model ~ /^authentik_events[.]notificationrule$/ && id == "rule-source-linked") {
+      link_rules++
+      if (key_count("transports") != 0) {
+        printf("✗ [federation-source] `rule-source-linked` must have no `transports` — its policy sends the mail; a transport would add authentik`s generic one, which cannot name the provider (#563)\n") > "/dev/stderr"
+        status = 1
+      }
+    }
+    if (model ~ /^authentik_policies_expression[.]expressionpolicy$/ && id == "policy-source-linked-mail") {
+      if (body ~ /source_linked/ && body ~ /ak_send_email[(]/) link_mail_policies++
+    }
+    if (model ~ /^authentik_policies[.]policybinding$/ && keyof("target", "rule-source-linked") && keyof("policy", "policy-source-linked-mail")) {
+      link_mail_bindings++
+    }
+
     # (6) no identification-stage entry may empty user_fields.
     if (model ~ /^authentik_stages_identification[.]identificationstage$/) {
       ident_entries++
@@ -617,6 +636,10 @@ awk -v MAPPING="${link_mapping_id}" -v ENROLL_FLOW="${enroll_flow_id}" \
 
   END {
     flush()
+    if (link_rules != 1 || link_mail_policies != 1 || link_mail_bindings != 1) {
+      printf("✗ [federation-source] expected ONE notification rule `rule-source-linked`, ONE policy `policy-source-linked-mail` that sends the mail on `source_linked`, and ONE binding of the two, found %d, %d and %d — without them nobody is told that a sign-in method was added (#563)\n", link_rules, link_mail_policies, link_mail_bindings) > "/dev/stderr"
+      status = 1
+    }
     if (sources == 0) {
       printf("✗ [federation-source] no oauthsource entry found — #363 shipped one; if it was removed on purpose, remove this guard in the same change\n") > "/dev/stderr"
       status = 1

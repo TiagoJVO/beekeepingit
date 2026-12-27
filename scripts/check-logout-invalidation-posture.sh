@@ -8,7 +8,7 @@
 #
 #   1. THE SESSION HALF. Upstream's `default-provider-invalidation-flow` — the
 #      `invalidation_flow` of both our providers — ships with NO STAGE BINDINGS
-#      (blueprints/default/flow-default-provider-invalidation.yaml @ 2026.5.4).
+#      (blueprints/default/flow-default-provider-invalidation.yaml @ 2026.11.1).
 #      `EndSessionView` deletes the provider's access tokens and appends an
 #      in-memory `SessionEndStage`, but nothing ends the authentik SSO session,
 #      so `request.user.is_authenticated` is still true when that stage renders
@@ -30,7 +30,7 @@
 #      exactly once in EACH provider.
 #
 #   2. THE RETURN HALF, AND ITS ALLOW-LIST. `post_logout_redirect_uris` is not
-#      a field at 2026.5.4 — it is a PROPERTY over the provider's `redirect_uris`
+#      a field at 2026.11.1 — it is a PROPERTY over the provider's `redirect_uris`
 #      filtered to `redirect_uri_type: logout` (providers/oauth2/models.py), and
 #      `EndSessionView.validate` only honours the client's
 #      `post_logout_redirect_uri` when that property is NON-EMPTY. Drop the

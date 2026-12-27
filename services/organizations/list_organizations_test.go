@@ -141,7 +141,7 @@ func TestListOrganizations_NonOperatorCallers_Return403(t *testing.T) {
 
 // TestListOrganizations_GroupsClaimAlone_Returns403 is the #465 landmine
 // regression (handoff comment on #466, restated on #467): Authentik's
-// managed `profile` scope mapping emits `groups` containing
+// `profile` scope mapping emits `groups` containing
 // "platform-operator" on BOTH OIDC clients, so a real beekeepingit-pwa token
 // for an operator lists that group too. A token carrying ONLY
 // `groups: ["platform-operator"]` -- no verified `platform_operator` boolean

@@ -32,8 +32,13 @@ LOCKOUT = "policy-login-lockout"
 THROTTLE = "policy-email-send-throttle"
 ALWAYS = "policy-always-run"
 USER_TYPE = "policy-internal-user-type"
+OWN_ACCOUNT = "policy-login-own-account"
 NEVER = "policy-never-run"
 PASSWORD_RULE = "policy-enrollment-password"
+SIGNED_OUT = "policy-recovery-signed-out"
+SEND = "policy-recovery-send"
+PROOF = "policy-recovery-proof"
+HAS_PASSWORD = "policy-has-password"
 CONFIG_SECRET = ROOT / "infra/helm/beekeepingit/charts/authentik/templates/config-secret.yaml"
 THREADS = '  AUTHENTIK_WORKER__THREADS: "1"'
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
@@ -61,6 +66,95 @@ def expression(text, policy_id):
     raise AssertionError(f"no `{policy_id}` entry in the blueprint")
 
 
+def ref(entry, key):
+    return (field(entry, key) or "").removeprefix("!KeyOf ")
+
+
+def recovery_problems(by_id, bound, require, live):
+    """Password reset (#883): what keeps a typed name from being enough to set a password."""
+    found = []
+    flow = "flow-recovery"
+    brand = next(
+        (e for e in by_id["__all__"] if e.startswith("model: authentik_brands.brand")), ""
+    )
+    if field(brand, "flow_recovery") != f"!KeyOf {flow}":
+        found.append("the brand has no recovery flow")
+    if not any(
+        field(e, "recovery_flow") == f"!KeyOf {flow}"
+        for e in by_id["__all__"]
+        if "name: default-authentication-identification" in e
+    ):
+        found.append("the sign-in page does not link to the recovery flow")
+    if field(by_id.get(flow, ""), "denied_action") != "message":
+        found.append("the recovery flow must show why it refuses (denied_action: message)")
+    signed_out = bound.get((SIGNED_OUT, flow))
+    if signed_out is None or not live(signed_out):
+        found.append(f"{SIGNED_OUT} is not bound to the recovery flow")
+    identification = by_id.get("stage-recovery-identification", "")
+    if field(identification, "pretend_user_exists") != "true" or "password_stage:" in identification:
+        found.append("the recovery identification stage must pretend, with no password stage")
+    email = by_id.get("stage-recovery-email", "")
+    # policy-recovery-proof works out from the expiry when a link was made.
+    if field(email, "token_expiry") != "minutes=30":
+        found.append("the reset link must be valid for minutes=30, or change policy-recovery-proof")
+    if field(email, "activate_user_on_success") != "false":
+        found.append("a reset must not re-enable a disabled account")
+    if field(email, "template") != "email/password_reset.html":
+        found.append("the reset mail must use authentik's built-in template name")
+    bindings = {
+        "binding-recovery-identification": ("stage-recovery-identification", "10"),
+        "binding-recovery-email": ("stage-recovery-email", "20"),
+        "binding-recovery-prompt": ("stage-password-change-prompt", "30"),
+        "binding-recovery-write": ("stage-email-verification-write", "40"),
+    }
+    for ident, (stage, order) in bindings.items():
+        entry = by_id.get(ident, "")
+        if (ref(entry, "target"), ref(entry, "stage"), field(entry, "order")) != (flow, stage, order):
+            found.append(f"{ident} must bind {stage} to the recovery flow at {order}")
+    if any(
+        ref(e, "target") == flow and "user_login" in (field(e, "stage") or "")
+        for e in by_id["__all__"]
+        if e.startswith("model: authentik_flows.flowstagebinding")
+    ):
+        found.append("a reset must not sign in by itself")
+    require(SEND, "binding-recovery-email")
+    require(ALWAYS, "binding-recovery-email")
+    for target in ("binding-recovery-prompt", "binding-recovery-write"):
+        require(PROOF, target)
+        # Any mode: one other passing policy would let the stage run without the proof.
+        others = [p for (p, t), e in bound.items() if t == target and p != PROOF and live(e)]
+        if others:
+            found.append(f"only {PROOF} may be bound to {target}, not {others}")
+    return found
+
+
+def current_password_problems(by_id, bound, require, live):
+    """Changing a password asks for the current one (#947)."""
+    found = []
+    ident = "binding-password-change-current"
+    entry = by_id.get(ident, "")
+    if (
+        "[slug, default-password-change]" not in entry
+        or ref(entry, "stage") != "stage-current-password"
+        or int(field(entry, "order") or 0) >= 0
+    ):
+        found.append("the current password is not asked for before the new one")
+    stage = by_id.get("stage-current-password", "")
+    if not stage.startswith("model: authentik_stages_password.passwordstage"):
+        found.append("stage-current-password must be a password stage")
+    if field(stage, "backends") != "[authentik.core.auth.InbuiltBackend]" or "configure_flow" in stage:
+        found.append("stage-current-password: only the inbuilt backend, and no configure_flow")
+    require(HAS_PASSWORD, ident)
+    require(LOCKOUT, ident)
+    decides = bound.get((HAS_PASSWORD, ident), "")
+    if field(decides, "failure_result") != "true":
+        found.append(f"{HAS_PASSWORD}: an error must ask for the password (failure_result: true)")
+    lockout = bound.get((LOCKOUT, ident), "")
+    if int(field(decides, "order") or 0) >= int(field(lockout, "order") or 0):
+        found.append(f"{HAS_PASSWORD} names the account, so it must run before {LOCKOUT}")
+    return found
+
+
 def problems(text):
     """Everything wrong with the abuse-control wiring in this blueprint text."""
     found = []
@@ -72,6 +166,8 @@ def problems(text):
             policy = (field(entry, "policy") or "").removeprefix("!KeyOf ")
             target = (field(entry, "target") or "").removeprefix("!KeyOf ")
             bound[(policy, target)] = entry
+
+    by_id["__all__"] = all_entries
 
     def live(entry):
         return "state: absent" not in entry and "enabled: false" not in entry
@@ -97,10 +193,12 @@ def problems(text):
     # Every binding that can send mail carries the throttle — including any added later, such
     # as a password-reset flow.
     email_stages = {
-        i for i, e in by_id.items() if e.startswith("model: authentik_stages_email.emailstage")
+        i
+        for i, e in by_id.items()
+        if i != "__all__" and e.startswith("model: authentik_stages_email.emailstage")
     }
     for ident, entry in by_id.items():
-        if not entry.startswith("model: authentik_flows.flowstagebinding"):
+        if ident == "__all__" or not entry.startswith("model: authentik_flows.flowstagebinding"):
             continue
         if (field(entry, "stage") or "").removeprefix("!KeyOf ") not in email_stages:
             continue
@@ -158,10 +256,27 @@ def problems(text):
     ours = by_id.get("binding-user-settings-prompt", "")
     if field(ours, "stage") != "!KeyOf stage-user-settings-prompt" or not live(ours):
         found.append("our account prompt is not bound to the user-settings flow")
+    found += recovery_problems(by_id, bound, require, live)
+    found += current_password_problems(by_id, bound, require, live)
+    # The login stage after an emailed link: the only policy there, and it fails closed.
+    for target in ("binding-auth-login", "binding-enrollment-user-login"):
+        require(OWN_ACCOUNT, target)
+        others = [p for (p, t), e in bound.items() if t == target and p != OWN_ACCOUNT and live(e)]
+        if others:
+            found.append(f"only {OWN_ACCOUNT} may be bound to {target}, not {others}")
+        for flag in ("negate", "failure_result"):
+            if field(bound.get((OWN_ACCOUNT, target), ""), flag) == "true":
+                found.append(f"{OWN_ACCOUNT} -> {target} must not set {flag}: true")
     # And none of these policies may ever decide that a stage runs.
+    never_decide = (LOCKOUT, THROTTLE, ALWAYS, USER_TYPE, NEVER, SEND)
     for (policy, target), entry in bound.items():
         for flag in ("negate", "failure_result"):
-            if policy in (LOCKOUT, THROTTLE, ALWAYS, USER_TYPE, NEVER) and field(entry, flag) == "true":
+            if policy in never_decide and field(entry, flag) == "true":
+                found.append(f"{policy} -> {target} must not set {flag}: true")
+        # These two decide, and a refusal or an error must never turn into a pass.
+        refused = ("negate",) if policy == HAS_PASSWORD else ("negate", "failure_result")
+        for flag in refused:
+            if policy in (SIGNED_OUT, PROOF, HAS_PASSWORD) and field(entry, flag) == "true":
                 found.append(f"{policy} -> {target} must not set {flag}: true")
     return found
 
@@ -179,11 +294,14 @@ class Rows(list):
         def matches(row):
             for lookup, wanted in lookups.items():
                 path = lookup.split("__")
-                op = path.pop() if path[-1] in ("gte", "startswith", "iregex", "iexact") else "exact"
+                # No "contains": on a JSON field that is containment, not a text search.
+                ops = ("gte", "startswith", "iregex", "iexact", "icontains")
+                op = path.pop() if path[-1] in ops else "exact"
                 got = value(row, path)
                 ok = {
                     "exact": lambda: got == wanted,
                     "iexact": lambda: str(got).lower() == wanted.lower(),
+                    "icontains": lambda: wanted.lower() in str(got or "").lower(),
                     "gte": lambda: got >= wanted,
                     "startswith": lambda: str(got).startswith(wanted),
                     "iregex": lambda: re.search(wanted, str(got or ""), re.I) is not None,
@@ -194,11 +312,22 @@ class Rows(list):
 
         return Rows(row for row in self if matches(row))
 
+    def exclude(self, **lookups):
+        dropped = self.filter(**lookups)
+        return Rows(row for row in self if row not in dropped)
+
     def count(self, *args):
         return super().count(*args) if args else len(self)
 
     def exists(self):
         return bool(self)
+
+    def first(self):
+        return self[0] if self else None
+
+    def get(self, **lookups):
+        (row,) = self.filter(**lookups)
+        return row
 
 
 class DenyStage:
@@ -210,7 +339,48 @@ class Obj(types.SimpleNamespace):
     pass
 
 
-EVENTS, TOKENS = Rows(), Rows()
+class UserWriteStage(Obj):
+    pass
+
+
+class User(Obj):
+    """An unsaved account, as authentik makes one for a name it does not know."""
+
+    def __init__(self, **fields):
+        fields = {
+            "pk": None,
+            "is_active": True,
+            "is_superuser": False,
+            "type": "internal",
+            "password_change_date": NOW - timedelta(days=30),
+            **fields,
+        }
+        super().__init__(**fields)
+
+
+EVENTS, TOKENS, USERS, DELETED, DEVICES = Rows(), Rows(), Rows(), [], Rows()
+APP_PASSWORDS = Rows()
+User.objects = USERS
+
+
+class Table:
+    """Records who had rows deleted from it."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def filter(self, **lookups):
+        return Obj(
+            delete=lambda: DELETED.append((self.name, lookups)),
+            exists=lambda: bool(APP_PASSWORDS.filter(**lookups)),
+        )
+
+
+OWNED = ("Session", "Token", "AuthorizationCode", "AccessToken", "RefreshToken", "DeviceToken")
+
+
+def model(name):
+    return Obj(objects=Table(name))
 
 
 def install_stubs():
@@ -219,6 +389,16 @@ def install_stubs():
         "authentik.events.models": {"Event": Obj(objects=EVENTS)},
         "authentik.flows.models": {"FlowToken": Obj(objects=TOKENS)},
         "authentik.stages.deny.models": {"DenyStage": DenyStage},
+        "authentik.stages.user_write.models": {"UserWriteStage": UserWriteStage},
+        "authentik.core.models": {
+            "User": User,
+            "Session": model("Session"),
+            "Token": model("Token"),
+            "TokenIntents": Obj(INTENT_APP_PASSWORD="app_password"),
+        },
+        "authentik.providers.oauth2.models": {n: model(n) for n in OWNED[2:]},
+        "authentik.stages.password.models": {"PasswordDevice": Obj(objects=DEVICES)},
+        "authentik.core.sources.stage": {"PLAN_CONTEXT_SOURCES_CONNECTION": "connection"},
     }
     for name, attrs in modules.items():
         parts = name.split(".")
@@ -232,30 +412,43 @@ class PolicyCase(unittest.TestCase):
 
     def setUp(self):
         install_stubs()
-        EVENTS.clear()
-        TOKENS.clear()
+        for rows in (EVENTS, TOKENS, USERS, DELETED, DEVICES, APP_PASSWORDS):
+            rows.clear()
 
     daily_ceiling = 0
+    result = False
 
-    def run_policy(self, context, ip="203.0.113.1", method="GET", lang="en"):
-        """Evaluate the policy the way authentik does; return the resulting deny message.
-
-        None means the original stage still runs. The policy's own result must always be
-        False: it shares its binding with the policy that decides whether the stage runs.
-        """
-        stage = object()
+    def evaluate(
+        self, context, ip="203.0.113.1", method="GET", lang="en", stage=None, signed_in=None
+    ):
+        """Run the policy the way authentik does; return its result and the plan after it."""
+        stage = stage or Obj(name="stage")
         plan = Obj(context=context, bindings=[Obj(stage=stage)])
-        http = Obj(method=method, LANGUAGE_CODE=lang)
+        visitor = signed_in or Obj(is_authenticated=False, pk=None)
+        http = Obj(method=method, LANGUAGE_CODE=lang, user=visitor)
         code = "def handler(request, http_request, ak_client_ip, ak_logger):\n" + re.sub(
             r"^", "    ", expression(BLUEPRINT.read_text(encoding="utf-8"), self.policy), flags=re.M
         )
         # The one Helm value inside a policy, filled in as the chart would (#417).
         code = code.replace("{{ .Values.email.dailyCeiling | int }}", str(self.daily_ceiling))
-        scope = {}
+        self.messages = []
+        scope = {
+            "ak_message": self.messages.append,
+            "ak_is_group_member": lambda user, name: name in getattr(user, "groups", ()),
+        }
         exec(compile(code, self.policy, "exec"), scope)  # noqa: S102 - our own blueprint
         request = Obj(context={"flow_plan": plan, **context}, http_request=http)
         logger = Obj(warning=lambda *a, **k: None)
-        self.assertIs(scope["handler"](request, http, ip, logger), False)
+        return scope["handler"](request, http, ip, logger), plan
+
+    def run_policy(self, context, **kwargs):
+        """The deny message the policy put in place of the stage, or None if the stage runs.
+
+        For a policy that never votes: it shares its binding with the one that decides.
+        """
+        stage = Obj(name=kwargs.pop("stage_name", "stage"))
+        result, plan = self.evaluate(context, stage=stage, **kwargs)
+        self.assertIs(result, False)
         after = plan.bindings[0].stage
         return None if after is stage else after.deny_message
 
@@ -352,6 +545,14 @@ class EmailThrottle(PolicyCase):
     def send(self, email="ana@example.org", method="GET", **context):
         return self.run_policy({"pending_user": Obj(email=email), **context}, method=method)
 
+    def test_linked_source_mails_leave_the_allowance_alone(self):
+        link_mail = expression(BLUEPRINT.read_text(encoding="utf-8"), "policy-source-linked-mail")
+        subject = re.search(r'^subject = "(.+)"$', link_mail, flags=re.M).group(1)
+        self.sent("ana@example.org", times=10)
+        for event in EVENTS:
+            event.context["subject"] = subject
+        self.assertIsNone(self.send())
+
     def test_sixth_live_link_is_refused(self):
         self.token(times=4)
         self.assertIsNone(self.send())
@@ -403,6 +604,270 @@ class EmailThrottle(PolicyCase):
         self.assertIsNone(self.run_policy({"prompt_data": {}}))
 
 
+RECOVERY_STAGE = "beekeepingit-recovery-email"
+
+
+def account(**fields):
+    fields = {"pk": 7, "username": "ana", "email": "ana@example.org", "groups": (), **fields}
+    user = User(**fields)
+    USERS.append(user)
+    return user
+
+
+def signed_in():
+    return Obj(is_authenticated=True, pk=9)
+
+
+class ResetThrottle(PolicyCase):
+    """A refusal would name the accounts that exist, so a reset only pretends (#883)."""
+
+    policy = THROTTLE
+
+    def test_a_full_mailbox_is_answered_like_an_unknown_name(self):
+        for _ in range(5):
+            TOKENS.append(Obj(identifier="ak-email-stage-x", user=Obj(email="ana@example.org")))
+        context = {"pending_user": account()}
+        self.assertIsNone(self.run_policy(context, stage_name=RECOVERY_STAGE))
+        self.assertIsNone(context["pending_user"].pk, "no mail goes to an unsaved account")
+        self.assertEqual(context["pending_user"].email, "ana@example.org")
+
+    def test_the_daily_limit_of_the_environment_is_answered_the_same(self):
+        self.daily_ceiling = 1
+        EVENTS.append(Obj(action="email_sent", created=NOW, context={"to_email": '["a@b.c"]'}))
+        context = {"pending_user": account()}
+        self.assertIsNone(self.run_policy(context, stage_name=RECOVERY_STAGE))
+        self.assertIsNone(context["pending_user"].pk, "no mail goes to an unsaved account")
+
+    def test_a_free_mailbox_is_left_alone(self):
+        user = account()
+        context = {"pending_user": user}
+        self.assertIsNone(self.run_policy(context, stage_name=RECOVERY_STAGE))
+        self.assertIs(context["pending_user"], user)
+
+
+class ResetsDoNotCount(PolicyCase):
+    """A reset is mailed only to a real account: counting it elsewhere would name them (#883)."""
+
+    policy = THROTTLE
+
+    def reset_traffic(self):
+        for _ in range(5):
+            TOKENS.append(
+                Obj(
+                    identifier="ak-email-stage-x",
+                    user=Obj(email="ana@example.org"),
+                    flow=Obj(slug="beekeepingit-recovery"),
+                )
+            )
+        for _ in range(10):
+            EVENTS.append(
+                Obj(
+                    action="email_sent",
+                    created=NOW - timedelta(hours=1),
+                    context={
+                        "to_email": '["ana@example.org"]',
+                        "body": '<a href="https://a.example/if/flow/beekeepingit-recovery/?x">',
+                    },
+                )
+            )
+
+    def test_registration_and_sign_in_ignore_them(self):
+        self.reset_traffic()
+        context = {"pending_user": Obj(email="ana@example.org")}
+        self.assertIsNone(self.run_policy(context))
+        self.daily_ceiling = 3
+        self.assertIsNone(self.run_policy(context))
+
+    def test_a_reset_still_counts_them(self):
+        self.reset_traffic()
+        context = {"pending_user": account()}
+        self.assertIsNone(self.run_policy(context, stage_name=RECOVERY_STAGE))
+        self.assertIsNone(context["pending_user"].pk)
+
+
+class ResetSend(PolicyCase):
+    policy = SEND
+
+    def send(self, user, **context):
+        context = {"pending_user": user, **context}
+        message = self.run_policy(context, stage_name=RECOVERY_STAGE)
+        self.assertIsNone(message)
+        return context["pending_user"]
+
+    def test_an_ordinary_account_gets_the_mail(self):
+        for fields in ({}, {"type": "external"}):
+            user = account(**fields)
+            self.assertIs(self.send(user), user)
+
+    def test_accounts_a_mailbox_must_not_open_are_pretended(self):
+        for name, fields in (
+            ("disabled", {"is_active": False}),
+            ("superuser", {"is_superuser": True}),
+            ("operator", {"groups": ("platform-operator",)}),
+            ("service account", {"type": "service_account"}),
+            ("no address", {"email": ""}),
+        ):
+            with self.subTest(name):
+                self.assertIsNone(self.send(account(**fields)).pk)
+
+    def test_the_link_sets_its_own_account_back(self):
+        """A later request in the same browser must not spoil an earlier, valid link."""
+        owner = account()
+        token = Obj(user=owner, user_id=owner.pk)
+        self.assertIs(self.send(User(username="x", email="x@example.org"), is_restored=token), owner)
+
+    def test_signed_in_is_told_to_sign_out(self):
+        for lang, words in (("en", "Sign out first"), ("pt", "Termine a sessão")):
+            context = {"pending_user": account(), "is_restored": object()}
+            message = self.run_policy(context, signed_in=signed_in(), lang=lang)
+            self.assertIn(words, message)
+
+
+class ResetSignedOut(PolicyCase):
+    policy = SIGNED_OUT
+
+    def test_only_a_signed_out_visitor(self):
+        self.assertIs(self.evaluate({})[0], True)
+        for lang, words in (("en", "Sign out first"), ("pt", "Termine a sessão")):
+            self.assertIs(self.evaluate({}, signed_in=signed_in(), lang=lang)[0], False)
+            self.assertIn(words, self.messages[0])
+
+
+class ResetProof(PolicyCase):
+    """The only thing that opens the new-password step: the emailed link, for this account."""
+
+    policy = PROOF
+
+    def link(self, user, minutes=5):
+        expires = NOW + timedelta(minutes=minutes)
+        return Obj(user=user, user_id=user.pk, expires=expires, identifier="link")
+
+    def write(self, user, data, **context):
+        context = {
+            "pending_user": user,
+            "is_restored": self.link(user),
+            "prompt_data": data,
+            "password_asked": "link",
+            **context,
+        }
+        return context, self.check(context, stage=UserWriteStage(name="write"))
+
+    def test_the_write_holds_the_new_password_and_nothing_else(self):
+        data = {"password": "n", "password_repeat": "n", "email": "other@example.org"}
+        context, message = self.write(account(), data, groups=["g"], user_path="p", user_type="x")
+        self.assertIsNone(message)
+        self.assertEqual(context["prompt_data"], {"password": "n"})
+        self.assertFalse({"groups", "user_path", "user_type"} & set(context))
+
+    def test_no_write_unless_the_new_password_page_was_shown_for_this_link(self):
+        for asked in (None, "another link"):
+            with self.subTest(asked=asked):
+                _, message = self.write(account(), {"password": "n"}, password_asked=asked)
+                self.assertIn("no longer valid", message)
+        self.assertEqual(DELETED, [])
+
+    def test_no_password_no_write(self):
+        _, message = self.write(account(), {"email": "other@example.org"})
+        self.assertIn("no longer valid", message)
+        self.assertEqual(DELETED, [])
+
+    def test_the_new_password_page_starts_empty(self):
+        user = account()
+        context = {"pending_user": user, "is_restored": self.link(user)}
+        context["prompt_data"] = {"email": "other@example.org"}
+        self.assertIsNone(self.check(context))
+        self.assertEqual(context["prompt_data"], {})
+
+    def test_a_password_changed_after_the_link_was_made_ends_it(self):
+        # The link was made 31 minutes before it expires: here, 26 minutes ago.
+        user = account(password_change_date=NOW - timedelta(minutes=25))
+        context = {"pending_user": user, "is_restored": self.link(user)}
+        self.assertIn("no longer valid", self.check(context))
+        user.password_change_date = NOW - timedelta(minutes=27)
+        self.assertIsNone(self.check({"pending_user": user, "is_restored": self.link(user)}))
+
+    def check(self, context, stage=None, **kwargs):
+        stage = stage or Obj(name="prompt")
+        result, plan = self.evaluate(context, stage=stage, **kwargs)
+        # It decides, so a refusal replaces the stage: False would skip it without a word.
+        self.assertIs(result, True)
+        after = plan.bindings[0].stage
+        return None if after is stage else after.deny_message
+
+    def test_the_link_opens_the_step_with_the_account_as_it_is_now(self):
+        current = account()
+        old = User(pk=current.pk, username="ana", email="old@example.org")
+        context = {"pending_user": old, "is_restored": self.link(old)}
+        self.assertIsNone(self.check(context))
+        self.assertIs(context["pending_user"], current)
+        self.assertEqual(DELETED, [], "nothing ends before the new password is written")
+
+    def test_no_proof(self):
+        user, other = account(), account(pk=8, username="rui")
+        for name, context in (
+            ("no link", {"pending_user": user}),
+            ("no account", {"is_restored": self.link(user)}),
+            ("another account's link", {"pending_user": user, "is_restored": self.link(other)}),
+            ("unknown name", {"pending_user": User(username="x"), "is_restored": self.link(user)}),
+            ("expired", {"pending_user": user, "is_restored": self.link(user, minutes=-1)}),
+        ):
+            with self.subTest(name):
+                self.assertIn("no longer valid", self.check(context, stage=UserWriteStage(name="w")))
+        self.assertEqual(DELETED, [])
+
+    def test_an_account_changed_after_the_request_is_refused(self):
+        for name, fields in (
+            ("disabled", {"is_active": False}),
+            ("superuser", {"is_superuser": True}),
+            ("operator", {"groups": ("platform-operator",)}),
+        ):
+            with self.subTest(name):
+                USERS.clear()
+                account(**fields)
+                pickled = User(pk=7, username="ana", email="ana@example.org")
+                context = {"pending_user": pickled, "is_restored": self.link(pickled)}
+                self.assertIn("no longer valid", self.check(context))
+
+    def test_signed_in_is_told_to_sign_out(self):
+        user = account()
+        context = {"pending_user": user, "is_restored": self.link(user)}
+        self.assertIn("Sign out first", self.check(context, signed_in=signed_in()))
+        self.assertIn("Termine a sessão", self.check(context, signed_in=signed_in(), lang="pt"))
+
+    def test_everything_that_signs_the_account_in_ends_before_the_write(self):
+        user = account()
+        context = {
+            "pending_user": user,
+            "is_restored": self.link(user),
+            "prompt_data": {"password": "n"},
+            "password_asked": "link",
+        }
+        self.assertIsNone(self.check(context, stage=UserWriteStage(name="write")))
+        self.assertEqual(sorted(name for name, _ in DELETED), sorted(OWNED))
+        for name, lookups in DELETED:
+            self.assertIn(user, lookups.values(), name)
+        tokens = next(lookups for name, lookups in DELETED if name == "Token")
+        self.assertIs(tokens["managed__isnull"], True, "authentik's own tokens stay")
+
+
+class HasPassword(PolicyCase):
+    policy = HAS_PASSWORD
+
+    def ask(self, password, usable=True):
+        USERS.clear()
+        user = account(password=password, has_usable_password=lambda: usable)
+        context = {}
+        result, _ = self.evaluate(context, signed_in=Obj(is_authenticated=True, pk=user.pk))
+        # The password stage needs a pending user, also when the address is opened directly.
+        self.assertIs(context["pending_user"], user)
+        return result
+
+    def test_asked_only_of_an_account_with_a_password(self):
+        self.assertIs(self.ask("argon2$x"), True)
+        self.assertIs(self.ask("!unusable", usable=False), False)
+        self.assertIs(self.ask(""), False)
+
+
 class EnvironmentCeiling(PolicyCase):
     """One ceiling over all mailboxes per day (#417), off at 0."""
 
@@ -444,6 +909,119 @@ class EnvironmentCeiling(PolicyCase):
         self.assertIsNone(self.send())
 
 
+class VerifiedEmailWrite(PolicyCase):
+    """The write after an emailed link holds only what the link proved (NFR-SEC-1)."""
+
+    def decide(self, stored_email="ana@example.org", token_user=7, **context):
+        stored = Obj(
+            pk=7, is_superuser=False, email=stored_email, attributes={}, _state=Obj(fields_cache={})
+        )
+        USERS.append(stored)
+        checked = {"password_device": "as checked at sign-in"}
+        older = Obj(pk=7, email="ana@example.org", _state=Obj(fields_cache=checked))
+        token = Obj(user_id=token_user, plan=Obj(context={"pending_user": older}))
+        context = {"pending_user": older, "is_restored": token, **context}
+        code = expression(BLUEPRINT.read_text(encoding="utf-8"), "policy-mark-email-verified")
+        scope = {}
+        exec("def handler(request):\n" + re.sub(r"^", "    ", code, flags=re.M), scope)  # noqa: S102
+        plan = Obj(context=context)
+        return scope["handler"](Obj(context={"flow_plan": plan})), context, stored
+
+    def test_the_account_is_written_as_it_is_now_with_nothing_else(self):
+        extra = {
+            "prompt_data": {"email": "other@example.org", "password": "x"},
+            "groups": ["g"],
+            "user_type": "internal",
+            "user_path": "p",
+            "connection": object(),
+        }
+        result, context, stored = self.decide(**extra)
+        self.assertIs(result, True)
+        self.assertEqual(sorted(context), ["is_restored", "pending_user", "prompt_data"])
+        self.assertIs(context["pending_user"], stored)
+        self.assertEqual(stored._state.fields_cache, {"password_device": "as checked at sign-in"})
+        self.assertEqual(
+            context["prompt_data"],
+            {"attributes.email_verified": True, "attributes.known_emails": ["ana@example.org"]},
+        )
+
+    def test_only_the_address_the_link_was_sent_to(self):
+        self.assertIs(self.decide(stored_email="new@example.org")[0], False)
+
+    def test_only_the_links_own_account(self):
+        self.assertIs(self.decide(token_user=8)[0], False)
+
+
+class NeedsVerification(PolicyCase):
+    def test_a_link_of_another_account_reaches_the_stage_that_refuses_it(self):
+        code = expression(
+            BLUEPRINT.read_text(encoding="utf-8"), "policy-needs-email-verification"
+        )
+        scope = {}
+        exec("def handler(request):\n" + re.sub(r"^", "    ", code, flags=re.M), scope)  # noqa: S102
+        verified = Obj(pk=7, is_superuser=False, attributes={"email_verified": True})
+        superuser = Obj(pk=8, is_superuser=True, attributes={})
+        for user in (verified, superuser):
+            for token_user, runs in ((9, True), (user.pk, False), (None, False)):
+                with self.subTest(user=user.pk, token_user=token_user):
+                    context = {"pending_user": user}
+                    if token_user:
+                        context["is_restored"] = Obj(user_id=token_user)
+                    plan = Obj(context=context)
+                    self.assertIs(scope["handler"](Obj(context={"flow_plan": plan})), runs)
+
+
+class LoginOwnAccount(PolicyCase):
+    """The only policy on the login stage (NFR-SEC-1, #883)."""
+
+    policy = OWN_ACCOUNT
+
+    def login(self, context, lang="en"):
+        stage = Obj(name="login")
+        result, plan = self.evaluate(context, stage=stage, lang=lang)
+        self.assertIs(result, True)
+        after = plan.bindings[0].stage
+        return None if after is stage else after.deny_message
+
+    def person(self, pk=7, **cached):
+        return Obj(pk=pk, _state=Obj(fields_cache=cached))
+
+    def test_a_link_signs_in_its_own_account_only(self):
+        token = Obj(user_id=7)
+        self.assertIsNone(self.login({"pending_user": self.person()}), "no link: not its business")
+        self.assertIsNone(self.login({"is_restored": token, "pending_user": self.person()}))
+        for context in ({"is_restored": token, "pending_user": self.person(8)}, {"is_restored": token}):
+            self.assertIn("another account", self.login(context))
+        self.assertIn("outra conta", self.login({"is_restored": token}, lang="pt"))
+
+    def test_only_the_current_password_finishes(self):
+        DEVICES.append(Obj(user_id=7, password="new"))
+        current = self.person(password_device=Obj(password="new"))
+        self.assertIsNone(self.login({"pending_user": current}))
+        old = self.person(password_device=Obj(password="old"))
+        for lang, words in (("en", "sign in again"), ("pt", "Inicie")):
+            self.assertIn(words, self.login({"pending_user": old}, lang))
+
+    def test_only_an_app_password_that_still_exists_finishes(self):
+        APP_PASSWORDS.append(Obj(pk="aa", user_id=7, intent="app_password"))
+        for pk, refused in (("aa", False), ("bb", True), (None, True)):
+            with self.subTest(pk=pk):
+                args = {"token": {"pk": pk}} if pk else {}
+                context = {
+                    "pending_user": self.person(),
+                    "auth_method": "token",
+                    "auth_method_args": args,
+                }
+                message = self.login(context)
+                self.assertEqual(message is not None, refused, message)
+
+    def test_google_and_accounts_without_a_password_are_left_alone(self):
+        DEVICES.append(Obj(user_id=7, password="new"))
+        self.assertIsNone(self.login({"pending_user": self.person()}), "no password was checked")
+        DEVICES.clear()
+        self.assertIsNone(self.login({"pending_user": self.person(password_device=None)}))
+
+
 class Posture(unittest.TestCase):
     def setUp(self):
         self.text = BLUEPRINT.read_text(encoding="utf-8")
@@ -474,6 +1052,11 @@ class Posture(unittest.TestCase):
         self.assertTrue(problems(self.drop(ALWAYS, "binding-enrollment-email")))
         self.assertTrue(problems(self.text.replace("        return True\n", "        return False\n")))
 
+    def test_guard_rejects_a_login_stage_open_to_another_account(self):
+        for target in ("binding-auth-login", "binding-enrollment-user-login"):
+            with self.subTest(target=target):
+                self.assertTrue(problems(self.drop(OWN_ACCOUNT, target)))
+
     def test_guard_rejects_a_google_sign_in_without_a_login_stage(self):
         self.assertTrue(problems(self.drop(ALWAYS, "binding-source-authentication-login")))
         self.assertTrue(problems(self.drop(USER_TYPE, "binding-source-authentication-login")))
@@ -486,7 +1069,10 @@ class Posture(unittest.TestCase):
             ("      length_min: 12\n", "      length_min: 8\n"),
             ("password-change-stock-prompt\n    state: created\n", "password-change-stock-prompt\n"),
             ("      check_static_rules: true\n", "      check_static_rules: false\n"),
-            ("      stage: !KeyOf stage-password-change-prompt\n", "      stage: !KeyOf other\n"),
+            (
+                "      stage: !KeyOf stage-password-change-prompt\n      order: 0\n",
+                "      stage: !KeyOf other\n      order: 0\n",
+            ),
             (
                 "        - !KeyOf prompt-enrollment-password-repeat\n      validation_policies:\n"
                 "        - !KeyOf policy-enrollment-password\n  # Order 0",
@@ -519,6 +1105,48 @@ class Posture(unittest.TestCase):
                 self.assertEqual(self.text.count(old), 1)
                 self.assertTrue(problems(self.text.replace(old, new)))
         self.assertTrue(problems(self.drop(NEVER, "binding-user-settings-stock-prompt")))
+
+    def test_guard_rejects_a_weaker_password_reset(self):
+        for policy, target in (
+            (SIGNED_OUT, "flow-recovery"),
+            (SEND, "binding-recovery-email"),
+            (THROTTLE, "binding-recovery-email"),
+            (ALWAYS, "binding-recovery-email"),
+            (PROOF, "binding-recovery-prompt"),
+            (PROOF, "binding-recovery-write"),
+        ):
+            with self.subTest(policy=policy, target=target):
+                self.assertTrue(problems(self.drop(policy, target)))
+        for old, new in (
+            ("      flow_recovery: !KeyOf flow-recovery\n", ""),
+            ("      recovery_flow: !KeyOf flow-recovery\n", ""),
+            ("      denied_action: message\n", ""),
+            ("      pretend_user_exists: true\n", "      pretend_user_exists: false\n"),
+            ("      activate_user_on_success: false\n", "      activate_user_on_success: true\n"),
+            ("      template: email/password_reset.html\n", "      template: email/none.html\n"),
+        ):
+            with self.subTest(old=old):
+                self.assertEqual(self.text.count(old), 1)
+                self.assertTrue(problems(self.text.replace(old, new)))
+        extra = (
+            "\n  - model: authentik_policies.policybinding\n    identifiers:\n"
+            f"      policy: !KeyOf {ALWAYS}\n      target: !KeyOf binding-recovery-prompt\n"
+            "      order: 5\n"
+        )
+        self.assertTrue(problems(self.text + extra))
+
+    def test_guard_rejects_a_password_change_without_the_current_one(self):
+        ident = "binding-password-change-current"
+        self.assertTrue(problems(self.drop(HAS_PASSWORD, ident)))
+        self.assertTrue(problems(self.drop(LOCKOUT, ident)))
+        for old, new in (
+            ("      order: -10\n", "      order: 5\n"),
+            ("      failure_result: true\n", ""),
+            ("      backends: [authentik.core.auth.InbuiltBackend]\n", "      backends: []\n"),
+        ):
+            with self.subTest(old=old):
+                self.assertEqual(self.text.count(old), 1)
+                self.assertTrue(problems(self.text.replace(old, new)))
 
     def test_guard_rejects_an_unthrottled_new_email_flow(self):
         recovery = (

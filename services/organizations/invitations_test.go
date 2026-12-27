@@ -818,6 +818,25 @@ func TestCreateInvitation_EmailTooLong_Returns422(t *testing.T) {
 	}
 }
 
+// The email limit counts characters, not bytes (NFR-I18N-1, #1002).
+func TestCreateInvitation_EmailLimitCountsCharacters(t *testing.T) {
+	adminSub := "d4d4d4d4-d4d4-4d4d-8d4d-d4d4d4d4d4d4"
+	f := newOrgFixture(t, map[string]string{adminSub: "a0000000-0000-7000-8000-0000000000d4"})
+	adminBearer := f.token(t, adminSub)
+
+	orgID := "c4000000-0000-7000-8000-000000000004"
+	if rec := f.do(t, http.MethodPost, "/v1/organizations", adminBearer, map[string]string{"id": orgID, "name": "Org"}); rec.Code != http.StatusCreated {
+		t.Fatalf("create org status = %d, want 201, body = %s", rec.Code, rec.Body.String())
+	}
+
+	const domain = "@example.com"
+	email := strings.Repeat("ã", 320-len(domain)) + domain // 320 characters, over 320 bytes
+	rec := f.do(t, http.MethodPost, "/v1/organizations/"+orgID+"/invitations", adminBearer, map[string]string{"email": email})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
 // TestListInvitations_Pagination_NextCursor covers the next_cursor response
 // path (MEDIUM review finding: previously untested): with more rows than the
 // requested limit, the first page carries a non-nil next_cursor, and

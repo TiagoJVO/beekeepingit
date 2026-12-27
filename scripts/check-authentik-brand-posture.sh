@@ -61,7 +61,7 @@
 #      `branding_favicon` and `branding_default_flow_background` are
 #      `authentik.admin.files.fields.FileField` — a `TextField` whose
 #      `default_validators = [validate_file_name]` (authentik/admin/files/validation.py, read
-#      at the pinned 2026.5.4). Getting one wrong does not merely lose an icon: the
+#      at the pinned 2026.11.1). Getting one wrong does not merely lose an icon: the
 #      blueprint's `Importer.apply` is ATOMIC, so a rejected value rolls the WHOLE file back —
 #      no OAuth2 provider, no application, no login, on every environment that reconciles it.
 #      #648 left the three fields at their defaults for exactly that reason and #859 decides
@@ -376,7 +376,7 @@ legacy="$(awk '
   "The chart template rejects it outright at render time; use fromName + fromAddress."
 
 # --- (7) the brand's image fields carry a value the serializer accepts ---------------------
-# Mirrors `validate_file_name` (authentik/admin/files/validation.py @ 2026.5.4), which accepts
+# Mirrors `validate_file_name` (authentik/admin/files/validation.py @ 2026.11.1), which accepts
 # a value in exactly three shapes and rejects everything else:
 #
 #   /static…                      -> StaticBackend  (served from the pod's web/dist)
