@@ -300,7 +300,9 @@ when the restore started from a lost cluster.
 5. Remove `restore` from gitops (keep `enabled` and `folder`) and merge. The grants and migration
    Jobs run, the services and sign-in come back, and devices send what they had kept.
 6. Now that sign-in is open: whoever has no password uses "Forgot password?"; make the links for the
-   admin and the operator (step 7 of [After a leak](#after-a-leak)).
+   admin and the operator (step 7 of [After a leak](#after-a-leak)); then
+   [redo removed members and lowered roles](#accounts-and-people-after-a-restore) and activate those
+   accounts again.
 7. Tell the users which period is lost.
 
 ## Accounts and people after a restore
@@ -310,7 +312,15 @@ A person in the app database is tied to their Authentik account only by `oidc_su
 each commits on its own, so a sign-up or change just before it can be in one only. Where Authentik
 uses its bundled Postgres, it was not restored at all (and after a lost cluster it is new and empty).
 Sign-in has no public route now, so reach Authentik with
-`kubectl -n <ns> port-forward svc/authentik-server 9000:80`. Compare the two lists:
+`kubectl -n <ns> port-forward svc/authentik-server 9000:80`.
+
+To create or change accounts, sign in as `akadmin` through it. After a lost cluster the password in
+the cluster's Secret is a new one that does **not** open the restored account (a deploy never changes
+an existing account's password), so use a recovery link: run
+`kubectl -n <ns> exec deploy/authentik-worker -- ak create_recovery_key 30 akadmin`, open
+`http://localhost:9000<the printed path>`, then `http://localhost:9000/if/admin/` in the same browser.
+
+Compare the two lists:
 
 ```bash
 kubectl -n <ns> exec beekeepingit-postgres-1 -c postgres -- psql -U postgres -d beekeepingit \
@@ -331,9 +341,30 @@ brings back what was taken away:
 
 - changed passwords, which is the old one working again;
 - removed second factors and removed Google links;
-- removed members and lowered roles;
+- removed members and lowered roles (below: they are redone only after reopening);
 - rotated keys: the signing key pair, the bootstrap token, the Google client secret;
 - deactivations and erasures.
+
+**Removed members and lowered roles** are redone in the app, which has no pods until it is reopened.
+So keep those people out until then:
+
+1. Find them: the rows of `organizations-audit.csv` with `entity_type` `membership` say what changed,
+   and their `entity_id` is the membership:
+
+   ```bash
+   kubectl -n <ns> exec beekeepingit-postgres-1 -c postgres -- psql -U postgres -d beekeepingit -c \
+     "SELECT u.email, u.oidc_sub, m.organization_id, m.role, m.status FROM organizations.memberships m JOIN identity.users u ON u.id = m.user_id WHERE m.id IN ('<entity_id>')"
+   ```
+
+2. Before reopening, deactivate each account:
+   `kubectl -n <ns> exec deploy/authentik-worker -- ak shell -c "from authentik.core.models import User; print(User.objects.filter(attributes__upn='<oidc_sub>').update(is_active=False))"`.
+   It prints `1`. A deactivated person cannot sign in, and unsent changes stay on their device.
+3. After reopening, redo each change in the admin app, signed in as the platform operator, who can do
+   it in any organization.
+4. Then run the same command with `is_active=True`. "Forgot password?" mails nothing to a deactivated
+   account, so they can use it only from now on.
+
+With nothing saved (a lost cluster), ask the organizations' admins what they removed or lowered.
 
 Then, still before reopening:
 
