@@ -147,10 +147,12 @@ All three are Proposed:
 Proposed: every email also needs a plain-text part, the sender name "BeekeepingIT" and wording that makes sense
 with images and fonts blocked.
 
-## Open question for the product owner
+## Trademark
 
-Is the Melargil mark registered, by whom, and what may others do with it? The repository is public
-and its licence does not say that the logo is excluded.
+Melargil® is a registered trademark for honey and natural bee products. Only the owners of the trademark may
+use its name and logo, the bee included. The licence of the code gives no right to them; the
+[README](../../README.md#licence-and-trademark) says so to anyone who copies the project. — Settled by the
+product owner
 
 ## Changing the brand
 

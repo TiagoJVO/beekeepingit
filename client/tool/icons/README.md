@@ -64,9 +64,9 @@ wordmark with the amber bee above it. It is the exact vector drawing of the PDF 
 (#682), converted once so the repository holds only SVG and PNG. The icons drawn from it look the same as the ones
 drawn from the PDF: at most one step in one colour channel, on two values of the whole set.
 
-> It is **brand artwork**, not a generic asset: it carries the Melargil identity and is not
-> meant for reuse elsewhere. What the licence should say about it is an open question in the
-> [brand guide](../../../docs/brand/README.md). Treat a change to it as a brand
+> It is **brand artwork**, not a generic asset: it carries the Melargil identity and only
+> the owners of the trademark may use it (see the
+> [brand guide](../../../docs/brand/README.md#trademark)). Treat a change to it as a brand
 > change, not a code change.
 
 ## How the bee is extracted
