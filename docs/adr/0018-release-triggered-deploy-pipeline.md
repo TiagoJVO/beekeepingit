@@ -167,3 +167,23 @@ The user decided that the AI agent cuts staging releases and merges their promot
 asking. For production, the agent asks the user while planning the release and goes ahead only with
 a yes; the `production-gate` approval stays. So "a human eye on every tag bump" (Consequences) now
 holds for production only. Recorded in D-27.
+
+## Addendum (2026-12-26): the field app and the admin app share one release
+
+The product owner decided that the admin app stays in the same release as the field app; a separate
+release path is not planned (#580). One release tags every image, and its promotion PR moves them
+together, so every component needs a `tag:` line in each environment's HelmRelease: the `sed` only
+rewrites lines that exist. The gitops repo's `chart-pin` job fails a staging or prod release file
+that misses one (`scripts/check-image-tags.sh`). Prod holds `v0.0.0` until its first release.
+
+## Addendum (2026-12-26): no production release before production is open
+
+A release to production fails in its first job unless issue #993, which lists what must be done
+before production has real users, is closed as completed; it also fails when the issue cannot be
+read (`scripts/check-production-open.sh`, #992). Nothing is published or promoted. Staging releases
+are not affected.
+
+**The limit.** A release runs the workflow of the tagged commit, so a production tag on a commit
+older than this check has no guard. The remedy, switched on by the product owner on 2026-12-26, is
+a tag ruleset (_Settings → Rules → Rulesets_) that restricts creating `v*` tags other than `*-rc*`.
+It is removed when #993 closes.
