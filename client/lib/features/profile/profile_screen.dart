@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,7 @@ import '../../core/config/app_config.dart';
 import '../../core/l10n/supported_locales.dart';
 import '../../core/platform/external_link_platform.dart';
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -31,6 +33,7 @@ class ProfileScreen extends ConsumerStatefulWidget {
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _nameLimit = CharacterLimitFormatter(200);
   final _nameController = TextEditingController();
   String _locale = kDefaultLocaleTag;
   bool _saving = false;
@@ -196,6 +199,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   child: _ProfileFormFields(
                     l10n: l10n,
                     nameController: _nameController,
+                    nameLimit: _nameLimit,
                     accountEmail: profile.email,
                     onManageAccount: () => ref
                         .read(externalLinkPlatformProvider)
@@ -226,6 +230,7 @@ class _ProfileFormFields extends StatelessWidget {
   const _ProfileFormFields({
     required this.l10n,
     required this.nameController,
+    required this.nameLimit,
     required this.accountEmail,
     required this.onManageAccount,
     required this.locale,
@@ -239,6 +244,7 @@ class _ProfileFormFields extends StatelessWidget {
 
   final AppLocalizations l10n;
   final TextEditingController nameController;
+  final CharacterLimitFormatter nameLimit;
 
   /// The IdP-verified account address, rendered read-only: the provider owns
   /// it and the API refuses to set it (D-7, FR-ONB-1).
@@ -275,6 +281,10 @@ class _ProfileFormFields extends StatelessWidget {
           child: TextFormField(
             key: const Key('profile-name-field'),
             controller: nameController,
+            maxLength: 200,
+            maxLengthEnforcement: MaxLengthEnforcement.none,
+            inputFormatters: [nameLimit],
+            buildCounter: characterCounter(nameController),
             autofocus: showOnboardingIntro,
             // Per-field, so a blocked save's "enter your name" error clears
             // the moment the field holds one instead of waiting for the next
@@ -294,9 +304,15 @@ class _ProfileFormFields extends StatelessWidget {
             // `onChanged` above, which is what releases it.
             forceErrorText: fieldErrors['name'],
             errorBuilder: announcedFieldError,
-            validator: (v) => sanitizedMemberName(v) == null
-                ? l10n.profileNameRequired
-                : null,
+            // The server counts the name after cleaning it.
+            validator: (v) {
+              final name = sanitizedMemberName(v);
+              return name == null
+                  ? l10n.profileNameRequired
+                  : characterLimitValidator(200, l10n.activityFieldTooLong)(
+                      name,
+                    );
+            },
           ),
         ),
         const SizedBox(height: 16),

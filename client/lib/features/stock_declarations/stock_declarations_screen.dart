@@ -7,6 +7,7 @@ import '../../core/l10n/locale_formatting.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/content_column.dart';
+import '../../core/widgets/field_error.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
@@ -342,6 +343,7 @@ class _RecordDeclarationDialog extends StatefulWidget {
 
 class _RecordDeclarationDialogState extends State<_RecordDeclarationDialog> {
   late DateTime _declaredOn = DateTime.now();
+  final _formKey = GlobalKey<FormState>();
   final _notesLimit = CharacterLimitFormatter(2000);
   final _notesController = TextEditingController();
 
@@ -365,46 +367,56 @@ class _RecordDeclarationDialogState extends State<_RecordDeclarationDialog> {
       // A RenderFlex overflow does not just look wrong — the clipped part is
       // unreachable, which here is the Note field (FR-AX-1, D-18).
       content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(l10n.stockDeclarationHiveTotal(widget.totalHives)),
-            const SizedBox(height: 16),
-            // One label pattern app-wide (#629, FR-UX-1): both labels sit ABOVE
-            // their field, never animated into the box border.
-            LabeledField(
-              label: l10n.stockDeclarationDateLabel,
-              // A tappable row rather than a bare text button so the target
-              // comfortably clears the 44x44 gloves-friendly minimum (D-18).
-              child: InkWell(
-                key: const Key('stock-declaration-date-field'),
-                onTap: _pickDate,
-                child: InputDecorator(
-                  decoration: const InputDecoration(
-                    suffixIcon: Icon(Icons.calendar_today_outlined),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(l10n.stockDeclarationHiveTotal(widget.totalHives)),
+              const SizedBox(height: 16),
+              // One label pattern app-wide (#629, FR-UX-1): both labels sit ABOVE
+              // their field, never animated into the box border.
+              LabeledField(
+                label: l10n.stockDeclarationDateLabel,
+                // A tappable row rather than a bare text button so the target
+                // comfortably clears the 44x44 gloves-friendly minimum (D-18).
+                child: InkWell(
+                  key: const Key('stock-declaration-date-field'),
+                  onTap: _pickDate,
+                  child: InputDecorator(
+                    decoration: const InputDecoration(
+                      suffixIcon: Icon(Icons.calendar_today_outlined),
+                    ),
+                    child: Text(formatting.date(_declaredOn)),
                   ),
-                  child: Text(formatting.date(_declaredOn)),
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            LabeledField(
-              label: l10n.stockDeclarationNotesLabel,
-              child: TextField(
-                key: const Key('stock-declaration-notes-field'),
-                controller: _notesController,
-                maxLength: 2000,
-                maxLengthEnforcement: MaxLengthEnforcement.none,
-                inputFormatters: [_notesLimit],
-                buildCounter: characterCounter(_notesController),
-                maxLines: 2,
-                decoration: InputDecoration(
-                  hintText: l10n.stockDeclarationNotesHint,
+              const SizedBox(height: 16),
+              LabeledField(
+                label: l10n.stockDeclarationNotesLabel,
+                child: TextFormField(
+                  key: const Key('stock-declaration-notes-field'),
+                  controller: _notesController,
+                  maxLength: 2000,
+                  maxLengthEnforcement: MaxLengthEnforcement.none,
+                  inputFormatters: [_notesLimit],
+                  buildCounter: characterCounter(_notesController),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  // Announced, not just painted (#750, FR-AX-1, D-18).
+                  errorBuilder: announcedFieldError,
+                  validator: characterLimitValidator(
+                    2000,
+                    l10n.activityFieldTooLong,
+                  ),
+                  maxLines: 2,
+                  decoration: InputDecoration(
+                    hintText: l10n.stockDeclarationNotesHint,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
       actions: [
@@ -416,6 +428,7 @@ class _RecordDeclarationDialogState extends State<_RecordDeclarationDialog> {
         FilledButton(
           key: const Key('stock-declaration-record-confirm'),
           onPressed: () {
+            if (!_formKey.currentState!.validate()) return;
             final notes = _notesController.text.trim();
             Navigator.of(context).pop(
               _DeclarationDraft(
