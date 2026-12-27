@@ -768,7 +768,9 @@ Do not delete only the databases: the running 2026.5 pods would migrate the empt
 change that sets `global.authOrigin`, then release the chart and promote it. Then:
 
 1. Ask the owner.
-2. The owner runs the `cluster-ops` workflow, `down`, for staging.
+2. The owner runs the `cluster-ops` workflow, `down`, for staging, with
+   `confirm=beekeepingit-staging`. It ends once the cluster is gone; if it fails while waiting, do
+   not go on until `scw k8s cluster list name=beekeepingit-staging` is empty.
 3. Merge the gitops change that moves the Authentik release to the new version.
 4. `cluster-ops`, `up`.
 5. Check that the pods run the new version, that our blueprint is `successful`, the sign-in host in
@@ -777,8 +779,9 @@ change that sets `global.authOrigin`, then release the chart and promote it. The
 
 A local cluster made before the update is deleted and created again (`dev-down.sh`, `dev-up.sh`).
 
-**The way back** is the same route: ask the owner, `down`, revert the gitops commits (version and
-chart release), `up`. Whatever was created on 2026.11 is lost; no way back keeps the data.
+**The way back** is the same route: ask the owner, `down` with the same confirmation, revert the
+gitops commits (version and chart release, in one pull request), `up`. Whatever was created on
+2026.11 is lost; no way back keeps the data.
 
 **Avatars.** A new database takes `AUTHENTIK_AVATARS=initials` from the chart, so nothing is asked of
 gravatar.com. On a database made without it, the owner sets **System settings > Avatars** to
