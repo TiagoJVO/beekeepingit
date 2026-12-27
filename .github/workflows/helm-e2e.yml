@@ -29,6 +29,12 @@ name: Helm E2E
 # absent — so the check reports success in seconds without spinning up a cluster; only a
 # PR that changes the charts/cluster scripts or the client app (whose image is built
 # from this checkout, above) pays for the (minutes-long) live bring-up.
+#
+# Order before the cluster (#1023): the PWA and admin images are built in the background
+# while the e2e tooling is installed and the service images are built; then the CSP
+# browser proof; only then the cluster, because the proof's stub needs port 8443, which
+# the cluster takes. A background step has its own log, and its failure fails the job at
+# the `wait` that names it.
 
 on:
   pull_request:
@@ -176,11 +182,12 @@ jobs:
       # to exercise it. Same artifact steps as build-publish.yml's client build
       # (which also lint/tests it — this job only needs the deployable); the
       # define-less build targets the dev hostnames via AppConfig defaults,
-      # exactly like the published image. Runs BEFORE the cluster bring-up so a
-      # broken client build fails fast without paying for the cluster.
+      # exactly like the published image. In the background (#1023), and waited for
+      # BEFORE the cluster bring-up so a broken client build never pays for it.
       - name: Build the PWA image from the checkout
         id: pwa_image
         if: steps.changes.outputs.e2e == 'true'
+        background: true
         run: |
           owner="$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
           echo "repository=ghcr.io/${owner}/beekeepingit/client" >> "$GITHUB_OUTPUT"
@@ -224,6 +231,7 @@ jobs:
       - name: Build the admin image from the checkout
         id: admin_image
         if: steps.changes.outputs.e2e == 'true'
+        background: true
         run: |
           owner="$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
           echo "repository=ghcr.io/${owner}/beekeepingit/admin" >> "$GITHUB_OUTPUT"
@@ -266,29 +274,6 @@ jobs:
         working-directory: client/e2e
         run: npm run install-browsers
 
-      # The enforcing CSP, proven in a real browser against the two images just built
-      # (#462, NFR-SEC-1), with a stub standing in for the IdP and the APIs. Runs
-      # before the cluster exists on purpose: a policy that breaks either app fails
-      # here in a minute, whatever state the cluster bring-up is in.
-      - name: Prove the enforcing CSP in a real browser (both web images)
-        if: steps.changes.outputs.e2e == 'true'
-        env:
-          PWA_IMAGE: ${{ steps.pwa_image.outputs.repository }}:${{ steps.pwa_image.outputs.tag }}
-          ADMIN_IMAGE: ${{ steps.admin_image.outputs.repository }}:${{ steps.admin_image.outputs.tag }}
-        run: |
-          set -euo pipefail
-          # As restricted as their pods (charts/pwa, charts/admin), so what only a non-root user
-          # or a read-only root filesystem would break shows here (#235).
-          restricted=(--read-only --cap-drop ALL --user 101 --tmpfs /tmp
-            --sysctl net.ipv4.ip_unprivileged_port_start=0)
-          docker run -d --name csp-pwa "${restricted[@]}" -p 127.0.0.1:18080:80 "$PWA_IMAGE"
-          docker run -d --name csp-admin "${restricted[@]}" -p 127.0.0.1:18081:80 "$ADMIN_IMAGE"
-          trap 'docker rm -f csp-pwa csp-admin' EXIT
-          cd client/e2e
-          CSP_PWA_UPSTREAM=http://127.0.0.1:18080 \
-            CSP_ADMIN_UPSTREAM=http://127.0.0.1:18081 \
-            npm run test:csp
-
       # Build the Go SERVICE images from THIS checkout (#245) — the generalization
       # of the PWA step above to the domain services (identity, organizations,
       # apiaries, sync). The services subchart otherwise deploys
@@ -305,7 +290,7 @@ jobs:
       # tag (`e2e-<sha>`) + the per-service `services-<name>` repo names cover them
       # all — imported below and pointed at via `--set services.image.tag`.
       # Runs BEFORE the cluster bring-up so a broken service build fails fast
-      # without paying for the cluster (same ordering rationale as the PWA build).
+      # without paying for the cluster, while the two web images build (#1023).
       - name: Build the service images from the checkout
         id: service_images
         if: steps.changes.outputs.e2e == 'true'
@@ -340,6 +325,33 @@ jobs:
 
           # Space-separated list of built images, consumed by the import step.
           echo "images=${images# }" >> "$GITHUB_OUTPUT"
+
+      # The CSP proof runs both web images, and the import steps read their tags.
+      - name: Wait for the PWA and admin images
+        wait: [pwa_image, admin_image]
+
+      # The enforcing CSP, proven in a real browser against the two images just built
+      # (#462, NFR-SEC-1), with a stub standing in for the IdP and the APIs. Runs
+      # before the cluster exists on purpose: a policy that breaks either app fails
+      # here in a minute, whatever state the cluster bring-up is in.
+      - name: Prove the enforcing CSP in a real browser (both web images)
+        if: steps.changes.outputs.e2e == 'true'
+        env:
+          PWA_IMAGE: ${{ steps.pwa_image.outputs.repository }}:${{ steps.pwa_image.outputs.tag }}
+          ADMIN_IMAGE: ${{ steps.admin_image.outputs.repository }}:${{ steps.admin_image.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # As restricted as their pods (charts/pwa, charts/admin), so what only a non-root user
+          # or a read-only root filesystem would break shows here (#235).
+          restricted=(--read-only --cap-drop ALL --user 101 --tmpfs /tmp
+            --sysctl net.ipv4.ip_unprivileged_port_start=0)
+          docker run -d --name csp-pwa "${restricted[@]}" -p 127.0.0.1:18080:80 "$PWA_IMAGE"
+          docker run -d --name csp-admin "${restricted[@]}" -p 127.0.0.1:18081:80 "$ADMIN_IMAGE"
+          trap 'docker rm -f csp-pwa csp-admin' EXIT
+          cd client/e2e
+          CSP_PWA_UPSTREAM=http://127.0.0.1:18080 \
+            CSP_ADMIN_UPSTREAM=http://127.0.0.1:18081 \
+            npm run test:csp
 
       # Create the k3d cluster and install the CNPG operator by running the exact
       # script developers run locally, so CI validates the real bring-up path
