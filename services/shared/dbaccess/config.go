@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"strings"
 )
 
 // Config holds the connection details for a Postgres database. Populate it
@@ -53,7 +54,9 @@ func (c Config) DSN() string {
 		// libpq/pgx honor `options=-c search_path=<schema>` on every connection.
 		q.Set("options", "-c search_path="+c.SearchPath)
 	}
-	u.RawQuery = q.Encode()
+	// Encode writes a space as "+", which pgx (like libpq) does not read back as a
+	// space. A literal "+" is already "%2B", so every "+" left here is a space.
+	u.RawQuery = strings.ReplaceAll(q.Encode(), "+", "%20")
 
 	return u.String()
 }
