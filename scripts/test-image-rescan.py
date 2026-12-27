@@ -323,99 +323,127 @@ class Report(unittest.TestCase):
 
 
 class ThirdPartyReport(unittest.TestCase):
-    """A vendor's image gets a deadline only once there is a newer version to move to (#994)."""
+    """A vendor's image gets a deadline only once a newer version corrects the finding (#994)."""
 
     REF = "quay.test/vendor/server:1.0"
+    NEWEST = "quay.test/vendor/server:1.1"
 
     def setUp(self):
         self.github = GitHub()
 
-    def run_report(self, found, today=DAY1, newer=True, hold=None, extra=(), **report):
+    def run_report(self, found, today=DAY1, newest=NEWEST, after=(), hold=None, extra=(),
+                   **report):
+        """`after`: what the newer version still has; None if it could not be scanned."""
         image = {"env": "staging", "component": "vendor-server", "ref": self.REF,
-                 "third_party": True, "newer": newer}
-        if hold:
-            image["hold"] = hold
+                 "third_party": True}
+        image.update({"hold": hold} if hold else {"newest": newest})
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             (folder / "images.json").write_text(json.dumps([image, *extra]))
-            if found is not None:
-                (folder / "staging-vendor-server.json").write_text(json.dumps({
-                    "ArtifactName": self.REF,
-                    "Results": [{"Class": "os-pkgs", "Vulnerabilities": found}], **report}))
+            for suffix, ref, vulns in (("", self.REF, found), (".newer", newest, after)):
+                if ref and vulns is not None:
+                    (folder / f"staging-vendor-server{suffix}.json").write_text(json.dumps({
+                        "ArtifactName": ref,
+                        "Results": [{"Class": "os-pkgs", "Vulnerabilities": list(vulns)}],
+                        **(report if not suffix else {})}))
             env = {**ENV, "GITHUB_STEP_SUMMARY": str(folder / "summary.md")}
             with contextlib.redirect_stdout(io.StringIO()):
                 code = rescan.report(folder, env, today, self.github)
             self.summary = (folder / "summary.md").read_text(encoding="utf-8")
             return code
 
-    def test_fixed_in_a_newer_version_reaches_the_issue_with_a_deadline(self):
-        self.assertEqual(self.run_report([vuln()]), 1)
-        [issue] = self.github.open
-        self.assertRegex(visible(issue["body"]), r"CVE-2026-1\b.*2026-12-31")
-        self.assertIn("staging/vendor-server", visible(issue["body"]))
-
-    def test_without_a_newer_version_it_waits_and_the_run_stays_green(self):
+    def test_corrected_in_the_newer_version_reaches_the_issue_with_a_deadline(self):
+        # Also without a package fix in Trivy's data: the newer image no longer has it.
         for found in ([vuln()], [vuln(fixed="")]):
-            self.assertEqual(self.run_report(found, newer=False), 0)
+            self.github = GitHub()
+            self.assertEqual(self.run_report(found), 1)
+            [issue] = self.github.open
+            self.assertRegex(visible(issue["body"]), r"CVE-2026-1\b.*2026-12-31")
+            self.assertIn("staging/vendor-server", visible(issue["body"]))
+
+    def test_still_in_the_newer_version_it_waits_and_the_run_stays_green(self):
+        for after in ([vuln()], [vuln(fixed="")], [vuln(pkg="musl-renamed")]):
+            self.assertEqual(self.run_report([vuln()], after=after), 0)
             self.assertEqual(self.github.issues, {})
             self.assertRegex(self.summary, r"CVE-2026-1\b.*waiting for the vendor")
 
-    def test_a_package_without_a_fix_waits_even_with_a_newer_version(self):
-        self.assertEqual(self.run_report([vuln(fixed="")]), 0)
+    def test_only_what_the_newer_version_corrects_has_a_deadline(self):
+        found = [vuln(), vuln("CVE-2026-2")]
+        self.assertEqual(self.run_report(found, after=[vuln("CVE-2026-2")]), 1)
+        body = visible(self.github.open[0]["body"])
+        self.assertIn("CVE-2026-1", body)
+        self.assertNotIn("CVE-2026-2", body)
+        self.assertIn("1 findings with a fix", body)
+
+    def test_without_a_newer_version_it_waits(self):
+        self.assertEqual(self.run_report([vuln()], newest=""), 0)
         self.assertRegex(self.summary, r"CVE-2026-1\b.*waiting for the vendor")
 
-    def test_the_deadline_starts_when_the_newer_version_appears(self):
-        self.run_report([vuln()], newer=False)
+    def test_the_deadline_starts_when_the_corrected_version_appears(self):
+        self.run_report([vuln()], after=[vuln()])
         self.run_report([vuln()], date(2026, 12, 8))
         self.assertIn("2027-01-07", visible(self.github.open[0]["body"]))
 
     def test_what_waits_is_counted_in_the_issue(self):
         other = {"env": "staging", "component": "client", "ref": REF.format("client")}
         self.run_report([vuln()], extra=[other])  # client has no report: there is an issue
-        self.run_report([vuln("CVE-2026-2", "CRITICAL"), vuln("CVE-2026-3")], newer=False,
-                        extra=[other])
+        found = [vuln("CVE-2026-2", "CRITICAL"), vuln("CVE-2026-3")]
+        self.run_report(found, after=found, extra=[other])
         body = visible(self.github.open[0]["body"])
         self.assertRegex(body, r"staging/vendor-server.*1 critical, 1 high.*waiting for the vendor")
         self.assertNotIn("CVE-2026-2", body)
 
     def test_only_waiting_closes_the_issue(self):
         self.run_report([vuln()])
-        self.assertEqual(self.run_report([vuln()], newer=False), 0)
+        self.assertEqual(self.run_report([vuln()], after=[vuln()]), 0)
         self.assertEqual(self.github.open, [])
 
     def test_a_held_image_has_no_deadline(self):
         self.assertEqual(self.run_report([vuln()], hold="#92"), 0)
         self.assertIn("held until #92", self.summary)
 
-    def test_an_end_of_life_system_counts_only_with_a_newer_version(self):
+    def test_an_end_of_life_system_counts_only_if_the_newer_version_left_it(self):
         old = {"Metadata": {"OS": {"EOSL": True}}}
-        self.assertEqual(self.run_report([], newer=False, **old), 0)
+        self.assertEqual(self.run_report([], newest="", **old), 0)
         self.assertEqual(self.run_report([], **old), 1)
 
     def test_could_not_be_scanned_is_never_clean(self):
-        self.assertEqual(self.run_report(None, newer=False), 1)
+        self.assertEqual(self.run_report(None, newest=""), 1)
         self.assertRegex(visible(self.github.open[0]["body"]),
                          r"(?i)not scanned.*staging/vendor-server")
 
-    def test_an_unknown_newer_version_is_not_clean_and_keeps_the_dates(self):
-        self.run_report([vuln()])
-        self.assertEqual(self.run_report([vuln()], date(2026, 12, 8), newer=None), 1)
-        self.assertRegex(visible(self.github.open[0]["body"]),
-                         r"(?i)not scanned.*staging/vendor-server")
-        self.run_report([vuln()], date(2026, 12, 15))
-        self.assertIn("2026-12-31", visible(self.github.open[0]["body"]))
+    def test_an_unchecked_newer_version_is_not_clean_and_keeps_the_dates(self):
+        for unchecked in ({"after": None}, {"newest": None}):  # not scanned, not found out
+            with self.subTest(unchecked):
+                self.github = GitHub()
+                self.run_report([vuln()])
+                self.assertEqual(self.run_report([vuln()], date(2026, 12, 8), **unchecked), 1)
+                self.assertRegex(visible(self.github.open[0]["body"]),
+                                 r"(?i)not scanned.*staging/vendor-server")
+                self.run_report([vuln()], date(2026, 12, 15))
+                self.assertIn("2026-12-31", visible(self.github.open[0]["body"]))
 
-    def test_a_chart_that_did_not_render_is_not_scanned_and_keeps_the_dates(self):
-        self.run_report([vuln()])
-        failed = {"env": "staging", "component": "authentik", "ref": "", "third_party": True}
+    def test_a_clean_image_does_not_need_the_newer_version(self):
+        self.assertEqual(self.run_report([], newest=None, after=None), 0)
+
+    def test_the_newer_version_is_scanned_only_for_findings_we_could_act_on(self):
+        def image(component, **more):
+            return {"env": "staging", "component": component, "ref": f"q/{component}:1",
+                    "third_party": True, **more}
+
+        images = [image("vulnerable", newest="q/vulnerable:2"), image("clean", newest="q/c:2"),
+                  image("latest", newest=""), image("unknown", newest=None),
+                  image("held", hold="#92"), image("broken", newest="q/b:2"),
+                  {"env": "staging", "component": "client", "ref": "q/client:1"}]
         with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "images.json").write_text(json.dumps([failed]))
-            env = {**ENV, "GITHUB_STEP_SUMMARY": str(Path(tmp) / "summary.md")}
-            with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(rescan.report(tmp, env, date(2026, 12, 8), self.github), 1)
-        self.assertRegex(visible(self.github.open[0]["body"]), r"staging/authentik")
-        self.run_report([vuln()], date(2026, 12, 15))
-        self.assertIn("2026-12-31", visible(self.github.open[0]["body"]))
+            (Path(tmp) / "images.json").write_text(json.dumps(images))
+            for i in images:
+                if i["component"] != "broken":
+                    found = [] if i["component"] == "clean" else [vuln()]
+                    (Path(tmp) / f"staging-{i['component']}.json").write_text(json.dumps({
+                        "ArtifactName": i["ref"], "Results": [{"Vulnerabilities": found}]}))
+            self.assertEqual(rescan.to_compare(tmp), [("staging-vulnerable.newer",
+                                                       "q/vulnerable:2")])
 
     def test_thousands_of_dates_are_kept(self):
         many = [vuln(f"CVE-2026-{n:05}", pkg="package-with-a-long-name") for n in range(3000)]
@@ -447,7 +475,7 @@ class ThirdPartyImages(unittest.TestCase):
             for name, text in files.items():
                 (Path(tmp) / name).write_text(text, encoding="utf-8")
             return rescan.third_party("ghcr.io/owner/repo", ours,
-                                      {"staging": tmp, "prod": tmp}, lambda ref: True)
+                                      {"staging": tmp, "prod": tmp}, lambda ref: f"{ref}-new")
 
     def test_lists_every_image_that_is_not_ours_once(self):
         found = self.listed({"a.yaml": self.MANIFEST})
@@ -456,8 +484,8 @@ class ThirdPartyImages(unittest.TestCase):
             ("jetstack-solver", "quay.test/jetstack/solver:v1.2.3"),
             ("pg-postgis", "ghcr.test/pg/postgis:18.4-3.6.4-system-trixie"),
             ("traefik", "docker.io/traefik:v3.8.3")])
-        self.assertTrue(all(i["third_party"] and i["newer"] and i["env"] == "staging"
-                            for i in found))
+        self.assertTrue(all(i["third_party"] and i["env"] == "staging"
+                            and i["newest"] == f"{i['ref']}-new" for i in found))
 
     def test_two_tags_of_one_image_are_both_listed(self):
         found = self.listed({"a.yaml": "image: busybox:1.36\nimage: busybox:1.37\n"})
@@ -468,7 +496,7 @@ class ThirdPartyImages(unittest.TestCase):
                                        "image: ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2\n"})
         self.assertEqual(sorted(i["hold"] for i in found), ["#890", "#92"])
         # Their registry is not asked: it has thousands of tags and refuses that many requests.
-        self.assertEqual([i for i in found if "newer" in i], [])
+        self.assertEqual([i for i in found if "newest" in i], [])
 
     def test_a_chart_that_failed_or_shows_no_image_is_listed_as_not_scanned(self):
         for files, name in (({"minio.failed": ""}, "minio"),
@@ -482,41 +510,44 @@ class ThirdPartyImages(unittest.TestCase):
         self.assertEqual({i["env"] for i in self.listed({"a.yaml": self.MANIFEST})}, {"staging"})
 
 
-class Newer(unittest.TestCase):
-    def newer(self, ref, tags=(), digest=None):
+class Newest(unittest.TestCase):
+    def newest(self, ref, tags=(), digest=None):
         asked = []
-        result = rescan.newer(ref, lambda *a: asked.append(a) or list(tags),
-                              lambda *a: asked.append(a) or digest)
+        result = rescan.newest(ref, lambda *a: asked.append(a) or list(tags),
+                               lambda *a: asked.append(a) or digest)
         self.asked = asked
         return result
 
-    def test_a_higher_tag_of_the_same_kind(self):
-        self.assertIs(self.newer("quay.test/a/b:v1.2.3", ["v1.2.3", "v1.10.0"]), True)
+    def test_the_highest_tag_of_the_same_kind(self):
+        self.assertEqual(self.newest("quay.test/a/b:v1.2.3", ["v1.10.0", "v1.2.3", "v1.9.9"]),
+                         "quay.test/a/b:v1.10.0")
         self.assertEqual(self.asked, [("quay.test", "a/b")])
-        self.assertIs(self.newer("x/y:17.10-bookworm", ["17.11-bookworm"]), True)
+        self.assertEqual(self.newest("x/y:17.10-bookworm", ["17.11-bookworm"]),
+                         "x/y:17.11-bookworm")
 
     def test_other_tags_do_not_count(self):
-        self.assertIs(self.newer("x/y:1.2.3", [
-            "1.2.3", "1.2.2", "1.3.0-rc1", "2.0.0-alpine", "3", "latest", "v9.0.0"]), False)
+        self.assertEqual(self.newest("x/y:1.2.3", [
+            "1.2.3", "1.2.2", "1.3.0-rc1", "2.0.0-alpine", "3", "latest", "v9.0.0"]), "")
 
     def test_docker_hub_short_names(self):
-        self.newer("docker.io/traefik:v3.8.3")
+        self.newest("docker.io/traefik:v3.8.3")
         self.assertEqual(self.asked, [("docker.io", "library/traefik")])
-        self.newer("journeyapps/powersync-service:1.23.2")
+        self.newest("journeyapps/powersync-service:1.23.2")
         self.assertEqual(self.asked, [("docker.io", "journeyapps/powersync-service")])
 
     def test_a_digest_pin_is_compared_with_what_its_tag_is_now(self):
         ref = "cgr.test/a/minio:latest@sha256:aaa"
-        self.assertIs(self.newer(ref, digest="sha256:bbb"), True)
+        self.assertEqual(self.newest(ref, digest="sha256:bbb"),
+                         "cgr.test/a/minio:latest@sha256:bbb")
         self.assertEqual(self.asked, [("cgr.test", "a/minio", "latest")])
-        self.assertIs(self.newer(ref, digest="sha256:aaa"), False)
+        self.assertEqual(self.newest(ref, digest="sha256:aaa"), "")
 
     def test_what_cannot_be_told_is_unknown(self):
         def broken(*_):
             raise OSError("registry down")
-        self.assertIsNone(rescan.newer("x/y:1.0", broken, broken))
-        self.assertIsNone(self.newer("x/y:latest", ["1.0"]))
-        self.assertIsNone(self.newer("x/y:1.0@sha256:aaa"))
+        self.assertIsNone(rescan.newest("x/y:1.0", broken, broken))
+        self.assertIsNone(self.newest("x/y:latest", ["1.0"]))
+        self.assertIsNone(self.newest("x/y:1.0@sha256:aaa"))
 
 
 class Images(unittest.TestCase):

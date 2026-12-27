@@ -10,9 +10,9 @@
 # release (tag v0.0.0, prod today) is skipped, and is covered from its first one.
 #
 # The third-party images come from rendering that environment's charts, without a cluster
-# (scripts/render-third-party.sh), so only the running versions are scanned. A fix in one of them
-# gets a deadline once a newer version of the image is published; until then it is listed as
-# waiting for the vendor. Images on hold (the database, #92, and its operator, #890) get none.
+# (scripts/render-third-party.sh). Where a running one has findings, the newest version of that
+# image is scanned too: only what it no longer has gets a deadline. The rest is listed as waiting
+# for the vendor. Images on hold (the database, #92, and its operator, #890) get none.
 # Not covered: Flux's controllers and what Scaleway runs in the cluster.
 #
 # What happens with the result (scripts/image-rescan.py):
@@ -50,7 +50,7 @@ jobs:
   scan:
     name: scan released images
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: read # pull the published images from ghcr.io
@@ -114,19 +114,25 @@ jobs:
           cache: true
 
       # A failed scan leaves no report, which the next job reads as "not scanned", and does not
-      # stop the others.
+      # stop the others. The second round is the newest version of each vulnerable vendor image.
       - name: Scan them
         run: |
           set -euo pipefail
+          scan() { # <report name> <scanners> <ref>
+            echo "::group::$3"
+            trivy image --image-src remote --scanners "$2" --severity HIGH,CRITICAL --format json \
+              --output "rescan/$1.json" "$3" < /dev/null \
+              || { rm -f "rescan/$1.json"; echo "::error::could not scan $3"; }
+            echo "::endgroup::"
+          }
+          # No secret scan of a vendor's image: we could not act on what it finds.
           jq -r '.[] | select(.ref != "")
             | "\(.env)-\(.component) \(if .third_party then "vuln" else "vuln,secret" end) \(.ref)"' \
             rescan/images.json | while read -r name scanners ref; do
-            echo "::group::${ref}"
-            # No secret scan of a vendor's image: we could not act on what it finds.
-            trivy image --image-src remote --scanners "$scanners" --severity HIGH,CRITICAL --format json \
-              --output "rescan/${name}.json" "$ref" < /dev/null \
-              || { rm -f "rescan/${name}.json"; echo "::error::could not scan ${ref}"; }
-            echo "::endgroup::"
+            scan "$name" "$scanners" "$ref"
+          done
+          python3 scripts/image-rescan.py newer rescan | while read -r name ref; do
+            scan "$name" vuln "$ref"
           done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

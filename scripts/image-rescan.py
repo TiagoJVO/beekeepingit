@@ -5,6 +5,7 @@
     image-rescan.py images <registry> <env>=<helm values as JSON> ...   prints the list as JSON
     image-rescan.py third-party <registry> <images.json> <env>=<rendered charts> ...
                                         prints that list with the third-party images added
+    image-rescan.py newer <folder>      prints the newer versions to scan too, as "<name> <ref>"
     image-rescan.py report <folder>    images.json + one <env>-<component>.json per image
 
 `report` exits 1 when there is something to do, after the issue was written. An image without a
@@ -98,7 +99,7 @@ def rendered(env, folder):
     return list(refs), sorted(failed)
 
 
-def third_party(own_registry, listed, folders, is_newer):
+def third_party(own_registry, listed, folders, find_newest):
     """The entries to add to `listed`, for the environments that are in it."""
     found = []
     for env, folder in folders.items():
@@ -116,7 +117,7 @@ def third_party(own_registry, listed, folders, is_newer):
             if repo in HOLDS:
                 entry["hold"] = HOLDS[repo]
             else:
-                entry["newer"] = is_newer(ref)
+                entry["newest"] = find_newest(ref)
             found.append(entry)
         found += [{"env": env, "component": name, "ref": "", "third_party": True} for name in failed]
     return found
@@ -161,9 +162,8 @@ def tag_digest(host, path, tag):
     return registry_get(f"{api(host)}/v2/{path}/manifests/{tag}", "HEAD")[0]["Docker-Content-Digest"]
 
 
-def newer(ref, tags=list_tags, digest=tag_digest):
-    """Is there a newer version of this image to move to? None if that cannot be told. A newer
-    version is taken to be the corrected one: it is not scanned (the owner's choice, #994)."""
+def newest(ref, tags=list_tags, digest=tag_digest):
+    """The newest version of this image as a ref, "" if it runs it, None if that cannot be told."""
     repo, tag, pinned = parts(ref)
 
     def kind(text):  # 17.10-bookworm compares with 17.11-bookworm, not with 18.0-alpine or an rc
@@ -175,10 +175,14 @@ def newer(ref, tags=list_tags, digest=tag_digest):
     try:
         if pinned:
             now = digest(*location(repo), tag or "latest")
-            return now != pinned if now else None
+            if not now:
+                return None
+            return "" if now == pinned else f"{repo}:{tag or 'latest'}@{now}"
         if not numbers(tag):
             return None
-        return any(kind(t) == kind(tag) and numbers(t) > numbers(tag) for t in tags(*location(repo)))
+        higher = [t for t in tags(*location(repo))
+                  if kind(t) == kind(tag) and numbers(t) > numbers(tag)]
+        return f"{repo}:{max(higher, key=numbers)}" if higher else ""
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"{ref}: could not look for a newer version: {error!r}", file=sys.stderr)
         return None
@@ -218,6 +222,23 @@ def read_report(path, ref):
 
 def key(row):
     return f"{row['id']} {row['pkg']}"
+
+
+def report_file(image):
+    return f"{image['env']}-{image['component']}"
+
+
+def actionable(image, read):
+    """A vendor's image with something that moving to a newer version could put right."""
+    return bool(image.get("third_party") and not image.get("hold") and read and any(read))
+
+
+def to_compare(folder):
+    """(report name, ref) of each newer version whose scan decides what has a deadline."""
+    folder = Path(folder)
+    listed = json.loads((folder / "images.json").read_text(encoding="utf-8"))
+    return [(f"{report_file(i)}.newer", i["newest"]) for i in listed if i.get("newest")
+            and actionable(i, read_report(folder / f"{report_file(i)}.json", i["ref"]))]
 
 
 # --- the dates kept in the issue ---
@@ -321,28 +342,37 @@ def report(folder, env, today, gh):
         dates = dict(before)
     for image in listed:
         name = f"{image['env']}/{image['component']}"
-        read = read_report(folder / f"{image['env']}-{image['component']}.json", image["ref"])
-        theirs, hold = image.get("third_party"), image.get("hold")
-        # Without knowing whether there is a newer version, a fix cannot be judged.
-        unknown = theirs and not hold and image.get("newer") is None
-        if read is None or (unknown and (read[1] or any(r["fixable"] for r in read[0]))):
-            missing.append(name)
+        read = read_report(folder / f"{report_file(image)}.json", image["ref"])
+        theirs, hold, unchecked = image.get("third_party"), image.get("hold"), False
+        # What the newest version still has, and whether its system is end-of-life. None: there
+        # is no newer version to compare with.
+        after = None
+        if actionable(image, read):
+            newer = image.get("newest")
+            if newer:
+                after = read_report(folder / f"{report_file(image)}.newer.json", newer)
+                unchecked = after is None
+            else:
+                unchecked = newer is None
+        if read is None or unchecked:
+            missing.append(name if read is None else f"{name} (its newer version)")
             if name in before:
                 dates[name] = before[name]
             continue
         rows, end_of_life = read
         dates.pop(name, None)
-        # A vendor's image can be moved only to a newer version, if it is not on hold.
-        why = hold and f"held until {hold}" or (not image.get("newer") and "waiting for the vendor")
-        if end_of_life and not (theirs and why):
+        # By CVE alone: a package that only changed its name has not been corrected.
+        still = {r["id"] for r in after[0]} if after else set()
+        if end_of_life and (not theirs or (after and not after[1])):
             old_systems.append(name)
         for row in rows:
             row["image"] = name
-            if theirs and (why or not row["fixable"]):
-                row["due"] = why or "waiting for the vendor"
+            # A vendor's finding is ours to act on only once a newer version no longer has it.
+            if theirs and (after is None or row["id"] in still):
+                row["due"] = f"held until {hold}" if hold else "waiting for the vendor"
                 waiting.append(row)
                 continue
-            if not row["fixable"]:
+            if not row["fixable"] and not theirs:
                 unfixed.append(row)
                 continue
             since = before.get(name, {}).get(key(row))
@@ -388,10 +418,10 @@ def report(folder, env, today, gh):
 **What to do:** update the base image or the module on `main`, then release to the environment. If
 the release's own scan still reports an Alpine package, its `apk upgrade` layer came from the build
 cache: move the base image. To accept a risk, add it to `.trivyignore` with the reason. For a
-third-party image, move to its newer version (chart values, cluster script or gitops repository).
+third-party image, move to its newest version (chart values, cluster script or gitops repository).
 
-**Deadlines**, from the first scan that saw a fix: critical {DEADLINE_DAYS['CRITICAL']} days, high \
-{DEADLINE_DAYS['HIGH']} days.
+**Deadlines**, from the first scan that saw a fix (for a third-party image: that no longer found it \
+in the newest version): critical {DEADLINE_DAYS['CRITICAL']} days, high {DEADLINE_DAYS['HIGH']} days.
 
 The next scan rewrites this text and closes the issue when it is clean.
 {waiting_counts(waiting)}"""
@@ -438,8 +468,12 @@ def main(argv):
     if len(argv) >= 4 and argv[0] == "third-party":
         listed = json.loads(Path(argv[2]).read_text(encoding="utf-8"))
         folders = dict(arg.split("=", 1) for arg in argv[3:])
-        known = functools.cache(newer)  # the environments mostly run the same images
+        known = functools.cache(newest)  # the environments mostly run the same images
         print(json.dumps(listed + third_party(argv[1], listed, folders, known), indent=2))
+        return 0
+    if len(argv) == 2 and argv[0] == "newer":
+        for name, ref in to_compare(argv[1]):
+            print(name, ref)
         return 0
     if len(argv) == 2 and argv[0] == "report":
         return report(argv[1], os.environ, date.today(), call_gh)
