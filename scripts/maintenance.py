@@ -29,7 +29,6 @@ LABELS = ["type/task", "priority/high", "area/infra"]
 LATE_DAYS = 14
 LATE = "<!-- maintenance-late -->"
 BOT = "github-actions[bot]"
-CERT_DAYS = 21  # cert-manager renews with 30 days left
 TOKEN_DAYS = 30
 HOSTS = ("appHost", "authHost", "adminHost")
 DOCS = "docs/operations/maintenance.md"
@@ -153,28 +152,29 @@ def cluster_state(env, name, gh):
 
 
 def https_get(host):
-    """(the certificate's end, the status of GET /). Verifies the chain and the name."""
+    """(the certificate's start and end, the status of GET /). Verifies the chain and the name."""
     connection = http.client.HTTPSConnection(host, timeout=15, context=ssl.create_default_context())
     try:
         connection.connect()
-        end = connection.sock.getpeercert()["notAfter"]
+        cert = connection.sock.getpeercert()
         connection.request("GET", "/")
-        return end, connection.getresponse().status
+        return cert["notBefore"], cert["notAfter"], connection.getresponse().status
     finally:
         connection.close()
 
 
 def look(host, today, fetch):
     try:
-        end, status = fetch(host)
+        start, end, status = fetch(host)
     except socket.gaierror as error:
         return "DNS did not answer" if error.errno == socket.EAI_AGAIN else "no DNS record"
     except ssl.SSLCertVerificationError:
         return "the certificate is not valid for this name, or has ended"
     except (OSError, http.client.HTTPException):
         return "no answer"
-    end = date.fromtimestamp(ssl.cert_time_to_seconds(end))
-    if (end - today).days <= CERT_DAYS:
+    start, end = (date.fromtimestamp(ssl.cert_time_to_seconds(t)) for t in (start, end))
+    # cert-manager renews with a third of the lifetime left, whatever the lifetime is.
+    if (end - today).days <= (end - start).days / 4:
         return f"the certificate ends on {end} and was not renewed"
     return f"answers with error {status}" if status >= 400 else None
 

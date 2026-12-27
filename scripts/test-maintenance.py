@@ -277,7 +277,7 @@ class Sites(Base):
 
 
 class Probe(unittest.TestCase):
-    def probe(self, days=90, status=200, errors=(), error=None):
+    def probe(self, left=60, status=200, errors=(), error=None, lifetime=90):
         errors = [error] * 3 if error else list(errors)
         self.tries = 0
 
@@ -285,15 +285,20 @@ class Probe(unittest.TestCase):
             self.tries += 1
             if errors:
                 raise errors.pop(0)
-            end = TODAY + timedelta(days)
-            return end.strftime("%b %d 12:00:00 %Y GMT"), status
+            end = TODAY + timedelta(left)
+            start = end - timedelta(lifetime)
+            return (*(day.strftime("%b %d 12:00:00 %Y GMT") for day in (start, end)), status)
 
         return m.probe("app.test", TODAY, fetch, lambda seconds: None)
 
-    def test_days_left(self):
-        self.assertIsNone(self.probe(22))
-        self.assertIn("2026-12-22", self.probe(21))
-        self.assertIn("2026-12-21", self.probe(20))
+    def test_the_limit_follows_the_lifetime(self):
+        # cert-manager renews with a third of the lifetime left; the warning comes at a quarter.
+        for lifetime, renewal, first in ((90, 30, 22), (64, 21, 16), (45, 15, 11)):
+            self.assertIsNone(self.probe(renewal, lifetime=lifetime), lifetime)
+            self.assertIsNone(self.probe(first + 1, lifetime=lifetime), lifetime)
+            for left in (first, first - 1):
+                self.assertIn(str(TODAY + timedelta(left)),
+                              self.probe(left, lifetime=lifetime) or "", lifetime)
 
     def test_failures(self):
         gone = socket.gaierror(socket.EAI_NONAME, "")
