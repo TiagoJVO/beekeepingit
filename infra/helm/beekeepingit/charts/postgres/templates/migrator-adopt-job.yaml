@@ -90,7 +90,7 @@ left behind they keep granting full DML on every table a FUTURE migration
 creates — including a new `audit_log` — from a grantor nothing in the steady
 state can revoke.
 */}}
-{{- if and .Values.enabled .Values.migratorTransition.enabled }}
+{{- if and .Values.enabled .Values.migratorTransition.enabled (not ((.Values.global.backups).restore)) }}
 {{- $root := . }}
 {{- range $schema := .Values.schemas }}
 ---

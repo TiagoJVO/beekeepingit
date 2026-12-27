@@ -2144,17 +2144,62 @@ void _registrationNumberFormTests() {
     );
   });
 
+  testWidgets(
+    'the place label limit counts characters, emoji included (#1002)',
+    (tester) async {
+      await tester.pumpWidget(_buildApp(apiaries: const []));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('shell-tab-apiaries')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('actions-speed-dial-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('shell-fab-new-apiary')));
+      await tester.pumpAndSettle();
+
+      // Five characters each, one grapheme: Flutter's own limit would allow 41.
+      await tester.enterText(
+        find.byKey(const Key('apiary-place-label-field')),
+        '👨‍👩‍👧' * 41,
+      );
+      await tester.pump();
+
+      expect(find.text('👨‍👩‍👧' * 40), findsOneWidget);
+      expect(find.text('200/200'), findsOneWidget);
+    },
+  );
+
+  testWidgets('the name limit counts characters, emoji included (#1002)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildApp(apiaries: const []));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('shell-tab-apiaries')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('actions-speed-dial-toggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('shell-fab-new-apiary')));
+    await tester.pumpAndSettle();
+
+    // Five characters each, one grapheme: Flutter's own limit would allow 41.
+    await tester.enterText(
+      find.byKey(const Key('apiary-name-field')),
+      '👨‍👩‍👧' * 41,
+    );
+    await tester.pump();
+
+    expect(find.text('👨‍👩‍👧' * 40), findsOneWidget);
+    expect(find.text('200/200'), findsOneWidget);
+  });
+
   /// Save-time validation parity (#597, FR-OF-2, D-12, sync.md §9): the same
   /// evaluator and the same shared description the pre-push check runs, moved
   /// to the moment the beekeeper presses Save — so a rule the server would
   /// break on is reported **in this form, with the apiary still open**,
   /// instead of as a needs-fix card after the next push.
   group('save-time validation parity (#597)', () {
-    /// A name that fits the field but not the server: 150 'ç' are 150
-    /// characters and 300 UTF-8 bytes, over `apiary.name`'s 200-**byte** cap.
-    /// Nothing in the form could catch this before — `maxLength` counts
-    /// characters, and the server counts Go's `len()` on a UTF-8 string.
-    final overlongName = 'ç' * 150;
+    /// One over `apiary.name`'s limit. Typing stops at the limit, so the tests
+    /// set it on the controller, as a stored value would arrive.
+    final overlongName = '🐝' * 201;
 
     Future<void> openNewApiaryForm(
       WidgetTester tester,
@@ -2189,10 +2234,16 @@ void _registrationNumberFormTests() {
       (tester) async {
         final repo = _FakeApiariesRepository();
         await openNewApiaryForm(tester, repo);
-        await tester.enterText(
-          find.byKey(const Key('apiary-name-field')),
-          overlongName,
-        );
+        tester
+                .widget<EditableText>(
+                  find.descendant(
+                    of: find.byKey(const Key('apiary-name-field')),
+                    matching: find.byType(EditableText),
+                  ),
+                )
+                .controller
+                .text =
+            overlongName;
         await _setLocationViaCurrentLocation(tester);
         await tester.tap(find.byKey(const Key('apiary-save-button')));
         await tester.pumpAndSettle();
@@ -2211,10 +2262,16 @@ void _registrationNumberFormTests() {
     ) async {
       final repo = _FakeApiariesRepository();
       await openNewApiaryForm(tester, repo);
-      await tester.enterText(
-        find.byKey(const Key('apiary-name-field')),
-        overlongName,
-      );
+      tester
+              .widget<EditableText>(
+                find.descendant(
+                  of: find.byKey(const Key('apiary-name-field')),
+                  matching: find.byType(EditableText),
+                ),
+              )
+              .controller
+              .text =
+          overlongName;
       await _setLocationViaCurrentLocation(tester);
       await tester.tap(find.byKey(const Key('apiary-save-button')));
       await tester.pumpAndSettle();
@@ -2236,10 +2293,16 @@ void _registrationNumberFormTests() {
     ) async {
       final repo = _FakeApiariesRepository();
       await openNewApiaryForm(tester, repo);
-      await tester.enterText(
-        find.byKey(const Key('apiary-name-field')),
-        overlongName,
-      );
+      tester
+              .widget<EditableText>(
+                find.descendant(
+                  of: find.byKey(const Key('apiary-name-field')),
+                  matching: find.byType(EditableText),
+                ),
+              )
+              .controller
+              .text =
+          overlongName;
       await _setLocationViaCurrentLocation(tester);
       await tester.tap(find.byKey(const Key('apiary-save-button')));
       await tester.pumpAndSettle();
@@ -2270,10 +2333,18 @@ void _registrationNumberFormTests() {
           'Montargil',
         );
         // The DGAV number is the LAST field on the form, well below the fold.
-        await tester.enterText(
-          find.byKey(const Key('apiary-registration-number-field')),
-          'ç' * 30,
-        );
+        tester
+                .widget<EditableText>(
+                  find.descendant(
+                    of: find.byKey(
+                      const Key('apiary-registration-number-field'),
+                    ),
+                    matching: find.byType(EditableText),
+                  ),
+                )
+                .controller
+                .text =
+            'ç' * 51;
         await _setLocationViaCurrentLocation(tester);
         await tester.tap(find.byKey(const Key('apiary-save-button')));
         await tester.pumpAndSettle();
@@ -2297,10 +2368,16 @@ void _registrationNumberFormTests() {
       (tester) async {
         final repo = _FakeApiariesRepository();
         await openNewApiaryForm(tester, repo);
-        await tester.enterText(
-          find.byKey(const Key('apiary-name-field')),
-          overlongName,
-        );
+        tester
+                .widget<EditableText>(
+                  find.descendant(
+                    of: find.byKey(const Key('apiary-name-field')),
+                    matching: find.byType(EditableText),
+                  ),
+                )
+                .controller
+                .text =
+            overlongName;
         await _setLocationViaCurrentLocation(tester);
         await tester.tap(find.byKey(const Key('apiary-save-button')));
         await tester.pumpAndSettle();
@@ -2333,13 +2410,18 @@ void _registrationNumberFormTests() {
           find.byKey(const Key('apiary-name-field')),
           'Montargil',
         );
-        // `registration_number` is capped at 50 bytes server-side; the
-        // field's own maxLength counts characters, so 30 two-byte characters
-        // pass it and fail the server's cap.
-        await tester.enterText(
-          find.byKey(const Key('apiary-registration-number-field')),
-          'ç' * 30,
-        );
+        tester
+                .widget<EditableText>(
+                  find.descendant(
+                    of: find.byKey(
+                      const Key('apiary-registration-number-field'),
+                    ),
+                    matching: find.byType(EditableText),
+                  ),
+                )
+                .controller
+                .text =
+            'ç' * 51;
         await _setLocationViaCurrentLocation(tester);
         await tester.tap(find.byKey(const Key('apiary-save-button')));
         await tester.pumpAndSettle();

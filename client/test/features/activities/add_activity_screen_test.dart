@@ -362,13 +362,14 @@ Widget _buildApp({
 
 Future<void> _openAddActivityForm(
   WidgetTester tester, {
+  _FakeActivitiesRepository? repo,
   _FakeJourneysRepository? journeysRepo,
   Apiary apiary = _apiary,
   bool portuguese = false,
 }) async {
   await tester.pumpWidget(
     _buildApp(
-      repo: _FakeActivitiesRepository(),
+      repo: repo ?? _FakeActivitiesRepository(),
       journeysRepo: journeysRepo,
       apiary: apiary,
       portuguese: portuguese,
@@ -1417,6 +1418,71 @@ void main() {
     mainActivityType: 'harvest',
     status: journeyStatusClosed,
   );
+
+  group('notes and lot limits count characters (#1002)', () {
+    for (final unit in ['ã', '🐝']) {
+      testWidgets('exactly the limit of $unit saves', (tester) async {
+        tester.view.physicalSize = const Size(1200, 2400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final repo = _FakeActivitiesRepository();
+        await _openAddActivityForm(tester, repo: repo);
+        await tester.enterText(
+          find.byKey(const Key('activity-honey-supers-field')),
+          '4',
+        );
+        await tester.enterText(
+          find.byKey(const Key('activity-lot-batch-field')),
+          unit * 100,
+        );
+        await tester.enterText(
+          find.byKey(const Key('activity-notes-field')),
+          unit * 10000,
+        );
+        await tester.tap(find.byKey(const Key('activity-save-button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(repo.created.single.attributes['lot_batch'], unit * 100);
+        expect(repo.created.single.attributes['notes'], unit * 10000);
+      });
+    }
+
+    for (final (key, limit) in [
+      ('activity-lot-batch-field', 100),
+      ('activity-notes-field', 10000),
+    ]) {
+      testWidgets('one over in $key is not saved and says why', (tester) async {
+        tester.view.physicalSize = const Size(1200, 2400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final repo = _FakeActivitiesRepository();
+        await _openAddActivityForm(tester, repo: repo);
+        await tester.enterText(
+          find.byKey(const Key('activity-honey-supers-field')),
+          '4',
+        );
+        // Set directly: typing is already stopped at the limit.
+        tester
+                .widget<EditableText>(
+                  find.descendant(
+                    of: find.byKey(Key(key)),
+                    matching: find.byType(EditableText),
+                  ),
+                )
+                .controller
+                .text =
+            '🐝' * (limit + 1);
+        await tester.tap(find.byKey(const Key('activity-save-button')));
+        await tester.pumpAndSettle();
+
+        expect(repo.created, isEmpty);
+        expect(find.text('This text is too long'), findsOneWidget);
+      });
+    }
+  });
 
   group('journey picker (#46, FR-JO-1, D-21)', () {
     testWidgets('auto-match HIT: a matching open journey is pre-filled and saved '

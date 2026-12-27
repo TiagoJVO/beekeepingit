@@ -103,8 +103,9 @@ notion. A RawMessage field left at the default keeps the stricter reading: a pre
 is present-and-not-an-object. Both readings are live, one per field — see
 [`journey.default_attributes` and an explicit `null`](#journeydefault_attributes-and-an-explicit-null).
 
-**Field checks:** `required` (with `on`: the op kinds it applies to), `maxLength` (UTF-8
-**bytes**, matching Go's `len()`), `maxBytes`, `min`, `max` (highest number allowed, code
+**Field checks:** `required` (with `on`: the op kinds it applies to), `maxLength` (**characters**, meaning
+Unicode code points, as JSON Schema's `maxLength`, Postgres `char_length`, Go's
+`utf8.RuneCountInString` and Dart's `runes.length` count them), `maxBytes`, `min`, `max` (highest number allowed, code
 `too_large`), `range` (with `onlyWithAll`), `uuid`, `date` (`YYYY-MM-DD`), `dateTime` (RFC 3339), `jsonObject`.
 
 **Entity checks:** `requiredGroup` (several fields required together, reported under one
@@ -203,7 +204,7 @@ above) leaves three things unchecked, and the corpus closes all three at once:
    against the server, and `TestCorpusMessagesMatchTheDescription`
    (`services/shared/syncvalidation`) pins the description against the corpus.
 3. **The two evaluators reading one rule differently** — `absentWhen`, `onlyWithAll`, the
-   delete short-circuit, byte-vs-code-unit lengths, calendar-date and RFC 3339 strictness.
+   delete short-circuit, character-vs-code-unit lengths, calendar-date and RFC 3339 strictness.
    That is where two independent implementations of one description drift, and it is the only
    part no amount of constant-binding can reach.
 
