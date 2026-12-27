@@ -40,6 +40,15 @@ merge it.
 
 ## What the person reviews
 
+The person's time is the scarcest thing here. Before asking, in this order:
+
+1. **Not on the list?** Decide it, and say so in the PR. Never ask about it.
+2. **Already decided** in an issue, a decision or an earlier answer? Do not ask again.
+3. **Can the change leave the list** without a worse result? Change it instead of asking.
+4. **Not ready?** Ask only when the reviews are done, their findings are fixed and CI is green.
+5. **More than one PR ready?** Ask about all of them together, in one document, so that one answer can
+   approve everything. Do not report progress in between, and do not repeat a question.
+
 Never the whole diff. When a person is needed, the agent from step 5 also writes a review document:
 it copies [`.claude/templates/human-review.md`](../templates/human-review.md) to
 `.reviews/pr-<number>.md`, in the checkout where the work was done. Git ignores that folder.
