@@ -31,6 +31,10 @@ updates:
     commit-message:
       prefix: "build"
     labels: ["type/chore"]
+    ignore:
+      # Our own modules come from the checkout (go.work, replace). The repository's release tags are
+      # not their versions, so Dependabot cannot resolve one and ends the run in an error.
+      - dependency-name: "github.com/TiagoJVO/beekeepingit/services/*"
 
   - package-ecosystem: "pub"
     directories: ["/client"]
