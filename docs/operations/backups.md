@@ -184,10 +184,16 @@ accounts in Authentik, its bootstrap token or the signing key pair: those are
 [After a leak](#after-a-leak). Not the keys we get from a supplier:
 [Replace keys and passwords](maintenance.md#replace-keys-and-passwords).
 
-**The app and sign-in are unavailable** from step 5 to the end of step 7. Devices keep working
-offline and send their changes afterwards. The new secret key signs every browser out of
+**Plan for an outage** from step 5 on. On CI's test cluster, sign-in failed for about 2.5 minutes,
+every part was ready again 3 minutes after step 5 began, and sync 4 minutes after it. Devices keep
+working offline and send their changes afterwards. The new secret key signs every browser out of
 Authentik. Run the steps in one shell, one after the other, without a pause from step 4 on. Where
 one fails, fix it before the next.
+
+Tried on CI's k3d, not on a cluster of our own
+([run](https://github.com/TiagoJVO/beekeepingit/actions/runs/52129556554), 2026-12-27), with a Helm
+upgrade in place of the `flux` commands. Not proven: those commands, how long it takes on staging,
+and the restart of Loki and Tempo.
 
 1. **Before you start.** [Reach the cluster](#reach-the-cluster). Both releases are `Ready`, and the
    second command prints nothing, so no restore is running:
