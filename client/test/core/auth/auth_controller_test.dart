@@ -1623,6 +1623,64 @@ void main() {
     });
   });
 
+  group('a code exchange that outlasts its limit', () {
+    FakeAuthPlatform returning() =>
+        FakeAuthPlatform(
+            initialUri: Uri.parse('https://app.example/?code=c&state=s'),
+          )
+          ..writeSession('bk.oauth_state', 's')
+          ..writeSession('bk.pkce_verifier', 'v');
+
+    test('stores nothing when it answers late, and revokes that token', () {
+      fakeAsync((async) {
+        final platform = returning();
+        final revoked = <String>[];
+        final container = _container(
+          platform,
+          MockClient((req) async {
+            if (req.url.path == '/revoke') {
+              revoked.add(req.bodyFields['token']!);
+              return http.Response('', 200, request: req);
+            }
+            await Future<void>.delayed(const Duration(seconds: 25));
+            return _tokenResponse(req, refresh: 'late-refresh');
+          }),
+          revocationEndpoint: 'https://idp.example/revoke',
+        );
+        container.listen(authControllerProvider, (_, _) {});
+
+        async.elapse(const Duration(seconds: 30));
+
+        expect(platform.readLocal('bk.refresh_token'), isNull);
+        expect(container.read(authControllerProvider).value, isNull);
+        expect(revoked, ['late-refresh']);
+      });
+    });
+
+    test('gives up a discovery still unanswered, so the next press asks '
+        'again', () {
+      fakeAsync((async) {
+        final platform = returning();
+        var lookups = 0;
+        final container = _container(
+          platform,
+          MockClient((req) async => fail('no request expected: ${req.url}')),
+          discover: () => ++lookups == 1
+              ? Completer<Issuer>().future
+              : Future.value(fakeIssuer()),
+        );
+        container.listen(authControllerProvider, (_, _) {});
+        async.elapse(const Duration(seconds: 20));
+
+        unawaited(container.read(authControllerProvider.notifier).login());
+        async.elapse(const Duration(seconds: 1));
+
+        expect(lookups, 2);
+        expect(platform.assignedLocations, hasLength(1));
+      });
+    });
+  });
+
   // A sign-in started while the sign-out is still on its way would replace that
   // navigation, and the provider's session would answer it (#1106).
   group('leaving for the provider (#1106)', () {

@@ -402,6 +402,10 @@ class AuthController extends AsyncNotifier<AuthSession?> {
         } on TimeoutException {
           // A late answer must not be stored behind the sign-in page.
           _sessionEpoch++;
+          // As after a press: the next try must not wait for this discovery.
+          if (ref.mounted && ref.read(oidcIssuerProvider).isLoading) {
+            ref.invalidate(oidcIssuerProvider);
+          }
           rethrow;
         }
         if (session == null) {
