@@ -79,7 +79,7 @@ testcontainers-go     integration tests (Postgres, MinIO)
 ## Frontend third-party (Dart — client/pubspec.yaml)
 
 ```text
-powersync ^1.18         local-first sync engine + on-device SQLite
+powersync ^2.4          local-first sync engine + on-device SQLite
 flutter_riverpod ^3.3   state management
 go_router ^17.2         routing
 openid_client ^0.4      OIDC discovery + Auth Code + PKCE (NOT implicit)

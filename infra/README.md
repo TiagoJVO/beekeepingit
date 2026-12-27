@@ -793,6 +793,46 @@ gravatar.com. On a database made without it, the owner sets **System settings > 
 **Before a later update**, when the data matters: upgrade one feature line at a time, take a
 `pg_dump` of Authentik's database before each step, and run `infra/ci/authentik-two-tabs-test.sh`.
 
+## Updating PowerSync (#1047)
+
+The version is `powersync.image.tag` in [`values.yaml`](helm/beekeepingit/values.yaml), and the same in
+the subchart. It reaches staging and prod with a release. At start, the new version updates its own
+storage database (`powersync_storage`) by itself. Phones keep their data and their unsent changes:
+those stay on the phone until our services accept them, whatever happens to this storage.
+
+**Going back needs one step by hand.** An older version refuses to start on a storage that a newer one
+updated (`The last run migration ... was not found`). Kubernetes keeps the newer pod running
+meanwhile, so sync goes on. From 1.32.4 back to 1.23.2, revert the release, then the owner runs this in
+`powersync_storage`, on the primary database pod:
+
+```sql
+BEGIN;
+SET search_path TO powersync;
+ALTER TABLE sync_rules DROP COLUMN version_label;
+ALTER TABLE source_tables DROP COLUMN source_metadata;
+ALTER TABLE custom_write_checkpoints DROP COLUMN checkpoint_requested_at;
+ALTER TABLE write_checkpoints DROP COLUMN checkpoint_requested_at;
+UPDATE migrations SET last_run = '1771491856000-sync-plan',
+  log = (SELECT jsonb_agg(e) FROM jsonb_array_elements(log) e WHERE e->>'name' <= '1771491856000-sync-plan');
+COMMIT;
+```
+
+**Then delete the 1.23.2 pod that is not Ready**, so that it starts at once; its own next retry can take
+5 minutes. Until it runs, sync fails: the 1.32.4 pod now misses columns it needs. A phone that sends a
+change gets an error and nothing new, but loses nothing and tries again. If the 1.23.2 pod still says
+`was not found`, the 1.32.4 pod restarted and updated the storage again: run the SQL again, and delete
+the pod again.
+
+If both releases have the same sync rules (`syncConfig` in the subchart), nobody downloads everything
+again. If they differ, every phone does. Two shortcuts are worse:
+
+- PowerSync's own `migrate down` goes further back than needed and stops halfway with an error.
+- Dropping the database makes every phone download everything again, and leaves a replication slot
+  that keeps the WAL until the disk is full.
+
+For another pair of versions, compare the files in
+`modules/module-postgres-storage/src/migrations/scripts` of the two upstream tags.
+
 ## Outbound email (#417)
 
 Staging, and later prod, send through **Scaleway Transactional Email** (D-26). Dev and CI use
