@@ -1,0 +1,71 @@
+{{/*
+Who may connect to Authentik's database (#92), as #918 did for PowerSync's: its owner and, where
+that role exists, CloudNativePG's metrics exporter. A hook like schema-grants-job.yaml, and like it
+not rendered during a restore. Last by weight, so that it cannot delay the app's grants.
+*/}}
+{{- if and .Values.enabled .Values.global.authentikCnpgCluster (not ((.Values.global.backups).restore)) }}
+{{- $name := include "beekeepingit.authentikDbName" . }}
+{{- $secret := include "beekeepingit.authentikDbSecret" . }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}-grants
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "beekeepingit.labels" . | nindent 4 }}
+    app.kubernetes.io/name: authentik-db
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+    "helm.sh/hook-weight": "4"
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        {{- include "beekeepingit.labels" . | nindent 8 }}
+        app.kubernetes.io/name: authentik-db
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+      containers:
+        - name: grants
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          image: {{ .Values.image }}
+          env:
+            - name: PGHOST
+              value: {{ $name }}-rw
+            - name: PGDATABASE
+              value: authentik
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: username
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: password
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              # activeDeadlineSeconds ends the wait for a database that never comes up.
+              until pg_isready -q; do sleep 2; done
+              psql -v ON_ERROR_STOP=1 --single-transaction \
+                -c "DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cnpg_metrics_exporter') THEN GRANT CONNECT ON DATABASE authentik TO cnpg_metrics_exporter; END IF; END \$\$;" \
+                -c "REVOKE CONNECT, TEMPORARY ON DATABASE authentik FROM PUBLIC;"
+          resources:
+            {{- toYaml .Values.global.resources.small | nindent 12 }}
+{{- end }}

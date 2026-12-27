@@ -29,3 +29,15 @@ app.kubernetes.io/part-of: beekeepingit
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
+
+{{/*
+Authentik's own database (#92): the CNPG Cluster and the Secret its owner signs in with. Fixed
+names, used by the authentik, postgres and networkpolicy subcharts.
+*/}}
+{{- define "beekeepingit.authentikDbName" -}}
+authentik-db
+{{- end -}}
+
+{{- define "beekeepingit.authentikDbSecret" -}}
+beekeepingit-authentik-db
+{{- end -}}

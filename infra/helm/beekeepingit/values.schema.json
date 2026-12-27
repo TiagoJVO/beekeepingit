@@ -26,6 +26,9 @@
         "seedDevData": {
           "type": "boolean"
         },
+        "authentikCnpgCluster": {
+          "type": "boolean"
+        },
         "backups": {
           "type": "object",
           "required": ["enabled", "folder"],

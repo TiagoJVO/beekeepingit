@@ -16,7 +16,16 @@ global:
   # deletes seed users left from an earlier deploy.
   seedDevData: false
 
-  # Backups of the app database to object storage, off until there are users (NFR-DR-1, #92).
+  # Authentik's database on a CloudNativePG cluster of its own, `authentik-db`, with the same
+  # backup and restore as the app's (D-40, #92). Off, Authentik uses the Postgres bundled with its
+  # Helm chart. Set it together with `postgresql.enabled: false` in the Authentik HelmRelease, and
+  # only where Authentik's database is new: nothing is copied over, so the chart refuses it while the
+  # bundled database's volume is there and `authentik-db` is not.
+  # Off again is not a way back: `authentik-db` stays (Helm does not delete it) but loses its network
+  # rules, and the old bundled volume must not come back into use (docs/operations/backups.md).
+  authentikCnpgCluster: false
+
+  # Backups of the databases to object storage, off until there are users (NFR-DR-1, #92).
   # While on, the barman-cloud CNPG plugin and the credentials Secret (postgres.backup) must
   # already be on the cluster.
   #
@@ -24,10 +33,13 @@ global:
   # raise it for a new database (a restore or a rebuild) AND every time backups are switched on.
   # A reused folder can spoil the backups in it, and off then on leaves a gap in it. CNPG does not
   # catch the mistake: with backups off it drops its check for an empty folder.
+  # One switch, folder and time for both databases, each in its own path of the bucket.
   #
   # After switching on, take a base backup by hand and wait for it to complete: the automatic one
   # can run before the database has the plugin. Give the volume at least 10Gi first: while
   # archiving fails Postgres keeps the WAL, which fills 1Gi in about 5 hours.
+  #
+  # The steps are in docs/operations/backups.md.
   #
   # To restore, create the database anew with a new `folder` and
   #   restore:
@@ -99,6 +111,14 @@ postgres:
   instances: 1
   storageSize: 1Gi
   resourceTier: medium
+  # Authentik's own cluster, rendered with global.authentikCnpgCluster (#92). Its volume needs at
+  # least 10Gi before backups are switched on, like the app's.
+  authentikDatabase:
+    storageSize: 1Gi
+    # To be measured on staging.
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 500m, memory: 512Mi }
   # One schema (+ login role) per future domain service (data-model.md §4) — the
   # scaffold services will grow into as #23/EPIC-02+ land, not #84's concern to
   # populate with tables.

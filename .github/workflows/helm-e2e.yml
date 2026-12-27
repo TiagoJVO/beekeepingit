@@ -49,7 +49,7 @@ jobs:
   live-cluster-test:
     name: k3d cluster + helm test
     runs-on: ubuntu-latest
-    # Authentik + its own bundled Postgres is heavier to boot than the previous IdP
+    # Authentik + its own database is heavier to boot than the previous IdP
     # (bootstrap migrations + blueprint apply), so the whole job gets more room
     # (ADR-0016, oidc-integration.md §8). The in-job Flutter web build + image
     # import (#236) adds a few more minutes on top of the cluster bring-up.
@@ -477,12 +477,6 @@ jobs:
           kubectl -n beekeepingit-dev create secret generic \
             beekeepingit-authentik-email-credentials \
             --from-literal=username=dummy --from-literal=password=dummy
-
-      # For "Bring up Authentik" below. Set up here, so that this composite action does not
-      # run beside the background install.
-      - name: Set up Flux CLI
-        if: steps.changes.outputs.e2e == 'true'
-        uses: fluxcd/flux2/action@efb8df68d7ecc2ad693d86f8472d27f6b65236ac # v2.10.2
 
       # No --wait, matching dev-up.sh: with --wait, Helm blocks on the main resources
       # (incl. PowerSync) becoming ready *before* running the postgres schema-grants
@@ -1029,12 +1023,13 @@ jobs:
           kubectl -n beekeepingit-dev describe jobs || true
           for p in $(kubectl -n beekeepingit-dev get pods \
                        -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' \
-                       2>/dev/null | grep -E -- '-migrate-|-schema-grants-|-table-grants-|-migrator-adopt-' || true); do
+                       2>/dev/null | grep -E -- '-migrate-|-schema-grants-|-table-grants-|-migrator-adopt-|^authentik-db-grants-' || true); do
             echo "----- logs: $p -----"
             kubectl -n beekeepingit-dev logs "$p" --tail=200 --timestamps || true
             kubectl -n beekeepingit-dev logs "$p" --tail=200 --timestamps --previous 2>/dev/null || true
           done
           kubectl -n beekeepingit-dev logs -l cnpg.io/cluster=beekeepingit-postgres --tail=100 || true
+          kubectl -n beekeepingit-dev logs -l cnpg.io/cluster=authentik-db --tail=100 || true
           kubectl -n beekeepingit-dev logs -l app.kubernetes.io/name=authentik,app.kubernetes.io/component=server --tail=120 --prefix || true
           kubectl -n beekeepingit-dev logs -l app.kubernetes.io/name=authentik,app.kubernetes.io/component=worker --tail=200 --prefix || true
           # Everything this release owns, in one selector. This line only
@@ -1090,7 +1085,7 @@ jobs:
             # Only the event text: `attributes` can hold a whole entry, password hash included.
             kubectl -n beekeepingit-dev exec "$AK_WORKER" -- ak shell -c \
               "from authentik.tasks.models import TaskLog; [print('blueprint task:', l.task.uid, l.timestamp, l.log_level, l.event[:1500]) for l in TaskLog.objects.filter(task__actor_name__endswith='.apply_blueprint').select_related('task').order_by('timestamp')]" || true
-            kubectl -n beekeepingit-dev logs -l app.kubernetes.io/name=postgresql --tail=-1 --prefix | grep -iE 'deadlock|waits for|CONTEXT:' || true
+            kubectl -n beekeepingit-dev logs -l cnpg.io/cluster=authentik-db --tail=-1 --prefix | grep -iE 'deadlock|waits for|CONTEXT:' || true
           fi
           # Crashlooping containers keep their crash output on the PREVIOUS instance;
           # plain `logs` on a just-restarted container is usually empty.
