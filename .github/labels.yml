@@ -136,3 +136,8 @@
 - name: "size/xl"
   color: "ededed"
   description: "Extra large (should probably be split)"
+
+# --- Review (.claude/rules/development-process.md) ---
+- name: "show"
+  color: "c5def5"
+  description: "Merged without asking; worth a look by the product owner"
