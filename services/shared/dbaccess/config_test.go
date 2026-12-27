@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func TestConfig_DSN(t *testing.T) {
@@ -52,6 +54,32 @@ func TestConfig_DSN(t *testing.T) {
 				t.Errorf("DSN() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// What matters is what pgx reads back from the DSN, not how it is spelled: pgx
+// 5.11 stopped reading "+" as a space, which broke the search path option.
+func TestConfig_DSN_parsedByPgx(t *testing.T) {
+	cfg := Config{
+		Host:       "postgres",
+		User:       "apiaries_svc",
+		Password:   "a+b c%d&e%20f",
+		Database:   "beekeepingit",
+		SearchPath: "apiaries",
+	}
+
+	got, err := pgx.ParseConfig(cfg.DSN())
+	if err != nil {
+		t.Fatalf("ParseConfig() error = %v", err)
+	}
+	if want := "-c search_path=apiaries"; got.RuntimeParams["options"] != want {
+		t.Errorf("options = %q, want %q", got.RuntimeParams["options"], want)
+	}
+	if got.Password != cfg.Password {
+		t.Errorf("Password = %q, want %q", got.Password, cfg.Password)
+	}
+	if len(got.RuntimeParams) != 1 {
+		t.Errorf("RuntimeParams = %v, want only options", got.RuntimeParams)
 	}
 }
 
