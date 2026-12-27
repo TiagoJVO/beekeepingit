@@ -77,6 +77,71 @@ Widget _buildScreen(OrganizationController controller) {
 }
 
 void main() {
+  // Typing stops at the limit, but a word still being composed can run over it
+  // (#1030). Set directly for that reason.
+  testWidgets(
+    'organization-name-field over 200 characters is not saved and says why',
+    (tester) async {
+      String? sent;
+      final controller = _FakeOrganizationController(
+        onSubmit: ({required name, address}) async => sent = name,
+      );
+      await tester.pumpWidget(_buildScreen(controller));
+      await tester.pumpAndSettle();
+
+      const field = Key('organization-name-field');
+      tester.widget<TextFormField>(find.byKey(field)).controller!.text =
+          '🐝' * 201;
+      await tester.ensureVisible(
+        find.byKey(const Key('organization-save-button')),
+      );
+      await tester.tap(find.byKey(const Key('organization-save-button')));
+      await tester.pumpAndSettle();
+
+      expect(sent, isNull);
+      expect(find.text('This text is too long'), findsOneWidget);
+
+      await tester.enterText(find.byKey(field), '🐝' * 200);
+      await tester.pump();
+
+      expect(find.text('This text is too long'), findsNothing);
+    },
+  );
+  // Typing stops at the limit, but a word still being composed can run over it
+  // (#1030). Set directly for that reason.
+  testWidgets(
+    'organization-address-field over 500 characters is not saved and says why',
+    (tester) async {
+      String? sent;
+      final controller = _FakeOrganizationController(
+        onSubmit: ({required name, address}) async => sent = name,
+      );
+      await tester.pumpWidget(_buildScreen(controller));
+      await tester.pumpAndSettle();
+
+      const field = Key('organization-address-field');
+      await tester.enterText(
+        find.byKey(const Key('organization-name-field')),
+        'Dev Apiary Co.',
+      );
+      tester.widget<TextFormField>(find.byKey(field)).controller!.text =
+          '🐝' * 501;
+      await tester.ensureVisible(
+        find.byKey(const Key('organization-save-button')),
+      );
+      await tester.tap(find.byKey(const Key('organization-save-button')));
+      await tester.pumpAndSettle();
+
+      expect(sent, isNull);
+      expect(find.text('This text is too long'), findsOneWidget);
+
+      await tester.enterText(find.byKey(field), '🐝' * 500);
+      await tester.pump();
+
+      expect(find.text('This text is too long'), findsNothing);
+    },
+  );
+
   // #629 (FR-UX-1, FR-AX-1): the onboarding org form floated both its
   // labels, so it read differently from every other form in the app.
   group('one field-label pattern (#629, FR-UX-1)', () {

@@ -43,7 +43,9 @@ class _OrganizationDetailsScreenState
     extends ConsumerState<OrganizationDetailsScreen>
     with UnsavedChangesMixin {
   final _formKey = GlobalKey<FormState>();
+  final _nameLimit = CharacterLimitFormatter(200);
   final _nameController = TextEditingController();
+  final _addressLimit = CharacterLimitFormatter(500);
   final _addressController = TextEditingController();
   final _registrationNumberLimit = CharacterLimitFormatter(50);
   final _registrationNumberController = TextEditingController();
@@ -176,13 +178,21 @@ class _OrganizationDetailsScreenState
                     child: TextFormField(
                       key: const Key('organization-details-name-field'),
                       controller: _nameController,
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
+                      maxLength: 200,
+                      maxLengthEnforcement: MaxLengthEnforcement.none,
+                      inputFormatters: [_nameLimit],
+                      buildCounter: characterCounter(_nameController),
                       enabled: editable,
                       onChanged: (_) => markUnsavedChanges(),
                       // Announced, not just painted (#750, FR-AX-1, D-18).
                       errorBuilder: announcedFieldError,
                       validator: (v) => (v == null || v.trim().isEmpty)
                           ? l10n.organizationNameRequired
-                          : null,
+                          : characterLimitValidator(
+                              200,
+                              l10n.activityFieldTooLong,
+                            )(v),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -191,8 +201,18 @@ class _OrganizationDetailsScreenState
                     child: TextFormField(
                       key: const Key('organization-details-address-field'),
                       controller: _addressController,
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
+                      maxLength: 500,
+                      maxLengthEnforcement: MaxLengthEnforcement.none,
+                      inputFormatters: [_addressLimit],
+                      buildCounter: characterCounter(_addressController),
                       enabled: editable,
                       onChanged: (_) => markUnsavedChanges(),
+                      errorBuilder: announcedFieldError,
+                      validator: characterLimitValidator(
+                        500,
+                        l10n.activityFieldTooLong,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -205,6 +225,7 @@ class _OrganizationDetailsScreenState
                       controller: _registrationNumberController,
                       enabled: editable,
                       onChanged: (_) => markUnsavedChanges(),
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
                       maxLength: 50,
                       maxLengthEnforcement: MaxLengthEnforcement.none,
                       inputFormatters: [_registrationNumberLimit],
