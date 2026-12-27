@@ -1,0 +1,73 @@
+{{/*
+Commits one row every few minutes while backups are on (NFR-DR-1, #92). Postgres can stop a
+restore at a time only if it replays a commit later than it, so without this an idle database has
+no recent point to restore to.
+*/}}
+{{- $backups := .Values.global.backups | default dict }}
+{{- if and .Values.enabled $backups.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "postgres.fullname" . }}-heartbeat
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "beekeepingit.labels" . | nindent 4 }}
+    app.kubernetes.io/name: postgres
+spec:
+  schedule: {{ .Values.backup.heartbeatSchedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 120
+      template:
+        metadata:
+          labels:
+            {{- include "beekeepingit.labels" . | nindent 12 }}
+            app.kubernetes.io/name: postgres
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 26
+            runAsGroup: 26
+          containers:
+            - name: heartbeat
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              image: {{ .Values.image }}
+              env:
+                - name: PGHOST
+                  value: {{ include "postgres.fullname" . }}-rw
+                - name: PGDATABASE
+                  value: beekeepingit
+                - name: PGUSER
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "postgres.fullname" . }}-app
+                      key: username
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "postgres.fullname" . }}-app
+                      key: password
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -eu
+                  # A new pod's network rules take a moment, and until then the connection is
+                  # refused. activeDeadlineSeconds ends the wait for a database that is down.
+                  until pg_isready -q; do sleep 2; done
+                  psql -v ON_ERROR_STOP=1 \
+                    -c "CREATE TABLE IF NOT EXISTS public.backup_heartbeat (id int PRIMARY KEY, at timestamptz NOT NULL)" \
+                    -c "INSERT INTO public.backup_heartbeat VALUES (1, now()) ON CONFLICT (id) DO UPDATE SET at = excluded.at"
+              resources:
+                {{- toYaml .Values.global.resources.small | nindent 16 }}
+{{- end }}
