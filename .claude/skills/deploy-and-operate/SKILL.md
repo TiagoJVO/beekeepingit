@@ -219,6 +219,9 @@ gh pr create --title "revert(deploy): staging <- <previous tag>" --body "Reverts
 Then merge as in step 6 and confirm as in step 7. Manual `kubectl`/`helm` edits to anything Flux
 owns are reverted on the next reconcile (`prune: true`), so they are not a rollback path.
 
+Going back over a change of the PowerSync version needs one more step: `infra/README.md`, "Updating
+PowerSync".
+
 ## Runbook — "is X live on staging?"
 
 `git tag --contains <sha>` against staging's `tag:` values. Merged to `main` but in no tag ⇒ not

@@ -174,7 +174,7 @@ powersync:
   enabled: true
   image:
     repository: journeyapps/powersync-service
-    tag: "1.23.2"
+    tag: "1.32.4"
   resourceTier: medium
   # Real org-scoped Sync Rules + the `sync` service's JWKS connector now wired
   # in the subchart's own values.yaml (#23/#106) — the #22 stopgaps (the OIDC
