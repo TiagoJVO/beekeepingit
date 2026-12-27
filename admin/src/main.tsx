@@ -16,6 +16,3 @@ createRoot(rootEl).render(
     <App />
   </StrictMode>,
 );
-
-const broken: number = "not a number";
-export { broken };
