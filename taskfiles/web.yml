@@ -128,17 +128,15 @@ tasks:
       - |
         set -e
         d="{{.WEB_ICONS_DIR}}"
-        echo "› [web] icons: regenerating client/web/icons/* + favicon.png from $d/melargil-logo-master.pdf"
+        echo "› [web] icons: regenerating client/web/icons/*, favicon.png and docs/brand/logos/*.png from docs/brand/logos/*.svg"
         (cd "$d" && { [ -d node_modules ] || npm ci --no-audit --no-fund; } && npm run generate)
         echo "› [web] icons: review the diff — a change here changes the shipped app icon."
 
   icons-check:
-    desc: "Verify the committed app icons are byte-identical to what the generator produces (#682)"
+    desc: "Verify the committed app icons and logo PNGs match what the generator produces (#682)"
     cmds:
-      # Not part of `task lint`/`ci`: Skia rasterisation is only confirmed
-      # byte-stable on the platform that produced the shipped set, so a
-      # repo-wide gate could fail on artwork that is perfectly correct. See
-      # client/tool/icons/README.md ("Known limit") and #687.
+      # Not part of `task lint`/`ci`: it needs a large native binary. The `app icons`
+      # workflow runs it when the artwork or the generator changes.
       - |
         set -e
         d="{{.WEB_ICONS_DIR}}"

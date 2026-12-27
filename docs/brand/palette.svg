@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 836 1044" role="img" aria-label="BeekeepingIT by Melargil palette" font-family="Archivo, Segoe UI, sans-serif" fill="#2B2438"><rect width="836" height="1044" fill="#FFFFFF"/>
+<text x="24" y="38" font-size="16" font-weight="700">Brand — read from the logo</text>
+<rect x="24" y="52" width="148" height="60" rx="12" fill="#FCAE1A" stroke="#8B8270"/><text x="24" y="130" font-size="13" font-weight="600">honey</text><text x="24" y="146" font-size="12">#FCAE1A</text>
+<rect x="184" y="52" width="148" height="60" rx="12" fill="#50446D" stroke="#8B8270"/><text x="184" y="130" font-size="13" font-weight="600">plum700</text><text x="184" y="146" font-size="12">#50446D</text>
+<rect x="344" y="52" width="148" height="60" rx="12" fill="#FFFFFF" stroke="#8B8270"/><text x="344" y="130" font-size="13" font-weight="600">paper</text><text x="344" y="146" font-size="12">#FFFFFF</text>
+<text x="24" y="190" font-size="16" font-weight="700">Plum — shades of the brand plum</text>
+<rect x="24" y="204" width="148" height="60" rx="12" fill="#221D31" stroke="#8B8270"/><text x="24" y="282" font-size="13" font-weight="600">plum950</text><text x="24" y="298" font-size="12">#221D31</text>
+<rect x="184" y="204" width="148" height="60" rx="12" fill="#3D3454" stroke="#8B8270"/><text x="184" y="282" font-size="13" font-weight="600">plum800</text><text x="184" y="298" font-size="12">#3D3454</text>
+<rect x="344" y="204" width="148" height="60" rx="12" fill="#63567F" stroke="#8B8270"/><text x="344" y="282" font-size="13" font-weight="600">plum600</text><text x="344" y="298" font-size="12">#63567F</text>
+<rect x="504" y="204" width="148" height="60" rx="12" fill="#8A7FA8" stroke="#8B8270"/><text x="504" y="282" font-size="13" font-weight="600">plum500</text><text x="504" y="298" font-size="12">#8A7FA8</text>
+<text x="24" y="342" font-size="16" font-weight="700">Honey — shades of the brand amber</text>
+<rect x="24" y="356" width="148" height="60" rx="12" fill="#FFC24D" stroke="#8B8270"/><text x="24" y="434" font-size="13" font-weight="600">honeyHover</text><text x="24" y="450" font-size="12">#FFC24D</text>
+<rect x="184" y="356" width="148" height="60" rx="12" fill="#3A2E14" stroke="#8B8270"/><text x="184" y="434" font-size="13" font-weight="600">onHoney</text><text x="184" y="450" font-size="12">#3A2E14</text>
+<rect x="344" y="356" width="148" height="60" rx="12" fill="#96690F" stroke="#8B8270"/><text x="344" y="434" font-size="13" font-weight="600">gold</text><text x="344" y="450" font-size="12">#96690F</text>
+<text x="24" y="494" font-size="16" font-weight="700">Neutrals</text>
+<rect x="24" y="508" width="148" height="60" rx="12" fill="#F6F3EC" stroke="#8B8270"/><text x="24" y="586" font-size="13" font-weight="600">cream</text><text x="24" y="602" font-size="12">#F6F3EC</text>
+<rect x="184" y="508" width="148" height="60" rx="12" fill="#F4EDDB" stroke="#8B8270"/><text x="184" y="586" font-size="13" font-weight="600">sand</text><text x="184" y="602" font-size="12">#F4EDDB</text>
+<rect x="344" y="508" width="148" height="60" rx="12" fill="#2B2438" stroke="#8B8270"/><text x="344" y="586" font-size="13" font-weight="600">ink</text><text x="344" y="602" font-size="12">#2B2438</text>
+<rect x="504" y="508" width="148" height="60" rx="12" fill="#524B60" stroke="#8B8270"/><text x="504" y="586" font-size="13" font-weight="600">muted</text><text x="504" y="602" font-size="12">#524B60</text>
+<rect x="664" y="508" width="148" height="60" rx="12" fill="#8B8270" stroke="#8B8270"/><text x="664" y="586" font-size="13" font-weight="600">stone</text><text x="664" y="602" font-size="12">#8B8270</text>
+<rect x="24" y="616" width="148" height="60" rx="12" fill="#E7E1D3" stroke="#8B8270"/><text x="24" y="694" font-size="13" font-weight="600">hairline</text><text x="24" y="710" font-size="12">#E7E1D3</text>
+<text x="24" y="754" font-size="16" font-weight="700">Status</text>
+<rect x="24" y="768" width="148" height="60" rx="12" fill="#2A6FDB" stroke="#8B8270"/><text x="24" y="846" font-size="13" font-weight="600">info</text><text x="24" y="862" font-size="12">#2A6FDB</text>
+<rect x="184" y="768" width="148" height="60" rx="12" fill="#B3423A" stroke="#8B8270"/><text x="184" y="846" font-size="13" font-weight="600">danger</text><text x="184" y="862" font-size="12">#B3423A</text>
+<rect x="344" y="768" width="148" height="60" rx="12" fill="#F2A8A2" stroke="#8B8270"/><text x="344" y="846" font-size="13" font-weight="600">dangerDark</text><text x="344" y="862" font-size="12">#F2A8A2</text>
+<rect x="504" y="768" width="148" height="60" rx="12" fill="#7BC98A" stroke="#8B8270"/><text x="504" y="846" font-size="13" font-weight="600">online</text><text x="504" y="862" font-size="12">#7BC98A</text>
+<text x="24" y="906" font-size="16" font-weight="700">Activity types</text>
+<rect x="24" y="920" width="148" height="60" rx="12" fill="#3E7D53" stroke="#8B8270"/><text x="24" y="998" font-size="13" font-weight="600">feedingGreen</text><text x="24" y="1014" font-size="12">#3E7D53</text>
+<rect x="184" y="920" width="148" height="60" rx="12" fill="#E2EEE4" stroke="#8B8270"/><text x="184" y="998" font-size="13" font-weight="600">feedingTint</text><text x="184" y="1014" font-size="12">#E2EEE4</text>
+<rect x="344" y="920" width="148" height="60" rx="12" fill="#B3564D" stroke="#8B8270"/><text x="344" y="998" font-size="13" font-weight="600">treatmentRed</text><text x="344" y="1014" font-size="12">#B3564D</text>
+<rect x="504" y="920" width="148" height="60" rx="12" fill="#F6E4E1" stroke="#8B8270"/><text x="504" y="998" font-size="13" font-weight="600">treatmentTint</text><text x="504" y="1014" font-size="12">#F6E4E1</text>
+<rect x="664" y="920" width="148" height="60" rx="12" fill="#ECE8F0" stroke="#8B8270"/><text x="664" y="998" font-size="13" font-weight="600">genericTint</text><text x="664" y="1014" font-size="12">#ECE8F0</text>
+</svg>
