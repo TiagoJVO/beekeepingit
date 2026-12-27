@@ -753,6 +753,24 @@ def reset_password():
     check("reset: sign-in with the new password", None if sign_in.signed_in() else "refused")
 
 
+def reset_without_a_password():
+    """#92: an account the database runbook leaves without a password, after a leak or recreated
+    after a restore, gets one by "Forgot password?"."""
+    revoked = account("revoked-password")
+    PasswordDevice.set_password(revoked, None)
+    for label, person in (
+        ("a removed password", revoked),
+        ("a recreated account", account("recreated", password=None)),
+    ):
+        browser = Browser()
+        with outbox() as sent:
+            ask_reset(browser, person.email)
+        check(f"reset with {label}: mailed", None if sent and link_of(person) else "no mail")
+        open_link(browser, link_of(person))
+        choose(browser, RECOVERY)
+        check(f"reset with {label}: set", None if works(person, NEW_PASSWORD) else "not set")
+
+
 def reset_refusals():
     """#883: who the link must not work for."""
     person = account("reset-signed-in")
@@ -1308,6 +1326,7 @@ for scenario in (
     reset_at_the_daily_limit,
     reset_mail,
     reset_password,
+    reset_without_a_password,
     reset_refusals,
     reset_write,
     reset_with_the_page_skipped,

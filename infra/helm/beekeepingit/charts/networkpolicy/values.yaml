@@ -542,6 +542,24 @@ edges:
     port: 4317
     egressOnly: true
 
+# Added to `edges` with global.authentikCnpgCluster: who reaches Authentik's own database (#92).
+# Authentik's server and worker, this repository's Jobs for that database, and the CNPG operator.
+# Authentik's pods are excluded from default-deny, so only the database's side is rendered.
+authentikDbEdges:
+  - name: authentik-to-authentik-db
+    from: { app.kubernetes.io/name: authentik, app.kubernetes.io/instance: authentik }
+    to: { cnpgCluster: authentik-db }
+    port: 5432
+    ingressOnly: true
+  - name: authentik-db-jobs-to-authentik-db
+    from: { app.kubernetes.io/name: authentik-db }
+    to: { cnpgCluster: authentik-db }
+    port: 5432
+  - name: cnpg-operator-to-authentik-db
+    from: { namespaceSelector: cnpg-system }
+    to: { cnpgCluster: authentik-db }
+    port: 5432
+
 # Placeholder for standalone rendering only — the umbrella always injects the
 # real global.* via its own values.yaml.
 global:

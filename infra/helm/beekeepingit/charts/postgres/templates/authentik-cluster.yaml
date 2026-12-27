@@ -1,0 +1,64 @@
+{{/*
+Authentik's own database (D-40, #92): a second CNPG cluster beside the app's, so that each has its
+own backup. Backups, their switch and the restore are the app cluster's (values.yaml, `backup`;
+global.backups).
+*/}}
+{{- if and .Values.enabled .Values.global.authentikCnpgCluster }}
+{{- $backups := .Values.global.backups | default dict }}
+{{- $name := include "beekeepingit.authentikDbName" . }}
+{{- $secret := include "beekeepingit.authentikDbSecret" . }}
+{{- /*
+Nothing is copied over, so a new database over the bundled one would make every account seem gone.
+Its volume stays when the bundled Postgres goes. `lookup` sees it at an install or upgrade, not in
+`helm template`.
+*/}}
+{{- $bundled := "data-authentik-postgresql-0" }}
+{{- if lookup "v1" "PersistentVolumeClaim" .Values.global.namespace $bundled }}
+{{- if not (lookup "postgresql.cnpg.io/v1" "Cluster" .Values.global.namespace $name) }}
+{{- fail (printf "global.authentikCnpgCluster: %s holds the bundled Authentik database and nothing is copied to %s. Keep the value off, or start from a new environment (a local cluster: infra/cluster/dev-down.sh, then dev-up.sh; docs/operations/backups.md)" $bundled $name) }}
+{{- end }}
+{{- end }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "beekeepingit.labels" . | nindent 4 }}
+    app.kubernetes.io/name: authentik-db
+  annotations:
+    # Turning the value off, or rolling back to a chart without it, must not delete the accounts.
+    helm.sh/resource-policy: keep
+spec:
+  instances: 1
+  imageName: {{ .Values.image }}
+  storage:
+    size: {{ .Values.authentikDatabase.storageSize }}
+  resources:
+    {{- toYaml .Values.authentikDatabase.resources | nindent 4 }}
+  postgresql:
+    parameters:
+      # As on the bundled Postgres this replaces (authentik's chart, `extendedConfiguration`). An
+      # unused slot costs next to no memory; an open connection about 3Mi, out of the limit above.
+      max_connections: "500"
+  {{- with include "postgres.backupStore" (dict "cluster" $name "backups" $backups) | trim }}
+  {{- . | nindent 2 }}
+  {{- end }}
+  bootstrap:
+    {{- with $backups.restore }}
+    recovery:
+      source: backup
+      database: authentik
+      owner: authentik
+      secret:
+        name: {{ $secret }}
+      recoveryTarget:
+        targetTime: {{ .targetTime | quote }}
+    {{- else }}
+    initdb:
+      database: authentik
+      owner: authentik
+      secret:
+        name: {{ $secret }}
+    {{- end }}
+{{- end }}

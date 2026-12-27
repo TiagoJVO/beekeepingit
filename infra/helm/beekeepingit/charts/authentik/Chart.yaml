@@ -3,7 +3,7 @@ name: authentik
 description: >-
   BeekeepingIT-specific supplementary resources for Authentik (D-7, ADR-0016): the
   generated config Secret (server/worker secret key, bootstrap admin creds, and the
-  bundled-Postgres connection), the matching Postgres password Secret, and a dev/CI-grade
+  database connection), the matching database password Secrets, and a dev/CI-grade
   declarative blueprint (OAuth2 providers `beekeepingit-pwa` and `beekeepingit-admin` with
   their applications `beekeepingit`/`beekeepingit-admin`, the admin client's issuer/audience
   claim-override mapping, the admin-only `platform_operator` claim mapping, the

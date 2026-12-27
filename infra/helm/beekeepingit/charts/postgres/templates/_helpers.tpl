@@ -207,3 +207,48 @@ wait_for_role() {
   done
 }
 {{- end -}}
+
+{{/*
+The databases of this chart, for what is the same for each (NFR-DR-1, #92): the CNPG Cluster's
+name, its path in the store, its database, the Secret of the database's owner, and the
+`app.kubernetes.io/name` of its Jobs, which the network rules go by.
+*/}}
+{{- define "postgres.databases" -}}
+- cluster: {{ include "postgres.fullname" . }}
+  path: app
+  database: beekeepingit
+  ownerSecret: {{ include "postgres.fullname" . }}-app
+  component: postgres
+{{- if .Values.global.authentikCnpgCluster }}
+- cluster: {{ include "beekeepingit.authentikDbName" . }}
+  path: authentik
+  database: authentik
+  ownerSecret: {{ include "beekeepingit.authentikDbSecret" . }}
+  component: authentik-db
+{{- end }}
+{{- end -}}
+
+{{/*
+The `spec.plugins` and `spec.externalClusters` of a Cluster. Takes a dict:
+  cluster — the Cluster's name
+  backups — .Values.global.backups
+*/}}
+{{- define "postgres.backupStore" -}}
+{{- if .backups.enabled }}
+plugins:
+  - name: barman-cloud.cloudnative-pg.io
+    isWALArchiver: true
+    parameters:
+      barmanObjectName: {{ .cluster }}-backups
+      serverName: {{ .backups.folder | quote }}
+{{- end }}
+{{- with .backups.restore }}
+externalClusters:
+  - name: backup
+    plugin:
+      name: barman-cloud.cloudnative-pg.io
+      parameters:
+        barmanObjectName: {{ $.cluster }}-backups
+        serverName: {{ .from | quote }}
+{{- end }}
+{{- end -}}

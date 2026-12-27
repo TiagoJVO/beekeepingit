@@ -61,6 +61,10 @@ check "the image tag is ours" has "tag: $version"
 check "no other version is left" lacks "2000.1"
 check "dependsOn is removed" lacks dependsOn
 check "the other values stay" has "allowInsecureImages: true"
+# CI and dev-up.sh run Authentik on its own CNPG cluster (#92), which dev.yaml turns on.
+check "the bundled Postgres is off" has "enabled: false"
+check "dev.yaml gives Authentik its own database" \
+  grep -qE '^  authentikCnpgCluster: true$' "$root/infra/helm/beekeepingit/environments/dev.yaml"
 check "the chart repository stays" has "kind: HelmRepository"
 
 # A stand-in kubectl: answers the image and the version a pod reports.
