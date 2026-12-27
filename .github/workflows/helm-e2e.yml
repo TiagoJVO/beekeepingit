@@ -959,6 +959,7 @@ jobs:
           started=$(date +%s)
           bash -euo pipefail "$RUNNER_TEMP/steps.sh"
           echo "== all steps took $(($(date +%s) - started))s"
+          echo "SYNC: PowerSync replicating again $(($(date +%s) - $(<"$RUNNER_TEMP/changed")))s after the release"
           sleep 10
           kill "$probe"
           echo "UNAVAILABLE: from the release to every Deployment ready again: $(($(<"$RUNNER_TEMP/ready") - $(<"$RUNNER_TEMP/changed")))s"
@@ -992,6 +993,7 @@ jobs:
           active="$(kubectl -n "$ns" exec beekeepingit-postgres-1 -c postgres -- psql -U postgres -Atc \
             "SELECT count(*) FROM pg_replication_slots WHERE active")"
           [ "$active" -ge 1 ] || { echo "::error::PowerSync's replication slot is not active"; exit 1; }
+          kubectl -n "$ns" logs deploy/beekeepingit-powersync --timestamps | grep -iE 'replicat|lock' | cut -c1-250 | tail -20 || true
           kubectl -n "$ns" get pods
 
       - name: "PROOF (never merge): sign-in and sync with the new passwords"
