@@ -1182,8 +1182,10 @@ func journeyStatusPatchOp(id, status string) map[string]any {
 // fix directly against the real "close journey" wire shape.
 func TestJourneysSync_Validate_AcceptsStatusOnlyPatch(t *testing.T) {
 	f := newJourneysFixture(t)
+	id := uuid.NewString()
+	f.assertAccepted(t, journeyPutOp(id, "Journey", "harvest"))
 	rec := f.do(t, http.MethodPost, "/internal/sync/validate", map[string]any{
-		"ops": []any{journeyStatusPatchOp(uuid.NewString(), "closed")},
+		"ops": []any{journeyStatusPatchOp(id, "closed")},
 	})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("validate (status-only patch) status = %d, want 200, body = %s", rec.Code, rec.Body.String())
@@ -1373,15 +1375,15 @@ func TestJourneysSync_Validate_NonCanonicalCaseApiaryIdStillValidates(t *testing
 	}
 }
 
-func TestJourneysSync_Apply_CrossOrgApiaryIdIsNoOp(t *testing.T) {
+func TestJourneysSync_Apply_CrossOrgApiaryIdFails(t *testing.T) {
 	foreignApiaryID := uuid.NewString()
 	f := newJourneysFixture(t) // no known apiary ids
 	journeyID, planItemID := uuid.NewString(), uuid.NewString()
 	batch := map[string]any{"ops": []any{journeyPutOp(journeyID, "Journey", "harvest"), planItemPutOp(planItemID, journeyID, foreignApiaryID)}}
 
 	rec := f.do(t, http.MethodPost, "/internal/sync/apply", batch)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("apply status = %d, want 200 (unknown/foreign apiary_id is a no-op, not an error), body = %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("apply status = %d, want 500 (a foreign reference fails the apply), body = %s", rec.Code, rec.Body.String())
 	}
 
 	q := sqlcgen.New(f.pool)
@@ -1394,8 +1396,8 @@ func TestJourneysSync_Apply_CrossOrgApiaryIdIsNoOp(t *testing.T) {
 	}
 }
 
-// TestJourneysSync_Apply_CrossOrgJourneyIdIsNoOp is the journey_id-side
-// counterpart of TestJourneysSync_Apply_CrossOrgApiaryIdIsNoOp, added per
+// TestJourneysSync_Apply_CrossOrgJourneyIdIsRefused is the journey_id-side
+// counterpart of TestJourneysSync_Apply_CrossOrgApiaryIdFails, added per
 // security review (#45): this exact bug class — a cross-tenant IDOR on a
 // sync-apply write — is called out in this repo's own history as a
 // recurring CRITICAL-severity finding (e.g. the counter-sync incident), so
@@ -1403,9 +1405,9 @@ func TestJourneysSync_Apply_CrossOrgApiaryIdIsNoOp(t *testing.T) {
 // alone. Org B pushes a journey_plan_item put whose journey_id belongs to
 // org A (created via REST, never shared with org B by any legitimate
 // means) — applyJourneyPlanItemOp's org-scoped GetJourneyForUpdate read
-// (sync.go) must treat the foreign journey_id as not-found and silently
-// no-op, never attach org B's op to org A's journey or leak its existence.
-func TestJourneysSync_Apply_CrossOrgJourneyIdIsNoOp(t *testing.T) {
+// (sync.go) must treat the foreign journey_id as not-found and refuse it,
+// never attach org B's op to org A's journey or leak its existence.
+func TestJourneysSync_Apply_CrossOrgJourneyIdIsRefused(t *testing.T) {
 	apiaryID := uuid.NewString()
 	f := newJourneysFixture(t, apiaryID)
 	other := otherOrgCaller()
@@ -1416,11 +1418,8 @@ func TestJourneysSync_Apply_CrossOrgJourneyIdIsNoOp(t *testing.T) {
 	}
 
 	planItemID := uuid.NewString()
-	batch := map[string]any{"ops": []any{planItemPutOp(planItemID, orgAJourneyID, apiaryID)}}
-	rec := f.doAs(t, other, http.MethodPost, "/internal/sync/apply", batch)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("apply status = %d, want 200 (cross-org journey_id must be a silent no-op, not an error), body = %s", rec.Code, rec.Body.String())
-	}
+	// Refused with the same answer as a journey nobody has (#990).
+	f.assertRefused(t, other, "ops[0].data.journey_id", planItemPutOp(planItemID, orgAJourneyID, apiaryID))
 
 	q := sqlcgen.New(f.pool)
 	items, err := q.ListJourneyPlanItemsByJourney(context.Background(), sqlcgen.ListJourneyPlanItemsByJourneyParams{OrganizationID: devseedOrg(), JourneyID: pgtype.UUID{Bytes: uuid.MustParse(orgAJourneyID), Valid: true}})
@@ -1728,6 +1727,7 @@ func assertStoredDefaultAttributesAreSQLNull(t *testing.T, f *journeysFixture, j
 func TestJourneysSync_Validate_AcceptsExplicitNullDefaultAttributes(t *testing.T) {
 	f := newJourneysFixture(t)
 	journeyID := uuid.NewString()
+	f.assertAccepted(t, journeyPutOp(journeyID, "Journey", "harvest"))
 	op := map[string]any{
 		"op": "patch", "entity_type": "journey", "id": journeyID,
 		"updated_at": "2026-07-16T11:00:00Z",

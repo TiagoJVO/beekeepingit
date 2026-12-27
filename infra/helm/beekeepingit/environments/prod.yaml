@@ -45,7 +45,9 @@ gateway:
   authHost: auth.beekeepingit.example # TODO: real domain
   adminHost: admin.beekeepingit.example # TODO: real domain
   certManager:
-    enabled: true
+    # Off while the hosts above are placeholders: no CA issues for them, and the chart
+    # refuses to ask (#615). Turn on together with the real domain.
+    enabled: false
     clusterIssuer: letsencrypt-prod # TODO: confirm this ClusterIssuer exists in prod's cluster
 
 services:

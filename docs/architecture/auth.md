@@ -303,6 +303,28 @@ Membership resolution is a hot path → **cache** it briefly (short TTL, per-ins
 [#108](https://github.com/TiagoJVO/beekeepingit/issues/108)/`#28` build detail — the **rule** (active
 membership ⇒ org + role) is fixed here.
 
+#### Internal endpoints: why they trust their caller (#280)
+
+Services call each other on `/internal/*`. The lookups, identity's `/internal/users/*` and
+organizations' `/internal/memberships/active`, take the identifier from the caller and do not compare
+it with the token's own user. `/internal` also exists on apiaries, activities, journeys and todos
+(sync write-back, and activities' validate), where the organization still comes from the token. Two
+controls guard them, and for now they are judged enough:
+
+- **A valid user token**, forwarded by the calling service. The one exception is sync's
+  `/internal/sync/jwks.json`, which holds public keys only.
+- **The network.** The gateway routes only `/v1/*` to a service, and `charts/networkpolicy` denies
+  all traffic by default and names the pods that may reach each service. `helm-ci.yml` fails a render
+  that changes either one without changing its list.
+
+What this does not cover:
+
+- A compromised pod on a service's list that holds any valid token can look up any user and any
+  user's membership. There is no service-to-service credential.
+- Every pod in the gateway's namespace can reach the services' pods, so only the routes keep
+  `/internal` closed to the internet.
+- All of it depends on the cluster enforcing network policies.
+
 ### 5.2 The authorization pipeline
 
 ```mermaid
@@ -889,6 +911,11 @@ makes the claim mean something and revives that gate.
   attribute junk fails closed. The Go side already parsed the claim fail-closed
   (`servicetemplate/authn`); `TestMiddleware_EmailVerifiedClaim_FailsClosed` now pins that a
   missing/non-boolean claim parses as unverified.
+- **No `picture` claim (#1003).** Both providers use our own `profile` mapping: `name`, `given_name`,
+  `preferred_username`, `nickname` and `groups`, as Authentik sent up to 2026.5. From 2026.11 the
+  managed one adds `picture` from the avatar, which can ask gravatar.com about a hash of the email.
+  The chart also sets `AUTHENTIK_AVATARS=initials`, which switches that lookup off everywhere else
+  (the password step, the user pages) on a new database.
 - **Verification happens at login, for existing accounts.** When #361 shipped, registration was
   disabled and accounts were invite/admin-provisioned, so verification couldn't ride an enrollment
   flow. (#366 has since added a self-service enrollment flow that **rides these same stages** —
@@ -2123,10 +2150,9 @@ CORS, stayed green.
   revokes the token it replaces; and a rejection never deletes a token other than the rejected one.
   A refresh that outlives the 5s boot limit still stores its result.
 - **Refresh-token families (authentik 2026.11).** Reusing an already rotated refresh token more than
-  30 seconds later revokes every token of that sign-in (the provider's
-  `refresh_token_revoke_family_on_reuse`, on by default for a new database, so in every
-  environment that starts on 2026.11). Only the PWA rotates. The blueprint does not set the field
-  yet (#1003).
+  30 seconds later revokes every token of that sign-in. The blueprint sets
+  `refresh_token_revoke_family_on_reuse` on both providers (only the PWA rotates), and
+  `infra/ci/authentik-sign-in-pages-test.py` checks it (#1003).
 - **Never the sign-in in use (#1008).** From authentik 2026.11 on, revoking any refresh token of a
   sign-in, a spent one included, ends them all. So each sign-in gets a random id in the shared
   storage (`bk.sign_in`), which renewals leave alone. A tab revokes its older token only when the

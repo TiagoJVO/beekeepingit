@@ -9,8 +9,8 @@
 -- ownership-verified against the apiaries service (api/apiaries_client.go)
 -- the same way.
 INSERT INTO todos.todos
-    (id, organization_id, title, description, due_date, priority, status, assignee_id, apiary_id, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    (id, organization_id, title, description, due_date, priority, status, completed_at, assignee_id, apiary_id, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 RETURNING id, organization_id, title, description, due_date, priority, status, completed_at,
           assignee_id, apiary_id, created_at, updated_at, recorded_at, deleted_at;
 
@@ -116,3 +116,9 @@ ORDER BY recorded_at, id;
 INSERT INTO todos.sync_conflict_log
     (id, organization_id, entity_type, entity_id, winning_payload, losing_payload, winner, actor_user_id, occurred_at, recorded_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, clock_timestamp());
+
+-- name: ListExistingTodoIDs :many
+-- Which of these ids the organization has a row for, and which are deleted (#990).
+-- Locked, so that inside an apply no delete lands before the write.
+SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM todos.todos WHERE organization_id = $1 AND id = ANY(sqlc.arg(ids)::uuid[])
+ORDER BY id FOR NO KEY UPDATE;

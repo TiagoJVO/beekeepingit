@@ -218,7 +218,7 @@ test.describe("email verification at login (#361)", () => {
     // header the SPA would send), minus the brittle shadow-DOM driving.
     //
     // Expected: REJECTED. SystemSettings.default_user_change_email defaults to false
-    // on the pinned 2026.5.4, so the flow's own validation policy
+    // on the pinned 2026.11.1, so the flow's own validation policy
     // (default-user-settings-authorization) refuses any email change — the
     // control that closes the #170-shape attack (see the blueprint's
     // "Self-service email change is DISABLED" section for why this cannot be

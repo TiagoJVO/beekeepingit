@@ -1,0 +1,37 @@
+[
+  {
+    "id": "merge-updates",
+    "title": "Merge the waiting update pull requests",
+    "every_months": 1,
+    "first": "2027-02-01",
+    "runbook": "docs/operations/maintenance.md#merge-the-updates"
+  },
+  {
+    "id": "kubernetes",
+    "title": "Update the Kubernetes version",
+    "every_months": 3,
+    "first": "2027-03-01",
+    "runbook": "docs/operations/maintenance.md#update-kubernetes"
+  },
+  {
+    "id": "email-reputation",
+    "title": "Look at the email reputation in the Scaleway console",
+    "every_months": 3,
+    "first": "2027-03-01",
+    "runbook": "docs/operations/maintenance.md#email-reputation"
+  },
+  {
+    "id": "keys",
+    "title": "Replace the keys and passwords",
+    "every_months": 12,
+    "first": "2027-07-01",
+    "runbook": "docs/operations/maintenance.md#replace-keys-and-passwords"
+  },
+  {
+    "id": "domain",
+    "title": "Renew the domain",
+    "date": "2027-09-29",
+    "remind_days": 30,
+    "runbook": "docs/operations/maintenance.md#renew-the-domain"
+  }
+]
