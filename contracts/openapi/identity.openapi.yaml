@@ -16,8 +16,8 @@ info:
     emitted none. The email is the IdP-verified account address and is never set here.
     `profile_complete` is derived (name non-empty), never stored (FR-ONB-1).
   license:
-    name: AGPL-3.0-only
-    identifier: AGPL-3.0-only
+    name: PolyForm-Noncommercial-1.0.0
+    identifier: PolyForm-Noncommercial-1.0.0
 
 servers:
   - url: /v1

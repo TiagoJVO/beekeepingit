@@ -15,8 +15,8 @@ info:
     pagination primitives shared across all client-facing service contracts.
     Not a service in itself — referenced by the per-service specs in this folder.
   license:
-    name: AGPL-3.0-only
-    identifier: AGPL-3.0-only
+    name: PolyForm-Noncommercial-1.0.0
+    identifier: PolyForm-Noncommercial-1.0.0
 
 components:
   # --- AuthN: OIDC JWT bearer (Authentik in v1) (D-7). Tenancy (organization_id) is derived

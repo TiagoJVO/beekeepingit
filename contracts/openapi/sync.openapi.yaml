@@ -17,8 +17,8 @@ info:
     validates-all then applies via owning services (sync.md §6). This service owns no
     domain data.
   license:
-    name: AGPL-3.0-only
-    identifier: AGPL-3.0-only
+    name: PolyForm-Noncommercial-1.0.0
+    identifier: PolyForm-Noncommercial-1.0.0
 
 servers:
   - url: /v1
