@@ -13,7 +13,8 @@
 # (scripts/render-third-party.sh). Where a running one has findings, the newest version of that
 # image is scanned too (Postgres and PostGIS: of the same major): only what it no longer has gets a
 # deadline, and the issue has one line per image to move. The rest is listed as waiting for the
-# vendor, end-of-life systems with nothing newer included. Images on hold (the database, #92, and its operator, #890) get none.
+# vendor, end-of-life systems with nothing newer included. The CloudNativePG operator, on hold until
+# #890, gets none.
 # Not covered: Flux's controllers and what Scaleway runs in the cluster.
 #
 # What happens with the result (scripts/image-rescan.py):

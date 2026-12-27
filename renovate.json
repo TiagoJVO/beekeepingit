@@ -44,11 +44,15 @@
       "schedule": ["before 6am on monday"]
     },
     { "matchManagers": ["helm-values"], "schedule": ["before 6am on monday"] },
-    // Held until #92: a new image restarts the database, and there is no backup. The versioning
-    // reads tags like 18.4-3.6.4-system-trixie.
+    // Reads tags like 18.7-3.7.0-system-trixie.
     {
       "matchPackageNames": ["ghcr.io/cloudnative-pg/postgis"],
-      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)-(?<patch>\\d+)\\.(?<build>\\d+)\\.(?<revision>\\d+)-(?<compatibility>.+)$",
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)-(?<patch>\\d+)\\.(?<build>\\d+)\\.(?<revision>\\d+)-(?<compatibility>.+)$"
+    },
+    // A new major of Postgres needs a plan and a backup (#92).
+    {
+      "matchPackageNames": ["ghcr.io/cloudnative-pg/postgis"],
+      "matchUpdateTypes": ["major"],
       "enabled": false
     },
     // Held until #890: a new operator restarts the database, and staging has no backup.

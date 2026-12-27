@@ -133,7 +133,7 @@ Two bots open pull requests, assigned to the repository owner. Nothing merges by
 | Go toolchain (`mise.toml`), third-party images in Helm values | Renovate                                                               | Weekly           |
 | Observability charts, Traefik and cert-manager charts         | Renovate                                                               | Monthly          |
 | CloudNativePG operator                                        | Held until [#890](https://github.com/TiagoJVO/beekeepingit/issues/890) | —                |
-| Postgres image                                                | Held until [#92](https://github.com/TiagoJVO/beekeepingit/issues/92)   | —                |
+| A new major of Postgres                                       | Held until [#92](https://github.com/TiagoJVO/beekeepingit/issues/92)   | —                |
 
 No bot watches test images, `NEXT_CNPG_*`, the distroless tag, the Authentik `appVersion` or the
 tools in the gitops repository's `minio-image.yml`.

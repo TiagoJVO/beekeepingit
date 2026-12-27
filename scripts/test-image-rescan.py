@@ -409,12 +409,12 @@ class ThirdPartyReport(unittest.TestCase):
         self.assertEqual(self.github.open, [])
 
     def test_a_held_image_has_no_deadline(self):
-        self.assertEqual(self.run_report([vuln()], hold="#92"), 0)
-        self.assertIn("held until #92", self.summary)
+        self.assertEqual(self.run_report([vuln()], hold="#890"), 0)
+        self.assertIn("held until #890", self.summary)
 
     def test_an_end_of_life_system_counts_only_if_the_newer_version_left_it(self):
         old = {"Metadata": {"OS": {"EOSL": True}}}
-        for nothing_better in ({"newest": ""}, {"hold": "#92"}):
+        for nothing_better in ({"newest": ""}, {"hold": "#890"}):
             with self.subTest(nothing_better):
                 self.assertEqual(self.run_report([], **nothing_better, **old), 0)
                 self.assertRegex(self.summary, r"(?i)staging/vendor-server.*end-of-life")
@@ -475,7 +475,7 @@ class ThirdPartyReport(unittest.TestCase):
 
         images = [image("vulnerable", newest="q/vulnerable:2"), image("clean", newest="q/c:2"),
                   image("latest", newest=""), image("unknown", newest=None),
-                  image("held", hold="#92"), image("broken", newest="q/b:2"),
+                  image("held", hold="#890"), image("broken", newest="q/b:2"),
                   {"env": "staging", "component": "client", "ref": "q/client:1"}]
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "images.json").write_text(json.dumps(images))
@@ -530,12 +530,14 @@ class ThirdPartyImages(unittest.TestCase):
         self.assertEqual([i["component"] for i in found],
                          [f"minio-{'a' * 12}", f"minio-{'b' * 12}"])
 
-    def test_the_holds_are_marked(self):
-        found = self.listed({"a.yaml": "imageName: ghcr.io/cloudnative-pg/postgis:18.4\n"
-                                       "image: ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2\n"})
-        self.assertEqual(sorted(i["hold"] for i in found), ["#890", "#92"])
-        # Their registry is not asked: it has thousands of tags and refuses that many requests.
-        self.assertEqual([i for i in found if "newest" in i], [])
+    def test_only_the_operator_is_held_and_the_database_has_deadlines(self):
+        operator, database = self.listed({
+            "a.yaml": "image: ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2\n"
+                      "imageName: ghcr.io/cloudnative-pg/postgis:18.4\n"})
+        self.assertEqual(operator["hold"], "#890")
+        self.assertNotIn("newest", operator)  # not looked up: nothing would be done with it
+        self.assertNotIn("hold", database)
+        self.assertIn("newest", database)
 
     def test_a_chart_that_failed_or_shows_no_image_is_listed_as_not_scanned(self):
         for files, name in (({"minio.failed": ""}, "minio"),

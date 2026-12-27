@@ -40,8 +40,8 @@ Postgres and PostGIS, the newest of the same major). A finding gets a deadline o
 version no longer has it. The issue has one line per image to move; the run summary lists each
 finding. Move the version where it is pinned: the chart values here, the cluster script, or
 `beekeepingit-gitops`. Everything else is listed as waiting for the vendor, end-of-life systems
-with nothing newer included. The database (`#92`) and its operator (`#890`) are listed as held,
-with no deadline. When a hold ends, remove it from `HOLDS` in `scripts/image-rescan.py`.
+with nothing newer included. The CloudNativePG operator is listed as held until `#890`, with no
+deadline. Moving the database image restarts the database once. When a hold ends, remove it from `HOLDS` in `scripts/image-rescan.py`.
 
 ## Merge the updates
 

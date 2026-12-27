@@ -60,9 +60,9 @@ def images(env, values, registry):
 
 # --- the third-party images ---
 
-# Images that a newer version does not help with yet: moving them restarts the database, and there
-# is no backup. The same holds as in renovate.json; remove the line when the issue is done.
-HOLDS = {"ghcr.io/cloudnative-pg/postgis": "#92", "ghcr.io/cloudnative-pg/cloudnative-pg": "#890"}
+# Held: listed without a deadline. The CloudNativePG operator stays where it is until #890 (raising
+# it to 1.31), as in renovate.json; remove the line when that issue is done.
+HOLDS = {"ghcr.io/cloudnative-pg/cloudnative-pg": "#890"}
 # Databases: a new major needs its data converted, so "newer" stays inside the major that runs.
 SAME_MAJOR = {"docker.io/library/postgres", "ghcr.io/cloudnative-pg/postgis"}
 # `image:`, a CloudNativePG `imageName:`, and images passed to an operator as `--...-image=`.
