@@ -51,6 +51,9 @@ Merge or close the open pull requests of the update bots, in this repository and
 An Authentik update starts with the pull request in this repository, one feature line at a time; the
 gitops version then goes into the release's promotion pull request.
 
+To go back to an older Flux, put its version in `mise.toml`: the next `cluster-ops` `up` or
+`scale-up` installs it.
+
 ## Update Kubernetes
 
 Check the version of the cluster against
