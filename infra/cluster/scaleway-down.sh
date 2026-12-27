@@ -60,8 +60,10 @@ fi
 
 if [ -n "$cluster_id" ]; then
   echo "deleting cluster '$cluster_name' (id $cluster_id) in $region — this also deletes its node pool(s)"
-  scw k8s cluster delete "$cluster_id" region="$region" with-additional-resources=true
-  echo "cluster '$cluster_name' deletion requested"
+  # --wait: until the cluster is gone (10 minutes at most), or a following scaleway-up.sh finds
+  # the dying one and reuses it.
+  scw k8s cluster delete "$cluster_id" region="$region" with-additional-resources=true --wait
+  echo "cluster '$cluster_name' is deleted"
 else
   echo "cluster '$cluster_name' does not exist in $region — nothing to do"
 fi

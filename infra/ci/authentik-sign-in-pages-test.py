@@ -1101,7 +1101,8 @@ def change_password():
 def verification_writes_only_what_it_proved():
     """The emailed link marks its own account verified and changes nothing else (NFR-SEC-1)."""
     user = User.objects.create(username="not-verified", email="not-verified@example.test")
-    PasswordDevice.set_password(user, PASSWORD, signal=False)
+    user.save()
+    PasswordDevice.set_password(user, PASSWORD)
     browser = Browser()
     browser.flow(LOGIN, "")
     browser.flow(LOGIN, "", {"component": "ak-stage-identification", "uid_field": user.email})
@@ -1142,7 +1143,8 @@ def verification_writes_only_what_it_proved():
 def person(name, verified=True):
     user = User.objects.create(username=name, email=f"{name}@example.test")
     user.attributes = {"upn": f"upn-{name}", **({"email_verified": True} if verified else {})}
-    PasswordDevice.set_password(user, PASSWORD, signal=False)
+    user.save()
+    PasswordDevice.set_password(user, PASSWORD)
     return user
 
 
@@ -1222,7 +1224,7 @@ def an_older_copy_of_the_account_is_not_written():
     left_at_password(old, user)
     user.email = "changed-since.new@example.test"
     user.save()
-    PasswordDevice.set_password(user, PASSWORD + "-new", signal=False)
+    PasswordDevice.set_password(user, PASSWORD + "-new")
     key = emailed_link(Browser(), user, PASSWORD + "-new")
     follow(old, LOGIN, key)
     user = User.objects.get(pk=user.pk)
