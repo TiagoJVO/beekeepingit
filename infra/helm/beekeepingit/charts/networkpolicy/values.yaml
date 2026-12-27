@@ -94,6 +94,11 @@ edges:
     from: { namespaceSelector: __gateway__ }
     to: { app.kubernetes.io/name: journeys }
     port: 8080
+  # The /v1/todos REST route, as gateway-to-journeys (#1097).
+  - name: gateway-to-todos
+    from: { namespaceSelector: __gateway__ }
+    to: { app.kubernetes.io/name: todos }
+    port: 8080
   - name: gateway-to-organizations
     from: { namespaceSelector: __gateway__ }
     to: { app.kubernetes.io/name: organizations }
