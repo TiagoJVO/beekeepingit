@@ -119,9 +119,28 @@ jobs:
         with:
           filters: |
             infra:
-              - 'nothing/**'
+              - 'infra/helm/**'
+              - 'infra/cluster/**'
+              - '.github/workflows/helm-e2e.yml'
             e2e:
-              - 'nothing/**'
+              - 'infra/helm/**'
+              - 'infra/cluster/**'
+              - '.github/workflows/helm-e2e.yml'
+              - 'client/**'
+              # The Flutter that builds the PWA under test, and the helm, kubectl
+              # and k3d that deploy it, are pinned here (#909).
+              - 'mise.toml'
+              - 'services/**'
+              # The admin image is built in-job from this checkout below (#449),
+              # exactly like the PWA/services — so an admin-only change is visible
+              # to (and pays for) the live bring-up. Its Deployment carries the
+              # part-of=beekeepingit label the readiness gate waits on, so it must
+              # come up cleanly here.
+              - 'admin/**'
+              # In-cluster probes this job execs (#363's federation posture
+              # probe). Without this, a PR that only fixes a probe would skip
+              # the one job that ever runs it — shipping the file unverified.
+              - 'infra/ci/**'
 
       # The Authentik HelmRelease used to bring up the IdP below lives in the
       # beekeepingit-gitops repo now (D-27/ADR-0018), not this one. Check it out
