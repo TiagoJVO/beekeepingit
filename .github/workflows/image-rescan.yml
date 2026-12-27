@@ -15,7 +15,7 @@
 # deadline, and the issue has one line per image to move. The rest is listed as waiting for the
 # vendor, end-of-life systems with nothing newer included. The CloudNativePG operator, on hold until
 # #890, gets none.
-# Not covered: Flux's controllers and what Scaleway runs in the cluster.
+# Not covered: what Scaleway runs in the cluster.
 #
 # What happens with the result (scripts/image-rescan.py):
 #   * HIGH/CRITICAL with a fix, or a secret in an image: opens the issue, assigned to the repository
@@ -69,17 +69,12 @@ jobs:
           path: gitops
           persist-credentials: false
 
-      - name: Read the Helm version from mise.toml
-        id: helm_version
-        run: |
-          set -euo pipefail
-          version="$(sed -n 's/^helm = "\([0-9.]*\)".*/\1/p' mise.toml)"
-          : "${version:?no helm version found in mise.toml}"
-          echo "version=v$version" >> "$GITHUB_OUTPUT"
-
-      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      # What does not install is listed as not scanned, like what does not render.
+      - name: Set up Helm and Flux from mise.toml
+        continue-on-error: true
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          version: ${{ steps.helm_version.outputs.version }}
+          install_args: helm aqua:fluxcd/flux2
 
       # What did not render is listed as not scanned, so a failure here is never silent.
       - name: List the images

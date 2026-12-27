@@ -32,7 +32,7 @@ work. Dates that only a live system knows are looked up as the linked section sa
 | Libraries, languages, tools, base images, charts           | [Dependabot and Renovate][bots] | [Weekly or monthly][bots]                             | Pull requests; a monthly issue to merge them                                                                 | [Steps](#merge-the-updates)                                       |
 | Authentik                                                  | Owner                           | Monthly                                               | `image-rescan.yml`; a pull request in gitops once `#1003` lifts its hold                                     | [Steps](../../infra/README.md#updating-authentik-1003)            |
 | CloudNativePG and its backup plugin, cert-manager, Traefik | Renovate                        | Monthly; the CloudNativePG operator held until `#890` | Pull requests                                                                                                | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
-| Flux                                                       | Renovate                        | Monthly                                               | Pull requests move the pinned version; it is not scanned                                                     | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
+| Flux                                                       | Renovate                        | Monthly                                               | Pull requests; `image-rescan.yml` scans its controllers                                                      | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
 | Kubernetes                                                 | Owner                           | Every 3 months                                        | `maintenance.yml`: an issue when due                                                                         | [Steps](#update-kubernetes)                                       |
 | Postgres, same major version                               | Renovate                        | Weekly                                                | Pull requests; the PostGIS extension does not follow by itself (`#1034`)                                     | [Steps](#merge-the-updates)                                       |
 | Postgres, new major version                                | Owner                           | Before the running one loses support                  | Not watched while it is [held][bots]; the hold ends when backups are switched on (`#92`), then pull requests | [Steps](#move-postgres-to-a-new-major-version)                    |
@@ -68,8 +68,7 @@ started from a workstation is not seen.
 **Not watched yet** (known gaps):
 
 - Nothing outside GitHub notices if the daily run itself stops (`#993`).
-- Flux's controllers and the backup plugin (`#1094`), and what Scaleway runs in the cluster, are not
-  scanned.
+- What Scaleway runs in the cluster is not scanned.
 - Metrics and logs are kept in no environment that runs all the time (`#610`).
 - What the tables above call "not watched".
 
@@ -81,7 +80,7 @@ is closed, a release without `-rc` fails ([ADR-0018](../adr/0018-release-trigger
 The issue of the image scan says what to update and by when. Do not wait for the monthly update:
 
 1. Merge the fix. MinIO is fixed by a pull request in gitops and what `scw-cluster-prereqs.sh` pins
-   by `cluster-ops` `up`, both without a release. Authentik has
+   by `cluster-ops` `up` (Flux: the version in `mise.toml`), both without a release. Authentik has
    [its own steps](../../infra/README.md#updating-authentik-1003).
 2. For the rest, publish a release: there is no faster path, and the scan inside it blocks an image
    that still has the problem. First an `-rc` for staging
@@ -96,8 +95,8 @@ The issue of the image scan says what to update and by when. Do not wait for the
 What runs is scanned, and where it has findings, the newest version of the same image too (for
 Postgres and PostGIS, the newest of the same major). A finding gets a deadline only if that newest
 version no longer has it. The issue has one line per image to move; the run summary lists each
-finding. Move the version where it is pinned: the chart values here, the cluster script, or
-`beekeepingit-gitops`. Everything else is listed as waiting for the vendor, end-of-life systems
+finding. Move the version where it is pinned: the chart values here, the cluster script, `mise.toml`
+(Flux), or `beekeepingit-gitops`. Everything else is listed as waiting for the vendor, end-of-life systems
 with nothing newer included. The CloudNativePG operator is listed as held until `#890`, with no
 deadline. Moving the database image restarts the database once. When a hold ends, remove it from `HOLDS` in `scripts/image-rescan.py`.
 
