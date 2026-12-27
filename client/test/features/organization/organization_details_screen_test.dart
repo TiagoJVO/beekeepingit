@@ -203,7 +203,7 @@ void main() {
       await pumpForm(tester);
 
       for (final label in const [
-        'Organization name',
+        'Organisation name',
         'Address (optional)',
         'Registration number',
       ]) {
@@ -225,7 +225,7 @@ void main() {
         final handle = tester.ensureSemantics();
         await pumpForm(tester);
 
-        expectFieldAccessibleName(tester, _nameField, 'Organization name');
+        expectFieldAccessibleName(tester, _nameField, 'Organisation name');
         expectFieldAccessibleName(tester, _addressField, 'Address (optional)');
         expectFieldAccessibleName(tester, _numberField, 'Registration number');
         handle.dispose();
@@ -277,7 +277,7 @@ void main() {
     expect(controller.saved?.name, 'Apiários do Norte');
     expect(controller.saved?.address, 'Bragança');
     expect(controller.saved?.registrationNumber, 'PT-654321');
-    expect(find.text('Organization details saved'), findsOneWidget);
+    expect(find.text('Organisation details saved'), findsOneWidget);
   });
 
   testWidgets('hands the save the organization it SEEDED from, so the '
@@ -441,7 +441,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Could not save the organization details'),
+      find.text('Could not save the organisation details'),
       findsOneWidget,
     );
   });
@@ -467,7 +467,7 @@ void main() {
     );
     expect(find.byKey(_saveButton), findsNothing);
     expect(
-      find.text('Only an organization admin can change these.'),
+      find.text('Only an organisation admin can change these.'),
       findsOneWidget,
     );
   });
@@ -590,7 +590,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(patchBodies, isEmpty);
-      expect(find.text('Organization details saved'), findsNothing);
+      expect(find.text('Organisation details saved'), findsNothing);
       expect(find.text('No changes to save'), findsOneWidget);
     });
   });
@@ -709,7 +709,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text('Could not save the organization details'),
+        find.text('Could not save the organisation details'),
         findsNothing,
       );
       expect(
@@ -781,7 +781,7 @@ void main() {
   });
 
   // #789 (FR-UX-2, FR-AX-1): this form padded a flat 24 at the bottom, so
-  // nothing stood between the "Organization details saved" toast it raises
+  // nothing stood between the "Organisation details saved" toast it raises
   // and the Save button it reports on. Outside the shell (no bottom
   // navigation, no FAB), so the band is the toast's own height plus the
   // home-indicator inset its bar carries out here.

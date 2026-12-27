@@ -261,10 +261,15 @@ test("the shell is precached online, and the app renders from it with the networ
       "/sw_register.js",
       "/assets/fonts/Roboto/Roboto-Regular.ttf", // text has to render (#620)
       "/assets/AssetManifest.bin",
+      "/assets/AssetManifest.bin.json", // the web engine needs it for images (#948)
       "/sqlite3.wasm", // PowerSync's local store (EPIC-06)
       "/powersync_db.worker.js",
     ]),
   );
+  // Being in the cache by now proves little: a lazily stored file gets there
+  // too, just too late for a connection that drops early (#948).
+  expect(online.runtimeManifest).not.toContain("/assets/AssetManifest.bin.json");
+
   // ── The release-invalidation mechanism (#619 AC 4) ─────────────────────
   // The cache above is named for BUILD_REVISION, which the build derives from a
   // per-file sha-256. Proving that the embedded revision for a file IS the
@@ -366,6 +371,15 @@ test("the shell is precached online, and the app renders from it with the networ
       "means the probe path was in the cache instead, and says nothing about the network)",
   ).toEqual({ cached: false, outcome: "rejected" });
 
+  // A bundled image must show too (#948): the login screen's brand mark. The
+  // screen's labels appear without it, so wait for the image's own response.
+  const brandMark = page.waitForResponse(
+    (response) => response.url().endsWith("app-icon-512.png"),
+    {
+      timeout: 120_000,
+    },
+  );
+
   // ── Offline: a full reload must render the app, not an error page ──────
   //
   // A DEEP LINK, not `/`. Every go_router route resolves to the same document,
@@ -381,6 +395,7 @@ test("the shell is precached online, and the app renders from it with the networ
     page.getByRole("button", { name: /sign in/i }),
     "the shell document came back, but Flutter never rendered its login screen",
   ).toBeVisible({ timeout: 120_000 });
+  expect((await brandMark).ok(), "the brand mark did not load offline").toBe(true);
 
   const offline = await page.evaluate(() => ({
     controller: navigator.serviceWorker.controller?.scriptURL ?? null,
