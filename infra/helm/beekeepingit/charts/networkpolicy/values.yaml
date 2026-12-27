@@ -334,7 +334,7 @@ edges:
   # --- Mailpit dev/CI SMTP sink (#361, charts/mailpit) ---
   # Authentik (server AND worker — flow email sends run as worker tasks, admin
   # test-sends from the server) delivers outbound email to the sink's SMTP port,
-  # and CI's outbound-email smoke reads the message API by exec-ing curl inside
+  # and CI's outbound-email smoke reads the message API by exec-ing Python inside
   # the authentik-server pod (helm-e2e.yml). Both edges are `ingressOnly`: the
   # authentik pods are EXCLUDED from default-deny (see _helpers.tpl), so only
   # the mailpit-side ingress allow is needed — an egress policy matching the
