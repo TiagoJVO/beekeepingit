@@ -32,3 +32,14 @@ matchExpressions:
   - { key: app.kubernetes.io/managed-by, operator: NotIn, values: [prometheus-operator] }
   - { key: release, operator: NotIn, values: [minio] }
 {{- end -}}
+
+{{/*
+The CNPG cluster an edge's `to: { cnpgCluster: ... }` means: `true` is the app's.
+*/}}
+{{- define "networkpolicy.cnpgClusterName" -}}
+{{- if eq (toString .cluster) "true" -}}
+{{- include "postgres.fullname" .root -}}
+{{- else -}}
+{{- .cluster -}}
+{{- end -}}
+{{- end -}}

@@ -67,6 +67,9 @@ if [ -n "$cluster_id" ]; then
 else
   echo "cluster '$cluster_name' does not exist in $region — nothing to do"
 fi
+echo "Database backups stay in their own Scaleway project until they expire. If they are on, or some are"
+echo "stored, the next bring-up stops until gitops restores them or you confirm an empty start"
+echo "(docs/operations/backups.md)."
 echo "DNS: $dns_summary"
 echo "Email: the Scaleway sending domain, its API key and its DNS records stay (infra/README.md)"
 fail_if_dns_kept

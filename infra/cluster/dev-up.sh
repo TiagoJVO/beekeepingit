@@ -114,7 +114,7 @@ echo "waiting for the PowerSync rollout"
 kubectl --context "$kube_context" -n "$namespace" rollout status deployment/beekeepingit-powersync --timeout=180s
 
 echo
-echo "waiting for Authentik (bundled-Postgres init + DB migrations + blueprint apply"
+echo "waiting for Authentik (database init + DB migrations + blueprint apply"
 echo "can take a few minutes on a cold pull) and MinIO"
 # Authentik's server Deployment is created by its Flux HelmRelease a moment after
 # the HelmRelease is applied; wait for the rollout to complete (the server pod only

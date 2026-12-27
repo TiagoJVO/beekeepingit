@@ -70,6 +70,8 @@ helm dependency build infra/helm/beekeepingit
 #                           migrations as its own `<schema>_migrator`
 #      3. table-grants      one Job per schema, as that schema's migrator: table
 #                           DML grants, history-table and goose-ledger REVOKEs
+#      4. authentik-db-grants  who may connect to Authentik's own database (#92), where
+#                           `global.authentikCnpgCluster` is on, as in dev
 #    Weight 0 is deliberately kept independent of migrations: it is what unblocks
 #    PowerSync (see step 7), so a slow or stuck migration must never stall it.
 infra/cluster/with-lock.sh helm --kube-context k3d-beekeeping upgrade --install beekeepingit infra/helm/beekeepingit \
@@ -106,8 +108,8 @@ sed '/^  dependsOn:$/,+1d' "$gitops_dir/apps/dev/minio-helmrelease.yaml" \
 kubectl --context k3d-beekeeping -n beekeepingit-dev rollout status deployment/beekeepingit-powersync --timeout=180s
 
 # 8. Wait for Authentik/MinIO (see step 5's note on the pod-exists-first race), then
-#    smoke-test the backing services (Postgres/PostGIS; #84). Authentik + its bundled
-#    Postgres takes a few minutes to boot (bootstrap migrations + blueprint apply), so
+#    smoke-test the backing services (Postgres/PostGIS; #84). Authentik and its database
+#    take a few minutes to boot (bootstrap migrations + blueprint apply), so
 #    allow more time. MinIO's vendored chart predates the app.kubernetes.io/* label
 #    convention — it only sets the legacy app=minio,release=<release-name> labels.
 kubectl --context k3d-beekeeping -n beekeepingit-dev wait --for=condition=ready pod -l app.kubernetes.io/instance=authentik --timeout=420s
@@ -307,7 +309,9 @@ chart (Helm `lookup` + `randAlphaNum`, preserved across upgrades; `NFR-SEC`). Th
 stored in git, GitHub, or on disk, and no bring-up script needs to supply them. The one
 out-of-band exception is `beekeepingit-authentik-email-credentials` (the email relay's login,
 #361), which `scaleway-up.sh` creates when the variables below are set
-([Outbound email](#outbound-email-417)).
+([Outbound email](#outbound-email-417)); the Google, platform-operator and database-backup Secrets
+follow the same pattern. With backups on or stored, `up` refuses to create an empty database
+([Database backups and restore](../docs/operations/backups.md)).
 
 **External credentials are plain environment variables, sourced from two places:**
 
@@ -327,6 +331,7 @@ out-of-band exception is `beekeepingit-authentik-email-credentials` (the email r
 | `AUTHENTIK_EMAIL_USERNAME` / `AUTHENTIK_EMAIL_PASSWORD`         | environment secret       | out-of-band email relay Secret (#361, #417)                                                                                                                                     |
 | `AUTHENTIK_GOOGLE_CLIENT_ID` / `AUTHENTIK_GOOGLE_CLIENT_SECRET` | environment secret       | out-of-band Google federation Secret (optional, #363/#364)                                                                                                                      |
 | `PLATFORM_OPERATOR_EMAIL` / `PLATFORM_OPERATOR_PASSWORD`        | environment secret       | first credentials of the platform operator (optional, #899; generated when unset)                                                                                               |
+| `BACKUP_ACCESS_KEY` / `BACKUP_SECRET_KEY`                       | environment secret       | database backup key Secret (optional, #92; set by `scw-backup-setup.sh`)                                                                                                        |
 | `APP_HOST` / `AUTH_HOST` / `ADMIN_HOST`                         | environment **variable** | per-environment public hostnames, scoped to each gate environment — `ADMIN_HOST` is **optional** (unset skips the admin host's A record; #556)                                  |
 | `TRAEFIK_PROXY_PROTOCOL`                                        | environment **variable** | optional; the Load Balancer passes real client addresses to Traefik unless this is `false`; `gateway.authRateLimits` needs them (#416, #882, `docs/architecture/auth.md` §8.21) |
 
@@ -419,7 +424,7 @@ additionally requires typing the exact cluster name into the `confirm` input, si
 deletes a real, billed cluster. Workflow runs for the same environment do not overlap (#903): a second
 one waits, a third replaces the one waiting (even if it then fails validation), and a prod run
 awaiting approval holds the slot. Scripts run locally are not covered. Note the D-26 scope guard: bringing up the prod _cluster_ is fine
-(it holds no user data), but deployments stay staging-grade until DR (`Q-DR`) and GDPR
+(it holds no user data), but deployments stay staging-grade until DR (`D-40`) and GDPR
 export/erasure (#90) land.
 
 ### Pausing and resuming an environment without losing data (#539)
@@ -779,16 +784,20 @@ change that sets `global.authOrigin`, then release the chart and promote it. The
 2. The owner runs the `cluster-ops` workflow, `down`, for staging, with
    `confirm=beekeepingit-staging`. It ends once the cluster is gone; if it fails while waiting, do
    not go on until `scw k8s cluster list name=beekeepingit-staging` is empty.
-3. Merge the gitops change that moves the Authentik release to the new version.
+3. Merge **both** gitops changes, now: after `down` and before `up`. One moves the Authentik release
+   to the new version; the other gives it its own database (`authentikCnpgCluster`,
+   `postgresql.enabled: false`, the volumes; [backups.md](../docs/operations/backups.md)). Whichever
+   is missing at `up` cannot be added later without a second wipe.
 4. `cluster-ops`, `up`.
 5. Check that the pods run the new version, that our blueprint is `successful`, the sign-in host in
    `AUTHENTIK_WEB__BASE_URL` (Authentik stores the first value it gets; change a wrong one in its
    system settings), sign-up, a Google sign-in and sign-out.
 
-A local cluster made before the update is deleted and created again (`dev-down.sh`, `dev-up.sh`).
+A local cluster made before the update, or before Authentik had its own database (`#92`), is deleted
+and created again (`dev-down.sh`, `dev-up.sh`).
 
-**The way back** is the same route: ask the owner, `down` with the same confirmation, revert the
-gitops commits (version and chart release, in one pull request), `up`. Whatever was created on
+**The way back** is the same route: ask the owner, `down` with the same confirmation, revert
+**both** gitops changes (version with chart release, and Authentik's own database) before `up`. Whatever was created on
 2026.11 is lost; no way back keeps the data.
 
 **Avatars.** A new database takes `AUTHENTIK_AVATARS=initials` from the chart, so nothing is asked of

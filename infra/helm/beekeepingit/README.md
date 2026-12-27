@@ -109,16 +109,23 @@ check a removal on a running environment, see
 `global.seedDevData` (dev only) and the three resource tiers (`requests`/`limits` × `cpu`/`memory`) — enforced automatically by
 `helm lint`/`helm template`/`helm install`. It also validates `global.backups`.
 
-## Backups of the app database
+## Backups of the databases
 
-`global.backups.enabled` (off everywhere) makes CNPG archive the app database's WAL and take a
+`global.backups.enabled` (off everywhere) makes CNPG archive each database's WAL and take a
 nightly base backup through the Barman Cloud plugin, into S3 storage set by `postgres.backup`; a
 heartbeat row is committed every 5 minutes. It needs the plugin and the credentials Secret on the
-cluster, which the cluster scripts do not create yet (#92). A `folder` is used once: raise it for
+cluster, which `scaleway-up.sh` installs and writes (the runbook is
+[`docs/operations/backups.md`](../../../docs/operations/backups.md)). A `folder` is used once: raise it for
 a new database and every time backups are switched on. CNPG does not catch a reused one. After
 switching on, a base backup is taken by hand. `restore` creates a database from an older folder, up
-to a `targetTime`; see `values.yaml`. The chart expires nothing. Authentik's database is not covered
-yet. `scripts/check-backup-render.py`
+to a `targetTime`; see `values.yaml`. The chart expires nothing.
+
+`global.authentikCnpgCluster` (on in dev) gives Authentik a CNPG cluster of its own, `authentik-db`,
+with the same backup, restore and network rules as the app's (`postgres.authentikDatabase` sets its
+size and resources). Set it in an environment only together with `postgresql.enabled: false` in the
+Authentik release, where its database is new.
+
+`scripts/check-backup-render.py`
 checks what renders, and `backup-drill.yml` backs up and restores for real.
 
 ## Current subcharts

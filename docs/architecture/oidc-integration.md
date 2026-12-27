@@ -322,11 +322,16 @@ optional.
 
 - **Authentik = standalone Flux `HelmRelease`** (chart `authentik` @ a **pinned version**, repo
   `https://charts.goauthentik.io`), **not** nested in the umbrella — same pattern as
-  [ADR-0012](../adr/0012-keycloak-minio-standalone-helmreleases.md). **Bundled Postgres; no Redis**
-  (dropped in the current chart). Bitnami image risk does not bite (chart pins official `postgres`).
+  [ADR-0012](../adr/0012-keycloak-minio-standalone-helmreleases.md). **No Redis** (dropped in the
+  current chart). Its database is, with `global.authentikCnpgCluster`, the CNPG cluster
+  `authentik-db` of this repository (`#92`, [ADR-0028](../adr/0028-database-backups-to-object-storage.md)):
+  on in dev and CI, set per environment in gitops together with `postgresql.enabled: false`.
+  Otherwise the chart's **bundled Postgres** (Bitnami image risk does not bite: the chart pins
+  official `postgres`).
 - **Wrapper subchart** `infra/helm/beekeepingit/charts/authentik/` generates:
   `Secret beekeepingit-authentik-config` (`secret_key`, bootstrap creds, `AUTHENTIK_POSTGRESQL__*`),
-  `Secret beekeepingit-authentik-postgresql` (`password`), `ConfigMap beekeepingit-authentik-blueprint`
+  `Secret beekeepingit-authentik-postgresql` (`password`), with its own database
+  `Secret beekeepingit-authentik-db` (`basic-auth`, same password), `ConfigMap beekeepingit-authentik-blueprint`
   (delivered via `blueprints.configMaps` → worker file-discovery), and — since #648 —
   `ConfigMap beekeepingit-authentik-email-templates` (the BeekeepingIT-branded flow email; mounted
   by the external HelmRelease at `/templates/email` — one directory below
