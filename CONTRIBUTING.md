@@ -8,6 +8,13 @@ small, reviewable changes. Keep it simple.
 > How a change is planned, reviewed and merged is in the
 > [development process](.claude/rules/development-process.md).
 
+## Code from outside
+
+We do not accept code from outside contributors for now. The project is under a
+[noncommercial licence](LICENSE), and its owner keeps all the rights to the code, so outside code would first
+need a written agreement. Reports of problems and ideas are welcome as
+[issues](https://github.com/TiagoJVO/beekeepingit/issues).
+
 ## Getting set up
 
 One-command bootstrap (Linux / macOS / **WSL2 on Windows**):

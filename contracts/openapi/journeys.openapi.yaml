@@ -6,8 +6,8 @@ info:
   description: >-
     Planned rounds of apiary visits. Org scope comes from the JWT (ADR-0002), never from the request.
   license:
-    name: AGPL-3.0-only
-    identifier: AGPL-3.0-only
+    name: PolyForm-Noncommercial-1.0.0
+    identifier: PolyForm-Noncommercial-1.0.0
 
 servers:
   - url: /v1
