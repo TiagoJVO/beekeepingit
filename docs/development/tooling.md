@@ -23,6 +23,8 @@ echo 'eval "$(mise activate bash)"' >> ~/.bashrc   # or zsh
 
 Then the `task` command is available directly (otherwise prefix with `mise exec --`).
 
+Flux (`aqua:fluxcd/flux2`) needs a recent mise: if it does not install, run `mise self-update` first.
+
 ## Everyday commands
 
 | Command       | What it does                                            |

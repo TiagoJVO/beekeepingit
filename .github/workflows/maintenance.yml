@@ -2,9 +2,11 @@
 # (#997, #540, D-39). See docs/operations/maintenance.md.
 #
 #   * .github/maintenance.json: one row per task with a date. Closing its issue means done.
-#   * The staging and prod sites answer, with a certificate that lasts more than 21 days. A cluster
-#     whose latest `cluster-ops` run is `scale-down` or `down` is paused, not broken.
+#   * The staging and prod sites answer, with a certificate that has more than a quarter of its
+#     lifetime left. A cluster whose latest `cluster-ops` run is `scale-down` or `down` is paused.
 #   * The token that opens the release pull request does not end within 30 days.
+#   * The backup drill, and the MinIO image check of the gitops repository, are switched on, ran in
+#     the last 10 days and passed.
 #
 # It also re-enables the workflows, meant to keep GitHub from switching the schedules off after 60
 # days without activity (not proven yet). Nothing inside GitHub can report that this run itself stopped (#993).
@@ -69,7 +71,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      actions: read # the cluster-ops runs say whether a cluster is paused
+      actions: read # the cluster-ops runs say whether a cluster is paused; the weekly checks
       contents: read
       issues: write
     steps:

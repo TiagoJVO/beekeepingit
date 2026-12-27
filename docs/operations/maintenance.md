@@ -11,6 +11,7 @@ on somebody remembering: it runs in GitHub and reaches the owner as an assigned 
 | Tasks with a date                  | `maintenance.yml`, daily, from [the table](../../.github/maintenance.json) | One issue per task        |
 | Sites and certificates             | `maintenance.yml`, daily                                                   | One issue per environment |
 | Token for the release pull request | `maintenance.yml`, daily                                                   | One issue, 30 days ahead  |
+| Weekly backup drill and MinIO      | `maintenance.yml`, daily, from their runs                                  | One issue per check       |
 | Email login and key                | [`email-check.yml`](../../.github/workflows/email-check.yml), daily        | One issue                 |
 | Images that run, ours and others'  | [`image-rescan.yml`](../../.github/workflows/image-rescan.yml), weekly     | One issue with deadlines  |
 | Dependencies                       | Dependabot                                                                 | Pull requests             |
@@ -28,8 +29,7 @@ started from a workstation is not seen.
 **Not watched yet** (known gaps):
 
 - Nothing outside GitHub notices if the daily run itself stops (`#993`).
-- The scheduled workflow of the `beekeepingit-gitops` repository can be switched off by GitHub after
-  60 days without activity, and the token kept there has no expiry check.
+- The token that the `beekeepingit-gitops` repository keeps has no expiry check (`#1044`).
 - Flux's controllers and what Scaleway runs in the cluster are not scanned.
 - Chart and operator versions (`#996`), backups (`#92`).
 
@@ -50,6 +50,9 @@ Merge or close the open pull requests of the update bots, in this repository and
 
 An Authentik update starts with the pull request in this repository, one feature line at a time; the
 gitops version then goes into the release's promotion pull request.
+
+To go back to an older Flux, put its version in `mise.toml`: the next `cluster-ops` `up` or
+`scale-up` installs it.
 
 ## Update Kubernetes
 
@@ -87,8 +90,8 @@ Renew `melargil.pt` at its registrar, or confirm that it renews by itself. Check
 
 ## A certificate or a site fails
 
-The issue names the host and what is wrong. cert-manager renews 30 days before the end, so a
-certificate with 21 days left has failed to renew.
+The issue names the host and what is wrong. cert-manager renews with a third of the lifetime left,
+so a certificate with a quarter or less left has failed to renew.
 
 - **No DNS record.** Run `cluster-ops` `up` or `scale-up`; it writes the records
   ([DNS records](../../infra/README.md#dns-records-on-teardown-614)). If the environment is meant to
@@ -105,6 +108,17 @@ certificate with 21 days left has failed to renew.
 
 - **No answer, or an error status.** `kubectl -n traefik get pods,svc`, then the pods of the
   namespace.
+
+## A weekly check fails or is off
+
+The issue covers `backup-drill.yml` here or `minio-image.yml` in `beekeepingit-gitops`. It opens when
+the check is switched off, has not run for more than 10 days, or its last run did not pass. Only
+scheduled runs and runs started by hand count. Open the workflow from the issue.
+
+- **Switched off.** Enable it on its page in the Actions tab.
+- **Backup drill.** Fix the cause, then **Run workflow**.
+- **MinIO image check.** It cannot be started by hand. If the cause was outside the repository, rerun
+  the failed run. Otherwise fix it: the issue closes after the next Monday run.
 
 ## An expired Scaleway or Cloudflare key
 

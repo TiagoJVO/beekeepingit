@@ -46,6 +46,7 @@ yq = "4"                     # YAML query/extraction (scripts/check-deploy-url-d
 helm = "4.3.3"     # helm-ci.yml reads this line
 kubectl = "latest"
 k3d = "latest"
+"aqua:fluxcd/flux2" = "2.10.2"   # `flux install` puts the controllers of this CLI version in the cluster
 "aqua:scaleway/scaleway-cli" = "2.69.0"   # `scw` — Kapsule staging/prod cluster ops (D-26; infra/cluster/scaleway-*.sh, cluster-ops.yml)
 
 [settings]
