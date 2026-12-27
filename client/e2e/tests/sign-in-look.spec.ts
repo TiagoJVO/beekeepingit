@@ -190,6 +190,10 @@ test("sign-in look", async ({ page, browser, request }) => {
   expect
     .soft(await logo.evaluate((image: HTMLImageElement) => image.naturalWidth), "logo loaded")
     .toBeGreaterThan(0);
+  const widths = await page
+    .locator("input.pf-c-form-control:visible")
+    .evaluateAll((found) => found.map((element) => element.getBoundingClientRect().width));
+  expect.soft(Math.min(...widths), "account: field width on a phone").toBeGreaterThan(150);
   await expectNoSidewaysScroll(page, "account");
   await shoot(page, "account");
 });
