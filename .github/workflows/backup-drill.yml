@@ -61,6 +61,7 @@ jobs:
           kubectl get nodes,pods,pvc,jobs -A -o wide || true
           kubectl -n backup-drill get clusters.postgresql.cnpg.io,backups.postgresql.cnpg.io,scheduledbackups.postgresql.cnpg.io,objectstores.barmancloud.cnpg.io -o yaml || true
           kubectl -n backup-drill get events --sort-by=.lastTimestamp || true
+          kubectl -n backup-drill logs -l app.kubernetes.io/name=postgres --tail=50 --prefix || true
           kubectl -n backup-drill logs -l cnpg.io/cluster=beekeepingit-postgres --all-containers --tail=200 --prefix || true
           kubectl -n backup-drill-store logs deploy/minio --tail=100 || true
           kubectl -n cnpg-system logs -l app.kubernetes.io/name=cloudnative-pg --tail=200 || true

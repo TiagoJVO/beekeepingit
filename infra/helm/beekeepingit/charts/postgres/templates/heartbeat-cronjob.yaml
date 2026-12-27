@@ -58,13 +58,16 @@ spec:
                       name: {{ include "postgres.fullname" . }}-app
                       key: password
               command:
-                - psql
-                - -v
-                - ON_ERROR_STOP=1
+                - /bin/sh
                 - -c
-                - CREATE TABLE IF NOT EXISTS public.backup_heartbeat (id int PRIMARY KEY, at timestamptz NOT NULL)
-                - -c
-                - INSERT INTO public.backup_heartbeat VALUES (1, now()) ON CONFLICT (id) DO UPDATE SET at = excluded.at
+                - |
+                  set -eu
+                  # A new pod's network rules take a moment, and until then the connection is
+                  # refused. activeDeadlineSeconds ends the wait for a database that is down.
+                  until pg_isready -q; do sleep 2; done
+                  psql -v ON_ERROR_STOP=1 \
+                    -c "CREATE TABLE IF NOT EXISTS public.backup_heartbeat (id int PRIMARY KEY, at timestamptz NOT NULL)" \
+                    -c "INSERT INTO public.backup_heartbeat VALUES (1, now()) ON CONFLICT (id) DO UPDATE SET at = excluded.at"
               resources:
                 {{- toYaml .Values.global.resources.small | nindent 16 }}
 {{- end }}
