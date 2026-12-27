@@ -341,42 +341,49 @@ class _ApiariesListScreenState extends ConsumerState<ApiariesListScreen>
                     // available even when the list is too short to overscroll
                     // on its own; the localized accessibility label comes
                     // from MaterialLocalizations (no bespoke string needed).
-                    return RefreshIndicator(
-                      key: const Key('apiaries-list-refresh-indicator'),
-                      onRefresh: _refreshLocation,
-                      child: ListView.separated(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(
-                          BrandDimens.gutter,
-                          4,
-                          BrandDimens.gutter,
-                          BrandDimens.scrollBottomInset,
+                    return Padding(
+                      // Nothing scrolls under the floating button (#777).
+                      padding: EdgeInsets.only(
+                        bottom: BrandDimens.fabBandOf(context),
+                      ),
+                      child: RefreshIndicator(
+                        key: const Key('apiaries-list-refresh-indicator'),
+                        onRefresh: _refreshLocation,
+                        child: ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: EdgeInsets.fromLTRB(
+                            BrandDimens.gutter,
+                            4,
+                            BrandDimens.gutter,
+                            BrandDimens.scrollBottomInset -
+                                BrandDimens.fabBandOf(context),
+                          ),
+                          itemCount: vm.ordered.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: BrandDimens.gapCard),
+                          itemBuilder: (context, i) {
+                            final apiary = vm.ordered[i];
+                            final distanceText = _distanceSubtitle(
+                              context,
+                              l10n,
+                              apiary,
+                              deviceLocation,
+                            );
+                            return BrandRowCard(
+                              key: Key('apiary-${apiary.id}'),
+                              title: apiary.name,
+                              subtitle: distanceText == null
+                                  ? l10n.hiveCountValue(apiary.hiveCount)
+                                  : '${l10n.hiveCountValue(apiary.hiveCount)} · $distanceText',
+                              leading: LeadingIconTile(
+                                icon: Icons.hive,
+                                color: brand.cresta.color,
+                                tint: brand.cresta.tint,
+                              ),
+                              onTap: () => context.go('/apiaries/${apiary.id}'),
+                            );
+                          },
                         ),
-                        itemCount: vm.ordered.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(height: BrandDimens.gapCard),
-                        itemBuilder: (context, i) {
-                          final apiary = vm.ordered[i];
-                          final distanceText = _distanceSubtitle(
-                            context,
-                            l10n,
-                            apiary,
-                            deviceLocation,
-                          );
-                          return BrandRowCard(
-                            key: Key('apiary-${apiary.id}'),
-                            title: apiary.name,
-                            subtitle: distanceText == null
-                                ? l10n.hiveCountValue(apiary.hiveCount)
-                                : '${l10n.hiveCountValue(apiary.hiveCount)} · $distanceText',
-                            leading: LeadingIconTile(
-                              icon: Icons.hive,
-                              color: brand.cresta.color,
-                              tint: brand.cresta.tint,
-                            ),
-                            onTap: () => context.go('/apiaries/${apiary.id}'),
-                          );
-                        },
                       ),
                     );
                   },
