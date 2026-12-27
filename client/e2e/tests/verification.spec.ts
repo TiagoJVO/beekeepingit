@@ -109,7 +109,7 @@ test.describe("email verification at login (#361)", () => {
       // Capture the unverified user's own bearer once their login completes,
       // for the /organizations/me assertion at the end.
       let userToken = "";
-      page.on("request", (req) => {
+      page.context().on("request", (req) => {
         const auth = req.headers()["authorization"];
         if (auth?.startsWith("Bearer ") && req.url().includes("/v1/")) {
           userToken = auth.slice("Bearer ".length);
@@ -146,8 +146,10 @@ test.describe("email verification at login (#361)", () => {
       // guard: "Continue to confirm this email address") — click through it when
       // it appears. Loose label matching, same provider-agnostic stance as the
       // login helpers.
-      await page.goto(link);
-      const continueButton = page.getByRole("button", { name: /continue|confirm|authorize|next/i });
+      // In another tab, as a mail app opens it (#1105).
+      const tab = await page.context().newPage();
+      await tab.goto(link);
+      const continueButton = tab.getByRole("button", { name: /continue|confirm|authorize|next/i });
       if (
         await continueButton
           .first()
@@ -160,7 +162,7 @@ test.describe("email verification at login (#361)", () => {
 
       // The flow finishes login and returns to the app; the persisted id_token
       // must now carry the REAL verified state.
-      await expectLoginCompleted(page, UNVERIFIED_USER);
+      await expectLoginCompleted(tab, UNVERIFIED_USER);
 
       // ── The invitation is claimed by the first verified org lookup ────────
       // The app's own router org-gate calls GET /v1/organizations/me on boot;
@@ -173,11 +175,11 @@ test.describe("email verification at login (#361)", () => {
       // Asked again until it answers 200: before the app's first GET /v1/profile
       // has made the user's row, the answer is the 404 of "no organization".
       await expect
-        .poll(async () => (await apiJson(page, userToken, "GET", "/organizations/me")).status, {
+        .poll(async () => (await apiJson(tab, userToken, "GET", "/organizations/me")).status, {
           timeout: 30_000,
         })
         .toBe(200);
-      const mine = await apiJson(page, userToken, "GET", "/organizations/me");
+      const mine = await apiJson(tab, userToken, "GET", "/organizations/me");
       expect(mine.json.id).toBe(orgId);
       expect(mine.json.role).toBe("user");
       await expect

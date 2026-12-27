@@ -55,6 +55,12 @@ class _WebAuthPlatform implements AuthPlatform {
       web.EventStreamProviders.storageEvent.forTarget(web.window).map((_) {});
 
   @override
+  Stream<void> get pageRestored => web.EventStreamProviders.pageShowEvent
+      .forTarget(web.window)
+      .where((event) => (event as web.PageTransitionEvent).persisted)
+      .map((_) {});
+
+  @override
   Future<T> withLock<T>(
     String name,
     Duration wait,

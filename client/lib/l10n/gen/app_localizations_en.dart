@@ -28,6 +28,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loginCreateAccountButton => 'Create account';
 
   @override
+  String get leavingSigningOut => 'Signing out';
+
+  @override
+  String get leavingSigningIn => 'Signing you in';
+
+  @override
+  String loginActionBusy(String action) {
+    return '$action, please wait';
+  }
+
+  @override
   String get loginError =>
       'Couldn\'t sign in — check your connection and try again.';
 

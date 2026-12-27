@@ -133,6 +133,24 @@ abstract class AppLocalizations {
   /// **'Create account'**
   String get loginCreateAccountButton;
 
+  /// Full-screen progress message from the press of "Sign out" until the browser has left for the identity provider (#1106)
+  ///
+  /// In en, this message translates to:
+  /// **'Signing out'**
+  String get leavingSigningOut;
+
+  /// Full-screen progress message while the browser leaves to sign in again, after an emailed link opened in another tab (#1105)
+  ///
+  /// In en, this message translates to:
+  /// **'Signing you in'**
+  String get leavingSigningIn;
+
+  /// Spoken label of the pressed sign-in page button while the app is working on it (#1108). {action} is the button's own label
+  ///
+  /// In en, this message translates to:
+  /// **'{action}, please wait'**
+  String loginActionBusy(String action);
+
   /// Shown on the login screen when starting sign-in fails (e.g. OIDC discovery unreachable while offline); tapping "Sign in" again retries
   ///
   /// In en, this message translates to:

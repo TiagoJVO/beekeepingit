@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
 import {
   apiJson,
@@ -166,13 +166,21 @@ async function expectHeldAtEmailStage(page: Page) {
 }
 
 /**
- * Opens the emailed one-time link and expects the whole tail of the journey
- * to complete: consent interstitial (Authentik's email-scanner guard, same
+ * Opens the emailed one-time link in another tab, as a mail app does (#1105), and
+ * expects the whole tail of the journey to complete: consent interstitial (Authentik's email-scanner guard, same
  * handling as verification.spec.ts) → verified-stamp → user_login → preserved
  * ?next → OAuth authorize → back on the app origin with a REAL
  * `email_verified: true` id_token.
+ *
+ * `into` is the browser that opens it: the one that registered, unless given. Returns the new tab.
  */
-async function completeViaEmailedLink(page: Page, link: string, email: string) {
+async function completeViaEmailedLink(
+  registering: Page,
+  link: string,
+  email: string,
+  into: BrowserContext = registering.context(),
+): Promise<Page> {
+  const page = await into.newPage();
   await page.goto(link);
   const continueButton = page.getByRole("button", { name: /continue|confirm|authorize|next/i });
   if (
@@ -185,6 +193,7 @@ async function completeViaEmailedLink(page: Page, link: string, email: string) {
     await continueButton.first().click();
   }
   await expectLoginCompleted(page, email);
+  return page;
 }
 
 // Flutter-web text entry with the same dropped-keystroke workaround
@@ -302,7 +311,7 @@ test.describe("self-service registration (#366)", () => {
       // Capture the registrant's own bearer once their login eventually
       // completes, for the /organizations/me assertions at the end.
       let userToken = "";
-      page.on("request", (req) => {
+      page.context().on("request", (req) => {
         const auth = req.headers()["authorization"];
         if (auth?.startsWith("Bearer ") && req.url().includes("/v1/")) {
           userToken = auth.slice("Bearer ".length);
@@ -353,8 +362,8 @@ test.describe("self-service registration (#366)", () => {
       expect(await invitationStatus(admin.page, admin.token, orgId, INVITEE_EMAIL)).toBe("pending");
 
       // ── Open the enrollment link: verified, logged in, back in the app ────
-      await completeViaEmailedLink(page, enrollmentLink, INVITEE_EMAIL);
-      const claims = await readIdTokenClaims(page);
+      const tab = await completeViaEmailedLink(page, enrollmentLink, INVITEE_EMAIL);
+      const claims = await readIdTokenClaims(tab);
       // The enrollment flow assigned a UUID `sub` (upn policy — the
       // oidc-integration.md §4 forward-requirement), distinct from the seed's.
       expect(claims.sub).toMatch(UUID_V4);
@@ -365,11 +374,11 @@ test.describe("self-service registration (#366)", () => {
       // pending invitation on its GET /organizations/me, so the router lands
       // on the Home tab (/home, D-35/#658) — joined, not prompted to create
       // an org.
-      await completeProfile(page, "Reg Invitee", INVITEE_EMAIL);
-      await page.waitForURL(/\/home/, { timeout: 60_000 });
+      await completeProfile(tab, "Reg Invitee", INVITEE_EMAIL);
+      await tab.waitForURL(/\/home/, { timeout: 60_000 });
 
       await expect.poll(() => userToken, { timeout: 30_000 }).not.toBe("");
-      const mine = await apiJson(page, userToken, "GET", "/organizations/me");
+      const mine = await apiJson(tab, userToken, "GET", "/organizations/me");
       expect(mine.status).toBe(200);
       expect(mine.json.id).toBe(orgId);
       expect(mine.json.role).toBe("user");
@@ -379,7 +388,7 @@ test.describe("self-service registration (#366)", () => {
         })
         .toBe("accepted");
 
-      await expectAccountPageOpens(page);
+      await expectAccountPageOpens(tab);
       // helm-e2e.yml made this seed user `external`, like everyone who registered before #895.
       await expectAccountPageOpens(admin.page);
     } finally {
@@ -395,8 +404,10 @@ test.describe("self-service registration (#366)", () => {
     // The sync check adds a few API calls, and an admin login on a retry.
     test.setTimeout(480_000);
 
+    // The link opens in a browser that has never seen the app (#1105).
+    const otherBrowser = await browser.newContext();
     let userToken = "";
-    page.on("request", (req) => {
+    otherBrowser.on("request", (req) => {
       const auth = req.headers()["authorization"];
       if (auth?.startsWith("Bearer ") && req.url().includes("/v1/")) {
         userToken = auth.slice("Bearer ".length);
@@ -409,27 +420,27 @@ test.describe("self-service registration (#366)", () => {
     await submitEnrollmentForm(page, FOUNDER_USERNAME, FOUNDER_EMAIL);
     await expectHeldAtEmailStage(page);
     const link = await pollForVerificationLink(request, FOUNDER_EMAIL, { notIn: inboxBefore });
-    await completeViaEmailedLink(page, link, FOUNDER_EMAIL);
-    expect((await readIdTokenClaims(page)).sub).toMatch(UUID_V4);
+    const tab = await completeViaEmailedLink(page, link, FOUNDER_EMAIL, otherBrowser);
+    expect((await readIdTokenClaims(tab)).sub).toMatch(UUID_V4);
 
     // ── FR-ONB-1 profile, then FR-ONB-2 org creation ──────────────────────
     // With no invitation to claim, the org gate routes to /organization/new.
-    await completeProfile(page, "Reg Founder", FOUNDER_EMAIL);
-    await page.waitForURL(/\/organization\/new/, { timeout: 60_000 });
-    await enableSemantics(page);
-    await typeInto(page, page.getByLabel("Organisation name", { exact: true }), `Reg Org ${RUN}`);
-    await page.getByText("Create organisation", { exact: true }).click();
+    await completeProfile(tab, "Reg Founder", FOUNDER_EMAIL);
+    await tab.waitForURL(/\/organization\/new/, { timeout: 60_000 });
+    await enableSemantics(tab);
+    await typeInto(tab, tab.getByLabel("Organisation name", { exact: true }), `Reg Org ${RUN}`);
+    await tab.getByText("Create organisation", { exact: true }).click();
     // Post-onboarding the app now lands on the Home tab (/home, D-35/#658) —
     // the summary a brand-new org needs most, its Tasks list being empty.
-    await page.waitForURL(/\/home/, { timeout: 60_000 });
-    await enableSemantics(page);
-    await expect(page.getByRole("heading", { name: "Home" })).toBeVisible({
+    await tab.waitForURL(/\/home/, { timeout: 60_000 });
+    await enableSemantics(tab);
+    await expect(tab.getByRole("heading", { name: "Home" })).toBeVisible({
       timeout: 30_000,
     });
 
     // D-3: the creator became the org's admin.
     await expect.poll(() => userToken, { timeout: 30_000 }).not.toBe("");
-    const mine = await apiJson(page, userToken, "GET", "/organizations/me");
+    const mine = await apiJson(tab, userToken, "GET", "/organizations/me");
     expect(mine.status).toBe(200);
     expect(mine.json.role).toBe("admin");
 
@@ -444,7 +455,7 @@ test.describe("self-service registration (#366)", () => {
     }
     const cleanups: Array<() => Promise<unknown>> = [];
     try {
-      const seedOrg = await apiJson(page, seedAdminToken, "GET", "/organizations/me");
+      const seedOrg = await apiJson(tab, seedAdminToken, "GET", "/organizations/me");
       expect(seedOrg.status).toBe(200);
       const devices = [
         { token: seedAdminToken, orgId: seedOrg.json.id as string },
@@ -453,26 +464,26 @@ test.describe("self-service registration (#366)", () => {
       expect(devices[0].orgId).not.toBe(devices[1].orgId);
 
       for (const device of devices) {
-        const created = await apiJson(page, device.token, "POST", "/apiaries", {
+        const created = await apiJson(tab, device.token, "POST", "/apiaries", {
           id: device.apiaryId,
           name: `Isolation ${RUN}`,
           location: { type: "Point", coordinates: [-8.0, 39.5] },
         });
         expect(created.status).toBe(201);
-        cleanups.push(() => apiJson(page, device.token, "DELETE", `/apiaries/${device.apiaryId}`));
+        cleanups.push(() => apiJson(tab, device.token, "DELETE", `/apiaries/${device.apiaryId}`));
       }
 
       // Both apiaries must have reached PowerSync before anything is asserted
       // absent, or a leaked row could simply not have been replicated yet.
       for (const device of devices) {
         await expect(async () => {
-          const rows = await downloadSyncedRows(page, device.token);
+          const rows = await downloadSyncedRows(tab, device.token);
           expect(rows.map((row) => row.id)).toContain(device.apiaryId);
         }).toPass({ timeout: 90_000 });
       }
 
       for (const device of devices) {
-        const rows = await downloadSyncedRows(page, device.token);
+        const rows = await downloadSyncedRows(tab, device.token);
         expect(rows.map((row) => row.id)).toContain(device.apiaryId);
         const foreign = rows
           .filter((row) => {
@@ -504,8 +515,8 @@ test.describe("self-service registration (#366)", () => {
     const victimLink = await pollForVerificationLink(request, VICTIM_EMAIL, {
       notIn: victimInboxBefore,
     });
-    await completeViaEmailedLink(page, victimLink, VICTIM_EMAIL);
-    const victimSub = (await readIdTokenClaims(page)).sub as string;
+    const victimTab = await completeViaEmailedLink(page, victimLink, VICTIM_EMAIL);
+    const victimSub = (await readIdTokenClaims(victimTab)).sub as string;
     expect(victimSub).toMatch(UUID_V4);
 
     // ── The squatter registers with the VICTIM's email ────────────────────
@@ -516,7 +527,7 @@ test.describe("self-service registration (#366)", () => {
     try {
       const squatterPage = await squatter.newPage();
       let squatterToken = "";
-      squatterPage.on("request", (req) => {
+      squatter.on("request", (req) => {
         const auth = req.headers()["authorization"];
         if (auth?.startsWith("Bearer ") && req.url().includes("/v1/")) {
           squatterToken = auth.slice("Bearer ".length);
@@ -540,17 +551,17 @@ test.describe("self-service registration (#366)", () => {
       const squatterLink = await pollForVerificationLink(request, VICTIM_EMAIL, {
         notIn: sharedInboxBefore,
       });
-      await completeViaEmailedLink(squatterPage, squatterLink, VICTIM_EMAIL);
-      const squatterClaims = await readIdTokenClaims(squatterPage);
+      const squatterTab = await completeViaEmailedLink(squatterPage, squatterLink, VICTIM_EMAIL);
+      const squatterClaims = await readIdTokenClaims(squatterTab);
       expect(squatterClaims.sub).toMatch(UUID_V4);
       expect(squatterClaims.sub).not.toBe(victimSub);
 
       // Nothing inherited: the squatter is a fresh, org-less user routed to
       // first-sign-in onboarding, and the API agrees (404 — no membership,
       // no claimable invitation).
-      await squatterPage.waitForURL(/\/profile/, { timeout: 60_000 });
+      await squatterTab.waitForURL(/\/profile/, { timeout: 60_000 });
       await expect.poll(() => squatterToken, { timeout: 30_000 }).not.toBe("");
-      const squatterOrg = await apiJson(squatterPage, squatterToken, "GET", "/organizations/me");
+      const squatterOrg = await apiJson(squatterTab, squatterToken, "GET", "/organizations/me");
       expect(squatterOrg.status).toBe(404);
     } finally {
       await squatter.close();

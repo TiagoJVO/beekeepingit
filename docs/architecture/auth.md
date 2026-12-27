@@ -1079,6 +1079,14 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
   stays untouched. Known upstream caveat, watch-listed in [oidc-integration.md §8](oidc-integration.md):
   with duplicate emails, identification by email resolves first-match; accounts registered here
   always have a unique username to identify by.
+- **The emailed link ends in the app (#1105).** A mail app opens the link in another tab or
+  another browser, which does not hold the PKCE verifier and `state` of the sign-in that sent it
+  (they belong to one tab, and stay there). The app never sends the code of such a callback
+  anywhere. It cleans the address and, when this browser holds no session of its own, starts one
+  new ordinary sign-in, which the session made by the link answers. Without that session the
+  provider shows its sign-in form. The `state` of that sign-in starts with `restart.`, and a
+  callback that carries it is never restarted, so it cannot loop. A callback that does not match
+  a sign-in under way in this tab is still refused. The same holds for the link of §8.10.
 - **Abuse posture (#416).** Registration is throttled per mailbox and, where the gateway sees real
   client addresses, per IP. Where `authentik.email.dailyCeiling` is set, all verification email of
   the environment also has a daily ceiling (#417). Limits, behavior and residual risks: §8.21.
@@ -2182,6 +2190,19 @@ and follows `next`, which it accepts only as a path on its own host. The path is
 (`OIDC_SIGN_OUT_VIA_PATH`, `VITE_OIDC_SIGN_OUT_VIA_PATH`), like the account page's URL, so the apps
 stay provider-agnostic (D-7); empty goes straight to the discovered endpoint.
 `client/e2e/tests/sign-out-after-account.spec.ts` covers both apps against the live provider.
+
+**Nothing replaces a sign-out that is leaving ([#1106](https://github.com/TiagoJVO/beekeepingit/issues/1106),
+[#1108](https://github.com/TiagoJVO/beekeepingit/issues/1108)).** A new sign-in started before the
+browser reached the provider would cancel that navigation, and the session still alive there would
+answer it without a password. From the press of "Sign out" until the browser has left, the PWA
+shows only a "Signing out" screen, never the sign-in page, and starts no sign-in. It returns to
+the sign-in page when it cannot leave (offline, no end-session endpoint, a failure) and when the
+page is shown again with "Back". The buttons of the sign-in page work the same way: all are off,
+and the pressed one spins, until the browser leaves or cannot. The limit of all of this is
+**20 seconds**: after that the app works again on a page that is still there, so on a very slow
+link a new sign-in can again replace the navigation. That is accepted, so that nothing waits for
+ever. It also covers only the tab that signs out: another open tab can still start a sign-in
+while the sign-out is on its way. `client/e2e/tests/sign-out-race.spec.ts` holds the provider's first answer back to show it.
 
 **Verified by.** [`scripts/check-logout-invalidation-posture.sh`](../../scripts/check-logout-invalidation-posture.sh)
 (offline, `task repo:lint` → `task ci`) asserts the stage, its `!KeyOf` binding onto the pinned

@@ -40,9 +40,9 @@ async function openAccountPage(page: Page) {
 }
 
 /**
- * Clicks `signOut` and waits for the whole round trip. The app shows its own login screen for a
- * moment BEFORE the browser leaves for the provider, so that screen alone proves nothing: wait
- * for the provider's page first, and only then for the way back.
+ * Clicks `signOut` and waits for the whole round trip. The admin app can show its own login screen
+ * before the browser leaves for the provider, so that screen alone proves nothing: wait for the
+ * provider's page first, and only then for the way back.
  */
 async function signOutAndReturn(page: Page, signOut: Locator, app: RegExp) {
   const atProvider = page.waitForEvent("framenavigated", {

@@ -28,6 +28,17 @@ class AppLocalizationsPt extends AppLocalizations {
   String get loginCreateAccountButton => 'Criar conta';
 
   @override
+  String get leavingSigningOut => 'A terminar a sessão';
+
+  @override
+  String get leavingSigningIn => 'A iniciar a sessão';
+
+  @override
+  String loginActionBusy(String action) {
+    return '$action, aguarde';
+  }
+
+  @override
   String get loginError =>
       'Não foi possível iniciar sessão — verifique a ligação e tente novamente.';
 
