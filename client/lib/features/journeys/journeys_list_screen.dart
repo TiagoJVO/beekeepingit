@@ -164,77 +164,84 @@ class _JourneysListScreenState extends ConsumerState<JourneysListScreen> {
                 if (vm.filtered.isEmpty) {
                   return EmptyState(message: l10n.journeysFilterNoResults);
                 }
-                return ListView.separated(
-                  key: const Key('journeys-list'),
-                  padding: const EdgeInsets.fromLTRB(
-                    BrandDimens.gutter,
-                    4,
-                    BrandDimens.gutter,
-                    BrandDimens.scrollBottomInset,
+                return Padding(
+                  // Nothing scrolls under the floating button (#777).
+                  padding: EdgeInsets.only(
+                    bottom: BrandDimens.fabBandOf(context),
                   ),
-                  itemCount: vm.filtered.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(height: BrandDimens.gapCard),
-                  itemBuilder: (context, i) {
-                    final journey = vm.filtered[i];
-                    final typeLabel =
-                        activityTypeLabel(l10n, journey.mainActivityType) ??
-                        journey.mainActivityType;
-                    final statusLabel =
-                        journeyStatusLabel(l10n, journey.status) ??
-                        journey.status;
-                    final progress = vm.progressByJourney[journey.id];
-                    // The journey's main activity type drives its leading tile
-                    // accent, so a Cresta journey reads the same gold as its
-                    // own activities do elsewhere in the app (the shared
-                    // activity_list_widgets.dart mapping, not a local switch).
-                    final visual = activityTypeVisual(
-                      context,
-                      journey.mainActivityType,
-                    );
-                    return BrandRowCard(
-                      key: Key('journey-${journey.id}'),
-                      title: journey.name,
-                      subtitle: typeLabel,
-                      leading: LeadingIconTile(
-                        icon: activityTypeIcon(journey.mainActivityType),
-                        color: visual.color,
-                        tint: visual.tint,
-                      ),
-                      // The row announces as one composed label with its
-                      // children's semantics excluded (#662, BrandCard), so
-                      // the two badges — the row's ONLY open/closed and
-                      // progress signals — reach a screen reader through here
-                      // or not at all (FR-AX-1).
-                      trailingSemanticLabel: [
-                        l10n.journeyStatusSemanticLabel(statusLabel),
-                        if (progress != null && progress.planned > 0)
-                          l10n.journeyProgressBadge(
-                            progress.done,
-                            progress.planned,
-                          ),
-                      ].join('. '),
-                      trailing: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          _StatusBadge(
-                            label: statusLabel,
-                            closed: !journey.isOpen,
-                          ),
-                          // Only shown once the journey has at least one
-                          // planned apiary — a "0/0" badge on a journey
-                          // that hasn't been planned yet would read as a
-                          // meaningless status rather than useful progress.
-                          if (progress != null && progress.planned > 0) ...[
-                            const SizedBox(height: 6),
-                            _ProgressBadge(progress: progress),
+                  child: ListView.separated(
+                    key: const Key('journeys-list'),
+                    padding: EdgeInsets.fromLTRB(
+                      BrandDimens.gutter,
+                      4,
+                      BrandDimens.gutter,
+                      BrandDimens.scrollBottomInset -
+                          BrandDimens.fabBandOf(context),
+                    ),
+                    itemCount: vm.filtered.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: BrandDimens.gapCard),
+                    itemBuilder: (context, i) {
+                      final journey = vm.filtered[i];
+                      final typeLabel =
+                          activityTypeLabel(l10n, journey.mainActivityType) ??
+                          journey.mainActivityType;
+                      final statusLabel =
+                          journeyStatusLabel(l10n, journey.status) ??
+                          journey.status;
+                      final progress = vm.progressByJourney[journey.id];
+                      // The journey's main activity type drives its leading tile
+                      // accent, so a Cresta journey reads the same gold as its
+                      // own activities do elsewhere in the app (the shared
+                      // activity_list_widgets.dart mapping, not a local switch).
+                      final visual = activityTypeVisual(
+                        context,
+                        journey.mainActivityType,
+                      );
+                      return BrandRowCard(
+                        key: Key('journey-${journey.id}'),
+                        title: journey.name,
+                        subtitle: typeLabel,
+                        leading: LeadingIconTile(
+                          icon: activityTypeIcon(journey.mainActivityType),
+                          color: visual.color,
+                          tint: visual.tint,
+                        ),
+                        // The row announces as one composed label with its
+                        // children's semantics excluded (#662, BrandCard), so
+                        // the two badges — the row's ONLY open/closed and
+                        // progress signals — reach a screen reader through here
+                        // or not at all (FR-AX-1).
+                        trailingSemanticLabel: [
+                          l10n.journeyStatusSemanticLabel(statusLabel),
+                          if (progress != null && progress.planned > 0)
+                            l10n.journeyProgressBadge(
+                              progress.done,
+                              progress.planned,
+                            ),
+                        ].join('. '),
+                        trailing: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            _StatusBadge(
+                              label: statusLabel,
+                              closed: !journey.isOpen,
+                            ),
+                            // Only shown once the journey has at least one
+                            // planned apiary — a "0/0" badge on a journey
+                            // that hasn't been planned yet would read as a
+                            // meaningless status rather than useful progress.
+                            if (progress != null && progress.planned > 0) ...[
+                              const SizedBox(height: 6),
+                              _ProgressBadge(progress: progress),
+                            ],
                           ],
-                        ],
-                      ),
-                      onTap: () => context.go('/journeys/${journey.id}'),
-                    );
-                  },
+                        ),
+                        onTap: () => context.go('/journeys/${journey.id}'),
+                      );
+                    },
+                  ),
                 );
               },
             ),

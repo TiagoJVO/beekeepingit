@@ -155,67 +155,75 @@ class _ApiaryDetailBody extends StatelessWidget {
         constraints: const BoxConstraints(
           maxWidth: BrandDimens.maxWidthContent,
         ),
-        child: SingleChildScrollView(
-          // The bottom inset is the shared reserved band, not a local 96
-          // (#631): the last card here is the change history — the very thing
-          // a "saved" toast is confirming — and 96 was narrower than the toast
-          // measures at the larger text sizes the field UX supports, so the
-          // toast clipped it.
-          padding: const EdgeInsets.fromLTRB(
-            24,
-            24,
-            24,
-            BrandDimens.scrollBottomInset,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              HeroCard(
-                key: const Key('apiary-detail-header'),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      apiary.name,
-                      style: TextStyle(
-                        fontFamily: AppTheme.displayFontFamily,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 26,
-                        color: context.brand.onHeroSurface,
+        // Nothing scrolls under the floating button (#777).
+        child: Padding(
+          padding: EdgeInsets.only(bottom: BrandDimens.fabBandOf(context)),
+          child: SingleChildScrollView(
+            // The bottom inset is the shared reserved band, not a local 96
+            // (#631): the last card here is the change history — the very thing
+            // a "saved" toast is confirming — and 96 was narrower than the toast
+            // measures at the larger text sizes the field UX supports, so the
+            // toast clipped it.
+            padding: EdgeInsets.fromLTRB(
+              24,
+              24,
+              24,
+              BrandDimens.scrollBottomInset - BrandDimens.fabBandOf(context),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                HeroCard(
+                  key: const Key('apiary-detail-header'),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        apiary.name,
+                        style: TextStyle(
+                          fontFamily: AppTheme.displayFontFamily,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 26,
+                          color: context.brand.onHeroSurface,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    _LocationRow(apiary: apiary),
-                    const SizedBox(height: 16),
-                    // Keyed, so that an open editor and its draft do not move
-                    // to the next apiary this page is reused for.
-                    _CountersSection(key: ValueKey(apiary.id), apiary: apiary),
-                  ],
-                ),
-              ),
-              if (apiary.notes != null && apiary.notes!.trim().isNotEmpty) ...[
-                const SizedBox(height: 14),
-                Semantics(
-                  label: l10n.apiaryNotesLabel,
-                  child: NotesCard(
-                    key: const Key('apiary-detail-notes'),
-                    text: apiary.notes!,
+                      const SizedBox(height: 12),
+                      _LocationRow(apiary: apiary),
+                      const SizedBox(height: 16),
+                      // Keyed, so that an open editor and its draft do not move
+                      // to the next apiary this page is reused for.
+                      _CountersSection(
+                        key: ValueKey(apiary.id),
+                        apiary: apiary,
+                      ),
+                    ],
                   ),
                 ),
+                if (apiary.notes != null &&
+                    apiary.notes!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Semantics(
+                    label: l10n.apiaryNotesLabel,
+                    child: NotesCard(
+                      key: const Key('apiary-detail-notes'),
+                      text: apiary.notes!,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                _ApiaryActivitiesSection(apiaryId: apiary.id),
+                const SizedBox(height: 14),
+                // This apiary's change history (#60, FR-HIS-1, history.md §8):
+                // the per-entity timeline lives ON the entity's detail screen,
+                // capped like the activities section above and linking out to
+                // the full list for the same virtualization reason.
+                HistorySection(
+                  entityType: apiaryEntityType,
+                  entityId: apiary.id,
+                  onViewAll: () => context.go('/apiaries/${apiary.id}/history'),
+                ),
               ],
-              const SizedBox(height: 14),
-              _ApiaryActivitiesSection(apiaryId: apiary.id),
-              const SizedBox(height: 14),
-              // This apiary's change history (#60, FR-HIS-1, history.md §8):
-              // the per-entity timeline lives ON the entity's detail screen,
-              // capped like the activities section above and linking out to
-              // the full list for the same virtualization reason.
-              HistorySection(
-                entityType: apiaryEntityType,
-                entityId: apiary.id,
-                onViewAll: () => context.go('/apiaries/${apiary.id}/history'),
-              ),
-            ],
+            ),
           ),
         ),
       ),

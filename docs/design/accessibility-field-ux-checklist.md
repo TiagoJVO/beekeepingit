@@ -110,6 +110,9 @@ are recorded.
       hard-to-undo actions (delete, logout).
 - [ ] **Forgiving spacing** between adjacent tap targets — at least 8px between buttons/rows so
       a slightly-off tap doesn't land on the wrong control.
+- [ ] **A revealed field sits directly under the control that reveals it**, not after
+      unrelated fields (`#637`). Check with `expectRevealedDirectlyBelow`
+      (`client/test/support/reveal_order_matchers.dart`).
 - [ ] **Consistent navigation** — the persistent app shell (bottom nav, header, contextual FAB;
       `FR-UX-2`) is the only navigation chrome; feature screens don't invent their own.
 

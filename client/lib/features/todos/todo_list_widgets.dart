@@ -43,19 +43,23 @@ class TodoListView extends StatelessWidget {
         if (vm.filtered.isEmpty) {
           return EmptyState(message: l10n.todosFilterNoResults);
         }
-        return ListView.separated(
-          key: const Key('todo-list'),
-          padding: const EdgeInsets.fromLTRB(
-            BrandDimens.gutter,
-            4,
-            BrandDimens.gutter,
-            BrandDimens.scrollBottomInset,
+        return Padding(
+          // Nothing scrolls under the floating button (#777).
+          padding: EdgeInsets.only(bottom: BrandDimens.fabBandOf(context)),
+          child: ListView.separated(
+            key: const Key('todo-list'),
+            padding: EdgeInsets.fromLTRB(
+              BrandDimens.gutter,
+              4,
+              BrandDimens.gutter,
+              BrandDimens.scrollBottomInset - BrandDimens.fabBandOf(context),
+            ),
+            itemCount: vm.filtered.length,
+            separatorBuilder: (_, _) =>
+                const SizedBox(height: BrandDimens.gapCard),
+            itemBuilder: (context, i) =>
+                _TodoTile(todo: vm.filtered[i], today: vm.today),
           ),
-          itemCount: vm.filtered.length,
-          separatorBuilder: (_, _) =>
-              const SizedBox(height: BrandDimens.gapCard),
-          itemBuilder: (context, i) =>
-              _TodoTile(todo: vm.filtered[i], today: vm.today),
         );
       },
     );

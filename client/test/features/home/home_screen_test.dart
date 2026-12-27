@@ -824,6 +824,11 @@ void main() {
     // so the count under test is the full set rather than the preview.
     testWidgets('the count Home shows equals the number of rows the filtered '
         'list renders', (tester) async {
+      // Tall enough for the lazy list to build every matching row.
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
       final matching = <String>{'late-1', 'late-2', 'soon-1', 'soon-2'};
       final todos = [
         _todo('late-1', title: 'Late one', dueDate: _isoDate(_daysAgo(3))),
