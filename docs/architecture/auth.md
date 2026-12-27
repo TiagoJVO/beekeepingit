@@ -1108,8 +1108,8 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
 - **i18n (NFR-I18N-1).** Prompt labels, placeholders and flow titles are DB strings Authentik
   renders without a gettext lookup, and the flow executor UI's own strings translate only into the
   shipped **web** catalogs, which at the pinned 2026.11.1 include `pt-BR` but **no `pt-PT`**. So for a
-  pt-PT browser the registration screens show English titles and field names, and Authentik's own
-  texts in Brazilian Portuguese
+  pt-PT browser the registration screens show English titles, field names in European Portuguese
+  (§8.26), and Authentik's own texts in Brazilian Portuguese
   ([#860](https://github.com/TiagoJVO/beekeepingit/issues/860); re-check on version bumps). The
   verification email does have Portuguese (§8.10). The app's own screens (login copy, onboarding)
   are fully EN/PT via gen-l10n.
