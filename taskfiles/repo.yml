@@ -6,7 +6,7 @@ silent: true
 
 tasks:
   lint:
-    desc: "Repo hygiene: format + Markdown + Actions + shell + secrets + deploy URLs + scope mappings + redirect URIs + logout invalidation + authentik branding + app-shell precache + service-worker routes + web image hardening + image rescan report + Scaleway DNS teardown + local kube context + production gate + repo map"
+    desc: "Repo hygiene: format + Markdown + Actions + shell + secrets + deploy URLs + scope mappings + redirect URIs + logout invalidation + authentik branding + app-shell precache + service-worker routes + web image hardening + image rescan report + maintenance issues + Scaleway DNS teardown + local kube context + production gate + repo map"
     cmds:
       - task: format-check
       - task: markdown
@@ -26,6 +26,7 @@ tasks:
       - task: service-worker-routes
       - task: web-image-hardening
       - task: image-rescan
+      - task: maintenance
       - task: scaleway-dns-teardown
       - task: scaleway-blueprint-retry
       - task: production-open
@@ -153,6 +154,11 @@ tasks:
     desc: "Test the weekly image scan's report: one issue, deadlines, a broken scan is never clean (#540, NFR-SEC-1)"
     cmds:
       - python3 scripts/test-image-rescan.py
+
+  maintenance:
+    desc: "Test the daily maintenance check: issues for what is due, late or broken (#997, #540)"
+    cmds:
+      - python3 scripts/test-maintenance.py
 
   scaleway-dns-teardown:
     desc: "Verify pausing/destroying the Scaleway cluster removes its Cloudflare A records before releasing the IP (#614, NFR-SEC-1)"
