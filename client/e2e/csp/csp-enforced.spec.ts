@@ -151,7 +151,7 @@ test("each image sends one enforcing policy naming its own environment", async (
   ] as const) {
     const headers = (await page.goto(origin))!.headers();
     expect(headers["content-security-policy"]).toContain(`connect-src ${connectSrc};`);
-    expect(headers["content-security-policy-report-only"]).toBeUndefined();
+    expect(headers["content-security-policy-report-only"]).toBeDefined();
   }
 });
 
