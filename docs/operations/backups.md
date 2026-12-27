@@ -293,7 +293,8 @@ one fails, fix it before the next.
    ```
 
 9. **Check.** The old password is refused, MinIO accepts the new one, and PowerSync's replication
-   slot is `active` (`t`):
+   slot is `active` (`t`). The new PowerSync pod waits for the old one's lock, so the slot can take
+   a few minutes: sync is down until then.
 
    ```bash
    printf %s "$old" | psql_as powersync beekeepingit-postgres-1 beekeepingit &&
@@ -302,8 +303,12 @@ one fails, fix it before the next.
    field root-credentials rootPassword | kubectl -n "$ns" exec -i deploy/minio -- sh -c \
      'MC_HOST_x="http://$0:$(cat)@localhost:9000" mc --config-dir /tmp/mc ls x >/dev/null' \
      "$(field root-credentials rootUser)" && echo "MinIO accepts the new password"
-   kubectl -n "$ns" exec beekeepingit-postgres-1 -c postgres -- \
-     psql -U postgres -c 'SELECT slot_name, active FROM pg_replication_slots'
+   slot() {
+     kubectl -n "$ns" exec beekeepingit-postgres-1 -c postgres -- \
+       psql -U postgres -Atc 'SELECT active FROM pg_replication_slots'
+   }
+   for _ in $(seq 60); do slot | grep -qx t && break; sleep 5; done
+   slot
    ```
 
    Then sign in, make a change on one device and see it arrive on another.
