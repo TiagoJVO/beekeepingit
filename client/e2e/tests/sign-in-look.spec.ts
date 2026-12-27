@@ -146,18 +146,6 @@ test("sign-in look", async ({ page, browser, request }) => {
   await confirmLink(page, "link-confirmation");
   await page.waitForURL(/\/if\/user\//, { timeout: 60_000 });
 
-  await page.goto(`${AUTH}/if/user/#/settings`);
-  const logo = page.locator("img.pf-c-brand");
-  await expect(page.locator(".pf-c-card").first()).toBeVisible({ timeout: 60_000 });
-  await page.waitForTimeout(2_000);
-  await expect.soft(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect.soft(logo).toHaveAttribute("src", /beekeepingit\/logo\.svg/);
-  expect
-    .soft(await logo.evaluate((image: HTMLImageElement) => image.naturalWidth), "logo loaded")
-    .toBeGreaterThan(0);
-  await expectNoSidewaysScroll(page, "account");
-  await shoot(page, "account");
-
   // Signed out, in another browser context: forgot the password.
   const other = await browser.newContext({ viewport: PHONE, ignoreHTTPSErrors: true });
   const reset = await other.newPage();
@@ -184,7 +172,24 @@ test("sign-in look", async ({ page, browser, request }) => {
   // The app's own sign-in page, to compare.
   await gotoAppRoot(reset);
   await enableSemantics(reset);
-  await reset.getByRole("button", { name: /sign in/i }).waitFor({ timeout: 60_000 });
+  await reset
+    .getByRole("button", { name: /sign in/i })
+    .first()
+    .waitFor({ timeout: 60_000 });
   await reset.screenshot({ path: join(PICTURES, "app-sign-in-phone.png") });
   await other.close();
+
+  // The account page, still signed in.
+  await page.goto(`${AUTH}/if/user/#/settings`);
+  await expect(page.getByText("Change your password")).toBeVisible({ timeout: 60_000 });
+  const logo = page.locator("img.pf-c-brand");
+  await expect(logo).toBeVisible();
+  await page.waitForTimeout(2_000);
+  await expect.soft(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.soft(logo).toHaveAttribute("src", /beekeepingit\/logo\.svg/);
+  expect
+    .soft(await logo.evaluate((image: HTMLImageElement) => image.naturalWidth), "logo loaded")
+    .toBeGreaterThan(0);
+  await expectNoSidewaysScroll(page, "account");
+  await shoot(page, "account");
 });
