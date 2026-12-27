@@ -146,11 +146,9 @@ below saved as that file.
    ```
 
 3. **The Google client secret**, where Google sign-in is set up: add a new one in Google Cloud, store
-   it as the GitHub secret `AUTHENTIK_GOOGLE_CLIENT_SECRET`, run `cluster-ops` `up`, check a Google
-   sign-in, then delete the old one in Google Cloud.
-4. [**End every session**](../../infra/README.md#end-every-session-980), everybody.
-5. **Every password and second factor**, the admin's and the operator's included. There is no
-   self-service password reset yet, so after this block nobody signs in with a password:
+   it as the GitHub secret `AUTHENTIK_GOOGLE_CLIENT_SECRET` and run `cluster-ops` `up`. Keep the old
+   one until step 7.
+4. **Every password and second factor**, the admin's and the operator's included:
 
    ```python
    from authentik.core.models import User
@@ -165,9 +163,16 @@ below saved as that file.
    StaticDevice.objects.all().delete()
    ```
 
-   Then, for `akadmin`, `platform-operator` and each person who does not use Google, make a link and
-   send it to them alone; they open it and set a new password in their settings:
+5. [**End every session**](../../infra/README.md#end-every-session-980), everybody. It also deletes
+   every recovery and reset link, so make none before this.
+6. **Reopen**, where a restore has closed sign-in: remove `restore` ([below](#then-in-both-cases)).
+7. **Let people back in.** Everybody uses "Forgot password?" on the sign-in page, which mails them a
+   link; past the daily mail limit it sends nothing and still says it did. It never mails the admin
+   or the operator, so make a link for each of those two, `akadmin` and `platform-operator`, open it
+   and set a new password:
    `kubectl -n <ns> exec deploy/authentik-worker -- ak create_recovery_key 30 <username>`.
+   Do **not** end the sessions again after this: that would delete the links. Then check a Google
+   sign-in, and only then delete the old Google secret in Google Cloud.
 
 ## Restore
 
@@ -211,21 +216,24 @@ Without one, do not delete the databases: there is nothing to restore them from.
 
 ### Save what happened since
 
-Before deleting anything, and only if the databases still answer: keep what the restore is about to
+Only if the databases still answer, and **right before deleting them** (step 4 of
+[the cluster that is still there](#if-the-cluster-is-still-there)): keep what the restore is about to
 lose, to redo it afterwards. Authentik's events (sign-ins, password and account changes) and the
-app's audit rows since `targetTime`:
+app's audit rows since `targetTime`. The brackets keep your shell where it was:
 
 ```bash
-umask 077 && mkdir -p ~/beekeepingit-restore && cd ~/beekeepingit-restore
-since=<targetTime>
-kubectl -n <ns> exec authentik-db-1 -c postgres -- psql -U postgres -d authentik -c \
-  "COPY (SELECT * FROM authentik_events_event WHERE created >= '$since') TO STDOUT WITH CSV HEADER" \
-  >authentik-events.csv
-for schema in identity organizations apiaries activities journeys todos; do
-  kubectl -n <ns> exec beekeepingit-postgres-1 -c postgres -- psql -U postgres -d beekeepingit -c \
-    "COPY (SELECT * FROM $schema.audit_log WHERE recorded_at >= '$since') TO STDOUT WITH CSV HEADER" \
-    >"$schema-audit.csv"
-done
+(
+  umask 077 && mkdir -p ~/beekeepingit-restore && cd ~/beekeepingit-restore || exit
+  since=<targetTime>
+  kubectl -n <ns> exec authentik-db-1 -c postgres -- psql -U postgres -d authentik -c \
+    "COPY (SELECT * FROM authentik_events_event WHERE created >= '$since') TO STDOUT WITH CSV HEADER" \
+    >authentik-events.csv
+  for schema in identity organizations apiaries activities journeys todos; do
+    kubectl -n <ns> exec beekeepingit-postgres-1 -c postgres -- psql -U postgres -d beekeepingit -c \
+      "COPY (SELECT * FROM $schema.audit_log WHERE recorded_at >= '$since') TO STDOUT WITH CSV HEADER" \
+      >"$schema-audit.csv"
+  done
+)
 ```
 
 They hold personal data: keep them only there, on the owner's own machine, never in the repository,
@@ -259,7 +267,8 @@ public route and the grants and migration Jobs do not run. Both databases are re
 1. `mise exec -- infra/cluster/scw-backup-switch.sh <env> check <new folder>`
 2. Do the check for a base backup above.
 3. `flux suspend hr beekeepingit -n flux-system`
-4. Delete the databases. **This destroys them**, so be sure of the folder and time:
+4. [Save what happened since](#save-what-happened-since), then delete the databases. **This destroys
+   them**, so be sure of the folder and time:
    `kubectl -n <ns> delete clusters.postgresql.cnpg.io beekeepingit-postgres authentik-db`
 5. Check they are gone:
    `kubectl -n <ns> get pods,pvc -l 'cnpg.io/cluster in (beekeepingit-postgres,authentik-db)'` shows
@@ -287,10 +296,12 @@ when the restore started from a lost cluster.
    `flux get helmrelease authentik` shows it failed for having waited too long:
    `flux reconcile helmrelease authentik -n flux-system --force`
 3. Check the data: the newest records and accounts you expect are there.
-4. Make accounts and people agree (below).
+4. Make accounts and people agree, redo what was undone, and end every session (below).
 5. Remove `restore` from gitops (keep `enabled` and `folder`) and merge. The grants and migration
    Jobs run, the services and sign-in come back, and devices send what they had kept.
-6. Tell the users which period is lost.
+6. Now that sign-in is open: whoever has no password uses "Forgot password?"; make the links for the
+   admin and the operator (step 7 of [After a leak](#after-a-leak)).
+7. Tell the users which period is lost.
 
 ## Accounts and people after a restore
 
@@ -308,9 +319,10 @@ kubectl -n <ns> exec deploy/authentik-server -- ak shell -c \
   "from authentik.core.models import User; [print(u.attributes['upn'], u.email) for u in User.objects.all() if u.attributes.get('upn')]"
 ```
 
-- **In the app only:** create the Authentik account with that email and set its `upn` attribute to
-  the `oidc_sub`; the person then sets a password by email. They must **not** sign up again: that
-  gives a new `upn`, and their organization is left without them.
+- **In the app only:** create the Authentik account with that email, without a password, and set its
+  `upn` attribute to the `oidc_sub`. After reopening, the person uses "Forgot password?" and confirms
+  the address at the first sign-in. They must **not** sign up again: that gives a new `upn`, and
+  their organization is left without them.
 - **In Authentik only:** delete the account or invite the person again, before reopening.
 - **Emails differ:** correct one side, or invitations reach the wrong address.
 
@@ -323,16 +335,15 @@ brings back what was taken away:
 - rotated keys: the signing key pair, the bootstrap token, the Google client secret;
 - deactivations and erasures.
 
-If you do not know what changed, or the restore follows a compromise, do steps 1 to 5 of
-[After a leak](#after-a-leak), which reset everybody's password.
+Then, still before reopening:
 
-**Always replace the bootstrap token** (step 2 there): the restored one may be an old one, and no
-deploy changes it.
-
-Then [end every session](../../infra/README.md#end-every-session-980), set new passwords for the
-admin and the platform operator. After
-a lost cluster the passwords of these two in the cluster's Secrets are new ones that the restored
-accounts do not have.
+- **If you do not know what changed, or the restore follows a compromise:** do steps 1 to 5 of
+  [After a leak](#after-a-leak), which remove everybody's password and second factors.
+- **Otherwise:** replace the bootstrap token (step 2 there), because the restored one may be an old
+  one and no deploy changes it. Remove the passwords of `akadmin` and `platform-operator` (the block
+  of step 4 there, for those two usernames only): after a lost cluster the passwords in the cluster's
+  Secrets are new ones that the restored accounts do not have. Then
+  [end every session](../../infra/README.md#end-every-session-980), everybody.
 
 ## Rehearsal
 

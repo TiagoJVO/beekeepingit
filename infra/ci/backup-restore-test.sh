@@ -473,9 +473,17 @@ install "${on[@]}" --set-string global.backups.folder=5 --set-string global.back
 wait_ready
 assert_markers before,second,off,off,off,on-again
 
-step "11. Turn Authentik's own database off: Helm does not delete it"
+step "11. Turn Authentik's own database off and on again: Helm does not delete it"
+# Backups off first, so that the database that stays behind needs nothing of the release.
+install --set-string global.backups.folder=5
+retry 600 sidecars absent || fail "a database kept the backup sidecar"
+wait_ready
 install --set-string global.backups.folder=5 --set global.authentikCnpgCluster=false
 k -n "$ns" get cluster.postgresql.cnpg.io "$ak" -o name >/dev/null || fail "Helm deleted $ak"
+install --set-string global.backups.folder=5
+wait_ready
+assert_markers before,second,off,off,off,on-again
+assert_only_authentik
 
 echo "::endgroup::"
 echo "backup, restore, switching off and on again all passed"
