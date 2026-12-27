@@ -821,6 +821,9 @@ entries:
       # The tab icon (#859): a media file that the external release mounts from
       # `ConfigMap beekeepingit-authentik-media` (templates/media-configmap.yaml).
       branding_favicon: beekeepingit/favicon.png
+      # The logo of the account page (#1082), from the same ConfigMap. The flow pages inline their
+      # mark in the CSS instead, so the password page keeps it without the mount.
+      branding_logo: beekeepingit/logo.svg
       # --- The whole user-visible skin of the IdP (#648, FR-ONB-1, FR-UX-1, NFR-SEC-1,
       # D-18). ONE brand row skins EVERY page authentik renders under this domain, which
       # is why four surfaces are branded by one entry: the sign-in flow
@@ -831,15 +834,15 @@ entries:
       # two different renderers, so both grounds are painted below or the theme changes
       # under the user mid-journey.
       #
-      # WHY CSS AND NOT THE IMAGE FIELDS. `branding_logo`, `branding_favicon` and
+      # WHY MOSTLY CSS. `branding_logo`, `branding_favicon` and
       # `branding_default_flow_background` are `authentik.admin.files.fields.FileField`
       # (brands/models.py), a plain `TextField` carrying
       # `default_validators = [validate_file_name]`. Their value has to NAME something the
       # AUTHENTIK pod can serve, and this chart owns no such pod (ADR-0012/ADR-0016). A value
       # the serializer rejects fails the WHOLE blueprint (Importer.apply is atomic: no
-      # provider, no application, no login). So the logo and the colours live in
-      # `branding_custom_css`, and only the browser-tab icon, which CSS cannot reach, is a
-      # file (#859). The background keeps its default.
+      # provider, no application, no login). So the colours and the mark of the flow pages
+      # live in `branding_custom_css`; the tab icon and the account page's logo, which CSS
+      # cannot reach, are files. The background keeps its default.
       #
       # WHAT THOSE FIELDS ACTUALLY ACCEPT (read at 2026.5.4 for #859 and unchanged at 2026.11.1, replacing
       # this comment's earlier untested claim). `validate_file_name`
@@ -911,21 +914,10 @@ entries:
       # base64 mark is unaffected: none of those three characters is in the base64 alphabet,
       # and `"` is not in the escape table.
       #
-      # NO TEXT COLOUR ON `body` (security review, #648). An earlier draft added
-      # `color:#F6F3EC` to the `body` rule. PatternFly sets text colour on `body` and lets
-      # almost everything inherit it, and brand CSS is injected last — so at equal
-      # specificity that wins and every element without its own colour turns cream,
-      # INCLUDING the text inside `.pf-c-login__main`, which paints its own background and
-      # is WHITE under PatternFly's light theme. A light-`prefers-color-scheme` device would
-      # then get cream-on-white for exactly the wrong half of the page: explicitly-coloured
-      # text (PF's error red, helper text) survives, while the inherited copy — the
-      # "continue to BeekeepingIT" identity string this issue exists to make legible —
-      # disappears. Nothing here could have caught it: the guard is textual, and Playwright
-      # runs the light scheme and selects by role. So the ground is painted and the text
-      # colour is left to PatternFly, which is internally consistent in both its themes.
-      # `attributes.settings.theme` below asks for the dark one so the painted ground and
-      # PF's own palette agree; if that key ever stops being honoured, this CSS is still no
-      # worse than PF's default, which is the point of not relying on it.
+      # THEME (#1082). `settings.theme.base: dark` below fixes Authentik's dark theme whatever
+      # the device asks for; the colours are then set on PatternFly's own variables, and class
+      # rules are used only where no variable reaches. Custom properties named `--bkit-*` carry
+      # sizes into Authentik's shadow roots, where an ancestor selector does not reach.
       #
       # THE CSS IS PUBLIC. `branding_custom_css` is served unauthenticated by the brand API
       # — it must never carry anything conditional on identity, and it is trivially copyable
@@ -945,19 +937,16 @@ entries:
       # put the authentik footer back on the sign-in page without saying so.
       attributes:
         settings:
-          # Ask for PatternFly's dark theme so its own card/text/border palette agrees with
-          # the plum ground painted below, instead of the automatic
-          # `prefers-color-scheme` default. A JSONField on the brand, so there is no
-          # serializer shape to get wrong — the failure mode is "not honoured", not "the
-          # blueprint fails to apply". Brand attributes are the first layer merged into a
-          # user's effective settings (`User.group_attributes`), so a user or group that
-          # sets its own theme still wins.
-          theme: dark
+          # Authentik reads `theme.base` (brands/api.py, `ui_theme`); a plain `theme: dark` is
+          # ignored. Per brand, so the admin pages are dark too. A user or group that sets its
+          # own theme still wins.
+          theme: { base: dark }
       branding_custom_css: |
         .pf-c-brand img{display:none!important}
-        .pf-c-brand{display:flex!important;align-items:center;justify-content:center;gap:12px}
-        .pf-c-brand::before{content:'';flex:0 0 48px;width:48px;height:48px;border-radius:10px;background:url("data:image/png;base64,{{ .Files.Get "files/beekeepingit-mark.png" | required "the sign-in logo is not in the chart: see .sourceignore" | b64enc }}") center/contain no-repeat}
-        .pf-c-brand::after{content:'BeekeepingIT';color:#F0A81F;font-size:30px;font-weight:700;font-family:'Playfair Display',Georgia,'Times New Roman',serif}
+        .pf-c-brand{display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+        .pf-c-brand::before{content:'';flex:0 0 72px;width:72px;height:72px;border-radius:21px;background:url("data:image/png;base64,{{ .Files.Get "files/beekeepingit-mark.png" | required "the sign-in logo is not in the chart: see .sourceignore" | b64enc }}") center/contain no-repeat}
+        .pf-c-brand::after{--bkit-name:url("data:image/svg+xml;base64,{{ .Files.Get "files/beekeepingit-name.svg" | required "the sign-in name is not in the chart: see .sourceignore" | b64enc }}");content:var(--bkit-name);line-height:0}
+        @supports (content:'a' / 'b'){.pf-c-brand::after{content:var(--bkit-name) / "BeekeepingIT"}}
         .pf-c-login__footer{display:none!important}
         :root{--ak-global--background-image:none!important}
         .pf-c-background-image,.pf-c-background-image::before{background:#221D31!important;background-image:none!important}
@@ -967,6 +956,21 @@ entries:
         .pf-c-button,.pf-c-form-control{min-height:44px}
         .pf-c-login__main-footer-links-item a,.pf-c-login__main-footer-band a,.ak-static-page a{display:inline-flex;align-items:center;min-height:44px}
         .pf-c-button:focus-visible,.pf-c-form-control:focus-visible,a:focus-visible{outline:3px solid #F7B637!important;outline-offset:2px!important}
+        :root[data-theme="dark"]{--pf-global--BackgroundColor--100:#3D3454;--pf-global--BackgroundColor--150:#221D31;--pf-global--BackgroundColor--200:#221D31;--pf-global--BackgroundColor--300:#221D31;--pf-global--BackgroundColor--light-100:#221D31;--pf-global--BackgroundColor--light-200:#221D31;--pf-global--BackgroundColor--light-300:#3D3454;--pf-global--BackgroundColor--dark-100:#221D31;--pf-global--BackgroundColor--dark-200:#221D31;--pf-global--BackgroundColor--dark-300:#3D3454}
+        :root[data-theme="dark"]{--pf-global--Color--100:#F6F3EC;--pf-global--Color--200:#B7AFC7;--pf-global--Color--dark-100:#F6F3EC;--pf-global--Color--dark-200:#B7AFC7;--pf-global--Color--light-100:#F6F3EC;--pf-global--Color--light-200:#B7AFC7;--pf-global--BorderColor--100:#7A6E99;--pf-global--BorderColor--200:#7A6E99;--pf-global--BorderColor--300:#7A6E99;--pf-global--BorderColor--dark-100:#7A6E99;--pf-global--BorderColor--light-100:#7A6E99}
+        :root[data-theme="dark"]{--pf-global--primary-color--100:#F0A81F;--pf-global--primary-color--light-100:#F0A81F;--pf-global--primary-color--dark-100:#F0A81F;--pf-global--active-color--100:#F0A81F;--pf-global--link--Color:#F0A81F;--pf-global--link--Color--hover:#F7B637;--pf-global--link--Color--visited:#F0A81F;--pf-global--link--Color--light:#F0A81F;--pf-global--link--Color--light--hover:#F7B637;--pf-global--link--Color--dark:#F0A81F;--pf-global--link--Color--dark--hover:#F7B637}
+        :root[data-theme="dark"]{--pf-global--FontFamily--sans-serif:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif;--pf-global--FontFamily--redhat-updated--sans-serif:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif;--pf-global--FontFamily--heading--sans-serif:'Playfair Display',Georgia,'Times New Roman',serif;--pf-global--FontFamily--redhat-updated--heading--sans-serif:'Playfair Display',Georgia,'Times New Roman',serif}
+        :root[data-theme="dark"]{--ak-c-login--MaxWidth:28.5rem;--ak-c-login__main--BoxShadow:none;--ak-c-login__main--brand-PaddingIdeal:1rem}
+        .pf-c-login__main{--pf-global--BackgroundColor--100:#221D31;--bkit-field-height:56px;--bkit-field-radius:14px}
+        .pf-c-card{--bkit-field-border:#B7AFC7}
+        .pf-c-form-control{--pf-c-form-control--PaddingLeft:16px;height:auto;min-height:var(--bkit-field-height,44px);border:1px solid var(--bkit-field-border,#7A6E99)!important;border-radius:var(--bkit-field-radius,12px)!important}
+        .pf-c-button.pf-m-block{min-height:56px;border-radius:16px}
+        .pf-c-button.pf-m-primary[part~="source-item-promoted"]{background:transparent!important;border:1px solid #7A6E99!important;color:#F6F3EC!important}
+        .pf-c-button.pf-m-primary[part~="source-item-promoted"]:hover,.pf-c-button.pf-m-primary[part~="source-item-promoted"]:active{background:#3D3454!important;border-color:#B7AFC7!important;color:#F6F3EC!important}
+        .pf-c-form__helper-text.pf-m-error{color:#E88A84!important}
+        .pf-c-page{--ak-user-interface--slant-m-dark:#221D31!important;--ak-user-interface--slant-m-light:#221D31!important}
+        .pf-c-page__header-brand .pf-c-brand{height:36px!important;width:auto}
+        @media (max-height:440px){.pf-c-login__main-header.pf-c-brand{flex-direction:row}.pf-c-login__main-header.pf-c-brand::before{flex-basis:40px;width:40px;height:40px;border-radius:12px}}
   # --- Email verification at login (#361, NFR-SEC-1, NFR-I18N-1) ---
   # Built when accounts were exclusively invite/admin-provisioned (registration
   # disabled), so verification couldn't ride an enrollment flow — it's injected

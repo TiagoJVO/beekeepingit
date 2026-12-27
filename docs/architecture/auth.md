@@ -1099,8 +1099,9 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
   [#362](https://github.com/TiagoJVO/beekeepingit/issues/362) exists but does not block this).
 - **i18n (NFR-I18N-1).** Prompt labels, placeholders and flow titles are DB strings Authentik
   renders without a gettext lookup, and the flow executor UI's own strings translate only into the
-  shipped **web** catalogs, which at the pinned 2026.11.1 include `pt-BR` but **no `pt-PT`**. So the
-  registration screens render in English for a pt-PT browser today
+  shipped **web** catalogs, which at the pinned 2026.11.1 include `pt-BR` but **no `pt-PT`**. So for a
+  pt-PT browser the registration screens show English titles and field names, and Authentik's own
+  texts in Brazilian Portuguese
   ([#860](https://github.com/TiagoJVO/beekeepingit/issues/860); re-check on version bumps). The
   verification email does have Portuguese (§8.10). The app's own screens (login copy, onboarding)
   are fully EN/PT via gen-l10n.
@@ -1335,8 +1336,8 @@ true` — so the invariant survives without extending this flow.)_ That flow als
 - **i18n limitation, the same as for the registration screens (§8.11).** The **provider-rendered** button is labelled
   `Continue with {source.name}`: `source.name` is a DB string Authentik never runs through gettext,
   and the surrounding template translates only into the web catalogs Authentik ships — which at
-  2026.11.1 include `pt-BR` but **no `pt-PT`** — so the IdP's own login card renders in English for a
-  pt-PT browser. Tracked in
+  2026.11.1 include `pt-BR` but **no `pt-PT`** — so for a pt-PT browser the IdP's own login card shows
+  Brazilian Portuguese. Tracked in
   [#860](https://github.com/TiagoJVO/beekeepingit/issues/860); re-check on version bumps. The app's
   own screens are fully EN/PT via gen-l10n.
 - **Sign-out is unaffected (verified, not assumed).** Logout is a front-channel `end_session` GET
@@ -2305,17 +2306,25 @@ an operator's choice alone. It also pins the sign-in, sign-out and user-settings
 authentik's own `default-brand.yaml` cannot repair a row that already exists (`domain` must be unique).
 On an environment that was in that state, that file can stay in `error`; nothing depends on it.
 
-**Why the branding is CSS and not the image fields.** `branding_logo`, `branding_favicon` and
+**Why the branding is mostly CSS.** `branding_logo`, `branding_favicon` and
 `branding_default_flow_background` are `authentik.admin.files.fields.FileField` — a plain `TextField`
 carrying `default_validators = [validate_file_name]` — whose value must **name** something the
 **Authentik pod** can serve. The Authentik workload is an external Flux `HelmRelease` in the
 `beekeepingit-gitops` repo (ADR-0012/ADR-0016), so a file reaches it only through a mount there, and a
 value the serializer rejects fails the **whole** blueprint (`Importer.apply` is atomic: no provider, no
-application, no login). So the branding lives in `branding_custom_css`, and the mark is inlined as a
-`data:` URI through Helm's `.Files.Get` — inline because the password-entry page must fetch **nothing**
-from a third party or from another origin, and because a remote logo would make the login page depend
-on the app's static hosting being up. **The browser-tab favicon is the one surface CSS cannot reach**,
-so it alone is a mounted file — see §8.20.
+application, no login). So the colours and the flow pages' mark live in `branding_custom_css`, inlined
+as `data:` URIs through Helm's `.Files.Get` — the password-entry page must fetch **nothing** from a
+third party or from another origin, and keeps its mark without the mount. The tab icon and the account
+page's logo are what CSS cannot reach, so those two are mounted files (§8.20).
+
+**The look (#1082).** `attributes.settings.theme.base: dark` fixes the dark theme whatever the device
+asks for (a plain `theme: dark` is ignored). It is per brand, so Authentik's admin pages are dark too.
+Colours are set on PatternFly's variables, with class rules only where no variable reaches. The flow
+pages show the bee above the logo's own lettering, cut from the logo as an SVG because not every
+device has a serif face like Playfair Display. The one honey button is the main one: the promoted
+Google button is outlined. Authentik calls CSS injected into its components deprecated, so look at the
+pictures that `client/e2e/tests/sign-in-look.spec.ts` saves (the `sign-in-look` artifact of
+`helm-e2e`) at every version bump.
 
 **What this branding is, and is not.** `branding_custom_css` is served **unauthenticated** by the
 brand API — it is public, and trivially copyable by anyone building a lookalike. So this is a
@@ -2332,15 +2341,8 @@ element, mapping `<`, `>` and `&` to the literal sequences `<`, `>`, `&`. CSS re
 `\u` as an escaped literal `u`, so a **child combinator does not survive**:
 `.pf-c-login__main-footer-links-item>a` reaches the browser as the single class
 `.pf-c-login__main-footer-links-itemu003Ea` — valid CSS, no console error, and the D-18 hit-target
-floor on those links silently gone. And **no text colour is set on `body`**: PatternFly colours text
-there and lets almost everything inherit, brand CSS is injected last, so a cream `color` on `body`
-would win — including inside `.pf-c-login__main`, which paints its own background and is **white**
-under PatternFly's light theme. A light-`prefers-color-scheme` device would then lose exactly the
-inherited copy (the "continue to BeekeepingIT" identity string) while explicitly-coloured text
-survived. The ground is painted; the text colour is left to PatternFly, and
-`attributes.settings.theme: dark` asks for the theme whose palette agrees with it — a JSONField, so
-its failure mode is "not honoured", not "the blueprint fails to apply", and the CSS is correct either
-way.
+floor on those links silently gone. Text colours are not set on `body`: they are PatternFly's variables,
+so each component keeps its own pairs.
 
 **Every value is the app's own.** The CSS this replaced used `#E8B979` on `#1a120b` — two hexes that
 appear nowhere in the app. They read as brand colours and were nobody's brand. Every hex on both
@@ -2370,7 +2372,7 @@ is text.
 The password-reset mail (§8.24) overrides `email/password_reset.html` and `.txt` the same way.
 
 **i18n (NFR-I18N-1, D-34).** Nothing here introduces a translatable string. The only literal on the
-flow pages is the product name, a proper noun in both `en-GB` and `pt-PT`; every visible string in
+flow pages is the product name (also the logo's alternative text), a proper noun in both `en-GB` and `pt-PT`; every visible string in
 the email is one of Authentik's **own** msgids, copied byte-for-byte from the template it shadows, so
 the shipped `pt_PT` catalogue keeps translating it (see §8.10 — `pt-PT` negotiates to `pt`, and
 Python's gettext expands `pt` to the `pt_PT` catalogue). The flow **titles** ("Sign in", "Create your
@@ -2402,7 +2404,9 @@ and no live check is spent on it.
 **Guard.** [`scripts/check-authentik-brand-posture.sh`](../../scripts/check-authentik-brand-posture.sh),
 run by `task repo:lint`, asserts one live, unquoted, un-gated brand entry (a quoted model name,
 `state: absent` and `conditions:` are each a way to look present and do nothing — see §8.18), its
-`default` line and three pinned flows, the primary control filled with honey, every hex present as a token in `brand_tokens.dart`, the mark
+`default` line and three pinned flows, the dark theme, the logo equal to
+`docs/brand/logos/beekeepingit-on-dark.svg`, the primary control filled with honey and the Google
+button outlined, every hex present as a token in `brand_tokens.dart`, the mark
 inlined through `.Files.Get` and byte-identical to `client/web/icons/Icon-192.png` (Helm's
 `.Files.Get` returns the **empty string** for a missing path and raises nothing, so a renamed file
 ships an empty data URI and a green render), the email override wired and still on Authentik's
@@ -2452,8 +2456,10 @@ do not have. The failure says which link broke: `AUTHENTIK_EMAIL__TEMPLATE_DIR` 
 mounted at `/templates/email`, or the folder lacking the file (the optional mount leaves it empty
 when the ConfigMap is missing).
 
-**The tab icon (#859).** The brand sets `branding_favicon: beekeepingit/favicon.png`, a media file.
-The chart renders it (the app's 192px mark) into `ConfigMap beekeepingit-authentik-media`, and
+**The tab icon (#859) and the logo (#1082).** The brand sets `branding_favicon:
+beekeepingit/favicon.png` and `branding_logo: beekeepingit/logo.svg`, two media files. The account page
+shows the logo, served and undone like the icon below. The chart renders the icon (the app's 192px
+mark) and the logo into `ConfigMap beekeepingit-authentik-media`, and
 `beekeepingit-gitops` mounts that, read-only and `optional: true`, at `/media/public/beekeepingit` on
 the Authentik pods: media folder `/media` (`/data/media` links to it) and tenant schema `public`, both
 checked on Authentik 2026.11.1. Authentik writes `<link rel="icon">` into the page server-side and

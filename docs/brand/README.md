@@ -39,13 +39,13 @@ Related: [as-built Flutter design system](../design/melargil-flutter-style.md) Â
 
 ## Logo
 
-| Asset            | Source                                                                                                                                                       | Use                                                     |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
-| Melargil logo    | [`melargil-white`](logos/melargil-white.svg) for dark grounds; [`melargil-black`](logos/melargil-black.svg) for light ones                                   | The honey brand only, never as the name of the app      |
-| Product logo     | [`beekeepingit-on-dark.svg`](logos/beekeepingit-on-dark.svg) for plum grounds; [`beekeepingit-on-light.svg`](logos/beekeepingit-on-light.svg) for light ones | Wherever the full name is shown. No surface uses it yet |
-| App icon         | [`app-icon-512.png`](../../client/assets/brand/app-icon-512.png), made by the [generator][gen]                                                               | The installed app, the browser tab, the app login       |
-| Bee alone        | [`bee`](logos/bee.svg), amber, no ground                                                                                                                     | Where the bee stands without a name                     |
-| Product wordmark | Text: "BeekeepingIT" in Playfair Display 700 (Proposed: today the app login uses 600, the sign-in pages and emails 700)                                      | Beside or under the mark                                |
+| Asset            | Source                                                                                                                                                       | Use                                                                                                                    |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| Melargil logo    | [`melargil-white`](logos/melargil-white.svg) for dark grounds; [`melargil-black`](logos/melargil-black.svg) for light ones                                   | The honey brand only, never as the name of the app                                                                     |
+| Product logo     | [`beekeepingit-on-dark.svg`](logos/beekeepingit-on-dark.svg) for plum grounds; [`beekeepingit-on-light.svg`](logos/beekeepingit-on-light.svg) for light ones | Wherever the full name is shown. The sign-in server's account page; its sign-in pages show the lettering under the bee |
+| App icon         | [`app-icon-512.png`](../../client/assets/brand/app-icon-512.png), made by the [generator][gen]                                                               | The installed app, the browser tab, the app login                                                                      |
+| Bee alone        | [`bee`](logos/bee.svg), amber, no ground                                                                                                                     | Where the bee stands without a name                                                                                    |
+| Product wordmark | Text: "BeekeepingIT" in Playfair Display 700 (Proposed: today the app login uses 600, the sign-in pages and emails 700)                                      | Beside or under the mark                                                                                               |
 
 Every logo is an SVG with a transparent PNG of the same name beside it. Use the SVG; use the PNG where an SVG
 does not work, such as email. The repository holds no PDF. After changing an SVG, run `task web:icons` to

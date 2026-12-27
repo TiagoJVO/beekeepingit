@@ -1,0 +1,190 @@
+import type { Page } from "@playwright/test";
+import { test, expect } from "./fixtures";
+import {
+  enableSemantics,
+  gotoAppRoot,
+  messageIdsTo,
+  pollForVerificationLink,
+  submitButton,
+} from "./helpers";
+import { createHash, randomBytes } from "node:crypto";
+import { join } from "node:path";
+
+/**
+ * The look of the sign-in pages (#1082, FR-UX-1, FR-AX-1, D-18): dark theme on a light device, one
+ * honey button, sizes a gloved hand can hit, nothing wider than a phone. It also saves a picture of
+ * each page to `sign-in-look/` for a person to look at. It makes its own account.
+ */
+const AUTH = process.env.E2E_AUTH_ORIGIN ?? "https://auth.beekeepingit.local:8443";
+const APP = process.env.E2E_BASE_URL ?? "https://app.beekeepingit.local:8443";
+const PICTURES = join(__dirname, "..", "sign-in-look");
+
+const RUN = `${Date.now()}`;
+const USERNAME = `look.${RUN}`;
+const EMAIL = `look.${RUN}@beekeepingit.local`;
+const PASSWORD = "look-password-123456";
+
+const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1280, height: 800 };
+const HONEY = "rgb(240, 168, 31)";
+
+test.use({ viewport: PHONE, colorScheme: "light" });
+
+/** The app's own sign-in request: authorize with PKCE. */
+function signInUrl() {
+  const query = new URLSearchParams({
+    client_id: "beekeepingit-pwa",
+    redirect_uri: APP,
+    response_type: "code",
+    scope: "openid profile email",
+    state: "s",
+    code_challenge: createHash("sha256").update(randomBytes(40)).digest("base64url"),
+    code_challenge_method: "S256",
+  });
+  return `${AUTH}/application/o/authorize/?${query}`;
+}
+
+async function shoot(page: Page, name: string) {
+  for (const [size, viewport] of [
+    ["phone", PHONE],
+    ["desktop", DESKTOP],
+  ] as const) {
+    await page.setViewportSize(viewport);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(PICTURES, `${name}-${size}.png`), fullPage: true });
+  }
+  await page.setViewportSize(PHONE);
+}
+
+async function expectNoSidewaysScroll(page: Page, name: string) {
+  for (const width of [PHONE.width, 320]) {
+    await page.setViewportSize({ width, height: PHONE.height });
+    const extra = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect.soft(extra, `${name} scrolls sideways at ${width}px`).toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize(PHONE);
+}
+
+async function heights(page: Page, selector: string) {
+  return page
+    .locator(`${selector}:visible`)
+    .evaluateAll((found) => found.map((element) => element.getBoundingClientRect().height));
+}
+
+/** What every flow page must hold, then its pictures. */
+async function look(page: Page, name: string) {
+  await expect.soft(page.locator("html"), name).toHaveAttribute("data-theme", "dark");
+
+  const fills = await page
+    .locator(".pf-c-button:visible")
+    .evaluateAll((found) => found.map((element) => getComputedStyle(element).backgroundColor));
+  expect.soft(fills.filter((fill) => fill === HONEY).length, `${name}: honey buttons`).toBe(1);
+
+  for (const height of await heights(page, ".pf-c-button.pf-m-block, input.pf-c-form-control")) {
+    expect.soft(height, `${name}: button or field height`).toBeGreaterThanOrEqual(52);
+  }
+  const links = ".pf-c-login__main-footer-links-item a, .pf-c-login__main-footer-band a";
+  for (const height of await heights(page, links)) {
+    expect.soft(height, `${name}: link height`).toBeGreaterThanOrEqual(44);
+  }
+  const drawn = await page
+    .locator(".pf-c-login__main-header.pf-c-brand")
+    .evaluate((row) => getComputedStyle(row, "::after").content);
+  expect.soft(drawn, `${name}: the name`).toContain("data:image/svg+xml");
+
+  await expectNoSidewaysScroll(page, name);
+  await shoot(page, name);
+}
+
+/** The guard against mail scanners: a page with one "Continue" button. */
+async function confirmLink(page: Page, name: string) {
+  const button = page.getByRole("button", { name: /continue|confirm/i }).first();
+  await button.waitFor({ state: "visible", timeout: 30_000 });
+  await look(page, name);
+  await button.click();
+}
+
+test("sign-in look", async ({ page, browser, request }) => {
+  test.skip(!process.env.E2E_MAILPIT_URL, "E2E_MAILPIT_URL not set — no mail sink in this run");
+  test.setTimeout(420_000);
+
+  await page.goto(signInUrl());
+  const field = page.locator("input.pf-c-form-control:visible").first();
+  await field.waitFor({ timeout: 60_000 });
+  await look(page, "sign-in");
+
+  const google = page.getByRole("button", { name: /continue with google/i });
+  await google.hover();
+  await expect.soft(google).not.toHaveCSS("background-color", HONEY);
+  await page.mouse.move(0, 0);
+
+  // A phone with its keyboard open: the first field and the button stay on the screen.
+  await page.setViewportSize({ width: 390, height: 420 });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: join(PICTURES, "sign-in-keyboard.png") });
+  await expect.soft(field).toBeInViewport();
+  await expect.soft(submitButton(page).first()).toBeInViewport();
+  await page.setViewportSize(PHONE);
+
+  await page.goto(`${AUTH}/if/flow/beekeepingit-enrollment/`);
+  const username = page.getByPlaceholder("Username", { exact: true });
+  await username.waitFor({ state: "visible", timeout: 60_000 });
+  await look(page, "sign-up");
+  await username.fill(USERNAME);
+  await page.getByPlaceholder("Email", { exact: true }).fill(EMAIL);
+  await page.getByPlaceholder("Password", { exact: true }).fill(PASSWORD);
+  await page.getByPlaceholder("Password (repeat)", { exact: true }).fill(PASSWORD);
+  await submitButton(page).first().click();
+
+  await expect(username).toHaveCount(0, { timeout: 30_000 });
+  await submitButton(page).first().waitFor({ state: "visible", timeout: 30_000 });
+  await look(page, "email-sent");
+
+  await page.goto(await pollForVerificationLink(request, EMAIL));
+  await confirmLink(page, "link-confirmation");
+  await page.waitForURL(/\/if\/user\//, { timeout: 60_000 });
+
+  await page.goto(`${AUTH}/if/user/#/settings`);
+  const logo = page.locator("img.pf-c-brand");
+  await expect(page.locator(".pf-c-card").first()).toBeVisible({ timeout: 60_000 });
+  await page.waitForTimeout(2_000);
+  await expect.soft(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.soft(logo).toHaveAttribute("src", /beekeepingit\/logo\.svg/);
+  expect
+    .soft(await logo.evaluate((image: HTMLImageElement) => image.naturalWidth), "logo loaded")
+    .toBeGreaterThan(0);
+  await expectNoSidewaysScroll(page, "account");
+  await shoot(page, "account");
+
+  // Signed out, in another browser context: forgot the password.
+  const other = await browser.newContext({ viewport: PHONE, ignoreHTTPSErrors: true });
+  const reset = await other.newPage();
+  await reset.goto(`${AUTH}/if/flow/beekeepingit-recovery/`);
+  const name = reset.locator("input.pf-c-form-control:visible").first();
+  await name.waitFor({ timeout: 60_000 });
+  await look(reset, "reset-request");
+  const before = await messageIdsTo(request, EMAIL);
+  await name.fill(EMAIL);
+  await submitButton(reset).first().click();
+  await reset.goto(await pollForVerificationLink(request, EMAIL, { notIn: before }));
+  await confirmLink(reset, "reset-confirmation");
+  const password = reset.getByPlaceholder("Password", { exact: true });
+  await password.waitFor({ state: "visible", timeout: 30_000 });
+  await look(reset, "new-password");
+
+  // An error, for its colour.
+  await password.fill(PASSWORD);
+  await reset.getByPlaceholder("Password (repeat)", { exact: true }).fill(`${PASSWORD}x`);
+  await submitButton(reset).first().click();
+  await reset.waitForTimeout(3_000);
+  await reset.screenshot({ path: join(PICTURES, "new-password-error-phone.png"), fullPage: true });
+
+  // The app's own sign-in page, to compare.
+  await gotoAppRoot(reset);
+  await enableSemantics(reset);
+  await reset.getByRole("button", { name: /sign in/i }).waitFor({ timeout: 60_000 });
+  await reset.screenshot({ path: join(PICTURES, "app-sign-in-phone.png") });
+  await other.close();
+});

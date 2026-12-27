@@ -98,6 +98,9 @@ mark_chart="${chart}/files/beekeepingit-mark.png"
 mark_source="${repo_root}/client/web/icons/Icon-192.png"
 tokens="${repo_root}/client/lib/theming/brand_tokens.dart"
 media_configmap="${chart}/templates/media-configmap.yaml"
+logo_chart="${chart}/files/beekeepingit-logo.svg"
+logo_source="${repo_root}/docs/brand/logos/beekeepingit-on-dark.svg"
+name_chart="${chart}/files/beekeepingit-name.svg"
 
 fail() {
   printf '✗ [authentik-brand] %s\n' "$1" >&2
@@ -107,7 +110,8 @@ fail() {
 }
 
 for f in "${blueprint}" "${chart_values}" "${config_secret}" "${email_template}" \
-  "${mark_chart}" "${mark_source}" "${tokens}" "${media_configmap}"; do
+  "${mark_chart}" "${mark_source}" "${tokens}" "${media_configmap}" \
+  "${logo_chart}" "${logo_source}" "${name_chart}"; do
   [ -f "${f}" ] || fail "missing file: ${f}"
 done
 
@@ -484,5 +488,30 @@ grep -qxF '  name: beekeepingit-authentik-media' "${media_configmap}" || fail \
 grep -qxF '  favicon.png: {{ .Files.Get "files/beekeepingit-mark.png" | b64enc }}' "${media_configmap}" || fail \
   "the icon ConfigMap no longer carries the brand mark under the key \`favicon.png\`." \
   "\`.Files.Get\` returns nothing for a missing path, so a wrong one ships an empty icon."
+
+# --- (9) the dark theme, the logo and the one honey button (#1082) --------------------------
+# Authentik reads `theme.base`; a plain `theme: dark` is ignored and the page follows the device.
+grep -qxF '          theme: { base: dark }' <<<"${brand_block}" || fail \
+  "the brand no longer asks for the dark theme as \`theme: { base: dark }\`."
+# The account page takes its logo from the brand. Same cross-repo mount as the tab icon.
+grep -qxF '      branding_logo: beekeepingit/logo.svg' <<<"${brand_block}" || fail \
+  "the brand no longer sets \`branding_logo: beekeepingit/logo.svg\`, so authentik's logo shows."
+grep -qxF '  logo.svg: {{ .Files.Get "files/beekeepingit-logo.svg" | b64enc }}' "${media_configmap}" || fail \
+  "the media ConfigMap no longer carries the logo under the key \`logo.svg\`."
+cmp -s "${logo_chart}" "${logo_source}" || fail \
+  "files/beekeepingit-logo.svg differs from docs/brand/logos/beekeepingit-on-dark.svg."
+# The name on the sign-in pages is the logo's own lettering, never retyped or redrawn.
+paths=0
+while IFS= read -r line; do
+  grep -qxF -- "${line}" "${logo_source}" || fail \
+    "files/beekeepingit-name.svg has a path that is not a line of the logo."
+  paths=$((paths + 1))
+done < <(grep '^<path' "${name_chart}")
+[ "${paths}" -ge 1 ] || fail "files/beekeepingit-name.svg has no path."
+grep -qF '{{ .Files.Get "files/beekeepingit-name.svg" | required' <<<"${css}" || fail \
+  "the name is no longer inlined from \`files/beekeepingit-name.svg\`."
+# Only the main button is honey: the promoted Google button is outlined.
+grep -qF '.pf-c-button.pf-m-primary[part~="source-item-promoted"]{background:transparent!important' <<<"${css}" || fail \
+  "the Google button is no longer outlined, so the sign-in page has two honey buttons."
 
 printf '✓ [authentik-brand] flow pages + confirmation email carry BeekeepingIT branding, every hex is a brand token, sender stays split for #417\n'
