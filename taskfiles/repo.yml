@@ -6,7 +6,7 @@ silent: true
 
 tasks:
   lint:
-    desc: "Repo hygiene: format + Markdown + Actions + shell + secrets + deploy URLs + scope mappings + redirect URIs + logout invalidation + authentik branding + app-shell precache + service-worker routes + web image hardening + image rescan report + Scaleway DNS teardown + local kube context + repo map"
+    desc: "Repo hygiene: format + Markdown + Actions + shell + secrets + deploy URLs + scope mappings + redirect URIs + logout invalidation + authentik branding + app-shell precache + service-worker routes + web image hardening + image rescan report + maintenance issues + Scaleway DNS teardown + local kube context + production gate + repo map + docs-only filter"
     cmds:
       - task: format-check
       - task: markdown
@@ -26,10 +26,20 @@ tasks:
       - task: service-worker-routes
       - task: web-image-hardening
       - task: image-rescan
+      - task: maintenance
       - task: scaleway-dns-teardown
       - task: scaleway-blueprint-retry
+      - task: production-open
       - task: local-kube-context
       - task: repo-map
+      - task: docs-only-test
+
+  docs:
+    desc: "All that a documentation-only pull request runs in CI (#1022): format, Markdown, secrets"
+    cmds:
+      - task: format-check
+      - task: markdown
+      - task: secrets
 
   format:
     desc: "Format Markdown / YAML / JSON with Prettier (writes changes)"
@@ -153,10 +163,20 @@ tasks:
     cmds:
       - python3 scripts/test-image-rescan.py
 
+  maintenance:
+    desc: "Test the daily maintenance check: issues for what is due, late or broken (#997, #540)"
+    cmds:
+      - python3 scripts/test-maintenance.py
+
   scaleway-dns-teardown:
     desc: "Verify pausing/destroying the Scaleway cluster removes its Cloudflare A records before releasing the IP (#614, NFR-SEC-1)"
     cmds:
       - ./scripts/test-scaleway-dns-teardown.sh
+
+  production-open:
+    desc: "Verify a production release fails while issue #993 is open or unreadable (#992, NFR-SEC-1)"
+    cmds:
+      - ./scripts/test-check-production-open.sh
 
   scaleway-blueprint-retry:
     desc: "Verify bring-up re-applies our Authentik blueprint once after a deadlock, and never fails (#956, NFR-SEC-1)"
@@ -167,6 +187,11 @@ tasks:
     desc: "Verify the local dev scripts only ever reach the local k3d cluster, whatever kube context is active (#914, NFR-SEC-1)"
     cmds:
       - ./scripts/test-local-kube-context.sh
+
+  docs-only-test:
+    desc: "Verify only documentation skips the code checks in ci.yml (#1022, NFR-TST-1)"
+    cmds:
+      - ./scripts/test-docs-only.sh
 
   repo-map:
     desc: "Verify every top-level directory has its CLAUDE.md map row + README.md tree line (definition-of-done)"

@@ -303,6 +303,28 @@ Membership resolution is a hot path → **cache** it briefly (short TTL, per-ins
 [#108](https://github.com/TiagoJVO/beekeepingit/issues/108)/`#28` build detail — the **rule** (active
 membership ⇒ org + role) is fixed here.
 
+#### Internal endpoints: why they trust their caller (#280)
+
+Services call each other on `/internal/*`. The lookups, identity's `/internal/users/*` and
+organizations' `/internal/memberships/active`, take the identifier from the caller and do not compare
+it with the token's own user. `/internal` also exists on apiaries, activities, journeys and todos
+(sync write-back, and activities' validate), where the organization still comes from the token. Two
+controls guard them, and for now they are judged enough:
+
+- **A valid user token**, forwarded by the calling service. The one exception is sync's
+  `/internal/sync/jwks.json`, which holds public keys only.
+- **The network.** The gateway routes only `/v1/*` to a service, and `charts/networkpolicy` denies
+  all traffic by default and names the pods that may reach each service. `helm-ci.yml` fails a render
+  that changes either one without changing its list.
+
+What this does not cover:
+
+- A compromised pod on a service's list that holds any valid token can look up any user and any
+  user's membership. There is no service-to-service credential.
+- Every pod in the gateway's namespace can reach the services' pods, so only the routes keep
+  `/internal` closed to the internet.
+- All of it depends on the cluster enforcing network policies.
+
 ### 5.2 The authorization pipeline
 
 ```mermaid
@@ -994,7 +1016,8 @@ matches an invitation, before the emailed one-time link is used.
 
 - **Enrollment flow, config-as-code.** The blueprint
   ([`charts/authentik/files/beekeepingit.blueprint.yaml`](../../infra/helm/beekeepingit/charts/authentik/files/beekeepingit.blueprint.yaml))
-  declares flow `beekeepingit-enrollment` (designation `enrollment`, `require_unauthenticated`):
+  declares flow `beekeepingit-enrollment` (designation `enrollment`, open to anyone and signing out
+  whoever is signed in first, §8.23):
   a prompt stage (username / email / password / repeat, with a **length-only ≥ 12** password
   policy — deterministic static rule; HIBP/zxcvbn deliberately off, and the final strength
   policy is EPIC-14 [#15](https://github.com/TiagoJVO/beekeepingit/issues/15) security-review
@@ -2113,9 +2136,21 @@ CORS, stayed green.
   rotated token it returns is revoked instead of persisted. The same holds for a refresh in
   **another tab**, which sees the sign-out through the shared storage.
 - **One refresh at a time (#889).** Callers in a tab share one refresh. A tab holding an older token
-  revokes it and uses the newer stored one if that belongs to the same user; signing in over an
-  existing session revokes the token it replaces; and a rejection never deletes a token other than
-  the rejected one. A refresh that outlives the 5s boot limit still stores its result.
+  uses the newer stored one if that belongs to the same user; signing in over an existing session
+  revokes the token it replaces; and a rejection never deletes a token other than the rejected one.
+  A refresh that outlives the 5s boot limit still stores its result.
+- **Never the sign-in in use (#1008).** From authentik 2026.11 on, revoking any refresh token of a
+  sign-in, a spent one included, ends them all. So each sign-in gets a random id in the shared
+  storage (`bk.sign_in`), which renewals leave alone. A tab revokes its older token only when the
+  stored one is another user's or has another id. The tokens are opaque, and `sid` and `auth_time`
+  are shared by separate sign-ins of one provider session, so neither can tell. Two tokens of one
+  user with no id (stored before #1008) count as the same sign-in: a wrong guess that way leaves a
+  token its replacing sign-in has already revoked, a wrong guess the other way signs the user out.
+  [`authentik-two-tabs-test.sh`](../../infra/ci/authentik-two-tabs-test.sh) checks it against a real
+  authentik; it is run by hand, before an authentik update.
+  On authentik 2026.5 the spare token of an overlapping renewal outlives a sign-out for up to 30
+  days; it takes a browser without Web Locks, it is never stored, and 2026.11 (#1003) ends it with
+  the family. After #1003 the id may no longer be needed.
 - **Honest offline.** If the provider is unreachable the app skips the end-session redirect and stays
   on the login screen. It used to navigate to the browser's error page.
 
@@ -2237,6 +2272,16 @@ What this means:
 `scripts/check-authorization-redirect-posture.sh` holds the setting on both stages,
 `infra/ci/authentik-blueprint-order-test.py` checks it in the database, and
 `client/e2e/tests/admin-session.spec.ts` checks the expiry of the session cookie.
+
+### The account page shows no username (#816)
+
+`username` is written once, at enrollment: by the person for a password sign-up, by the resolver
+for a Google one. After that only an operator may write it. The account page's prompt is ours
+(`beekeepingit-user-settings`): name, email, locale and a **hidden** username, which authentik
+overwrites with the account's value, so a submitted one is ignored, not refused. It keeps
+authentik's `default-user-settings-authorization` policy, which refuses an email change and, with
+`Tenant.default_user_change_username` off (the default, checked by
+`infra/ci/authentik-abuse-probe.py`), a changed username too.
 
 ## 8.19 As built (#648) — the IdP surfaces look like this product
 
@@ -2571,6 +2616,22 @@ tab whose user has been replaced does only that: no wipe, no token removal, no r
 **The callback parameters leave the address alone otherwise (#912).** After the code
 exchange the app removes `code`, `state`, `session_state` and `iss` from the address as it
 is then, keeping the `#` route and the history entry's state.
+
+## 8.23 Signing up and signing out with a session left behind (#981, #856)
+
+**Sign-out after the login session has ended** (after 8 hours, or when the other app signed out
+first). Authentik's end-session page asks an anonymous visitor to sign in. That page's "Sign up"
+link and confirmation email would carry the sign-out address with the previous person's
+`id_token_hint`. So `beekeepingit-signed-out-redirect`, on the login flow's first stage, redirects
+to the return address that `EndSessionView`'s own checks accept, and to the field app when they
+refuse the address or the token, or fail in any other way.
+
+**"Create account" with an old login still open.** A logout stage runs first in
+`beekeepingit-enrollment`: the old login ends and the form shows. On a shared phone that login may
+be somebody else's. Opening the sign-up link while signed in therefore signs that person out, which
+authentik's own sign-out link already allows.
+
+Both are checked against a real authentik by `infra/ci/authentik-sign-in-pages-test.py`.
 
 ## 9. Acceptance-criteria traceability (#109)
 

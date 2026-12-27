@@ -105,9 +105,8 @@ func getUserBySub(q *sqlcgen.Queries) http.HandlerFunc {
 // which makes it more accurate but no more authoritative: it is written once
 // at first sight and never re-checked, so it can still be stale or shared,
 // and it remains acceptable for a support lookup tool and never usable for
-// anything authorization-sensitive. Never exposed through the gateway (same trust
-// boundary as /users/by-sub and organizations' own
-// /internal/memberships/active, #280).
+// anything authorization-sensitive. It trusts its input (auth.md section 5.1,
+// "Internal endpoints").
 func getUserByEmail(q *sqlcgen.Queries) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		email := strings.TrimSpace(chi.URLParam(r, "email"))
@@ -149,9 +148,7 @@ func getUserByEmail(q *sqlcgen.Queries) http.HandlerFunc {
 // never-provisioned user); the caller falls back to a short id fragment for
 // those. Ordering is not guaranteed — the caller keys by user_id.
 //
-// Trust boundary: like /users/by-sub and organizations' own
-// /internal/memberships/active, this trusts its input and relies on "never
-// exposed through the gateway" as its guard (tracked platform-wide as #280).
+// It trusts its input (auth.md section 5.1, "Internal endpoints").
 func getUsersByNames(q *sqlcgen.Queries) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		raw := strings.TrimSpace(r.URL.Query().Get("ids"))

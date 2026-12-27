@@ -2,6 +2,7 @@ import { test, expect } from "./fixtures";
 import {
   apiJson,
   countMessagesTo,
+  readIdTokenClaims,
   expectLoginCompleted,
   invitationStatus,
   loginAndCaptureToken,
@@ -207,6 +208,8 @@ test.describe("email verification at login (#361)", () => {
     // ── Login as the (now verified, from the test above) seed user ─────────
     await submitIdpCredentials(page, UNVERIFIED_USER, UNVERIFIED_PASS);
     await expectLoginCompleted(page, UNVERIFIED_USER);
+    // Read here, while the page is still on the app.
+    const subject = (await readIdTokenClaims(page)).sub;
 
     // ── Attempt an email change through the REAL user-settings flow ────────
     // Drive Authentik's own flow executor for default-user-settings-flow via
@@ -227,7 +230,7 @@ test.describe("email verification at login (#361)", () => {
       async ({ newEmail }) => {
         type Challenge = {
           component?: string;
-          fields?: Array<{ field_key: string; initial_value?: string }>;
+          fields?: Array<{ field_key: string; type?: string; initial_value?: string }>;
           response_errors?: Record<string, Array<{ string: string; code: string }>>;
         };
         const executor = "/api/v3/flows/executor/default-user-settings-flow/?query=";
@@ -236,12 +239,17 @@ test.describe("email verification at login (#361)", () => {
         if (challenge.component !== "ak-stage-prompt") {
           return {
             step: "start",
+            shown: [] as string[],
             changeAttempt: challenge,
             unchangedSubmit: null as Challenge | null,
           };
         }
-        // Echo every prompt field's server-provided initial value (username,
-        // name, locale) — the same submission the settings UI would make.
+        const shown = (challenge.fields ?? [])
+          .filter((field) => field.type !== "hidden")
+          .map((field) => field.field_key)
+          .sort();
+        // Echo every prompt field's server-provided initial value (name,
+        // email, locale) — the same submission the settings UI would make.
         const fromFields = (): Record<string, unknown> => {
           const body: Record<string, unknown> = { component: "ak-stage-prompt" };
           for (const field of challenge.fields ?? []) {
@@ -267,11 +275,18 @@ test.describe("email verification at login (#361)", () => {
         const changeAttempt = await submit({ ...fromFields(), email: newEmail });
         // 2) The same submit with the email untouched — must complete, so the
         //    rejection above is attributable to the email change alone.
-        const unchangedSubmit: Challenge | null = await submit(fromFields());
-        return { step: "submit", changeAttempt, unchangedSubmit };
+        //    It also sends a username (#816), which must change nothing.
+        const unchangedSubmit: Challenge | null = await submit({
+          ...fromFields(),
+          username: "chosen-by-me",
+        });
+        return { step: "submit", shown, changeAttempt, unchangedSubmit };
       },
       { newEmail: CHANGED_EMAIL },
     );
+
+    // No username field: a Google sign-up's is a generated key (#816).
+    expect(flow.shown).toEqual(["attributes.settings.locale", "email", "name"]);
 
     // The change attempt is re-served the prompt with the exact policy error.
     expect(
@@ -302,6 +317,9 @@ test.describe("email verification at login (#361)", () => {
       // still verified.
       await expectLoginCompleted(secondPage, UNVERIFIED_USER);
       expect(await countMessagesTo(request, UNVERIFIED_USER)).toBe(before);
+      // The submitted username changed neither the sign-in name (the sign-in
+      // above used it) nor `attributes.upn`, which is `sub`.
+      expect((await readIdTokenClaims(secondPage)).sub).toBe(subject);
     } finally {
       await secondContext.close();
     }

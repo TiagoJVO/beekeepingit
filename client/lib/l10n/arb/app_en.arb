@@ -742,6 +742,62 @@
       }
     }
   },
+  "syncNeedsFixRecordNotFound": "This record is no longer on the server, so your change was not saved.",
+  "@syncNeedsFixRecordNotFound": {
+    "description": "Needs-fix list, edits of records the server does not have (#990)"
+  },
+  "syncNeedsFixRecordDeleted": "This record was deleted, so your change was not saved.",
+  "@syncNeedsFixRecordDeleted": {
+    "description": "Needs-fix list, edits of records the server does not have (#990)"
+  },
+  "syncNeedsFixParentApiaryFirst": "Fix the apiary first: it has not been saved yet.",
+  "@syncNeedsFixParentApiaryFirst": {
+    "description": "Needs-fix list, edits of records the server does not have (#990)"
+  },
+  "syncNeedsFixParentJourneyFirst": "Fix the journey first: it has not been saved yet.",
+  "@syncNeedsFixParentJourneyFirst": {
+    "description": "Needs-fix list, edits of records the server does not have (#990)"
+  },
+  "syncNeedsFixCreateAgainAction": "Create again",
+  "@syncNeedsFixCreateAgainAction": {
+    "description": "Needs-fix list, edits of records the server does not have (#990)"
+  },
+  "syncNeedsFixDismissTitle": "Dismiss this change?",
+  "@syncNeedsFixDismissTitle": {
+    "description": "Needs-fix list, edits of records the server does not have (#990)"
+  },
+  "syncNeedsFixDismissBody": "This is the only copy. It cannot be recovered.",
+  "@syncNeedsFixDismissBody": {
+    "description": "Needs-fix list, edits of records the server does not have (#990)"
+  },
+  "syncNeedsFixDismissCancelAction": "Cancel",
+  "@syncNeedsFixDismissCancelAction": {
+    "description": "Needs-fix list, edits of records the server does not have (#990)"
+  },
+  "syncNeedsFixApiaryDeleted": "The apiary was deleted.",
+  "@syncNeedsFixApiaryDeleted": {
+    "description": "Needs-fix list, edits of records the server does not have (#990)"
+  },
+  "syncNeedsFixJourneyDeleted": "The journey was deleted.",
+  "@syncNeedsFixJourneyDeleted": {
+    "description": "Needs-fix list, edits of records the server does not have (#990)"
+  },
+  "syncNeedsFixCreatedAgain": "Created again.",
+  "@syncNeedsFixCreatedAgain": {
+    "description": "Needs-fix list, edits of records the server does not have (#990)"
+  },
+  "syncNeedsFixApiaryNotRecreated": "Activities, to-dos and journey plans are not created again.",
+  "@syncNeedsFixApiaryNotRecreated": {
+    "description": "Needs-fix list, edits of records the server does not have (#990)"
+  },
+  "syncNeedsFixJourneyNotRecreated": "Planned apiaries and activities are not linked again.",
+  "@syncNeedsFixJourneyNotRecreated": {
+    "description": "Needs-fix list, edits of records the server does not have (#990)"
+  },
+  "syncNeedsFixValueUnknown": "not available",
+  "@syncNeedsFixValueUnknown": {
+    "description": "Needs-fix list, edits of records the server does not have (#990)"
+  },
   "syncNeedsFixGenericProblem": "This change was rejected and needs your attention.",
   "@syncNeedsFixGenericProblem": {
     "description": "Needs-fix list row fallback message when the server returned no field-level detail, or none of it could be mapped to safe localized copy (#426/#443)"

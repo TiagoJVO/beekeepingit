@@ -108,12 +108,8 @@ class CheckEmailLogin(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("expires in 29 days", out)
 
-    def test_without_an_expiry_date_the_relay_is_not_in_use(self):
-        for env in ({}, {"SMTP_USERNAME": "", "SMTP_PASSWORD": ""}):
-            with self.subTest(env=env):
-                code, steps, out = self.run_check(KEY_EXPIRES="", **env)
-                self.assertEqual((code, steps), (0, []))
-                self.assertIn("not in use", out)
+    def test_without_an_expiry_date_it_fails(self):
+        self.assertEqual(self.run_check(KEY_EXPIRES="")[0], 1)
 
     def test_a_malformed_expiry_fails(self):
         self.assertEqual(self.run_check(KEY_EXPIRES="next year")[0], 1)

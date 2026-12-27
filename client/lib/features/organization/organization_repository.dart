@@ -25,24 +25,29 @@ class Organization {
     required this.createdAt,
     required this.updatedAt,
     this.etag,
+    this.fromCache = false,
   });
 
   /// [etag] is the `ETag` header of the response [json] came from — NOT a
   /// field of the JSON body, which is why it is a separate argument. It
   /// travels with the organization so a later write can round it back as
   /// `If-Match` (see [etag]).
-  factory Organization.fromJson(Map<String, dynamic> json, {String? etag}) =>
-      Organization(
-        id: json['id'] as String,
-        name: json['name'] as String? ?? '',
-        address: json['address'] as String? ?? '',
-        registrationNumber: json['registration_number'] as String? ?? '',
-        createdBy: json['created_by'] as String? ?? '',
-        role: json['role'] as String? ?? 'user',
-        createdAt: DateTime.parse(json['created_at'] as String),
-        updatedAt: DateTime.parse(json['updated_at'] as String),
-        etag: etag,
-      );
+  factory Organization.fromJson(
+    Map<String, dynamic> json, {
+    String? etag,
+    bool fromCache = false,
+  }) => Organization(
+    id: json['id'] as String,
+    name: json['name'] as String? ?? '',
+    address: json['address'] as String? ?? '',
+    registrationNumber: json['registration_number'] as String? ?? '',
+    createdBy: json['created_by'] as String? ?? '',
+    role: json['role'] as String? ?? 'user',
+    createdAt: DateTime.parse(json['created_at'] as String),
+    updatedAt: DateTime.parse(json['updated_at'] as String),
+    etag: etag,
+    fromCache: fromCache,
+  );
 
   final String id;
   final String name;
@@ -92,6 +97,10 @@ class Organization {
   /// the check.
   final String? etag;
 
+  /// Read from the offline cache, not from the server: it says nothing new, so
+  /// nothing is ever purged on it (#990).
+  final bool fromCache;
+
   // Value equality (MEDIUM-2): organizationProvider is watched by the
   // router's redirect logic (app_router.dart) — without this, a re-fetch
   // that returns the same organization compares unequal (default identity
@@ -114,7 +123,8 @@ class Organization {
           // of a save. In practice the stamp is a function of updatedAt, so
           // this only ever separates a live read from a cached one (whose
           // stamp is null).
-          etag == other.etag);
+          etag == other.etag &&
+          fromCache == other.fromCache);
 
   @override
   int get hashCode => Object.hash(
@@ -127,8 +137,14 @@ class Organization {
     createdAt,
     updatedAt,
     etag,
+    fromCache,
   );
 }
+
+/// The organizations service's own "you have none". A 404 from anything else
+/// on the way says nothing, and this answer purges the local store (#990).
+bool isNoOrganization(ApiException e) =>
+    e.statusCode == 404 && e.code == 'resource.not_found';
 
 /// Reads/creates the caller's organization via `GET /v1/organizations/me` and
 /// `POST /v1/organizations`. Unlike apiaries, this is a direct REST call, not
@@ -155,14 +171,22 @@ class OrganizationRepository {
   Future<Organization> fetchMine() async {
     try {
       final resp = await _api.get('/organizations/me');
-      _prefs.write(kOrganizationCacheKey, jsonEncode(resp.body));
       // The version stamp of THIS read travels with the organization it
       // describes (see [Organization.etag]) — the cache keeps the body only.
-      return Organization.fromJson(resp.body, etag: resp.headers['etag']);
+      // Read before caching: an unreadable body must not replace a good one.
+      final org = Organization.fromJson(resp.body, etag: resp.headers['etag']);
+      _prefs.write(kOrganizationCacheKey, jsonEncode(resp.body));
+      return org;
+    } on ApiException catch (e) {
+      if (isNoOrganization(e)) _prefs.remove(kOrganizationCacheKey);
+      rethrow;
     } on ApiNetworkException {
       final cached = _prefs.read(kOrganizationCacheKey);
       if (cached == null) rethrow;
-      return Organization.fromJson(jsonDecode(cached) as Map<String, dynamic>);
+      return Organization.fromJson(
+        jsonDecode(cached) as Map<String, dynamic>,
+        fromCache: true,
+      );
     }
   }
 
@@ -176,7 +200,9 @@ class OrganizationRepository {
       if (address != null && address.isNotEmpty) 'address': address,
     };
     final json = await _api.postJson('/organizations', body);
-    return Organization.fromJson(json);
+    final org = Organization.fromJson(json);
+    _prefs.write(kOrganizationCacheKey, jsonEncode(json));
+    return org;
   }
 
   /// Updates the organization's editable details — name, address and the
@@ -241,10 +267,11 @@ class OrganizationRepository {
       // Absent, not empty, when the baseline carries no stamp.
       headers: {'If-Match': ?current.etag},
     );
-    _prefs.write(kOrganizationCacheKey, jsonEncode(resp.body));
     // The PATCH answers with the row's NEW stamp; carrying it forward is what
     // lets a second save from the same screen be conditional too.
-    return Organization.fromJson(resp.body, etag: resp.headers['etag']);
+    final org = Organization.fromJson(resp.body, etag: resp.headers['etag']);
+    _prefs.write(kOrganizationCacheKey, jsonEncode(resp.body));
+    return org;
   }
 }
 
@@ -277,7 +304,7 @@ class OrganizationController extends AsyncNotifier<Organization?> {
     try {
       return await repo.fetchMine();
     } on ApiException catch (e) {
-      if (e.statusCode == 404) return null;
+      if (isNoOrganization(e)) return null;
       rethrow;
     }
   }

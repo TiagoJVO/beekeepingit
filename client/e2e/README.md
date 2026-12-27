@@ -92,6 +92,13 @@ It needs port 8443 free (no local cluster running) and `openssl` on the `PATH`.
 then signs out, in both apps, and expects the password to be asked for again. The admin half needs
 `E2E_ADMIN_ORIGIN`.
 
+**`tests/sign-in-pages.spec.ts`** (#981, #856) signs out of both apps after the provider's login
+session has ended, follows a forged sign-out address, and taps "Create account" with an old login
+still open.
+
+The `ending every session` test in `tests/slice.spec.ts` (#980) runs `kubectl`, so it is skipped
+unless `E2E_KUBE_NAMESPACE` is set; CI runs it on its own, after the suite.
+
 **`tests/admin-session.spec.ts`** (#891, NFR-ROL-2/NFR-SEC-1) logs into the admin app once, makes its
 access token look expired, and expects a reload to renew it with the **same** refresh token (no
 rotation, so the 8-hour session is not extended), then signs out and requires the provider to refuse
