@@ -366,6 +366,7 @@ def install_stubs():
         },
         "authentik.providers.oauth2.models": {n: model(n) for n in OWNED[2:]},
         "django.contrib.auth.hashers": {},
+        "authentik.core.sources.stage": {"PLAN_CONTEXT_SOURCES_CONNECTION": "connection"},
     }
     for name, attrs in modules.items():
         parts = name.split(".")
@@ -769,6 +770,32 @@ class EnvironmentCeiling(PolicyCase):
         self.daily_ceiling = 0
         self.sent(500)
         self.assertIsNone(self.send())
+
+
+class VerifiedEmailWrite(PolicyCase):
+    """The write after an emailed link holds only what the link proved (NFR-SEC-1)."""
+
+    def test_nothing_else_in_the_plan_is_written(self):
+        user = Obj(pk=7, is_superuser=False, email="ana@example.org", attributes={})
+        context = {
+            "pending_user": user,
+            "is_restored": Obj(user=user),
+            "prompt_data": {"email": "other@example.org", "password": "x"},
+            "groups": ["g"],
+            "user_type": "internal",
+            "user_path": "p",
+            "connection": object(),
+        }
+        plan = Obj(context=context)
+        code = expression(BLUEPRINT.read_text(encoding="utf-8"), "policy-mark-email-verified")
+        scope = {}
+        exec("def handler(request):\n" + re.sub(r"^", "    ", code, flags=re.M), scope)  # noqa: S102
+        self.assertIs(scope["handler"](Obj(context={"flow_plan": plan})), True)
+        self.assertEqual(sorted(context), ["is_restored", "pending_user", "prompt_data"])
+        self.assertEqual(
+            context["prompt_data"],
+            {"attributes.email_verified": True, "attributes.known_emails": ["ana@example.org"]},
+        )
 
 
 class Posture(unittest.TestCase):
