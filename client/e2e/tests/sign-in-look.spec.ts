@@ -120,12 +120,25 @@ test("sign-in look", async ({ page, browser, request }) => {
   await expect.soft(source).not.toHaveCSS("background-color", HONEY);
   await page.mouse.move(0, 0);
 
+  // For the owner to compare: the same page on the app's own ground. Set for this picture only.
+  await page.evaluate(() => {
+    const style = document.documentElement.style;
+    style.setProperty("--bkit-ground", "#4A3F63");
+    style.setProperty("--bkit-border", "#B7AFC7");
+    style.setProperty("--bkit-error", "#F2A8A2");
+  });
+  await page.screenshot({ path: join(PICTURES, "sign-in-phone-app-ground.png"), fullPage: true });
+  await page.evaluate(() => document.documentElement.removeAttribute("style"));
+
   // A phone with its keyboard open: the first field and the button stay on the screen.
   await page.setViewportSize({ width: 390, height: 420 });
   await page.waitForTimeout(500);
   await page.screenshot({ path: join(PICTURES, "sign-in-keyboard.png") });
   await expect.soft(field).toBeInViewport();
   await expect.soft(submitButton(page).first()).toBeInViewport();
+  await page.setViewportSize({ width: 320, height: 420 });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: join(PICTURES, "sign-in-keyboard-320.png") });
   await page.setViewportSize(PHONE);
 
   await page.goto(`${AUTH}/if/flow/beekeepingit-enrollment/`);
@@ -166,8 +179,26 @@ test("sign-in look", async ({ page, browser, request }) => {
   await password.fill(PASSWORD);
   await reset.getByPlaceholder("Password (repeat)", { exact: true }).fill(`${PASSWORD}x`);
   await submitButton(reset).first().click();
-  await reset.waitForTimeout(3_000);
+  await expect(reset.locator(".pf-c-alert.pf-m-danger")).toContainText("Passwords don't match");
   await reset.screenshot({ path: join(PICTURES, "new-password-error-phone.png"), fullPage: true });
+
+  // Signing in: the password step, then a refused password.
+  await other.clearCookies();
+  await reset.goto(signInUrl());
+  const identifier = reset.locator("input.pf-c-form-control:visible").first();
+  await identifier.waitFor({ timeout: 60_000 });
+  await identifier.fill(EMAIL);
+  await submitButton(reset).first().click();
+  const secret = reset.locator('input[type="password"]:visible');
+  await secret.waitFor({ timeout: 30_000 });
+  await look(reset, "password");
+  await secret.fill("not-the-password-123456");
+  await submitButton(reset).first().click();
+  await expect(reset.locator(".pf-c-form__helper-text.pf-m-error")).toContainText(
+    "Invalid password",
+  );
+  await expect.soft(secret).toHaveCSS("border-top-color", "rgb(232, 138, 132)");
+  await reset.screenshot({ path: join(PICTURES, "password-error-phone.png"), fullPage: true });
 
   // The app's own sign-in page, to compare.
   await gotoAppRoot(reset);

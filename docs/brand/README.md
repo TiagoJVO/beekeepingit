@@ -100,6 +100,8 @@ See [palette.md](palette.md), settled by the product owner. The three rules that
 | Brand name, screen and section titles | Playfair Display | 600, 700           | Georgia, Times New Roman, serif |
 | Everything else                       | Archivo          | 400, 500, 600, 700 | Segoe UI, system sans-serif     |
 
+- Proposed: on the sign-in server's pages the titles use the sans stack at 600, not Playfair Display,
+  until the face is served there; the name keeps the logo's lettering.
 - Settled: controls, labels and body are never in Playfair Display
   ([#628](https://github.com/TiagoJVO/beekeepingit/issues/628)).
 - Settled: fonts are bundled, never fetched from a third party.

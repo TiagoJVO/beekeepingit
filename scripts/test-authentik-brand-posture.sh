@@ -141,7 +141,7 @@ expect_reject "primary-button rule deleted outright" \
 
 # --- brand values stay tokens ---------------------------------------------------------------
 expect_reject "an invented ground hex on the flow pages" \
-  'sed -i "s/#221D31!important;background-image:none/#1a120b!important;background-image:none/" "$BP"'
+  'sed -i "s/--bkit-ground:#221D31/--bkit-ground:#1a120b/" "$BP"'
 expect_reject "an invented hex in the branded email" \
   'sed -i "s/#F6F3EC/#EFEAE0/g" "$ET"'
 

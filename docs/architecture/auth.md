@@ -2372,8 +2372,8 @@ branded surfaces is now a token in
 `#F0A81F` / honeyHover `#F7B637` / onHoney `#3A2E14` / plum950 `#221D31` / cream `#F6F3EC` on the
 flow pages, plus paper, ink, muted and hairline in the email — which is the file that carries the
 measured contrast ratios and the role rules, so the primary control on the password page is the
-**same** honey fill as the app's `PrimaryActionButton`. Typography names Playfair Display (brand) and
-Archivo (body) with system fallbacks: those faces are bundled in the PWA, not in the Authentik pod,
+**same** honey fill as the app's `PrimaryActionButton`. Typography names Archivo with system fallbacks,
+for page titles too until Playfair Display is served here: those faces are bundled in the PWA, not in the Authentik pod,
 and a Google Fonts `<link>` on the password page would leak every sign-in to a third party.
 Accessibility (D-18) rides along — stock PatternFly controls are ~36px and the flow footer links have
 no hit box, so a 44x44 floor and a 3px `:focus-visible` ring are applied to these pages too.

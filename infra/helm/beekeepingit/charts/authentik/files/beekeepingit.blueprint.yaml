@@ -886,6 +886,8 @@ entries:
       # third party — NFR-SEC-1, and the consent path in Q-AICLOUD's spirit). So the family
       # NAMES lead each stack and degrade to a system face when the OS does not have them:
       # the shape is right where the fonts exist, and nothing is fetched where they do not.
+      # Page titles are the exception (#1082): without the brand face they fell back to a
+      # Times-like serif, so they use the sans stack until it is served here.
       #
       # i18n (#412, D-34). Nothing here introduces a translatable string: the only literal
       # text is the product name "BeekeepingIT", a proper noun in both en-GB and pt-PT.
@@ -948,35 +950,43 @@ entries:
         .pf-c-brand::after{--bkit-name:url("data:image/svg+xml;base64,{{ .Files.Get "files/beekeepingit-name.svg" | required "the sign-in name is not in the chart: see .sourceignore" | b64enc }}");content:var(--bkit-name);line-height:0}
         @supports (content:'a' / 'b'){.pf-c-brand::after{content:var(--bkit-name) / "BeekeepingIT"}}
         .pf-c-login__footer{display:none!important}
-        :root{--ak-global--background-image:none!important}
-        .pf-c-background-image,.pf-c-background-image::before{background:#221D31!important;background-image:none!important}
-        .ak-static-page,body{background:#221D31!important;font-family:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif}
+        :root{--ak-global--background-image:none!important;--bkit-ground:#221D31;--bkit-border:#7A6E99;--bkit-error:#E88A84}
+        .pf-c-background-image,.pf-c-background-image::before{background:var(--bkit-ground)!important;background-image:none!important}
+        .ak-static-page,body{background:var(--bkit-ground)!important;font-family:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif}
         .pf-c-button.pf-m-primary{background:#F0A81F!important;border-color:#F0A81F!important;color:#3A2E14!important;font-weight:600;min-height:44px}
         .pf-c-button.pf-m-primary:hover,.pf-c-button.pf-m-primary:active{background:#F7B637!important;border-color:#F7B637!important;color:#3A2E14!important}
         .pf-c-button,.pf-c-form-control{min-height:44px}
         .pf-c-login__main-footer-links-item a,.pf-c-login__main-footer-band a,.ak-static-page a{display:inline-flex;align-items:center;min-height:44px}
         .pf-c-button:focus-visible,.pf-c-form-control:focus-visible,a:focus-visible{outline:3px solid #F7B637!important;outline-offset:2px!important}
-        :root[data-theme="dark"]{--pf-global--BackgroundColor--100:#3D3454;--pf-global--BackgroundColor--150:#221D31;--pf-global--BackgroundColor--200:#221D31;--pf-global--BackgroundColor--300:#221D31;--pf-global--BackgroundColor--light-100:#221D31;--pf-global--BackgroundColor--light-200:#221D31;--pf-global--BackgroundColor--light-300:#3D3454;--pf-global--BackgroundColor--dark-100:#221D31;--pf-global--BackgroundColor--dark-200:#221D31;--pf-global--BackgroundColor--dark-300:#3D3454}
-        :root[data-theme="dark"]{--pf-global--Color--100:#F6F3EC;--pf-global--Color--200:#B7AFC7;--pf-global--Color--dark-100:#F6F3EC;--pf-global--Color--dark-200:#B7AFC7;--pf-global--Color--light-100:#F6F3EC;--pf-global--Color--light-200:#B7AFC7;--pf-global--BorderColor--100:#7A6E99;--pf-global--BorderColor--200:#7A6E99;--pf-global--BorderColor--300:#7A6E99;--pf-global--BorderColor--dark-100:#7A6E99;--pf-global--BorderColor--light-100:#7A6E99}
+        :root[data-theme="dark"]{--pf-global--BackgroundColor--100:#3D3454;--pf-global--BackgroundColor--150:var(--bkit-ground);--pf-global--BackgroundColor--200:var(--bkit-ground);--pf-global--BackgroundColor--300:var(--bkit-ground);--pf-global--BackgroundColor--light-100:var(--bkit-ground);--pf-global--BackgroundColor--light-200:var(--bkit-ground);--pf-global--BackgroundColor--light-300:#3D3454;--pf-global--BackgroundColor--dark-100:var(--bkit-ground);--pf-global--BackgroundColor--dark-200:var(--bkit-ground);--pf-global--BackgroundColor--dark-300:#3D3454}
+        :root[data-theme="dark"]{--pf-global--Color--100:#F6F3EC;--pf-global--Color--200:#B7AFC7;--pf-global--Color--dark-100:#F6F3EC;--pf-global--Color--dark-200:#B7AFC7;--pf-global--Color--light-100:#F6F3EC;--pf-global--Color--light-200:#B7AFC7;--pf-global--BorderColor--100:var(--bkit-border);--pf-global--BorderColor--200:var(--bkit-border);--pf-global--BorderColor--300:var(--bkit-border);--pf-global--BorderColor--dark-100:var(--bkit-border);--pf-global--BorderColor--light-100:var(--bkit-border)}
         :root[data-theme="dark"]{--pf-global--primary-color--100:#F0A81F;--pf-global--primary-color--light-100:#F0A81F;--pf-global--primary-color--dark-100:#F0A81F;--pf-global--active-color--100:#F0A81F;--pf-global--link--Color:#F0A81F;--pf-global--link--Color--hover:#F7B637;--pf-global--link--Color--visited:#F0A81F;--pf-global--link--Color--light:#F0A81F;--pf-global--link--Color--light--hover:#F7B637;--pf-global--link--Color--dark:#F0A81F;--pf-global--link--Color--dark--hover:#F7B637}
-        :root[data-theme="dark"]{--pf-global--FontFamily--sans-serif:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif;--pf-global--FontFamily--redhat-updated--sans-serif:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif;--pf-global--FontFamily--heading--sans-serif:'Playfair Display',Georgia,'Times New Roman',serif;--pf-global--FontFamily--redhat-updated--heading--sans-serif:'Playfair Display',Georgia,'Times New Roman',serif}
+        :root[data-theme="dark"]{--pf-global--FontFamily--sans-serif:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif;--pf-global--FontFamily--redhat-updated--sans-serif:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif;--pf-global--FontFamily--heading--sans-serif:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif;--pf-global--FontFamily--redhat-updated--heading--sans-serif:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif}
         :root[data-theme="dark"]{--ak-c-login--MaxWidth:28.5rem;--ak-c-login__main--BoxShadow:none;--ak-c-login__main--brand-PaddingIdeal:1rem}
-        .pf-c-login__main{--pf-global--BackgroundColor--100:#221D31;--bkit-field-height:56px;--bkit-field-radius:14px}
-        .pf-c-card{--bkit-field-border:#B7AFC7;border-radius:16px}
-        .pf-c-form-control{--pf-c-form-control--PaddingLeft:16px;height:auto;min-height:var(--bkit-field-height,44px);border:1px solid var(--bkit-field-border,#7A6E99)!important;border-radius:var(--bkit-field-radius,12px)!important}
+        .pf-c-login__main{--pf-global--BackgroundColor--100:var(--bkit-ground);--bkit-field-height:56px;--bkit-field-radius:14px;--bkit-align:center;--bkit-label-gap:6px}
+        .pf-c-card{--bkit-field-border:#B7AFC7;--pf-global--BackgroundColor--dark-100:#3D3454;border-radius:16px}
+        select.pf-c-form-control{padding-left:16px!important}
+        .pf-c-form-control{--pf-c-form-control--PaddingLeft:16px;height:auto;min-height:var(--bkit-field-height,44px);border:1px solid var(--bkit-field-border,var(--bkit-border))!important;border-radius:var(--bkit-field-radius,12px)!important}
         .pf-c-button{border-radius:12px}
         a.pf-c-button{display:inline-flex;align-items:center;justify-content:center}
+        a.pf-c-button.pf-m-block{display:flex}
+        .pf-c-button::after{border-radius:inherit}
+        .pf-c-title{font-weight:600!important}
+        .pf-c-form-control[aria-invalid="true"]{border-color:var(--bkit-error)!important}
         .pf-c-button.pf-m-block{min-height:56px;border-radius:16px}
-        .pf-c-button.pf-m-primary[part~="source-item-promoted"]{background:transparent!important;border:1px solid #7A6E99!important;color:#F6F3EC!important}
+        .pf-c-button.pf-m-primary[part~="source-item-promoted"]{background:transparent!important;border:1px solid var(--bkit-border)!important;color:#F6F3EC!important}
         .pf-c-button.pf-m-primary[part~="source-item-promoted"]:hover,.pf-c-button.pf-m-primary[part~="source-item-promoted"]:active{background:#3D3454!important;border-color:#B7AFC7!important;color:#F6F3EC!important}
-        .pf-c-form__helper-text.pf-m-error{color:#E88A84!important}
-        .pf-c-alert.pf-m-danger{--pf-c-alert--BorderTopColor:#E88A84!important;--pf-c-alert__icon--Color:#E88A84!important;--pf-c-alert__title--Color:#E88A84!important}
-        .pf-c-form__label{--pf-c-form__label-required--Color:#E88A84}
-        .pf-c-login__main-header,.pf-c-form p:not([class]),.pf-c-form__group h3{text-align:center}
-        .pf-c-page{--ak-user-interface--slant-m-dark:#221D31!important;--ak-user-interface--slant-m-light:#221D31!important}
+        .pf-c-form__helper-text.pf-m-error{color:var(--bkit-error)!important}
+        .pf-c-alert.pf-m-danger{--pf-c-alert--BorderTopColor:var(--bkit-error)!important;--pf-c-alert__icon--Color:var(--bkit-error)!important;--pf-c-alert__title--Color:var(--bkit-error)!important}
+        .pf-c-form__label{--pf-c-form__label-required--Color:var(--bkit-error)}
+        .pf-c-login__main-header{text-align:center;column-gap:0}
+        .pf-c-form p:not([class]),.pf-c-form__group h3{text-align:var(--bkit-align,start)}
+        .pf-c-form__label{display:inline-block;margin-bottom:var(--bkit-label-gap,0)}
+        .pf-c-page{--ak-user-interface--slant-m-dark:var(--bkit-ground)!important;--ak-user-interface--slant-m-light:var(--bkit-ground)!important}
         .pf-c-page__header-brand .pf-c-brand{height:36px!important;width:auto}
         @media (max-width:600px){ak-form-element-horizontal::part(form-group){grid-template-columns:[label control] 1fr}}
         @media (max-height:440px){.pf-c-login__main-header.pf-c-brand{flex-direction:row;gap:8px;padding-left:32px}.pf-c-login__main-header.pf-c-brand::before{flex-basis:40px;width:40px;height:40px;border-radius:12px}}
+        @media (max-height:440px) and (max-width:360px){.pf-c-login__main-header.pf-c-brand{zoom:.8}}
   # --- Email verification at login (#361, NFR-SEC-1, NFR-I18N-1) ---
   # Built when accounts were exclusively invite/admin-provisioned (registration
   # disabled), so verification couldn't ride an enrollment flow — it's injected
