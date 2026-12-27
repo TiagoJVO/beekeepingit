@@ -58,6 +58,10 @@ updates:
     schedule:
       interval: "monthly"
     groups:
+      # They need each other at the same major, so one PR, majors included. Before "npm": the first
+      # group that matches takes the dependency.
+      test-tools:
+        patterns: ["vitest", "@vitest/*", "@testing-library/jest-dom"]
       npm:
         patterns: ["*"]
         update-types: ["minor", "patch"]
@@ -69,6 +73,12 @@ updates:
       # client/tool/icons pins it: the committed icons must stay byte-identical to what it draws
       # (see its README.md). Move it by hand, with the regenerated PNGs in the same change.
       - dependency-name: "@napi-rs/canvas"
+      # Its major follows the Node major pinned in mise.toml.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # typescript-eslint does not take TypeScript 7 yet (#910).
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
 
   # A moved tag only; image-rescan.yml finds what is vulnerable inside a pinned one (#718).
   - package-ecosystem: "docker"
