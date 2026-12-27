@@ -252,7 +252,7 @@ func writeLifecycleError(w http.ResponseWriter, r *http.Request, err error, op s
 	case err == nil:
 		return false
 	case errors.Is(err, errLastAdmin):
-		problem.Write(w, r, problem.Conflict("cannot remove or demote the organization's last admin"))
+		problem.Write(w, r, problem.Conflict("cannot remove or demote the organisation's last admin"))
 		return true
 	case errors.Is(err, pgx.ErrNoRows):
 		problem.Write(w, r, problem.NotFound("member not found"))

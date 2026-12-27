@@ -136,7 +136,7 @@ type ApplyResponse struct {
 // "/internal/sync" behind the OIDC authn + org-resolver middleware.
 func InternalSyncRouter(pool *pgxpool.Pool, verifier *ApiaryVerifier) http.Handler {
 	r := chi.NewRouter()
-	r.Post("/validate", validateJourneyBatch(verifier))
+	r.Post("/validate", validateJourneyBatch(pool, verifier))
 	r.Post("/apply", applyJourneyBatch(pool, verifier))
 	return r
 }
@@ -189,9 +189,10 @@ func resolveApiaryOwnership(ctx context.Context, verifier *ApiaryVerifier, beare
 	return verifyApiaryIDs(ctx, verifier, bearer, ids)
 }
 
-func validateJourneyBatch(verifier *ApiaryVerifier) http.HandlerFunc {
+func validateJourneyBatch(pool *pgxpool.Pool, verifier *ApiaryVerifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, _, ok := requireOrg(w, r); !ok {
+		org, _, ok := requireOrg(w, r)
+		if !ok {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxSyncBatchBodyBytes)
@@ -221,6 +222,13 @@ func validateJourneyBatch(verifier *ApiaryVerifier) http.HandlerFunc {
 				fieldErrs = append(fieldErrs, validateJourneyOp(i, op)...)
 			}
 		}
+		refused, err := refusedEdits(r.Context(), sqlcgen.New(pool), org, batch)
+		if err != nil {
+			logging.FromContext(r.Context()).ErrorContext(r.Context(), "validate journey batch: look up records failed", slog.Any("error", err))
+			problem.Write(w, r, problem.Internal())
+			return
+		}
+		fieldErrs = append(fieldErrs, refused...)
 		if len(fieldErrs) > 0 {
 			problem.Write(w, r, problem.ValidationFailed("one or more ops are invalid", fieldErrs...))
 			return
@@ -333,7 +341,7 @@ func validateJourneyPlanItemOp(i int, op Op, owned map[string]bool) []problem.Fi
 		apiaryID = parsed.String() // canonical form — matches owned's key (resolveApiaryOwnership/verifyApiaryIDs)
 	}
 	if apiaryID != "" && !owned[apiaryID] {
-		errs = append(errs, problem.FieldError{Field: prefix + ".data.apiary_id", Code: "not_found", Message: "apiary_id does not refer to an apiary in this organization"})
+		errs = append(errs, problem.FieldError{Field: prefix + ".data.apiary_id", Code: "not_found", Message: "apiary_id does not refer to an apiary in this organisation"})
 	}
 	return errs
 }
@@ -379,6 +387,14 @@ func applyJourneyBatch(pool *pgxpool.Pool, verifier *ApiaryVerifier) http.Handle
 		var results []OpResult
 		capped := 0
 		err = withTx(r.Context(), pool, func(tx pgx.Tx, q *sqlcgen.Queries) error {
+			// Again, with the rows locked: one may have been deleted since validate.
+			refused, err := refusedEdits(r.Context(), q, org, batch)
+			if err != nil {
+				return err
+			}
+			if len(refused) > 0 {
+				return errMissingRecord
+			}
 			results = make([]OpResult, 0, len(batch.Ops))
 			for _, op := range batch.Ops {
 				if capOp(&op, time.Now().UTC()) {
@@ -441,12 +457,11 @@ func applyJourneyOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, us
 		if op.Op == "delete" {
 			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil // nothing to tombstone
 		}
-		// put or patch against a row the server has never seen. Materializing
-		// a brand-new row needs name + main_activity_type — validateJourneyOp
-		// GUARANTEES both for put AND patch (full-resubmit convention), but
-		// apply is an independent endpoint and must not assume /validate ran
-		// on this exact body (mirrors activities' own MEDIUM #304 fix): a
-		// nil here is a no-op, never a deref panic.
+		if op.Op == "patch" {
+			return OpResult{}, errMissingRecord
+		}
+		// A put of a new row. It needs name and main_activity_type, which
+		// validate requires; a nil here is a no-op, never a deref panic.
 		if data.Name == nil || data.MainActivityType == nil {
 			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
 		}
@@ -636,20 +651,19 @@ func applyJourneyPlanItemOp(ctx context.Context, tx pgx.Tx, q *sqlcgen.Queries, 
 
 	// Tenancy guard 1/2 (CRITICAL): apiary_id must be pre-confirmed as
 	// belonging to the caller's org (resolveApiaryOwnership's up-front,
-	// de-duplicated check) — an unknown/foreign apiary_id is a no-op, never
-	// a distinguishable error (mirrors activities' own convention).
+	// de-duplicated check). An unknown or foreign apiary_id fails the apply.
 	if !owned[apiaryID.String()] {
-		return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
+		return OpResult{}, errMissingRecord
 	}
 	pgJourneyID := pgtype.UUID{Bytes: journeyID, Valid: true}
 	// Tenancy guard 2/2: journey_id must belong to the caller's org and be
 	// live — a plain org-scoped DB read (journeys owns this table directly,
-	// unlike apiary_id which needs the cross-service HTTP check above). An
-	// unknown/foreign/deleted journey_id is a no-op.
+	// unlike apiary_id which needs the cross-service HTTP check above). A
+	// deleted, unknown or foreign journey fails the apply before this (#990).
 	journey, err := q.GetJourneyForUpdate(ctx, sqlcgen.GetJourneyForUpdateParams{OrganizationID: org, ID: pgJourneyID})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
+			return OpResult{}, errMissingRecord
 		}
 		return OpResult{}, err
 	}

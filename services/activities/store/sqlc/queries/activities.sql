@@ -176,3 +176,9 @@ FROM (
     WHERE scl.organization_id = $1 AND scl.entity_type = $2 AND scl.entity_id = $3
 ) timeline
 ORDER BY timeline.recorded_at, timeline.id;
+
+-- name: ListExistingActivityIDs :many
+-- Which of these ids the organization has a row for, and which are deleted (#990).
+-- Locked, so that inside an apply no delete lands before the write.
+SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM activities.activities WHERE organization_id = $1 AND id = ANY(sqlc.arg(ids)::uuid[])
+ORDER BY id FOR NO KEY UPDATE;

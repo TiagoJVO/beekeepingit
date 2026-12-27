@@ -1,18 +1,12 @@
 // Package api holds the organizations service's HTTP surface: this file is
 // the internal, east-west endpoint other services' shared auth middleware
 // calls to resolve a user to its active membership (organization_id + role,
-// auth.md section 5.1 steps 2-3, walking-skeleton.md section 5.2) -- never exposed through
-// the gateway. The client-facing organization routes (organizations.go) are
-// a separate concern; see that file's own package doc.
+// auth.md section 5.1 steps 2-3, walking-skeleton.md section 5.2). The client-facing
+// organization routes (organizations.go) are a separate concern; see that
+// file's own package doc.
 //
-// Trust boundary note (tracked as #280): this endpoint takes the caller's
-// user_id as a plain query parameter and trusts it, with "never exposed via
-// the gateway" as its only stated guard -- there is no in-request check
-// tying the value back to the calling service's own authenticated identity
-// (e.g. mTLS peer identity or an internal-only JWT audience). This is a
-// platform-wide pattern shared with identity's equivalent
-// /internal/users/by-sub/{sub} endpoint, not something to fix unilaterally
-// here -- see #280 for the tracked hardening item.
+// It trusts the caller's user_id: auth.md section 5.1, "Internal endpoints", says
+// what guards it and what that does not cover.
 package api
 
 import (

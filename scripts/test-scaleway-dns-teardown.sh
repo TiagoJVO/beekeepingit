@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Behaviour suite for the DNS half of the Scaleway teardown scripts (#614,
 # NFR-SEC-1) and of the bring-up that undoes it (#709), plus what bring-up does with a new email
-# relay login (#417): infra/cluster/scaleway-{scale-down,down}.sh must remove the
+# relay login (#417) or new Google credentials (#983): infra/cluster/scaleway-{scale-down,down}.sh must remove the
 # Cloudflare A records bring-up creates, BEFORE the LoadBalancer IP they point
 # at goes back to Scaleway's pool.
 #
@@ -42,6 +42,7 @@ cp "${repo_root}"/infra/cluster/*.sh "${tmp}/cluster/"
 # $FAKE/log      every mutating call, in order
 # $FAKE/release  present = Flux has the beekeepingit HelmRelease
 # $FAKE/marker   the "rolled out" annotation on the email credentials Secret
+# $FAKE/marker-google  the same on the Google credentials Secret
 
 cat >"${tmp}/bin/curl" <<'STUB'
 #!/usr/bin/env bash
@@ -161,7 +162,31 @@ case "$*" in
     done ;;
   "-n flux-system get helmrelease beekeepingit --ignore-not-found -o name")
     [ ! -e "$FAKE/release" ] || echo helmrelease/beekeepingit ;;
-  *" get deployment "*" --ignore-not-found -o name") echo deployment.apps/x ;;
+  *" get deployment "*" --ignore-not-found -o name")
+    # WORKER_LOOKUP_FAILS: the API fails when the worker is asked for again, after the restarts.
+    case "$*" in
+      *" authentik-worker "*)
+        if [ -n "${WORKER_LOOKUP_FAILS:-}" ] && grep -q "rollout restart deployment/authentik-worker" "$FAKE/log"; then
+          echo "error: the server is currently unable to handle the request" >&2
+          exit 1
+        fi ;;
+    esac
+    echo deployment.apps/x ;;
+  *" get secret beekeepingit-authentik-google-credentials "*"-o jsonpath="*)
+    [ ! -e "$FAKE/marker-google" ] || cat "$FAKE/marker-google" ;;
+  *" annotate secret beekeepingit-authentik-google-credentials beekeepingit.io/rolled-out-")
+    echo "kubectl unmark google" >>"$FAKE/log"
+    rm -f "$FAKE/marker-google" ;;
+  *" annotate secret beekeepingit-authentik-google-credentials "*)
+    echo "kubectl annotate google" >>"$FAKE/log"
+    for arg in "$@"; do
+      case "$arg" in beekeepingit.io/rolled-out=*) printf %s "${arg#*=}" >"$FAKE/marker-google" ;; esac
+    done ;;
+  *" rollout status deployment/authentik-worker "*)
+    echo "kubectl rollout status" >>"$FAKE/log"
+    [ -z "${ROLLOUT_HANGS:-}" ] || exit 1 ;;
+  *" exec deploy/authentik-worker "*send_with_options*) echo "blueprint apply" >>"$FAKE/log" ;;
+  *" exec deploy/authentik-worker "*BKI_BLUEPRINT*) echo "BKI_BLUEPRINT=${BLUEPRINT:-successful}" ;;
   *" rollout restart "*)
     echo "kubectl $*" >>"$FAKE/log"
     [ -z "${RESTART_FAILS:-}" ] || exit 1 ;;
@@ -696,6 +721,110 @@ case_49() {
   [ ! -e "${FAKE}/marker" ] || fail "the old login is still marked as rolled out"
   up ok
   in_order "${reconcile}" deployment/organizations "kubectl annotate"
+}
+
+# --- new Google sign-in credentials (#983) -----------------------------------
+# google_up <want> [VAR=value ...] — bring-up with Google credentials and no relay login.
+google_up() {
+  local want="$1"
+  shift
+  up "${want}" AUTHENTIK_EMAIL_USERNAME= AUTHENTIK_EMAIL_PASSWORD= \
+    AUTHENTIK_GOOGLE_CLIENT_ID=client-id AUTHENTIK_GOOGLE_CLIENT_SECRET=g00gle-s3cret "$@"
+  if grep -qF g00gle-s3cret "${FAKE}/out" "${FAKE}/log"; then fail "the client secret was printed"; fi
+}
+
+case_50() {
+  scenario "new Google credentials are rendered before Authentik restarts, then applied"
+  google_up ok
+  in_order "kubectl apply gitops" "${reconcile}" deployment/authentik-server \
+    "kubectl rollout status" "blueprint apply" "kubectl annotate google"
+  called deployment/authentik-worker
+  not_called deployment/organizations
+}
+
+case_51() {
+  scenario "the same Google credentials again restart nothing, changed ones do"
+  google_up ok
+  google_up ok
+  not_called "flux reconcile"
+  not_called "rollout restart"
+  not_called "blueprint apply"
+  google_up ok AUTHENTIK_GOOGLE_CLIENT_SECRET=another-s3cret
+  in_order "${reconcile}" deployment/authentik-server "blueprint apply"
+}
+
+case_52() {
+  scenario "a failed reconcile restarts no Authentik, and the next run tries again"
+  google_up fail FLUX_FAILS=1
+  not_called "rollout restart"
+  not_called "kubectl annotate google"
+  google_up ok
+  in_order "${reconcile}" deployment/authentik-server "kubectl annotate google"
+}
+
+case_53() {
+  scenario "a failed restart or rollout of Google credentials is not marked"
+  google_up fail RESTART_FAILS=1
+  not_called "kubectl annotate google"
+  google_up fail ROLLOUT_HANGS=1
+  not_called "blueprint apply"
+  not_called "kubectl annotate google"
+  google_up ok
+  called "kubectl annotate google"
+}
+
+case_54() {
+  scenario "a blueprint that ends in error leaves no mark, and the next run tries again"
+  google_up fail BLUEPRINT=error
+  called "blueprint apply"
+  not_called "kubectl annotate google"
+  says "::error::"
+  google_up ok
+  in_order "${reconcile}" "blueprint apply" "kubectl annotate google"
+}
+
+case_55() {
+  scenario "a blueprint that is never applied leaves no mark"
+  google_up fail BLUEPRINT=busy
+  not_called "kubectl annotate google"
+}
+
+case_56() {
+  scenario "without a release yet the Google credentials are not marked"
+  mkdir -p "${FAKE}/gitops/apps" "${FAKE}/gitops/clusters/staging"
+  run ok scaleway-up.sh BEEKEEPINGIT_GITOPS_DIR="${FAKE}/gitops" \
+    AUTHENTIK_GOOGLE_CLIENT_ID=client-id AUTHENTIK_GOOGLE_CLIENT_SECRET=g00gle-s3cret
+  not_called "flux reconcile"
+  not_called "rollout restart"
+  not_called "kubectl annotate"
+}
+
+case_57() {
+  scenario "new Google credentials stored by a run that stops early leave no old mark"
+  google_up ok
+  google_up fail AUTHENTIK_GOOGLE_CLIENT_SECRET=another-s3cret APPLY_FAILS=1
+  [ ! -e "${FAKE}/marker-google" ] || fail "the old credentials are still marked as rolled out"
+  google_up ok
+  in_order "${reconcile}" deployment/authentik-server "kubectl annotate google"
+}
+
+case_58() {
+  scenario "a new relay login and new Google credentials share one reconcile and restart"
+  up ok AUTHENTIK_GOOGLE_CLIENT_ID=client-id AUTHENTIK_GOOGLE_CLIENT_SECRET=g00gle-s3cret
+  in_order "${reconcile}" deployment/organizations "blueprint apply" "kubectl annotate"
+  called "kubectl annotate google"
+  if [ "$(grep -c '^flux reconcile' "${FAKE}/log")" != 1 ]; then fail "more than one reconcile"; fi
+  if [ "$(grep -c 'rollout restart deployment/authentik-server' "${FAKE}/log")" != 1 ]; then
+    fail "authentik-server restarted more than once"
+  fi
+}
+
+case_59() {
+  scenario "a failed look-up of the worker is not read as 'no worker'"
+  google_up fail WORKER_LOOKUP_FAILS=1
+  not_called "kubectl annotate google"
+  google_up ok
+  in_order "blueprint apply" "kubectl annotate google"
 }
 
 # --- run --------------------------------------------------------------------

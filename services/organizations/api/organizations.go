@@ -595,7 +595,7 @@ func resolveActiveMembership(w http.ResponseWriter, r *http.Request, q *sqlcgen.
 	}
 	member, err := activeMembershipFor(r.Context(), q, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		problem.Write(w, r, problem.NotFound("no organization found for the caller"))
+		problem.Write(w, r, problem.NotFound("no organisation found for the caller"))
 		return callerMembership{}, false
 	}
 	if err != nil {
@@ -657,7 +657,7 @@ func resolveCaller(w http.ResponseWriter, r *http.Request, resolver UserResolver
 	resolved, err := resolver.Resolve(r.Context(), r.Header.Get("Authorization"), claims.Sub)
 	if err != nil {
 		if errors.Is(err, ErrUnknownUser) {
-			problem.Write(w, r, problem.NotFound("no organization found for the caller"))
+			problem.Write(w, r, problem.NotFound("no organisation found for the caller"))
 			return verifiedCaller{}, pgtype.UUID{}, false
 		}
 		logging.FromContext(r.Context()).ErrorContext(r.Context(), "resolve caller failed", slog.Any("error", err))
@@ -705,7 +705,7 @@ func createOrganization(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRes
 		// existence, and the client's onboarding needs a distinguishable
 		// "verify your address first" signal.
 		if !claims.EmailVerified {
-			problem.Write(w, r, problem.Forbidden("caller's email address must be verified before creating an organization"))
+			problem.Write(w, r, problem.Forbidden("caller's email address must be verified before creating an organisation"))
 			return
 		}
 
@@ -773,7 +773,7 @@ func createOrganization(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRes
 		// caller) -- the actual invariant is enforced below by
 		// idx_memberships_one_active_per_user.
 		if _, err := q.GetActiveMembershipByUser(r.Context(), pgtype.UUID{Bytes: userID, Valid: true}); err == nil {
-			problem.Write(w, r, problem.Conflict("caller already belongs to an organization"))
+			problem.Write(w, r, problem.Conflict("caller already belongs to an organisation"))
 			return
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			logging.FromContext(r.Context()).ErrorContext(r.Context(), "check existing membership failed", slog.Any("error", err))
@@ -854,14 +854,14 @@ func createOrganization(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRes
 				if !org.ID.Valid {
 					// The org insert itself lost a unique_violation -- the
 					// client-generated id already exists.
-					problem.Write(w, r, problem.Conflict("an organization with this id already exists"))
+					problem.Write(w, r, problem.Conflict("an organisation with this id already exists"))
 					return
 				}
 				// The org insert succeeded; the membership insert lost the
 				// idx_memberships_one_active_per_user race (CRITICAL fix) --
 				// same 409 the pre-check above returns for the sequential
 				// case.
-				problem.Write(w, r, problem.Conflict("caller already belongs to an organization"))
+				problem.Write(w, r, problem.Conflict("caller already belongs to an organisation"))
 				return
 			}
 			logging.FromContext(r.Context()).ErrorContext(r.Context(), "create organization failed", slog.Any("error", txErr))
@@ -925,7 +925,7 @@ func getMyOrganization(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserReso
 			accepted, acceptErr := acceptPendingInvitationByEmail(r.Context(), pool, q, userID, email)
 			if acceptErr != nil {
 				if errors.Is(acceptErr, pgx.ErrNoRows) {
-					problem.Write(w, r, problem.NotFound("no organization found for the caller"))
+					problem.Write(w, r, problem.NotFound("no organisation found for the caller"))
 					return
 				}
 				logging.FromContext(r.Context()).ErrorContext(r.Context(), "accept pending invitation failed", slog.Any("error", acceptErr))
@@ -941,7 +941,7 @@ func getMyOrganization(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserReso
 
 		row, err := q.GetOrganization(r.Context(), member.OrgID)
 		if errors.Is(err, pgx.ErrNoRows) {
-			problem.Write(w, r, problem.NotFound("organization not found"))
+			problem.Write(w, r, problem.NotFound("organisation not found"))
 			return
 		}
 		if err != nil {
@@ -976,7 +976,7 @@ func getOrganization(q *sqlcgen.Queries, resolver UserResolver) http.HandlerFunc
 
 		row, err := q.GetOrganization(r.Context(), member.OrgID)
 		if errors.Is(err, pgx.ErrNoRows) {
-			problem.Write(w, r, problem.NotFound("organization not found"))
+			problem.Write(w, r, problem.NotFound("organisation not found"))
 			return
 		}
 		if err != nil {

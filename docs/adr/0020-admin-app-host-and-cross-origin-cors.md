@@ -80,7 +80,8 @@ audience validation.
   its cert-manager Certificate asked a public CA for the dev default
   `admin.beekeepingit.local`, drew `400 urn:ietf:params:acme:error:rejectedIdentifier`, and
   renewal was dead for five weeks ([#556](https://github.com/TiagoJVO/beekeepingit/issues/556)).
-  The gateway chart now refuses to render a `.local`/`.localhost` value — in `gateway.appHost` /
+  The gateway chart now refuses to render a `.local`/`.localhost` value, or one under the reserved
+  `.example`/`.invalid`/`.test` names (#615) — in `gateway.appHost` /
   `authHost` / `adminHost` **and** in `global.appOrigin` / `global.adminOrigin`, since the latter
   two become credentialed CORS allowlist entries and OIDC redirect URIs — when cert-manager is
   enabled (`gateway.assertPublicHostnames`), so the drift fails loudly at render time. It also

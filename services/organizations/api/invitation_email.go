@@ -238,7 +238,7 @@ var invitationTexts = map[string]invitationText{
 	localeEN: {
 		subject: `You have been invited to join {{.OrganizationName}} on BeekeepingIT`,
 		text: `{{if .HasInviter}}{{.InviterName}} has invited you{{else}}You have been invited{{end}}` +
-			` to join the organization "{{.OrganizationName}}" on BeekeepingIT.
+			` to join the organisation "{{.OrganizationName}}" on BeekeepingIT.
 
 To accept, open BeekeepingIT and sign in — or create an account if you do not
 have one yet:
@@ -255,7 +255,7 @@ happens until you sign in yourself.
 — BeekeepingIT
 `,
 		html: `<!-- BeekeepingIT organization invitation (#641, FR-ONB-3) -->
-<p>{{if .HasInviter}}<strong>{{.InviterName}}</strong> has invited you{{else}}You have been invited{{end}} to join the organization <strong>{{.OrganizationName}}</strong> on BeekeepingIT.</p>
+<p>{{if .HasInviter}}<strong>{{.InviterName}}</strong> has invited you{{else}}You have been invited{{end}} to join the organisation <strong>{{.OrganizationName}}</strong> on BeekeepingIT.</p>
 <p>To accept, open BeekeepingIT and sign in — or create an account if you do not have one yet:</p>
 <p><a href="{{.SignUpURL}}">{{.SignUpURL}}</a></p>
 <p>Use this email address: <strong>{{.InviteeEmail}}</strong><br>

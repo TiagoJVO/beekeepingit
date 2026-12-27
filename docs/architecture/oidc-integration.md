@@ -445,7 +445,8 @@ optional.
   `scripts/check-platform-operator-mapping.sh` (`task repo:lint`).
 - **Upstream federation (#363, [auth.md §8.13](auth.md)) and account linking (#364,
   [auth.md §8.14](auth.md))** add the following to the watch-list, all pinned to
-  authentik **2026.5.4** and all re-checkable on a version bump:
+  authentik **2026.5.4** (2026.5.10 runs since 2026-12, a patch that changes none of them) and all
+  re-checkable on a version bump:
   - **`BlueprintEntry.conditions` skip validation entirely** (`Importer._validate_single` returns
     before the serializer runs). That is what lets the Google source entry — whose serializer
     performs **live outbound HTTP to `accounts.google.com`** — be absent from a credential-less

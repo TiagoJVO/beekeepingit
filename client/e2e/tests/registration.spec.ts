@@ -417,8 +417,8 @@ test.describe("self-service registration (#366)", () => {
     await completeProfile(page, "Reg Founder", FOUNDER_EMAIL);
     await page.waitForURL(/\/organization\/new/, { timeout: 60_000 });
     await enableSemantics(page);
-    await typeInto(page, page.getByLabel("Organization name", { exact: true }), `Reg Org ${RUN}`);
-    await page.getByText("Create organization", { exact: true }).click();
+    await typeInto(page, page.getByLabel("Organisation name", { exact: true }), `Reg Org ${RUN}`);
+    await page.getByText("Create organisation", { exact: true }).click();
     // Post-onboarding the app now lands on the Home tab (/home, D-35/#658) —
     // the summary a brand-new org needs most, its Tasks list being empty.
     await page.waitForURL(/\/home/, { timeout: 60_000 });

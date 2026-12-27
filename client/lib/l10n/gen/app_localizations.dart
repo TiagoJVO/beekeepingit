@@ -406,25 +406,25 @@ abstract class AppLocalizations {
   /// Organization creation screen app bar title
   ///
   /// In en, this message translates to:
-  /// **'Your organization'**
+  /// **'Your organisation'**
   String get organizationTitle;
 
   /// Intro text shown when the user has no organization yet
   ///
   /// In en, this message translates to:
-  /// **'Create your organization to start managing apiaries.'**
+  /// **'Create your organisation to start managing apiaries.'**
   String get organizationOnboardingIntro;
 
   /// Organization name field label
   ///
   /// In en, this message translates to:
-  /// **'Organization name'**
+  /// **'Organisation name'**
   String get organizationNameLabel;
 
   /// Validation message for an empty organization name
   ///
   /// In en, this message translates to:
-  /// **'Enter an organization name.'**
+  /// **'Enter an organisation name.'**
   String get organizationNameRequired;
 
   /// Organization address field label
@@ -436,37 +436,37 @@ abstract class AppLocalizations {
   /// Submit button on the organization creation form
   ///
   /// In en, this message translates to:
-  /// **'Create organization'**
+  /// **'Create organisation'**
   String get organizationSaveButton;
 
   /// Snackbar shown after successfully creating an organization
   ///
   /// In en, this message translates to:
-  /// **'Organization created.'**
+  /// **'Organisation created.'**
   String get organizationSaveSuccess;
 
   /// Error shown after a failed organization save that isn't a field-level validation error
   ///
   /// In en, this message translates to:
-  /// **'Could not create your organization: {error}'**
+  /// **'Could not create your organisation: {error}'**
   String organizationSaveError(String error);
 
   /// Title of the waiting-for-an-invitation onboarding screen.
   ///
   /// In en, this message translates to:
-  /// **'Join an organization'**
+  /// **'Join an organisation'**
   String get organizationWaitingTitle;
 
   /// Explains that creating an organization is not required when an invitation is expected.
   ///
   /// In en, this message translates to:
-  /// **'If someone is inviting you to their organization, you don\'t need to create one. Check again once the invitation has been sent.'**
+  /// **'If someone is inviting you to their organisation, you don\'t need to create one. Check again once the invitation has been sent.'**
   String get organizationWaitingIntro;
 
   /// Tells the user which address the invitation must target.
   ///
   /// In en, this message translates to:
-  /// **'The invitation must be sent to the email you signed in with. Ask the organization\'s admin to invite that address.'**
+  /// **'The invitation must be sent to the email you signed in with. Ask the organisation\'s admin to invite that address.'**
   String get organizationWaitingHint;
 
   /// Re-checks whether a pending invitation has arrived.
@@ -484,7 +484,7 @@ abstract class AppLocalizations {
   /// Shown when a check finds no pending invitation.
   ///
   /// In en, this message translates to:
-  /// **'No invitation yet. Try again in a moment, or create your own organization.'**
+  /// **'No invitation yet. Try again in a moment, or create your own organisation.'**
   String get organizationWaitingStillNone;
 
   /// Fixed error message for a failed check - never shows the raw exception.
@@ -496,7 +496,7 @@ abstract class AppLocalizations {
   /// Leaves the waiting screen for the create-organization form.
   ///
   /// In en, this message translates to:
-  /// **'Create an organization instead'**
+  /// **'Create an organisation instead'**
   String get organizationWaitingCreateInsteadButton;
 
   /// Leaves the create form for the waiting screen.
@@ -508,7 +508,7 @@ abstract class AppLocalizations {
   /// Warns that creating an organization is a one-way choice while #506 is open.
   ///
   /// In en, this message translates to:
-  /// **'Creating an organization means you can\'t accept an invitation to another one later. If you\'re expecting an invitation, wait for it instead.'**
+  /// **'Creating an organisation means you can\'t accept an invitation to another one later. If you\'re expecting an invitation, wait for it instead.'**
   String get organizationCreateBlocksInvitationWarning;
 
   /// Members/invitations management screen app bar title
@@ -772,7 +772,7 @@ abstract class AppLocalizations {
   /// Heading above the admin-only organization actions (manage members) on the account settings screen
   ///
   /// In en, this message translates to:
-  /// **'Organization'**
+  /// **'Organisation'**
   String get accountOrganizationSectionTitle;
 
   /// Activities tab label and screen title (bottom nav, #197)
@@ -1026,6 +1026,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{label} · {name}'**
   String syncNeedsFixTitleWithName(String label, String name);
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'This record is no longer on the server, so your change was not saved.'**
+  String get syncNeedsFixRecordNotFound;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'This record was deleted, so your change was not saved.'**
+  String get syncNeedsFixRecordDeleted;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Fix the apiary first: it has not been saved yet.'**
+  String get syncNeedsFixParentApiaryFirst;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Fix the journey first: it has not been saved yet.'**
+  String get syncNeedsFixParentJourneyFirst;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Create again'**
+  String get syncNeedsFixCreateAgainAction;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss this change?'**
+  String get syncNeedsFixDismissTitle;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'This is the only copy. It cannot be recovered.'**
+  String get syncNeedsFixDismissBody;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get syncNeedsFixDismissCancelAction;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'The apiary was deleted.'**
+  String get syncNeedsFixApiaryDeleted;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'The journey was deleted.'**
+  String get syncNeedsFixJourneyDeleted;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Created again.'**
+  String get syncNeedsFixCreatedAgain;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Activities, to-dos and journey plans are not created again.'**
+  String get syncNeedsFixApiaryNotRecreated;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'Planned apiaries and activities are not linked again.'**
+  String get syncNeedsFixJourneyNotRecreated;
+
+  /// Needs-fix list, edits of records the server does not have (#990)
+  ///
+  /// In en, this message translates to:
+  /// **'not available'**
+  String get syncNeedsFixValueUnknown;
 
   /// Needs-fix list row fallback message when the server returned no field-level detail, or none of it could be mapped to safe localized copy (#426/#443)
   ///
@@ -1576,7 +1660,7 @@ abstract class AppLocalizations {
   /// Tooltip/semantics label for the 'my location' recenter control on the full-screen apiary map that reads a fresh device fix and moves the camera onto it at street zoom (#420)
   ///
   /// In en, this message translates to:
-  /// **'Center on my location'**
+  /// **'Centre on my location'**
   String get apiaryMapRecenterAction;
 
   /// Open-todo count line on the map's apiary info sheet (#388), derived live from openTodoCountForApiaryProvider
@@ -1612,19 +1696,19 @@ abstract class AppLocalizations {
   /// Placeholder hint in the apiary form's registration number field, explaining that it is an override of the organization-wide default (FR-AP-9, #296)
   ///
   /// In en, this message translates to:
-  /// **'Only if different from the organization\'s'**
+  /// **'Only if different from the organisation\'s'**
   String get apiaryRegistrationNumberHint;
 
   /// Marker shown next to the registration number on the apiary detail when the value is inherited from the organization rather than set on the apiary itself (FR-AP-9, #296)
   ///
   /// In en, this message translates to:
-  /// **'From the organization'**
+  /// **'From the organisation'**
   String get apiaryRegistrationNumberInherited;
 
   /// Title of the organization-details screen, reached from Account — the organization's name, address and registration number, and the label of the Account entry that opens it (FR-ONB-2/FR-AP-9, #296)
   ///
   /// In en, this message translates to:
-  /// **'Organization details'**
+  /// **'Organisation details'**
   String get organizationDetailsTitle;
 
   /// Label of the organization-wide beekeeper registration number field on the organization-details screen (FR-AP-9, #296)
@@ -1642,7 +1726,7 @@ abstract class AppLocalizations {
   /// Confirmation shown after the organization's name, address and registration number are saved (#296)
   ///
   /// In en, this message translates to:
-  /// **'Organization details saved'**
+  /// **'Organisation details saved'**
   String get organizationDetailsSaved;
 
   /// Shown when Save is pressed on the organization-details screen but nothing differs from the loaded values, so no request is sent — deliberately distinct from the success message, which must never stand in for a save that never happened (#296, #298)
@@ -1654,7 +1738,7 @@ abstract class AppLocalizations {
   /// Error shown when saving the organization details fails, e.g. offline or not an admin (#296)
   ///
   /// In en, this message translates to:
-  /// **'Could not save the organization details'**
+  /// **'Could not save the organisation details'**
   String get organizationDetailsSaveFailed;
 
   /// Error shown when the organization-details save is answered 409 because another admin changed the organization since this screen read it — the If-Match/ETag optimistic-concurrency check (#601, FR-TEN-2/FR-HIS-1). Deliberately distinct from organizationDetailsSaveFailed: retrying unchanged is exactly the wrong advice here
@@ -1666,7 +1750,7 @@ abstract class AppLocalizations {
   /// Note shown to non-admin members, who can read but not edit the organization's details (#296, NFR-ROL-1)
   ///
   /// In en, this message translates to:
-  /// **'Only an organization admin can change these.'**
+  /// **'Only an organisation admin can change these.'**
   String get organizationDetailsAdminOnly;
 
   /// Title of the stock-declaration log screen, reached from Account, and the label of the Account entry that opens it (FR-AP-10, #298)
@@ -1858,13 +1942,13 @@ abstract class AppLocalizations {
   /// Tooltip/semantics label for the recenter control on the apiary form's map picker that moves the camera back onto the placed pin at street zoom after panning away (#420)
   ///
   /// In en, this message translates to:
-  /// **'Recenter on the pin'**
+  /// **'Recentre on the pin'**
   String get apiaryMapPickerRecenterAction;
 
   /// Tooltip/semantics label for the control on the apiary form's map picker that opens the full-screen map picker so the pin can be placed precisely (#421)
   ///
   /// In en, this message translates to:
-  /// **'Maximize map'**
+  /// **'Maximise map'**
   String get apiaryMapPickerMaximizeAction;
 
   /// App bar title of the full-screen apiary location picker opened from the form's maximize control (#421)
