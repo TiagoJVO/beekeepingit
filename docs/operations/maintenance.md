@@ -11,17 +11,17 @@ work. Dates that only a live system knows are looked up as the linked section sa
 
 ### What expires
 
-| What                                                           | Who                | How often                              | How we notice                                                              | What to do                                                |
-| -------------------------------------------------------------- | ------------------ | -------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------- |
-| TLS certificates                                               | cert-manager       | When a third of the lifetime is left   | [`maintenance.yml`][maintenance], daily: one issue per environment         | [Steps](#a-certificate-or-a-site-fails)                   |
-| Domain `melargil.pt`                                           | Owner              | The date in [the table][table]         | `maintenance.yml`: an issue 30 days before                                 | [Steps](#renew-the-domain)                                |
-| DNSSEC record at the registrar                                 | Owner              | When the DNS provider or its key moves | `maintenance.yml`: the sites do not answer                                 | [Steps](#a-certificate-or-a-site-fails)                   |
-| Email key                                                      | Owner              | Yearly                                 | [`email-check.yml`][email], daily: an issue 30 days before                 | [Steps](../../infra/README.md#replace-the-key)            |
-| Token for the release pull request                             | Owner              | Yearly                                 | `maintenance.yml`, daily: an issue 30 days before                          | [Steps](#replace-keys-and-passwords)                      |
-| Other keys, tokens and passwords we store                      | Owner              | Yearly                                 | `maintenance.yml`: an issue when due; before that, only what they do fails | [Steps](#replace-keys-and-passwords)                      |
-| Sync token's signing key                                       | The `sync` service | A new one at every start               | Nothing to notice: devices ask for a new token                             | Nothing                                                   |
-| Authentik's signing key, and the passwords made in the cluster | Owner              | Only after a leak                      | Not watched                                                                | [After a leak](backups.md#after-a-leak) (Authentik's key) |
-| Agreements on personal data                                    | Owner              | Not decided                            | Not watched (`#487`)                                                       | `#487`                                                    |
+| What                                                           | Who                | How often                                               | How we notice                                                              | What to do                                                |
+| -------------------------------------------------------------- | ------------------ | ------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------- |
+| TLS certificates                                               | cert-manager       | When a third of the lifetime is left                    | [`maintenance.yml`][maintenance], daily: one issue per environment         | [Steps](#a-certificate-or-a-site-fails)                   |
+| Domain `melargil.pt`                                           | Owner              | The date in [the table][table]                          | `maintenance.yml`: an issue 30 days before                                 | [Steps](#renew-the-domain)                                |
+| DNSSEC record at the registrar                                 | Owner              | When the DNS provider or its key moves                  | `maintenance.yml`: the sites do not answer                                 | [Steps](#a-certificate-or-a-site-fails)                   |
+| Email key                                                      | Owner              | Yearly                                                  | [`email-check.yml`][email], daily: an issue 30 days before                 | [Steps](../../infra/README.md#replace-the-key)            |
+| Token for the release pull request                             | Owner              | Yearly                                                  | `maintenance.yml`, daily: an issue 30 days before                          | [Steps](#replace-keys-and-passwords)                      |
+| Other keys, tokens and passwords we store                      | Owner              | Yearly                                                  | `maintenance.yml`: an issue when due; before that, only what they do fails | [Steps](#replace-keys-and-passwords)                      |
+| Sync token's signing key                                       | The `sync` service | A new one at every start                                | Nothing to notice: devices ask for a new token                             | Nothing                                                   |
+| Authentik's signing key, and the passwords made in the cluster | Owner              | Only after a leak                                       | Not watched                                                                | [After a leak](backups.md#after-a-leak) (Authentik's key) |
+| Agreements on personal data                                    | Owner              | Every 3 months, and when a supplier is added or changes | `maintenance.yml`: an issue when due                                       | [Steps](#agreements-on-personal-data)                     |
 
 ### What must be updated
 
@@ -38,13 +38,13 @@ work. Dates that only a live system knows are looked up as the linked section sa
 
 ### What must be checked
 
-| What                                    | Who                                        | How often                                       | How we notice                                                     | What to do                               |
-| --------------------------------------- | ------------------------------------------ | ----------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------- |
-| Backups run                             | CloudNativePG, once switched on            | Nightly, and the WAL all day                    | By hand until `#1024`                                             | [Switch on](backups.md#switch-on)        |
-| A backup can be restored                | [`backup-drill.yml`][drill]                | Weekly, on a throwaway cluster                  | `maintenance.yml`, daily: an issue when it fails or stops         | [Steps](#a-weekly-check-fails-or-is-off) |
-| The MinIO image can still be downloaded | `minio-image.yml` in `beekeepingit-gitops` | Weekly                                          | `maintenance.yml`, daily: an issue when it fails or stops         | [Steps](#a-weekly-check-fails-or-is-off) |
-| Restore of a real one                   | Owner                                      | Once before production; after that, not decided | `#993`                                                            | [Restore](backups.md#restore)            |
-| Email reputation                        | Owner                                      | Every 3 months                                  | `maintenance.yml`: an issue when due; Scaleway also mails bounces | [Steps](#email-reputation)               |
+| What                                    | Who                                        | How often                                                                               | How we notice                                                     | What to do                               |
+| --------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------- |
+| Backups run                             | CloudNativePG, once switched on            | Nightly, and the WAL all day                                                            | By hand until `#1024`                                             | [Switch on](backups.md#switch-on)        |
+| A backup can be restored                | [`backup-drill.yml`][drill]                | Weekly, on a throwaway cluster                                                          | `maintenance.yml`, daily: an issue when it fails or stops         | [Steps](#a-weekly-check-fails-or-is-off) |
+| The MinIO image can still be downloaded | `minio-image.yml` in `beekeepingit-gitops` | Weekly                                                                                  | `maintenance.yml`, daily: an issue when it fails or stops         | [Steps](#a-weekly-check-fails-or-is-off) |
+| Restore of a real one                   | Owner                                      | Once before production; then every 3 months, and before a new major version of Postgres | `#993`; then `maintenance.yml`: an issue when due                 | [Steps](#restore-a-real-backup)          |
+| Email reputation                        | Owner                                      | Every 3 months                                                                          | `maintenance.yml`: an issue when due; Scaleway also mails bounces | [Steps](#email-reputation)               |
 
 [maintenance]: ../../.github/workflows/maintenance.yml
 [table]: ../../.github/maintenance.json
@@ -122,6 +122,27 @@ pool. Then check the sites and run **Email check**.
 
 In the Scaleway console, open Transactional Email and look at the sending domain: bounce rate,
 reputation score and blocked addresses. See [When email fails](../../infra/README.md#when-email-fails).
+
+## Restore a real backup
+
+`backup-drill.yml` proves the mechanism every week, on a throwaway cluster with made-up data. This
+one proves the backups we would really need.
+
+Do it on **staging**, with backups on. Restoring destroys the running databases of that environment
+and loses what came after the chosen time, so the owner confirms it right before. Follow
+[Restore](backups.md#restore) and note how long it takes: the goal is 4 hours (`D-40`). Then sign in,
+and check that the data of the chosen time is there. Write the time and what went wrong in the issue
+before closing it.
+
+While backups are off there is nothing to restore: close the issue with a comment that says so.
+
+## Agreements on personal data
+
+For each supplier that handles personal data for us, check that the agreement is still valid, that
+the data still stays where it says, and that its list of sub-processors holds nothing new that
+matters. Today these are Scaleway (servers, email, backups), Cloudflare (DNS) and Google (sign-in
+with Google). Do the same at once when a supplier is added or changes what it does for us. A
+supplier that changes also changes the privacy policy (`#487`).
 
 ## Replace keys and passwords
 
@@ -219,8 +240,9 @@ guide](https://cloudnative-pg.io/documentation/current/postgres_upgrades/)). Whe
 API stop together. Elsewhere these steps move only the app's database: leave out `authentik-db`. The
 end of support is on [postgresql.org](https://www.postgresql.org/support/versioning/).
 
-1. Check that PowerSync, Authentik and the pinned operator support the new version, and that there is
-   a PostGIS image for it on the same system (`trixie`, the end of the tag).
+1. [Restore a real backup](#restore-a-real-backup), if backups are on. Check that PowerSync,
+   Authentik and the pinned operator support the new version, and that there is a PostGIS image for
+   it on the same system (`trixie`, the end of the tag).
 2. Change `image` in `infra/helm/beekeepingit/values.yaml` and in its `charts/postgres/values.yaml`,
    and publish a release.
 3. With backups on, take a full one of both databases
