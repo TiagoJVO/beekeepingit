@@ -14,7 +14,7 @@ require (
 	github.com/TiagoJVO/beekeepingit/services/servicetemplate v0.0.0-00010101000000-000000000000
 	github.com/TiagoJVO/beekeepingit/services/shared v0.0.0-20260705151231-aba1357e5333
 	github.com/go-chi/chi/v5 v5.5.0
-	github.com/go-jose/go-jose/v4 v4.1.8
+	github.com/go-jose/go-jose/v4 v4.1.9
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0
 )
 
