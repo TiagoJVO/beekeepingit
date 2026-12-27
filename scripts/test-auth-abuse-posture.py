@@ -38,6 +38,7 @@ SIGNED_OUT = "policy-recovery-signed-out"
 SEND = "policy-recovery-send"
 PROOF = "policy-recovery-proof"
 HAS_PASSWORD = "policy-has-password"
+STILL_CURRENT = "policy-password-still-current"
 CONFIG_SECRET = ROOT / "infra/helm/beekeepingit/charts/authentik/templates/config-secret.yaml"
 THREADS = '  AUTHENTIK_WORKER__THREADS: "1"'
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
@@ -93,6 +94,9 @@ def recovery_problems(by_id, bound, require, live):
     if field(identification, "pretend_user_exists") != "true" or "password_stage:" in identification:
         found.append("the recovery identification stage must pretend, with no password stage")
     email = by_id.get("stage-recovery-email", "")
+    # policy-recovery-proof works out from the expiry when a link was made.
+    if field(email, "token_expiry") != "minutes=30":
+        found.append("the reset link must be valid for minutes=30, or change policy-recovery-proof")
     if field(email, "activate_user_on_success") != "false":
         found.append("a reset must not re-enable a disabled account")
     if field(email, "template") != "email/password_reset.html":
@@ -148,6 +152,18 @@ def current_password_problems(by_id, bound, require, live):
     lockout = bound.get((LOCKOUT, ident), "")
     if int(field(decides, "order") or 0) >= int(field(lockout, "order") or 0):
         found.append(f"{HAS_PASSWORD} names the account, so it must run before {LOCKOUT}")
+    return found
+
+
+def stale_password_problems(bound, require):
+    """A password that was changed or reset no longer finishes a sign-in (#883)."""
+    found = []
+    for target in ("binding-auth-login", "binding-enrollment-user-login"):
+        require(STILL_CURRENT, target)
+        entry = bound.get((STILL_CURRENT, target), "")
+        for flag in ("negate", "failure_result"):
+            if field(entry, flag) == "true":
+                found.append(f"{STILL_CURRENT} -> {target} must not set {flag}: true")
     return found
 
 
@@ -254,6 +270,7 @@ def problems(text):
         found.append("our account prompt is not bound to the user-settings flow")
     found += recovery_problems(by_id, bound, require, live)
     found += current_password_problems(by_id, bound, require, live)
+    found += stale_password_problems(bound, require)
     # And none of these policies may ever decide that a stage runs.
     never_decide = (LOCKOUT, THROTTLE, ALWAYS, USER_TYPE, NEVER, SEND)
     for (policy, target), entry in bound.items():
@@ -281,11 +298,13 @@ class Rows(list):
         def matches(row):
             for lookup, wanted in lookups.items():
                 path = lookup.split("__")
-                op = path.pop() if path[-1] in ("gte", "startswith", "iregex", "iexact") else "exact"
+                ops = ("gte", "startswith", "iregex", "iexact", "contains")
+                op = path.pop() if path[-1] in ops else "exact"
                 got = value(row, path)
                 ok = {
                     "exact": lambda: got == wanted,
                     "iexact": lambda: str(got).lower() == wanted.lower(),
+                    "contains": lambda: wanted in str(got or ""),
                     "gte": lambda: got >= wanted,
                     "startswith": lambda: str(got).startswith(wanted),
                     "iregex": lambda: re.search(wanted, str(got or ""), re.I) is not None,
@@ -295,6 +314,10 @@ class Rows(list):
             return True
 
         return Rows(row for row in self if matches(row))
+
+    def exclude(self, **lookups):
+        dropped = self.filter(**lookups)
+        return Rows(row for row in self if row not in dropped)
 
     def count(self, *args):
         return super().count(*args) if args else len(self)
@@ -327,11 +350,18 @@ class User(Obj):
     """An unsaved account, as authentik makes one for a name it does not know."""
 
     def __init__(self, **fields):
-        fields = {"pk": None, "is_active": True, "is_superuser": False, "type": "internal", **fields}
+        fields = {
+            "pk": None,
+            "is_active": True,
+            "is_superuser": False,
+            "type": "internal",
+            "password_change_date": NOW - timedelta(days=30),
+            **fields,
+        }
         super().__init__(**fields)
 
 
-EVENTS, TOKENS, USERS, DELETED = Rows(), Rows(), Rows(), []
+EVENTS, TOKENS, USERS, DELETED, DEVICES = Rows(), Rows(), Rows(), [], Rows()
 User.objects = USERS
 
 
@@ -365,7 +395,7 @@ def install_stubs():
             "Token": model("Token"),
         },
         "authentik.providers.oauth2.models": {n: model(n) for n in OWNED[2:]},
-        "django.contrib.auth.hashers": {},
+        "authentik.stages.password.models": {"PasswordDevice": Obj(objects=DEVICES)},
         "authentik.core.sources.stage": {"PLAN_CONTEXT_SOURCES_CONNECTION": "connection"},
     }
     for name, attrs in modules.items():
@@ -380,7 +410,7 @@ class PolicyCase(unittest.TestCase):
 
     def setUp(self):
         install_stubs()
-        for rows in (EVENTS, TOKENS, USERS, DELETED):
+        for rows in (EVENTS, TOKENS, USERS, DELETED, DEVICES):
             rows.clear()
 
     daily_ceiling = 0
@@ -598,6 +628,46 @@ class ResetThrottle(PolicyCase):
         self.assertIs(context["pending_user"], user)
 
 
+class ResetsDoNotCount(PolicyCase):
+    """A reset is mailed only to a real account: counting it elsewhere would name them (#883)."""
+
+    policy = THROTTLE
+
+    def reset_traffic(self):
+        for _ in range(5):
+            TOKENS.append(
+                Obj(
+                    identifier="ak-email-stage-x",
+                    user=Obj(email="ana@example.org"),
+                    flow=Obj(slug="beekeepingit-recovery"),
+                )
+            )
+        for _ in range(10):
+            EVENTS.append(
+                Obj(
+                    action="email_sent",
+                    created=NOW - timedelta(hours=1),
+                    context={
+                        "to_email": '["ana@example.org"]',
+                        "body": '<a href="https://a.example/if/flow/beekeepingit-recovery/?x">',
+                    },
+                )
+            )
+
+    def test_registration_and_sign_in_ignore_them(self):
+        self.reset_traffic()
+        context = {"pending_user": Obj(email="ana@example.org")}
+        self.assertIsNone(self.run_policy(context))
+        self.daily_ceiling = 3
+        self.assertIsNone(self.run_policy(context))
+
+    def test_a_reset_still_counts_them(self):
+        self.reset_traffic()
+        context = {"pending_user": account()}
+        self.assertIsNone(self.run_policy(context, stage_name=RECOVERY_STAGE))
+        self.assertIsNone(context["pending_user"].pk)
+
+
 class ResetSend(PolicyCase):
     policy = SEND
 
@@ -654,6 +724,42 @@ class ResetProof(PolicyCase):
     def link(self, user, minutes=5):
         return Obj(user=user, user_id=user.pk, expires=NOW + timedelta(minutes=minutes))
 
+    def write(self, user, data, **context):
+        context = {
+            "pending_user": user,
+            "is_restored": self.link(user),
+            "prompt_data": data,
+            **context,
+        }
+        return context, self.check(context, stage=UserWriteStage(name="write"))
+
+    def test_the_write_holds_the_new_password_and_nothing_else(self):
+        data = {"password": "n", "password_repeat": "n", "email": "other@example.org"}
+        context, message = self.write(account(), data, groups=["g"], user_path="p", user_type="x")
+        self.assertIsNone(message)
+        self.assertEqual(context["prompt_data"], {"password": "n"})
+        self.assertFalse({"groups", "user_path", "user_type"} & set(context))
+
+    def test_no_password_no_write(self):
+        _, message = self.write(account(), {"email": "other@example.org"})
+        self.assertIn("no longer valid", message)
+        self.assertEqual(DELETED, [])
+
+    def test_the_new_password_page_starts_empty(self):
+        user = account()
+        context = {"pending_user": user, "is_restored": self.link(user)}
+        context["prompt_data"] = {"email": "other@example.org"}
+        self.assertIsNone(self.check(context))
+        self.assertEqual(context["prompt_data"], {})
+
+    def test_a_password_changed_after_the_link_was_made_ends_it(self):
+        # The link was made 31 minutes before it expires: here, 26 minutes ago.
+        user = account(password_change_date=NOW - timedelta(minutes=25))
+        context = {"pending_user": user, "is_restored": self.link(user)}
+        self.assertIn("no longer valid", self.check(context))
+        user.password_change_date = NOW - timedelta(minutes=27)
+        self.assertIsNone(self.check({"pending_user": user, "is_restored": self.link(user)}))
+
     def check(self, context, stage=None, **kwargs):
         stage = stage or Obj(name="prompt")
         result, plan = self.evaluate(context, stage=stage, **kwargs)
@@ -704,13 +810,43 @@ class ResetProof(PolicyCase):
 
     def test_everything_that_signs_the_account_in_ends_before_the_write(self):
         user = account()
-        context = {"pending_user": user, "is_restored": self.link(user)}
+        context = {
+            "pending_user": user,
+            "is_restored": self.link(user),
+            "prompt_data": {"password": "n"},
+        }
         self.assertIsNone(self.check(context, stage=UserWriteStage(name="write")))
         self.assertEqual(sorted(name for name, _ in DELETED), sorted(OWNED))
         for name, lookups in DELETED:
             self.assertIn(user, lookups.values(), name)
         tokens = next(lookups for name, lookups in DELETED if name == "Token")
         self.assertIs(tokens["managed__isnull"], True, "authentik's own tokens stay")
+
+
+class PasswordStillCurrent(PolicyCase):
+    """A sign-in that passed a password since changed does not finish (#883)."""
+
+    policy = STILL_CURRENT
+
+    def sign_in(self, cached, lang="en"):
+        user = Obj(pk=7, _state=Obj(fields_cache=cached))
+        stage = Obj(name="login")
+        result, plan = self.evaluate({"pending_user": user}, stage=stage, lang=lang)
+        self.assertIs(result, True)
+        after = plan.bindings[0].stage
+        return None if after is stage else after.deny_message
+
+    def test_only_the_current_password_finishes(self):
+        DEVICES.append(Obj(user_id=7, password="new"))
+        self.assertIsNone(self.sign_in({"password_device": Obj(password="new")}))
+        for lang, words in (("en", "sign in again"), ("pt", "Inicie")):
+            self.assertIn(words, self.sign_in({"password_device": Obj(password="old")}, lang))
+
+    def test_google_and_accounts_without_a_password_are_left_alone(self):
+        DEVICES.append(Obj(user_id=7, password="new"))
+        self.assertIsNone(self.sign_in({}), "no password was checked")
+        DEVICES.clear()
+        self.assertIsNone(self.sign_in({"password_device": None}))
 
 
 class HasPassword(PolicyCase):
@@ -905,6 +1041,11 @@ class Posture(unittest.TestCase):
             "      order: 5\n"
         )
         self.assertTrue(problems(self.text + extra))
+
+    def test_guard_rejects_an_old_password_finishing_a_sign_in(self):
+        for target in ("binding-auth-login", "binding-enrollment-user-login"):
+            with self.subTest(target=target):
+                self.assertTrue(problems(self.drop(STILL_CURRENT, target)))
 
     def test_guard_rejects_a_password_change_without_the_current_one(self):
         ident = "binding-password-change-current"
