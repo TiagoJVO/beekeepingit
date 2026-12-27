@@ -135,7 +135,9 @@ fi
 # asked before anything billed exists, and again below for a cluster left without its database.
 empty_start=""
 if [ "${SKIP_GITOPS_BOOTSTRAP:-}" != "1" ]; then
-  empty_start="$(empty_start_problem "$gitops_dir/apps/$env_name/beekeepingit-helmrelease.yaml")"
+  # When it cannot tell (the store does not answer), that stops a new database only.
+  empty_start="$(empty_start_problem "$gitops_dir/apps/$env_name/beekeepingit-helmrelease.yaml")" ||
+    empty_start="cannot tell whether there are backups (see the error above)"
 fi
 
 # 1. Create (or find) the cluster.

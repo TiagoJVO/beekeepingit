@@ -1214,8 +1214,8 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   key cannot delete them. Kept **14 days** in production and **7** in staging.
 - Scope: the server databases. The app's and Authentik's stay **separate**, each with its own backup.
   Data on a device is not backed up: it reaches the server by sync.
-- The whole mechanism can be **switched on and off**, and stays off while there are no users. #993
-  asks for it to be on before production opens.
+- The whole mechanism can be **switched on and off**, and stays off while there are no users. It must
+  be on before production opens.
 - Staging is destroyed once to test a full restore, confirmed again right before.
 - **Mostly not proven live yet.** The mechanism and its weekly drill cover the app database, with
   backups off everywhere; Authentik's database, the staging drill (#92) and alerting (#1024) are

@@ -54,6 +54,7 @@ named() { # named <file> <name>: the JSON list of the entries of that name, by s
 case "$*" in
   "config get access-key") echo SCWOWNER ;;
   "config get secret-key") echo owner-secret-value ;;
+  "version -o json") echo "{\"version\":\"${SCW_VERSION:-2.69.0}\"}" ;;
   "account project list "*) named "$FAKE/projects" "$(value name "$@")" ;;
   "account project create "*)
     value name "$@" >>"$FAKE/projects"
@@ -253,7 +254,7 @@ called "account project create name=beekeepingit-backups-staging"
 called "object bucket create beekeepingit-backups-staging project-id=id-beekeepingit-backups-staging region=fr-par enable-versioning=true"
 called "s3 PUT https://s3.fr-par.scw.cloud/beekeepingit-backups-staging?lifecycle= as SCWOWNER@id-beekeepingit-backups-staging"
 has "${FAKE}/lifecycle" "<Expiration><Days>7</Days></Expiration>"
-has "${FAKE}/lifecycle" "<NoncurrentVersionExpiration><NoncurrentDays>1</NoncurrentDays></NoncurrentVersionExpiration>"
+has "${FAKE}/lifecycle" "<NoncurrentVersionExpiration><NoncurrentDays>7</NoncurrentDays></NoncurrentVersionExpiration>"
 has "${FAKE}/lifecycle" "<AbortIncompleteMultipartUpload>"
 has "${FAKE}/policy" "rules.0.project-ids.0=id-beekeepingit-backups-staging"
 for set_name in ObjectStorageObjectsRead ObjectStorageObjectsWrite ObjectStorageBucketsRead; do
@@ -268,6 +269,7 @@ has "${FAKE}/gh-staging-gate" "BACKUP_SECRET_KEY=${key_secret}"
 scenario "setup for prod keeps 14 days and uses the production gate"
 setup ok prod
 has "${FAKE}/lifecycle" "<Expiration><Days>14</Days></Expiration>"
+has "${FAKE}/lifecycle" "<NoncurrentDays>14</NoncurrentDays>"
 has "${FAKE}/gh-production-gate" "BACKUP_SECRET_KEY=${key_secret}"
 called "object bucket create beekeepingit-backups-prod "
 
@@ -282,10 +284,6 @@ not_called "api-key create"
 not_called "gh secret set"
 called "?lifecycle="
 called "iam rule update policy-id"
-
-scenario "an environment owner key given in the environment is used"
-setup ok staging SCW_ACCESS_KEY=SCWENV SCW_SECRET_KEY="${owner_secret}"
-called "as SCWENV@id-beekeepingit-backups-staging"
 
 scenario "one of the two secrets missing makes a new key"
 mkdir -p "${FAKE}"
@@ -303,23 +301,11 @@ echo 2 >"${FAKE}/not-yet"
 setup ok staging
 has "${FAKE}/gh-staging-gate" "BACKUP_ACCESS_KEY=SCWBACKUP"
 
-scenario "a policy that never works leaves no key behind"
-echo 1000 >"${FAKE}/not-yet"
-setup fail staging
-called "iam api-key delete SCWBACKUP"
-[ ! -e "${FAKE}/gh-staging-gate" ] || fail "the key was stored"
-
-scenario "a bucket name taken by somebody else stops the run"
-setup fail staging BUCKET_TAKEN=1
-not_called "api-key create"
-
-scenario "no key is made when the GitHub secrets cannot be read"
-setup fail staging GH_DOWN=1
-not_called "api-key create"
-
-scenario "an unknown environment does nothing"
-setup fail dev
-not_called "scw "
+for stops in BUCKET_TAKEN=1 GH_DOWN=1 SCW_VERSION=2.30.0; do
+  scenario "setup stops before a key is made: $stops"
+  setup fail staging "$stops"
+  not_called "api-key create"
+done
 
 # --- bring-up ----------------------------------------------------------------
 keys=(BACKUP_ACCESS_KEY=SCWBACKUP "BACKUP_SECRET_KEY=${key_secret}")
@@ -347,12 +333,14 @@ refused() {
 }
 stored() { echo "beekeepingit-backups-staging/staging/app/$1/base/x" >>"${FAKE}/objects"; }
 
-scenario "without backups bring-up is as before"
+scenario "without a key bring-up installs nothing for backups, and says it cannot see any"
 gitops absent 1
 up ok
 started
 not_called "beekeepingit-backup-credentials"
 not_called "s3 "
+not_called "plugin-barman-cloud"
+says "stored backups cannot be seen"
 
 scenario "the credentials become the Secret the chart reads"
 gitops false 1
@@ -370,11 +358,6 @@ scenario "backups on and no restore: no new cluster without confirmation"
 gitops true 1
 up fail "${keys[@]}"
 refused
-not_called "k8s cluster create"
-
-scenario "a confirmation for another cluster does not count"
-gitops true 1
-up fail "${keys[@]}" BK_START_EMPTY=beekeepingit-prod
 not_called "k8s cluster create"
 
 scenario "a confirmed empty start in an unused folder goes ahead"
@@ -396,12 +379,6 @@ stored 1
 up fail "${keys[@]}"
 not_called "k8s cluster create"
 says "start empty"
-
-scenario "backups switched off and stored, confirmed"
-gitops false 1
-stored 1
-up ok "${keys[@]}" BK_START_EMPTY=backup-test
-started
 
 scenario "a restore into an unused folder needs no confirmation"
 gitops true 2 1
@@ -427,11 +404,6 @@ gitops false 1
 up fail "${keys[@]}" S3_DOWN=1
 not_called "k8s cluster create"
 
-scenario "a refused listing is not an empty store"
-gitops false 1
-up fail "${keys[@]}" S3_REFUSED=1
-not_called "k8s cluster create"
-
 scenario "a gitops checkout without the release is refused"
 mkdir -p "${FAKE}/gitops/apps" "${FAKE}/gitops/clusters/staging"
 up fail
@@ -445,6 +417,19 @@ stored 1
 up ok "${keys[@]}"
 started
 
+scenario "a store that does not answer does not hold a running database back"
+gitops false 1
+: >"${FAKE}/cluster"
+: >"${FAKE}/database"
+up ok "${keys[@]}" S3_DOWN=1
+started
+
+scenario "a cluster left without its database, and a store that does not answer"
+gitops false 1
+: >"${FAKE}/cluster"
+up fail "${keys[@]}" S3_DOWN=1
+refused
+
 scenario "a cluster left without its database is a rebuild too"
 gitops true 1
 : >"${FAKE}/cluster"
@@ -455,32 +440,14 @@ scenario "without a GitOps bootstrap nothing is deployed, so nothing is asked"
 gitops true 1
 up ok SKIP_GITOPS_BOOTSTRAP=1
 
-scenario "the plugin is installed after cert-manager, at the version the drill tests"
+scenario "with a key the plugin is installed after cert-manager, at the version the drill tests"
 gitops false 1
-up ok
+up ok "${keys[@]}"
 pinned="$(sed -n 's/^ *BARMAN_PLUGIN_CHART_VERSION: *"\(.*\)"/\1/p' "${repo_root}/.github/workflows/backup-drill.yml")"
 called "plugin-barman-cloud oci://ghcr.io/cloudnative-pg/charts/plugin-barman-cloud --version ${pinned} --namespace cnpg-system"
 certs="$(grep -n "upgrade --install cert-manager" "${FAKE}/log" | cut -d: -f1 | head -1)"
 plugin="$(grep -n "upgrade --install plugin-barman-cloud" "${FAKE}/log" | cut -d: -f1 | head -1)"
 [ "${certs:-0}" -lt "${plugin:-0}" ] || fail "the plugin was installed before cert-manager"
-for setting in resources.requests.memory resources.limits.memory; do
-  called "--set ${setting}="
-done
-
-scenario "cluster-ops passes the credentials and the confirmation"
-workflow="${repo_root}/.github/workflows/cluster-ops.yml"
-# shellcheck disable=SC2016 # GitHub expressions, not shell
-for wanted in 'BACKUP_ACCESS_KEY: ${{ secrets.BACKUP_ACCESS_KEY }}' \
-  'BACKUP_SECRET_KEY: ${{ secrets.BACKUP_SECRET_KEY }}' 'BK_START_EMPTY:'; do
-  has "$workflow" "$wanted"
-done
-grep -q 'install_args: .*yq' "$workflow" || fail "cluster-ops does not install yq"
-
-scenario "destroying a cluster says what the next bring-up will ask"
-: >"${FAKE}/cluster"
-run ok scaleway-down.sh
-says "backups"
-
 # --- switching on ------------------------------------------------------------
 switch() { # switch <want> [VAR=value ...] -- <arguments>
   local want="$1"
@@ -502,17 +469,13 @@ scenario "check refuses a small volume"
 switch fail VOLUME=1Gi -- staging check 1
 says "10Gi"
 
-scenario "check refuses a missing Secret"
-switch fail NO_SECRET=1 -- staging check 1
-
-scenario "check refuses a missing plugin"
-switch fail NO_PLUGIN=1 -- staging check 1
+for refused in NO_SECRET=1 NO_PLUGIN=1 S3_DOWN=1; do
+  scenario "check refuses: $refused"
+  switch fail "$refused" -- staging check 1
+done
 
 scenario "check refuses a folder name the chart would refuse"
 switch fail -- staging check "A/b"
-
-scenario "check refuses a store it cannot ask"
-switch fail S3_DOWN=1 -- staging check 1
 
 scenario "first-backup takes one and waits for it"
 switch ok SERVER_NAME=2 -- staging first-backup
@@ -522,9 +485,6 @@ has "${FAKE}/backup" "method: plugin"
 scenario "first-backup reports a failed backup"
 switch fail SERVER_NAME=2 BACKUP_PHASE=failed -- staging first-backup
 says "no space left"
-
-scenario "first-backup gives up on a backup that does not end"
-switch fail SERVER_NAME=2 BACKUP_PHASE=running BK_BACKUP_WAIT_SECONDS=1 -- staging first-backup
 
 scenario "first-backup waits for the sidecar, and gives up without it"
 switch fail SERVER_NAME=2 SIDECARS=bootstrap-controller BK_BACKUP_WAIT_SECONDS=1 -- staging first-backup

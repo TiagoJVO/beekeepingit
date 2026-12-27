@@ -9,7 +9,8 @@ What an environment keeps: its Scaleway project and bucket, both `beekeepingit-b
 a full backup every night and the database's WAL about every 5 minutes, for 7 days (staging) or 14
 (prod). Data on a device is not backed up: it reaches the server by sync.
 
-Below, `<env>` is `staging` or `prod`, `<ns>` is `beekeepingit-<env>`, and "gitops" is
+Commands run in WSL (bash) from the repository root; start the scripts with `mise exec --`, which
+gives them the pinned tools. Below, `<env>` is `staging` or `prod`, `<ns>` is `beekeepingit-<env>`, and "gitops" is
 `apps/<env>/beekeepingit-helmrelease.yaml` in `beekeepingit-gitops`, under `spec.values.global`.
 
 ## The folder
@@ -20,9 +21,10 @@ Nothing in the database catches a reused folder, and reusing one can spoil what 
 
 ## Set up an environment, once
 
-1. With your own Scaleway key and `gh` signed in: `infra/cluster/scw-backup-setup.sh <env>`. It
-   ends by saying that the key can write and cannot delete.
-2. Run `cluster-ops` `up`. It installs the plugin and writes the cluster's Secret.
+1. With your own Scaleway key (`scw init`) and `gh` signed in:
+   `mise exec -- infra/cluster/scw-backup-setup.sh <env>`. It ends by saying that the key can write
+   and cannot delete.
+2. Run `cluster-ops` `up`. With the key set, it installs the plugin and writes the cluster's Secret.
 3. Make the database volume at least 10Gi in gitops (`postgres.storageSize: 10Gi` under
    `spec.values`) and wait for Flux. A volume cannot be made smaller again.
 
@@ -30,9 +32,9 @@ Nothing in the database catches a reused folder, and reusing one can spoil what 
 
 Both changes of the switch restart the database: about a minute without the API. Do it off-hours.
 
-1. `infra/cluster/scw-backup-switch.sh <env> check <folder>`. Go on only if it says `ok`.
+1. `mise exec -- infra/cluster/scw-backup-switch.sh <env> check <folder>`. Go on only if it says `ok`.
 2. In gitops set `backups: {enabled: true, folder: "<folder>"}` and merge.
-3. `infra/cluster/scw-backup-switch.sh <env> first-backup`. Until it says `completed`, nothing can
+3. `mise exec -- infra/cluster/scw-backup-switch.sh <env> first-backup`. Until it says `completed`, nothing can
    be restored.
 4. The first time, also remove the hold on the Postgres image in `renovate.json` (`#996`).
 
@@ -52,8 +54,20 @@ backup.
 ## Switch off
 
 In gitops set `backups.enabled: false`, keep `folder`, and merge. Nothing needs deleting: the files
-expire. So **after 7 days (staging) or 14 (prod) no backup is left**, and a day later the files are
-gone too.
+expire. So **after 7 days (staging) or 14 (prod) no backup is left to restore from**. Their old
+versions stay as long again, so the files are gone after 14 days (staging) or 28 (prod).
+
+## Replace the key
+
+In this order, or the database is left with a key that no longer works:
+
+1. Delete one of the two secrets (`gh secret delete BACKUP_ACCESS_KEY --env <env>-gate`;
+   `production-gate` for prod), then run the setup script again. It makes a new key.
+2. Run `cluster-ops` `up`, which puts the new key into the cluster.
+3. Delete the old key in the Scaleway console (IAM application `beekeepingit-backups-<env>`).
+
+After a leak, the files the old key overwrote are old versions in the bucket for 7 or 14 days: get
+them back with your own key before then.
 
 ## Restore
 
@@ -61,11 +75,40 @@ The clock starts at the alert. Before a restore with real users, the app on thei
 the fix for `#990` (`#1015`): without it, a server that is unavailable can make a device erase its
 unsent work.
 
-**Choose the time** (`targetTime`, UTC, like `2026-01-02T03:04:05Z`): just before the damage, and in
-any case at least 5 minutes before the newest file in `<env>/app/<folder>/wals` (Scaleway console,
-project `beekeepingit-backups-<env>`). A time with no commit after it makes the restore fail.
+### Reach the cluster
 
-**The change.** In gitops, with a `folder` never used before:
+`kubectl` and `flux` need the kubeconfig, again after every rebuild:
+
+```bash
+mise exec -- scw k8s cluster list name=beekeepingit-<env> region=fr-par
+mise exec -- scw k8s kubeconfig install <cluster id> region=fr-par
+kubectl config current-context # go on only if it names beekeepingit-<env>
+```
+
+### Choose the time
+
+`targetTime` is in UTC, like `2026-01-02T03:04:05Z`: just before the damage, and in any case at least
+**10 minutes** before the newest file in `<env>/app/<from>/wals` (Scaleway console, project
+`beekeepingit-backups-<env>`), where `<from>` is the folder the database wrote to. A time with no
+commit after it makes the restore fail.
+
+**Before anything is destroyed**, there must be a base backup that ended before `targetTime`:
+
+- in the console, `<env>/app/<from>/base/` holds a backup (named by its start time) with a
+  `backup.info`, well before `targetTime`;
+- with the cluster alive, also this shows one of folder `<from>` as `completed`, `ENDED` before
+  `targetTime`:
+
+  ```bash
+  kubectl -n <ns> get backups.postgresql.cnpg.io \
+    -o custom-columns=NAME:.metadata.name,PHASE:.status.phase,ENDED:.status.stoppedAt
+  ```
+
+Without one, do not delete the database: there is nothing to restore it from.
+
+### The change
+
+In gitops, with a `folder` never used before:
 
 ```yaml
 backups:
@@ -79,26 +122,39 @@ backups:
 While `restore` is set, the services, `sync` and PowerSync have no pods, the sign-in host has no
 public route and the grants and migration Jobs do not run.
 
-**If the cluster is gone:**
+### If the cluster is gone
 
 1. Merge the change **first**.
 2. Run `cluster-ops` `up`. It refuses a `folder` that is already used.
+3. [Reach the cluster](#reach-the-cluster).
 
-**If the cluster is still there:**
+### If the cluster is still there
 
-1. `infra/cluster/scw-backup-switch.sh <env> check <new folder>`
-2. `flux suspend hr beekeepingit -n flux-system`
-3. Delete the database. **This destroys it**, so be sure of the folder and time:
+1. `mise exec -- infra/cluster/scw-backup-switch.sh <env> check <new folder>`
+2. Do the check for a base backup above.
+3. `flux suspend hr beekeepingit -n flux-system`
+4. Delete the database. **This destroys it**, so be sure of the folder and time:
    `kubectl -n <ns> delete clusters.postgresql.cnpg.io beekeepingit-postgres`
-4. Check it is gone:
+5. Check it is gone:
    `kubectl -n <ns> get pods,pvc -l cnpg.io/cluster=beekeepingit-postgres` shows nothing.
-5. Merge the change, then `flux resume hr beekeepingit -n flux-system`.
+6. Merge the change, and have Flux take it in now:
+   `flux reconcile kustomization beekeepingit-<env> -n flux-system --with-source`
+7. Go on **only** when this shows `restore` and the new `folder`. Resuming with the old values can
+   create an empty database that is open to devices:
+   `kubectl -n flux-system get helmrelease beekeepingit -o jsonpath='{.spec.values.global.backups}'`
+8. `flux resume hr beekeepingit -n flux-system`
 
-**Then, in both cases:**
+### If the restore fails
+
+CloudNativePG **does not try again**: the `Cluster` stays unrecoverable, and changing gitops does not
+restart it. The logs of the recovery Job say why. Correct the change, give it another new `folder`,
+and follow steps 3 to 8 of [the cluster that is still there](#if-the-cluster-is-still-there), also
+when the restore started from a lost cluster.
+
+### Then, in both cases
 
 1. Wait until the database is ready and its new folder has a `completed` backup:
-   `kubectl -n <ns> get clusters.postgresql.cnpg.io,backups.postgresql.cnpg.io`. If the restore
-   fails, correct the change and take another new `folder`.
+   `kubectl -n <ns> get clusters.postgresql.cnpg.io,backups.postgresql.cnpg.io`
 2. Check the data: the newest records you expect are there.
 3. Make accounts and people agree (below).
 4. Remove `restore` from gitops (keep `enabled` and `folder`) and merge. The grants and migration

@@ -17,8 +17,8 @@ while there are no users.
 - **A Scaleway project and bucket per environment**, apart from the cluster's. One project for both
   would let staging's key reach production's backups.
 - **The cluster's key reads and writes, and cannot delete.** So the plugin has no retention policy:
-  the bucket expires objects after 7 or 14 days, and versioning keeps an overwritten object one more
-  day. The setup script tries a delete and discards a key that succeeds.
+  the bucket expires objects after 7 or 14 days, and versioning keeps an overwritten or expired one
+  as many days again. The setup script tries a delete and discards a key that succeeds.
 - **One switch**, `global.backups.enabled`, and a **folder** that is used once: raised for a new
   database and at every switch-on. CloudNativePG does not catch a reused folder.
 - **A restore keeps devices away**: no service, sync or PowerSync pods and no public sign-in while
@@ -30,13 +30,18 @@ The steps are in [operations/backups.md](../operations/backups.md).
 
 ## Consequences
 
-- A leaked cluster key can read the backups and add or overwrite files, not destroy them (old
-  versions stay a day). The Scaleway owner account can still delete everything.
+- A leaked cluster key can read the backups and add or overwrite files, not destroy them: what it
+  overwrites stays as an old version for 7 or 14 days, long enough to notice and get it back. The
+  Scaleway owner account can still delete everything.
+- The price of that: the files, personal data included, are removed after 14 days (staging) or 28
+  (prod), twice the time they can be restored from, and take about twice the storage.
 - Backups expire also while off, paused or destroyed. Nothing has to be purged, and after 7 or 14
   days without backups none is left.
 - Switching on or off restarts the database, and the first base backup is taken by hand.
 - Nothing alerts on a failing backup yet (`#1024`).
-- The plugin is pre-1.0 and runs on each cluster also while backups are off.
+- The plugin is pre-1.0 and has wide rights: in the whole cluster it can read, create and delete
+  Secrets and create and change Roles and RoleBindings. So it is installed only on a cluster that was
+  given a backup key, and nothing is installed before the owner runs the setup.
 - Authentik's database gets its own CloudNativePG cluster and folder later (`#92`); until then it
   has no backup.
 

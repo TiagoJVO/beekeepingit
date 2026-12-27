@@ -7,21 +7,25 @@
 # It creates what is missing of:
 #   - the Scaleway project beekeepingit-backups-<env>, apart from the cluster's, with a versioned
 #     bucket of the same name;
-#   - the bucket's expiry: objects go after 7 days (staging) or 14 (prod), old versions a day later;
+#   - the bucket's expiry: objects go after 7 days (staging) or 14 (prod), and their old versions as
+#     many days later, so that what a leaked key overwrites can still be got back;
 #   - an IAM application whose key may read and write that bucket, and NOT delete, which it tries;
 #   - the GitHub environment secrets BACKUP_ACCESS_KEY and BACKUP_SECRET_KEY, from which
 #     cluster-ops `up` makes the cluster's Secret. The key is never shown.
 #
 # Safe to run again: the expiry and the rights are set again, and no new key is made while both
-# secrets exist. To replace the key, delete one secret and run it again, then delete the old key in
-# the console.
+# secrets exist. To replace the key: delete one secret, run this again, run cluster-ops `up`, and only
+# then delete the old key in the console.
 #
+# Needs scw, gh, curl, jq and openssl: in WSL, `mise exec -- infra/cluster/scw-backup-setup.sh <env>`.
 # The owner's key is SCW_ACCESS_KEY/SCW_SECRET_KEY, or else the `scw init` profile. infra/cluster/.env
 # is deliberately not read: the key kept there is the cluster's.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-repo="${BK_GITHUB_REPO:-TiagoJVO/beekeepingit}"
+repo=TiagoJVO/beekeepingit
+# The version the commands below were written against (mise.toml).
+scw_needed=2.69.0
 
 env_name="${1:-}"
 case "$env_name" in
@@ -36,12 +40,18 @@ esac
 . "$script_dir/scw-backup-common.sh"
 project="$backup_bucket"
 
-for bin in scw gh curl jq openssl; do
+# jq first: the version check reads with it.
+for bin in jq scw gh curl openssl; do
   command -v "$bin" >/dev/null 2>&1 || {
-    echo "error: '$bin' not found on PATH" >&2
+    echo "error: '$bin' not found on PATH (run this in WSL with 'mise exec --')" >&2
     exit 1
   }
 done
+scw_version="$(scw version -o json | jq -r .version)"
+if [ "$(printf '%s\n' "$scw_needed" "$scw_version" | sort -V | head -1)" != "$scw_needed" ]; then
+  echo "error: scw $scw_version is older than $scw_needed (run this with 'mise exec --')" >&2
+  exit 1
+fi
 
 owner_access="${SCW_ACCESS_KEY:-$(scw config get access-key)}"
 owner_secret="${SCW_SECRET_KEY:-$(scw config get secret-key)}"
@@ -55,7 +65,8 @@ if [ -z "$project_id" ]; then
   echo "creating the Scaleway project '$project'"
   project_id="$(scw account project create name="$project" -o json | jq -er .id)"
 fi
-if ! scw object bucket get "$backup_bucket" project-id="$project_id" region="$backup_region" >/dev/null 2>&1; then
+echo "looking for the bucket (an error that it does not exist is expected the first time)"
+if ! scw object bucket get "$backup_bucket" project-id="$project_id" region="$backup_region" >/dev/null; then
   echo "creating the bucket '$backup_bucket'"
   # Bucket names are shared by all of Scaleway's users: if this one is taken, set
   # postgres.backup.bucket in gitops and change backup_bucket in scw-backup-common.sh.
@@ -68,7 +79,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export S3_ANSWER="$work/answer"
 cat >"$work/lifecycle.xml" <<XML
-<LifecycleConfiguration><Rule><ID>expire-backups</ID><Filter><Prefix></Prefix></Filter><Status>Enabled</Status><Expiration><Days>$days</Days></Expiration><NoncurrentVersionExpiration><NoncurrentDays>1</NoncurrentDays></NoncurrentVersionExpiration><AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>
+<LifecycleConfiguration><Rule><ID>expire-backups</ID><Filter><Prefix></Prefix></Filter><Status>Enabled</Status><Expiration><Days>$days</Days></Expiration><NoncurrentVersionExpiration><NoncurrentDays>$days</NoncurrentDays></NoncurrentVersionExpiration><AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>
 XML
 S3_ACCESS="$owner_access@$project_id" S3_SECRET="$owner_secret"
 status="$(s3_request PUT "$backup_bucket?lifecycle=" "$work/lifecycle.xml")"
@@ -77,7 +88,7 @@ if [ "$status" != 200 ]; then
   cat "$S3_ANSWER" >&2
   exit 1
 fi
-echo "objects in '$backup_bucket' expire after $days days"
+echo "objects in '$backup_bucket' expire after $days days, their old versions $days days later"
 
 # 3. Who the cluster is, and what it may do there.
 app_id="$(scw iam application list name="$project" -o json | id_of "$project")"
@@ -147,6 +158,6 @@ stored=1
 cat <<EOF
 
 Done. The key is in the '$gate' GitHub environment and nowhere else.
-Next: run cluster-ops \`up\` for $env_name, which makes the cluster's Secret. Backups stay off until
+Next: run cluster-ops \`up\` for $env_name, which installs the plugin and makes the cluster's Secret. Backups stay off until
 gitops turns them on (docs/operations/backups.md).
 EOF

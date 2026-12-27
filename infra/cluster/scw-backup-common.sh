@@ -57,6 +57,8 @@ empty_start_problem() {
   if [ -z "${BACKUP_ACCESS_KEY:-}" ] || [ -z "${BACKUP_SECRET_KEY:-}" ]; then
     if [ "$enabled" = true ] || [ -n "$restore" ]; then
       echo "backups are on in gitops, but BACKUP_ACCESS_KEY and BACKUP_SECRET_KEY are not set (cluster-ops has them)"
+    else
+      echo "warning: BACKUP_ACCESS_KEY and BACKUP_SECRET_KEY are not set, so stored backups cannot be seen: a new database starts empty without asking" >&2
     fi
     return 0
   fi
