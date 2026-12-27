@@ -46,9 +46,10 @@ class GitHub:
             started = self.started or [f"2026-11-{30 - i:02}" for i in range(len(self.runs))]
             return {"workflow_runs": [{"id": i, "run_started_at": s} for i, s in enumerate(started)]}
         if path.endswith("/jobs"):
-            name, conclusion, *steps = self.runs[int(path.split("/")[-2])]
+            name, conclusion, *runner = self.runs[int(path.split("/")[-2])]
             return {"jobs": [{"name": "validate & route", "conclusion": "success"},
-                             {"name": name, "conclusion": conclusion, "steps": steps}]}
+                             {"name": name, "conclusion": conclusion,
+                              "runner_id": runner[0] if runner else 0}]}
         if "/comments" in path:
             number = int(path.split("/")[-2])
             if method == "POST":
@@ -224,7 +225,7 @@ class Sites(Base):
 
     def test_a_run_cancelled_halfway_is_checked(self):
         self.sites = {"app.test": "no DNS record"}
-        self.github.runs = [("scale-up staging cluster", "cancelled", {"name": "Set up job"}),
+        self.github.runs = [("scale-up staging cluster", "cancelled", 7),
                             ("scale-down staging cluster", "success")]
         self.assertEqual(self.check(), 1)
 
