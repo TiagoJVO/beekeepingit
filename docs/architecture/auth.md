@@ -2328,16 +2328,14 @@ On an environment that was in that state, that file can stay in `error`; nothing
 **Why the branding is CSS and not the image fields.** `branding_logo`, `branding_favicon` and
 `branding_default_flow_background` are `authentik.admin.files.fields.FileField` — a plain `TextField`
 carrying `default_validators = [validate_file_name]` — whose value must **name** something the
-**Authentik pod** can serve. This chart puts no file in that pod: the Authentik workload is an
-external Flux `HelmRelease` in the `beekeepingit-gitops` repo (ADR-0012/ADR-0016) and this chart ships
-only ConfigMaps and Secrets. A value the serializer rejects fails the **whole** blueprint
-(`Importer.apply` is atomic: no provider, no application, no login), and there is no cluster on a
-feature branch to prove it on. So the branding lives entirely in `branding_custom_css`, a plain
-`TextField` already proven to apply on this deployment, and the mark is inlined as a `data:` URI
-through Helm's `.Files.Get` — inline because the password-entry page must fetch **nothing** from a
-third party or from another origin, and because a remote logo would make the login page depend on the
-app's static hosting being up. **The browser-tab favicon is the one surface CSS cannot reach** and is
-still Authentik's — see §8.20.
+**Authentik pod** can serve. The Authentik workload is an external Flux `HelmRelease` in the
+`beekeepingit-gitops` repo (ADR-0012/ADR-0016), so a file reaches it only through a mount there, and a
+value the serializer rejects fails the **whole** blueprint (`Importer.apply` is atomic: no provider, no
+application, no login). So the branding lives in `branding_custom_css`, and the mark is inlined as a
+`data:` URI through Helm's `.Files.Get` — inline because the password-entry page must fetch **nothing**
+from a third party or from another origin, and because a remote logo would make the login page depend
+on the app's static hosting being up. **The browser-tab favicon is the one surface CSS cannot reach**,
+so it alone is a mounted file — see §8.20.
 
 **What this branding is, and is not.** `branding_custom_css` is served **unauthenticated** by the
 brand API — it is public, and trivially copyable by anyone building a lookalike. So this is a
@@ -2432,10 +2430,9 @@ are set. Its negative cases run with it
 ([`scripts/test-authentik-brand-posture.sh`](../../scripts/test-authentik-brand-posture.sh)), for the
 same reason the logout and redirect guards carry theirs: a textual guard can stop looking without
 saying so — and since #858 it also carries an `expect_accept` half, because a guard tested only on
-rejections drifts into rejecting everything, which here would make the guard itself the blocker for
-#859.
+rejections drifts into rejecting everything.
 
-## 8.20 As built (#858) — the branded mail actually renders, and what the favicon needs
+## 8.20 As built (#858, #859) — the branded mail actually renders, and the tab icon
 
 **The mount.** #648's branded `account_confirmation.html` was inert for as long as nothing mounted
 it. The chart renders `ConfigMap beekeepingit-authentik-email-templates` and sets
@@ -2467,11 +2464,30 @@ projecting a ConfigMap into a running pod does not restart it, so the chart tag 
 must reach a cluster before the mount does). The verification is a captured mail in the Mailpit sink,
 never a pod that came up.
 
-**The favicon (#859) — what `branding_favicon` actually accepts.** Read at `2026.5.4` and unchanged at the pinned `2026.11.1`,
-replacing the untested claim #648's blueprint comment carried. The three image fields are
-`authentik.admin.files.fields.FileField`, a `TextField` whose `default_validators` are
-`[validate_file_name]` (`authentik/admin/files/validation.py`). That validator short-circuits to
-accept a value supported by one of two backends and otherwise applies the upload-name rules:
+**The tab icon (#859).** The brand sets `branding_favicon: beekeepingit/favicon.png`, a media file.
+The chart renders it (the app's 192px mark) into `ConfigMap beekeepingit-authentik-media`, and
+`beekeepingit-gitops` mounts that, read-only and `optional: true`, at `/media/public/beekeepingit` on
+the Authentik pods: media folder `/media` (`/data/media` links to it) and tenant schema `public`, both
+checked on Authentik 2026.11.1. Authentik writes `<link rel="icon">` into the page server-side and
+serves the file from its own origin, at `/files/media/public/beekeepingit/favicon.png?token=…` (the
+token lasts 15 minutes; a reload gets a new one). The sign-in, sign-up and sign-out pages, the account
+page and the error page all carry it. `helm-e2e` fetches the icon from the sign-in page's own link
+(`infra/ci/authentik-abuse-probe.py`), and `scripts/check-authentik-brand-posture.sh` keeps the brand
+value, the ConfigMap name and the key in step.
+
+- **Without the mount** the blueprint still applies and people sign in; the icon address answers 404
+  and the tab shows the browser's generic icon (not Authentik's). This is also the state of an
+  environment whose gitops values lag behind the chart. A ConfigMap that appears after the pod started
+  is projected into it without a restart.
+- **The names are a cross-repo contract.** Change the folder, the ConfigMap or the key only together
+  with `beekeepingit-gitops`.
+- **The mount sits inside the media folder.** Uploading files in the admin interface needs storage
+  mounted at `/data` or `/data/media`, which no environment has. Whoever adds it must move this mount
+  with it, or the icon disappears.
+- **Undo.** Authentik keeps a value that is removed from the blueprint. To go back, set
+  `branding_favicon: /static/dist/assets/icons/icon.png` in the blueprint.
+
+What the three image fields accept (`validate_file_name`, `authentik/admin/files/validation.py`):
 
 | Value shape                    | Backend              | Served as                                              |
 | ------------------------------ | -------------------- | ------------------------------------------------------ |
@@ -2479,23 +2495,10 @@ accept a value supported by one of two backends and otherwise applies the upload
 | `http:…` `https://…` `fa://…`  | `PassthroughBackend` | returned to the browser verbatim                       |
 | `^[a-zA-Z0-9._/-]+$`, relative | media `FileBackend`  | `/files/{usage}/{schema}/{name}?token=…` (signed, 15m) |
 
-Rejected: no `//`, no `..` component, not absolute, not leading `.`, not empty. So the **`data:` URI
-is rejected** — the charset rule alone kills the `:` and `;` — and so is an absolute pod path such as
-`/templates/email/favicon.png`, which rules out riding the mount above directly. `branding_favicon`
-renders server-side into `base/skeleton.html` as `<link rel="icon" href="{{ brand.branding_favicon_url }}">`,
-so a value that works covers the flow executor and the Django-rendered static pages alike.
-
-**Why nothing shipped.** Two shapes survive, and neither is provable offline. An `https://` URL to
-the app origin is refused on principle: `auth.<env>` and `app.<env>` are different origins, so it
-would make the **password-entry page** fetch a subresource logged by whoever serves it on every
-sign-in — the same argument that keeps a Google Fonts `<link>` out of the brand CSS and the mark
-inlined (NFR-SEC-1) — and it would tie the credential page to the PWA's static hosting. That leaves a
-`/static…` path or a relative media name, both of which need a file **inside the Authentik pod**, at a
-path this repo cannot confirm without a live cluster: the media root is
-`storage.file.path` (default `./data`, CWD-relative) plus `/{usage}/{schema}/`, and the static root is
-the image's `web/dist`. A guess that is merely _unresolvable_ costs a 404 icon; the guard now makes a
-guess that is _invalid_ — the class that takes the whole blueprint down with it — a lint failure
-instead of an outage. #859 carries the full mechanism and the one live check it needs.
+Rejected: no `//`, no `..` component, not absolute, not leading `.`, not empty. So a `data:` URI and an
+absolute pod path such as `/templates/email/favicon.png` are rejected. An `https://` URL is accepted by
+Authentik and refused by our guard: `auth.<env>` and `app.<env>` are different origins, so it would make
+the **password-entry page** fetch a subresource from another one on every sign-in (NFR-SEC-1).
 
 ## 8.21 As built (#416) — abuse controls on sign-in, registration and verification mail
 

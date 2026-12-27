@@ -1,0 +1,21 @@
+{{/*
+`beekeepingit-authentik-media`: the browser-tab icon of the sign-in pages (#859, FR-UX-1).
+
+The brand names a media file (`branding_favicon: beekeepingit/favicon.png`), which Authentik
+serves from its own origin. This chart owns no Authentik pod, so the external release mounts this
+ConfigMap, `optional`, at `/media/public/beekeepingit` (media folder `/media`, tenant schema
+`public`). Without the mount the icon address answers 404 and the tab shows the browser's generic
+icon; nothing else changes. See docs/architecture/auth.md §8.20.
+*/}}
+{{- if .Values.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: beekeepingit-authentik-media
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "beekeepingit.labels" . | nindent 4 }}
+    app.kubernetes.io/name: authentik
+binaryData:
+  favicon.png: {{ .Files.Get "files/beekeepingit-mark.png" | b64enc }}
+{{- end }}
