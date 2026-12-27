@@ -76,6 +76,16 @@ def wiring():
     flows = (brands[0].flow_authentication, brands[0].flow_invalidation, brands[0].flow_user_settings)
     if [flow and flow.slug for flow in flows] != BRAND_FLOWS:
         return f"the brand's flows are {flows}"
+    recovery = brands[0].flow_recovery
+    if not recovery or recovery.slug != "beekeepingit-recovery":
+        return f"the brand's recovery flow is {recovery}"
+    if FlowStageBinding.objects.filter(target=recovery).count() != 4:
+        return "the recovery flow does not have its 4 stages"
+    current = FlowStageBinding.objects.filter(
+        target__slug=CHANGE, stage__name="beekeepingit-current-password"
+    )
+    if [b.order for b in current] != [-10]:
+        return f"the current-password binding is {[b.order for b in current]}"
     prompts = FlowStageBinding.objects.filter(target__slug=CHANGE, order=0)
     names = sorted(p.stage.name for p in prompts)
     if names != ["beekeepingit-password-change-prompt", "default-password-change-prompt"]:
