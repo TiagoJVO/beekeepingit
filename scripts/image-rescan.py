@@ -112,10 +112,11 @@ def third_party(own_registry, listed, folders, is_newer):
             name, repo = names[ref], parts(ref)[0]
             if list(names.values()).count(name) > 1:  # two versions of one image
                 name += "-" + re.sub(r"[^\w.-]", "-", parts(ref)[1] or parts(ref)[2][-12:])
-            entry = {"env": env, "component": name, "ref": ref, "third_party": True,
-                     "newer": is_newer(ref)}
+            entry = {"env": env, "component": name, "ref": ref, "third_party": True}
             if repo in HOLDS:
                 entry["hold"] = HOLDS[repo]
+            else:
+                entry["newer"] = is_newer(ref)
             found.append(entry)
         found += [{"env": env, "component": name, "ref": "", "third_party": True} for name in failed]
     return found

@@ -467,6 +467,8 @@ class ThirdPartyImages(unittest.TestCase):
         found = self.listed({"a.yaml": "imageName: ghcr.io/cloudnative-pg/postgis:18.4\n"
                                        "image: ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2\n"})
         self.assertEqual(sorted(i["hold"] for i in found), ["#890", "#92"])
+        # Their registry is not asked: it has thousands of tags and refuses that many requests.
+        self.assertEqual([i for i in found if "newer" in i], [])
 
     def test_a_chart_that_failed_or_shows_no_image_is_listed_as_not_scanned(self):
         for files, name in (({"minio.failed": ""}, "minio"),
