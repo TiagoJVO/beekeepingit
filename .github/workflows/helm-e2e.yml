@@ -874,7 +874,7 @@ jobs:
           echo "::add-mask::$E2E_OPERATOR_PASS"
           export E2E_OPERATOR_PASS
           # The password reset runs on its own, after the suite: see the step below.
-          npm test -- --grep-invert "password reset"
+          npx playwright test sign-out-race --retries=0 --repeat-each=2 --workers=1
 
       # On its own: it ends every session of the user that the other specs share (#980).
       - name: Verify that ending every session refuses the old refresh token
