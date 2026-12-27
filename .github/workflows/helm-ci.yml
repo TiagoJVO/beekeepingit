@@ -115,7 +115,8 @@ jobs:
         working-directory: .
         run: python3 scripts/check-seed-accounts-posture.py
 
-      # Off must render what was rendered before backups existed; on and restore only what #92 says.
+      # With backups off nothing of theirs renders; switching on and restoring change only what #92
+      # says.
       - name: helm template (backups off, on and restore)
         if: steps.changes.outputs.helm == 'true'
         working-directory: .

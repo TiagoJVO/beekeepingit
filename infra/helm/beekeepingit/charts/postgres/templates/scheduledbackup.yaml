@@ -1,7 +1,8 @@
 {{/*
 The nightly base backup (NFR-DR-1, #92). The folder is part of the name on purpose: `immediate`
 fires only for a new ScheduledBackup, so a restored database, which writes to a new folder, gets
-its first base backup at once instead of the next night.
+its first base backup at once instead of the next night. Not so when backups are switched on for a
+running database: the immediate backup can run before the database has the plugin, and then fails.
 */}}
 {{- $backups := .Values.global.backups | default dict }}
 {{- if and .Values.enabled $backups.enabled }}

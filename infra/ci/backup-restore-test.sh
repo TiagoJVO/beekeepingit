@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Back up the app database, restore it, and switch backups off, on a throwaway k3d cluster with an
-# object store inside it (NFR-DR-1, #92). Run by backup-drill.yml after infra/cluster/up.sh.
+# Back up the app database, restore it, switch backups off and on again, on a throwaway k3d cluster
+# with an object store inside it (NFR-DR-1, #92). Run by backup-drill.yml after infra/cluster/up.sh.
 #
 # The postgres chart is installed alone, with its network policies. A failure names the step.
 set -Eeuo pipefail
@@ -129,6 +129,25 @@ backup_ended() { case " $(backup_phase "$@") " in *" completed "* | *" failed "*
 backup_completed() { case " $(backup_phase "$@") " in *" completed "*) ;; *) return 1 ;; esac }
 describe_backups() { k -n "$ns" get backups.postgresql.cnpg.io -o yaml; }
 
+# A base backup taken by hand, under the given name, and waited for.
+backup_by_hand() {
+  k -n "$ns" apply -f - <<YAML
+apiVersion: postgresql.cnpg.io/v1
+kind: Backup
+metadata:
+  name: $1
+  labels: { drill: $1 }
+spec:
+  cluster: { name: $cluster }
+  method: plugin
+  pluginConfiguration: { name: barman-cloud.cloudnative-pg.io }
+YAML
+  if ! retry 600 backup_ended -l "drill=$1" || ! backup_completed -l "drill=$1"; then
+    describe_backups
+    fail "the backup taken by hand did not complete"
+  fi
+}
+
 # Every role of the chart connects with the password its Secret holds now. CNPG sets those on a
 # restored database a moment after it is ready.
 probe_log="$(mktemp)"
@@ -217,21 +236,7 @@ if ! backup_completed -l "cnpg.io/scheduled-backup=$cluster-1"; then
   # folder has no base backup until the next night, unless one is taken by hand.
   describe_backups
   echo "::warning::the immediate backup failed when backups were switched on; taking one by hand"
-  k -n "$ns" apply -f - <<YAML
-apiVersion: postgresql.cnpg.io/v1
-kind: Backup
-metadata:
-  name: by-hand
-  labels: { drill: by-hand }
-spec:
-  cluster: { name: $cluster }
-  method: plugin
-  pluginConfiguration: { name: barman-cloud.cloudnative-pg.io }
-YAML
-  retry 600 backup_completed -l drill=by-hand || {
-    describe_backups
-    fail "the backup taken by hand did not complete"
-  }
+  backup_by_hand by-hand
 fi
 retry 180 sql_is "SELECT count(*) FROM public.backup_heartbeat" 1 || fail "no heartbeat row"
 
@@ -329,5 +334,27 @@ retry 180 sql_is "SELECT count(*) FROM pg_ls_dir('pg_wal/archive_status') f WHER
 [ "$(sql "SELECT failed_count FROM pg_stat_archiver")" = "$failures" ] || fail "the archiver failed"
 [ "$(stored_objects)" = "$objects" ] || fail "something was still written to the store"
 
+step "10. Switch backups on again, in a new folder, and restore from it"
+# A folder is used once. The database has by now been restored twice and run without backups.
+install "${on[@]}" --set-string global.backups.folder=4
+retry 600 sidecar present || fail "the database never got the backup sidecar again"
+wait_ready
+backup_by_hand by-hand-again
+sql "INSERT INTO public.drill_marker (note) VALUES ('on-again')"
+sleep 3
+target="$(now_utc)"
+sleep 3
+sql "INSERT INTO public.drill_marker (note) VALUES ('late')"
+segment="$(current_wal)"
+sql "SELECT pg_switch_wal()" >/dev/null
+retry 300 archived "$segment" || fail "WAL $segment was never archived"
+k -n "$ns" delete cluster.postgresql.cnpg.io "$cluster" --timeout=300s
+k -n "$ns" wait --for=delete "pod/$cluster-1" "pvc/$cluster-1" --timeout=300s
+install "${on[@]}" --set-string global.backups.folder=5 --set-string global.backups.restore.from=4 \
+  --set-string "global.backups.restore.targetTime=$target"
+wait_ready
+[ "$(markers)" = before,second,off,off,off,on-again ] ||
+  fail "restored from the folder of the second switch-on, got '$(markers)'"
+
 echo "::endgroup::"
-echo "backup, restore and switching off all passed"
+echo "backup, restore, switching off and on again all passed"

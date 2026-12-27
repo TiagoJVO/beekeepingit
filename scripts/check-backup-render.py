@@ -138,12 +138,11 @@ def check_environment(env):
 
 
 def check_values():
-    latest = render("dev", ["--set-string", "global.backups.folder=2",
-                            "--set-string", "global.backups.restore.from=1"])
-    spec = latest[("Cluster", CLUSTER)]["spec"]
-    check("recoveryTarget" not in spec["bootstrap"]["recovery"],
-          "no targetTime must mean the newest point")
-    check("plugins" not in spec and ("ObjectStore", f"{CLUSTER}-backups") in latest,
+    off = render("dev", ["--set-string", "global.backups.folder=2",
+                         "--set-string", "global.backups.restore.from=1",
+                         "--set-string", "global.backups.restore.targetTime=2026-01-02T03:04:05Z"])
+    check("plugins" not in off[("Cluster", CLUSTER)]["spec"]
+          and ("ObjectStore", f"{CLUSTER}-backups") in off,
           "a restore with backups off must read the store and archive nothing")
 
     restore_2 = ["--set-string", "global.backups.folder=2", "--set-string"]
@@ -152,6 +151,8 @@ def check_values():
         "a folder that is a number": ["--set", "global.backups.folder=2"],
         "a folder that is not a name": ["--set-string", "global.backups.folder=../1"],
         "enabled that is not a boolean": ["--set-string", "global.backups.enabled=false"],
+        # The newest point is the first gap in the archive, which can be long past.
+        "a restore without a target time": restore_2 + ["global.backups.restore.from=1"],
         "a restore without from": restore_2 + ["global.backups.restore.targetTime=2026-01-02T03:04:05Z"],
         "a target time without a zone": restore_2 + [
             "global.backups.restore.from=1",

@@ -56,10 +56,8 @@ spec:
       source: backup
       database: beekeepingit
       owner: beekeepingit
-      {{- with .targetTime }}
       recoveryTarget:
-        targetTime: {{ . | quote }}
-      {{- end }}
+        targetTime: {{ .targetTime | quote }}
     {{- else }}
     initdb:
       database: beekeepingit

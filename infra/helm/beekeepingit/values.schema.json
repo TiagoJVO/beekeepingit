@@ -28,7 +28,7 @@
             "folder": { "$ref": "#/$defs/backupFolder" },
             "restore": {
               "type": ["object", "null"],
-              "required": ["from"],
+              "required": ["from", "targetTime"],
               "additionalProperties": false,
               "properties": {
                 "from": { "$ref": "#/$defs/backupFolder" },
