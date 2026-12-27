@@ -538,8 +538,7 @@ while read -r source_sum source copy_sum copy; do
 done <"${fonts}/SOURCES.txt"
 [ "${listed}" -eq "$(find "${fonts}" -name '*.woff2' | wc -l)" ] || fail \
   "files/fonts has a .woff2 that SOURCES.txt does not account for."
-if grep -F '@font-face{' <<<"${css}" | grep -qvF 'font-display:swap;'; then
-  fail "a @font-face has no \`font-display:swap\`, so text is hidden while it loads."
-fi
+without_swap="$(grep -F '@font-face{' <<<"${css}" | grep -vF 'font-display:swap;' || true)"
+[ -z "${without_swap}" ] || fail "a @font-face has no \`font-display:swap\`, so text is hidden while it loads."
 
 printf '✓ [authentik-brand] flow pages + confirmation email carry BeekeepingIT branding, every hex is a brand token, sender stays split for #417\n'

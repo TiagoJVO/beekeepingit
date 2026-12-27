@@ -35,8 +35,8 @@ seed_tree() {
   mkdir -p "${root}/${chart_rel}/files/email" "${root}/${chart_rel}/templates" \
     "${root}/infra/helm/beekeepingit/environments" \
     "${root}/client/lib/theming" "${root}/client/web/icons" "${root}/docs/brand/logos" "${root}/client/fonts"
-  cp -r "${repo_root}/client/fonts/Archivo" "${repo_root}/client/fonts/PlayfairDisplay" "${root}/client/fonts/"
-  cp -r "${repo_root}/${chart_rel}/files/fonts" "${root}/${chart_rel}/files/" 2>/dev/null || true
+  cp -R "${repo_root}/client/fonts/Archivo" "${repo_root}/client/fonts/PlayfairDisplay" "${root}/client/fonts/"
+  cp -R "${repo_root}/${chart_rel}/files/fonts" "${root}/${chart_rel}/files/" 2>/dev/null || true
   cp "${repo_root}/docs/brand/logos/beekeepingit-on-dark.svg" "${root}/docs/brand/logos/"
   cp "${repo_root}/${chart_rel}/files/beekeepingit-logo.svg" "${root}/${chart_rel}/files/" 2>/dev/null || true
   cp "${repo_root}/${chart_rel}/files/beekeepingit-name.svg" "${root}/${chart_rel}/files/" 2>/dev/null || true
