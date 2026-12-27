@@ -1,9 +1,11 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/locale_formatting.dart';
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../core/widgets/tap_target.dart';
@@ -71,6 +73,8 @@ class TodoFormScreen extends ConsumerStatefulWidget {
 class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
     with UnsavedChangesMixin {
   final _formKey = GlobalKey<FormState>();
+  final _titleLimit = CharacterLimitFormatter(500);
+  final _descriptionLimit = CharacterLimitFormatter(10000);
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
 
@@ -392,14 +396,15 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
                             key: const Key('todo-title-field'),
                             controller: _titleController,
                             maxLength: 500,
-                            buildCounter: fieldCounter,
+                            maxLengthEnforcement: MaxLengthEnforcement.none,
+                            inputFormatters: [_titleLimit],
+                            buildCounter: characterCounter(_titleController),
                             autovalidateMode:
                                 AutovalidateMode.onUserInteraction,
                             // The form's own "required" rule first, then whatever
                             // the shared sync description says about this column
-                            // (#597) — e.g. a title under the field's 500-character
-                            // allowance but over the server's 500-BYTE cap, which
-                            // only a save-time check can catch.
+                            // (#597), which also covers a
+                            // value that did not come from typing.
                             // Announced, not just painted (#750, FR-AX-1,
                             // D-18) — this field autovalidates per
                             // interaction, which the SDK's own
@@ -419,7 +424,11 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
                             minLines: 3,
                             maxLines: 6,
                             maxLength: 10000,
-                            buildCounter: fieldCounter,
+                            maxLengthEnforcement: MaxLengthEnforcement.none,
+                            inputFormatters: [_descriptionLimit],
+                            buildCounter: characterCounter(
+                              _descriptionController,
+                            ),
                             textInputAction: TextInputAction.newline,
                             // Announced, not just painted (#750, FR-AX-1,
                             // D-18).

@@ -185,11 +185,9 @@ SyncOutcome? _runCheck(
   if (check.onlyWithAll.any((f) => data[f] == null)) return null;
 
   return switch (check.kind) {
-    // Byte length, not UTF-16 code units: the server compares Go's len() on a
-    // UTF-8 string, so an accented Portuguese name must be measured the same
-    // way or the two sides disagree exactly where it matters.
+    // Code points, not UTF-16 units: the server counts Go runes.
     SyncCheckKind.maxLength =>
-      value is String && utf8.encode(value).length > check.limit!
+      value is String && value.runes.length > check.limit!
           ? check.outcome
           : null,
     SyncCheckKind.min =>

@@ -78,6 +78,19 @@ describe("OrganizationSettings", () => {
     expect(screen.getByLabelText(/address/i)).toHaveValue("Rua das Flores 1");
   });
 
+  it("does not cut a name that is within the limit in characters (#1002)", async () => {
+    useAuthMock.mockReturnValue(authenticated());
+    vi.spyOn(organizations, "getOrganization").mockResolvedValue({ data: org, etag: '"v1"' });
+
+    await renderSettings();
+
+    const nameInput = await screen.findByLabelText(/organisation name/i);
+    await userEvent.clear(nameInput);
+    // 200 characters, 400 UTF-16 units.
+    await userEvent.paste("🐝".repeat(200));
+    expect(nameInput).toHaveValue("🐝".repeat(200));
+  });
+
   it("saves an edit via PATCH with the ETag as If-Match and confirms success (happy path)", async () => {
     useAuthMock.mockReturnValue(authenticated());
     vi.spyOn(organizations, "getOrganization").mockResolvedValue({ data: org, etag: '"v1"' });
