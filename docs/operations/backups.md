@@ -112,6 +112,10 @@ second-factor secrets, Authentik's signing key and tokens, the Google client sec
 data (which may have to be reported under GDPR). The key could also overwrite files: the earlier
 versions stay in the bucket for 7 or 14 days, so get them back with your own key before then.
 
+If the cluster's Secrets or a kubeconfig may have leaked too, also
+[replace the cluster's passwords](#replace-the-clusters-passwords): before these steps, or right after
+step 6 where a restore is running.
+
 [Replace the key](#replace-the-key) first, then, in this order. `ak` runs as
 `kubectl -n <ns> exec -i deploy/authentik-worker -- ak shell -c "$(cat <file>)"`, with each block
 below saved as that file.
@@ -174,6 +178,156 @@ below saved as that file.
    `kubectl -n <ns> exec deploy/authentik-worker -- ak create_recovery_key 30 <username>`.
    Do **not** end the sessions again after this: that would delete the links. Then check a Google
    sign-in, and only then delete the old Google secret in Google Cloud.
+
+## Replace the cluster's passwords
+
+Only after a leak of the cluster's Secrets (`#1093`). This replaces the passwords the chart and
+CloudNativePG made: every database password (Authentik's included), MinIO's and Authentik's secret
+key. **Not the certificates**, which are keys too: those of both databases and of the sites (`#1103`). Not the passwords of
+accounts in Authentik, its bootstrap token or the signing key pair: those are
+[After a leak](#after-a-leak). Not the keys we get from a supplier:
+[Replace keys and passwords](maintenance.md#replace-keys-and-passwords).
+
+**Plan for an outage** from step 5 on. On CI's test cluster, sign-in failed for about 2.5 minutes,
+every part was ready again 3 minutes after step 5 began, and sync 4 minutes after it. Devices keep
+working offline and send their changes afterwards. The new secret key signs every browser out of
+Authentik. Run the steps in one shell, one after the other, without a pause from step 4 on. Where
+one fails, fix it before the next.
+
+Tried on CI's k3d, not on a cluster of our own
+([run](https://github.com/TiagoJVO/beekeepingit/actions/runs/52129556554), 2026-12-27), with a Helm
+upgrade in place of the `flux` commands. Not proven: those commands, how long it takes on staging,
+and the restart of Loki and Tempo.
+
+1. **Before you start.** If somebody else may hold a way into the cluster, close it first, or they
+   read the new passwords too (not tried). A kubeconfig from the Scaleway console holds the admin
+   token: `scw k8s cluster reset-admin-token <cluster id> region=fr-par`. One that `scw` made uses a
+   Scaleway API key: [replace that key](maintenance.md#replace-keys-and-passwords).
+
+   [Reach the cluster](#reach-the-cluster). All releases are `Ready`, and the
+   second command prints nothing, so no restore is running:
+
+   ```bash
+   flux get helmrelease -n flux-system
+   kubectl -n flux-system get helmrelease beekeepingit -o jsonpath='{.spec.values.global.backups.restore}'
+   ```
+
+   Then set up the shell. `psql_as` signs in to a database over the network with the password it gets
+   on standard input, so that no password is printed or typed:
+
+   ```bash
+   ns=beekeepingit-<env>
+   # Without this label CloudNativePG does not apply Authentik's new password. Not there yet? Add it:
+   # kubectl -n "$ns" label secret beekeepingit-authentik-db cnpg.io/reload=true
+   [ "$(kubectl -n "$ns" get secret beekeepingit-authentik-db \
+     -o jsonpath='{.metadata.labels.cnpg\.io/reload}')" = true ] || { echo "stop: no label"; false; }
+
+   field() { kubectl -n "$ns" get secret "$1" -o "jsonpath={.data.$2}" | base64 -d; }
+   psql_as() { # user, pod, database
+     kubectl -n "$ns" exec -i "$2" -c postgres -- sh -c \
+       'PGPASSWORD="$(cat)" psql -h 127.0.0.1 -U "$0" -d "$1" -Atqc "SELECT 1" >/dev/null' "$1" "$3"
+   }
+   login() { # Secret, pod, database
+     field "$1" password | psql_as "$(field "$1" username)" "$2" "$3" || { echo "$1: refused"; return 1; }
+   }
+   logins() { # every database password that is in a Secret now
+     local secret
+     login beekeepingit-authentik-db authentik-db-1 authentik || return 1
+     for secret in beekeepingit-postgres-app \
+       $(kubectl -n "$ns" get secret -l app.kubernetes.io/name=postgres -o name | cut -d/ -f2); do
+       login "$secret" beekeepingit-postgres-1 beekeepingit || return 1
+     done
+   }
+   logins
+   old="$(field powersync-credentials password)" # to see at the end that it is refused
+   ```
+
+2. **CloudNativePG's own login.** Delete its Secret and wait until the operator has made a new one:
+
+   ```bash
+   kubectl -n "$ns" delete secret beekeepingit-postgres-app
+   until kubectl -n "$ns" get secret beekeepingit-postgres-app >/dev/null 2>&1; do sleep 2; done
+   ```
+
+3. **The database and MinIO Secrets.** Delete them; step 5 makes new ones. Where one
+   fails, run both again until neither finds anything left to delete, then go on.
+
+   ```bash
+   kubectl -n "$ns" delete secret -l app.kubernetes.io/name=postgres
+   kubectl -n "$ns" delete secret root-credentials --ignore-not-found
+   ```
+
+4. **Authentik's secret key and database password.** Change the Secret, **never delete it**: that
+   would also replace the first administrator's password and token in it.
+
+   ```bash
+   new_password() { head -c 96 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
+   printf 'stringData:\n  AUTHENTIK_SECRET_KEY: "%s"\n  AUTHENTIK_POSTGRESQL__PASSWORD: "%s"\n' \
+     "$(new_password 50)" "$(new_password 32)" |
+     kubectl -n "$ns" patch secret beekeepingit-authentik-config --patch-file /dev/stdin
+   ```
+
+5. **Have the release make the new passwords.** If it does not end `Ready`, run it again, and do not
+   go on:
+
+   ```bash
+   flux reconcile helmrelease beekeepingit -n flux-system --force --timeout 15m
+   ```
+
+6. **Check the new passwords before any restart.** CloudNativePG needs a moment to apply them:
+
+   ```bash
+   for _ in $(seq 30); do logins && break; sleep 5; done
+   logins
+   since="$(kubectl -n "$ns" exec beekeepingit-postgres-1 -c postgres -- psql -U postgres -Atc 'SELECT now()')"
+   ```
+
+7. **Restart what holds an old password:** Authentik first, because our services need it to start,
+   then MinIO, our services, and Loki and Tempo where they run.
+
+   ```bash
+   kubectl -n "$ns" rollout restart deploy/authentik-server deploy/authentik-worker
+   kubectl -n "$ns" rollout status deploy/authentik-server --timeout=600s
+   kubectl -n "$ns" rollout restart deploy/minio
+   kubectl -n "$ns" rollout restart deployment -l app.kubernetes.io/part-of=beekeepingit
+   kubectl -n "$ns" get statefulset loki tempo --ignore-not-found -o name |
+     xargs -r kubectl -n "$ns" rollout restart
+   for deployment in $(kubectl -n "$ns" get deployment -o name); do
+     kubectl -n "$ns" rollout status "$deployment" --timeout=600s
+   done
+   ```
+
+8. **End the database sessions** that were opened before the new passwords:
+
+   ```bash
+   for pod in beekeepingit-postgres-1 authentik-db-1; do
+     kubectl -n "$ns" exec "$pod" -c postgres -- psql -U postgres -Atc \
+       "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
+        WHERE backend_type IN ('client backend', 'walsender')
+          AND usename NOT IN ('postgres', 'streaming_replica') AND backend_start < '$since'"
+   done
+   ```
+
+9. **Check.** The old password is refused, MinIO accepts the new one, and PowerSync's replication
+   slot is `active` (`t`). The new PowerSync pod waits for the old one's lock, so the slot can take
+   a few minutes: sync is down until then.
+
+   ```bash
+   printf %s "$old" | psql_as powersync beekeepingit-postgres-1 beekeepingit &&
+     echo "the old password still works: stop" # good: "password authentication failed"
+   unset old
+   field root-credentials rootPassword | kubectl -n "$ns" exec -i deploy/minio -- sh -c \
+     'MC_HOST_x="http://$0:$(cat)@localhost:9000" mc --config-dir /tmp/mc ls x >/dev/null' \
+     "$(field root-credentials rootUser)" && echo "MinIO accepts the new password"
+   slot() {
+     kubectl -n "$ns" exec beekeepingit-postgres-1 -c postgres -- \
+       psql -U postgres -Atc 'SELECT active FROM pg_replication_slots'
+   }
+   for _ in $(seq 60); do slot | grep -qx t && break; sleep 5; done
+   slot
+   ```
+
+   Then sign in, make a change on one device and see it arrive on another.
 
 ## Restore
 
