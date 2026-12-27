@@ -431,6 +431,43 @@ void main() {
     expect(controller.saved, isNull);
   });
 
+  testWidgets('a registration number over the limit is not saved and says why '
+      '(#1030)', (tester) async {
+    final controller = _FakeOrganizationController();
+    await tester.pumpWidget(_buildScreen(controller));
+    await tester.pumpAndSettle();
+
+    // Set directly: typing is already stopped at the limit.
+    tester
+            .widget<EditableText>(
+              find.descendant(
+                of: find.byKey(_numberField),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .controller
+            .text =
+        '🐝' * 51;
+    await tester.tap(find.byKey(_saveButton));
+    await tester.pumpAndSettle();
+
+    expect(controller.saved, isNull);
+    expect(find.text('This text is too long'), findsOneWidget);
+  });
+
+  testWidgets('a registration number of exactly the limit, in emoji, is saved '
+      '(#1030)', (tester) async {
+    final controller = _FakeOrganizationController();
+    await tester.pumpWidget(_buildScreen(controller));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(_numberField), '🐝' * 50);
+    await tester.tap(find.byKey(_saveButton));
+    await tester.pumpAndSettle();
+
+    expect(controller.saved?.registrationNumber, '🐝' * 50);
+  });
+
   testWidgets('surfaces a failed save rather than leaving the button '
       'spinning (offline, 403 or 422)', (tester) async {
     final controller = _FakeOrganizationController()..failSave = true;

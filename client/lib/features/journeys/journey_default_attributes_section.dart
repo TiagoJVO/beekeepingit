@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/widgets/character_limit.dart';
+import '../../core/widgets/field_error.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
@@ -87,10 +88,10 @@ class JourneyDefaultAttributesController {
 
 /// The optional "Defaults for activities" section (#385): adapts to [type],
 /// rendering nothing (a zero-height [SizedBox]) for a type with no subtype
-/// defaults (generic). Every field is OPTIONAL — no [TextFormField]/
-/// [DropdownButtonFormField] validators here — this only ever prefills a
+/// defaults (generic). Every field is OPTIONAL: this only ever prefills a
 /// LATER activity's own (fully-validated) attribute fields (the separate
-/// prefill issue); it never blocks saving the journey itself. A
+/// prefill issue). The one check here is the lot/batch length (#1030), the
+/// same as the activity form's. A
 /// [StatelessWidget]: [controller] is a mutable holder the caller owns, and
 /// [onChanged] is expected to trigger the caller's own `setState` (or
 /// equivalent) so a field edit here is reflected on rebuild — mirrors how
@@ -204,6 +205,13 @@ class JourneyDefaultAttributesSection extends StatelessWidget {
               maxLengthEnforcement: MaxLengthEnforcement.none,
               inputFormatters: [controller.lotBatchLimit],
               buildCounter: characterCounter(controller.lotBatchController),
+              autovalidateMode: AutovalidateMode.onUserInteraction,
+              // Announced, not just painted (#750, FR-AX-1, D-18).
+              errorBuilder: announcedFieldError,
+              validator: characterLimitValidator(
+                100,
+                l10n.activityFieldTooLong,
+              ),
               onChanged: (_) => onChanged(),
             ),
           ),

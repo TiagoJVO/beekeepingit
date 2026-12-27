@@ -211,6 +211,12 @@ class _OrganizationDetailsScreenState
                       buildCounter: characterCounter(
                         _registrationNumberController,
                       ),
+                      // Announced, not just painted (#750, FR-AX-1, D-18).
+                      errorBuilder: announcedFieldError,
+                      validator: characterLimitValidator(
+                        50,
+                        l10n.activityFieldTooLong,
+                      ),
                       decoration: InputDecoration(
                         helperText: l10n.organizationRegistrationNumberHint,
                       ),
