@@ -112,8 +112,11 @@ second-factor secrets, Authentik's signing key and tokens, the Google client sec
 data (which may have to be reported under GDPR). The key could also overwrite files: the earlier
 versions stay in the bucket for 7 or 14 days, so get them back with your own key before then.
 
-[Replace the key](#replace-the-key) and [the cluster's passwords](#replace-the-clusters-passwords)
-first, then, in this order. `ak` runs as
+If the cluster's Secrets or a kubeconfig may have leaked too, also
+[replace the cluster's passwords](#replace-the-clusters-passwords): before these steps, or right after
+step 6 where a restore is running.
+
+[Replace the key](#replace-the-key) first, then, in this order. `ak` runs as
 `kubectl -n <ns> exec -i deploy/authentik-worker -- ak shell -c "$(cat <file>)"`, with each block
 below saved as that file.
 
@@ -178,8 +181,9 @@ below saved as that file.
 
 ## Replace the cluster's passwords
 
-Only after a leak (`#1093`). This replaces the passwords the chart and CloudNativePG made: every
-database login (Authentik's included), MinIO's and Authentik's secret key. Not the passwords of
+Only after a leak of the cluster's Secrets (`#1093`). This replaces the passwords the chart and
+CloudNativePG made: every database password (Authentik's included), MinIO's and Authentik's secret
+key. **Not the certificates**, which are keys too: those of both databases and of the sites (`#1103`). Not the passwords of
 accounts in Authentik, its bootstrap token or the signing key pair: those are
 [After a leak](#after-a-leak). Not the keys we get from a supplier:
 [Replace keys and passwords](maintenance.md#replace-keys-and-passwords).
@@ -188,14 +192,14 @@ accounts in Authentik, its bootstrap token or the signing key pair: those are
 every part was ready again 3 minutes after step 5 began, and sync 4 minutes after it. Devices keep
 working offline and send their changes afterwards. The new secret key signs every browser out of
 Authentik. Run the steps in one shell, one after the other, without a pause from step 4 on. Where
-one fails, fix it before the next.
+one fails, fix it before the next, except in step 3.
 
 Tried on CI's k3d, not on a cluster of our own
 ([run](https://github.com/TiagoJVO/beekeepingit/actions/runs/52129556554), 2026-12-27), with a Helm
 upgrade in place of the `flux` commands. Not proven: those commands, how long it takes on staging,
 and the restart of Loki and Tempo.
 
-1. **Before you start.** [Reach the cluster](#reach-the-cluster). Both releases are `Ready`, and the
+1. **Before you start.** [Reach the cluster](#reach-the-cluster). All releases are `Ready`, and the
    second command prints nothing, so no restore is running:
 
    ```bash
@@ -208,7 +212,8 @@ and the restart of Loki and Tempo.
 
    ```bash
    ns=beekeepingit-<env>
-   # Without this label CloudNativePG does not apply Authentik's new password: release first.
+   # Without this label CloudNativePG does not apply Authentik's new password. Not there yet? Add it:
+   # kubectl -n "$ns" label secret beekeepingit-authentik-db cnpg.io/reload=true
    [ "$(kubectl -n "$ns" get secret beekeepingit-authentik-db \
      -o jsonpath='{.metadata.labels.cnpg\.io/reload}')" = true ] || { echo "stop: no label"; false; }
 
@@ -239,8 +244,8 @@ and the restart of Loki and Tempo.
    until kubectl -n "$ns" get secret beekeepingit-postgres-app >/dev/null 2>&1; do sleep 2; done
    ```
 
-3. **The database and MinIO Secrets.** Delete them; step 5 makes new ones. If anything fails from
-   here on, do not stop: the release makes a missing Secret again (step 5).
+3. **The database and MinIO Secrets.** Delete them; step 5 makes new ones. If this fails half
+   way, go on to step 5: the release makes a missing Secret again.
 
    ```bash
    kubectl -n "$ns" delete secret -l app.kubernetes.io/name=postgres
@@ -304,7 +309,7 @@ and the restart of Loki and Tempo.
 
    ```bash
    printf %s "$old" | psql_as powersync beekeepingit-postgres-1 beekeepingit &&
-     echo "the old password still works: stop" || echo "the old password is refused"
+     echo "the old password still works: stop" # good: "password authentication failed"
    unset old
    field root-credentials rootPassword | kubectl -n "$ns" exec -i deploy/minio -- sh -c \
      'MC_HOST_x="http://$0:$(cat)@localhost:9000" mc --config-dir /tmp/mc ls x >/dev/null' \
