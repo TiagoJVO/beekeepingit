@@ -104,7 +104,14 @@ Work is tracked on **GitHub** (Issues + Projects):
 
 ## Licence and trademark
 
-- **Code:** licensed under the [AGPL](LICENSE).
+- **Code:** licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). Anyone may read, use, change and
+  share it for a noncommercial purpose, such as personal use, study or research. Charities, schools, public
+  research, health and environmental bodies and governments may use it too. Any other commercial use needs
+  permission from the copyright holder. The text of the licence decides. The code is public, but this is not an
+  open source licence.
+- **Earlier versions:** every version published before this change, `v0.0.1-rc27` and the later commits on `main`
+  included, came out under the AGPL-3.0 and stays available under it.
+- **Work of others:** the typefaces, libraries and services that the project uses keep their own licences.
 - **Melargil name and logo:** Melargil® is a registered trademark for honey and natural bee products. Only the
   owners of the trademark may use its name and logo, the bee included. The code licence gives no right to
   them, so a copy of this project made by anyone else must use its own name and logo in their place.

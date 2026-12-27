@@ -23,8 +23,8 @@ info:
     except `GET /organizations`, which lists every organization for a verified platform
     operator only (D-32, ADR-0021).
   license:
-    name: AGPL-3.0-only
-    identifier: AGPL-3.0-only
+    name: PolyForm-Noncommercial-1.0.0
+    identifier: PolyForm-Noncommercial-1.0.0
 
 servers:
   - url: /v1
