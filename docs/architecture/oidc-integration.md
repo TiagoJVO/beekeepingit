@@ -164,7 +164,7 @@ Implemented as blueprint scope mapping **`scope-platform-operator`**, attached *
 requested — `get_claims` only evaluates mappings whose `scope_name` is among the requested scopes),
 so a client can neither opt it in nor opt it out.
 
-**Why a dedicated boolean and not the `groups` array.** The managed `profile` scope mapping already
+**Why a dedicated boolean and not the `groups` array.** Our `profile` scope mapping already
 emits `groups` on **both** providers, so a **PWA** token for an operator lists `platform-operator`
 today. Authorizing on `groups` would therefore hand platform authority to a field-app token — an
 offline-cached, long-lived credential on a beekeeper's phone. The distinct boolean, attached to one
@@ -392,8 +392,9 @@ optional.
   `locale` fields, `default-user-settings-authorization`; [auth.md §8.14](auth.md)), that
   `EndSessionView` still sends a signed-out visitor back to the app without a sign-in page
   ([auth.md §8.23](auth.md)), the tables the end-every-session script deletes from
-  (`infra/cluster/authentik-end-sessions.py`). flow-email
-  localization (from 2026.11 the recipient's saved locale comes before the request's negotiated one — [auth.md §8.10](auth.md),
+  (`infra/cluster/authentik-end-sessions.py`), flow-email
+  localization (from 2026.11 the recipient's saved locale comes before the request's negotiated one —
+  [auth.md §8.10](auth.md),
   [#412](https://github.com/TiagoJVO/beekeepingit/issues/412); the flow titles stay
   one untranslatable string, [#860](https://github.com/TiagoJVO/beekeepingit/issues/860); the flow-executor **web**
   catalogs similarly ship `pt-BR` but no `pt-PT`, so the enrollment UI renders English for a

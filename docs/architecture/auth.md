@@ -911,6 +911,11 @@ makes the claim mean something and revives that gate.
   attribute junk fails closed. The Go side already parsed the claim fail-closed
   (`servicetemplate/authn`); `TestMiddleware_EmailVerifiedClaim_FailsClosed` now pins that a
   missing/non-boolean claim parses as unverified.
+- **No `picture` claim (#1003).** Both providers use our own `profile` mapping: `name`, `given_name`,
+  `preferred_username`, `nickname` and `groups`, as Authentik sent up to 2026.5. From 2026.11 the
+  managed one adds `picture` from the avatar, which can ask gravatar.com about a hash of the email.
+  The chart also sets `AUTHENTIK_AVATARS=initials`, which switches that lookup off everywhere else
+  (the password step, the user pages) on a new database.
 - **Verification happens at login, for existing accounts.** When #361 shipped, registration was
   disabled and accounts were invite/admin-provisioned, so verification couldn't ride an enrollment
   flow. (#366 has since added a self-service enrollment flow that **rides these same stages** —
@@ -2142,10 +2147,9 @@ CORS, stayed green.
   revokes the token it replaces; and a rejection never deletes a token other than the rejected one.
   A refresh that outlives the 5s boot limit still stores its result.
 - **Refresh-token families (authentik 2026.11).** Reusing an already rotated refresh token more than
-  30 seconds later revokes every token of that sign-in (the provider's
-  `refresh_token_revoke_family_on_reuse`, on by default for a new database, so in every
-  environment that starts on 2026.11). Only the PWA rotates. The blueprint does not set the field
-  yet (#1003).
+  30 seconds later revokes every token of that sign-in. The blueprint sets
+  `refresh_token_revoke_family_on_reuse` on both providers (only the PWA rotates), and
+  `infra/ci/authentik-sign-in-pages-test.py` checks it (#1003).
 - **Never the sign-in in use (#1008).** From authentik 2026.11 on, revoking any refresh token of a
   sign-in, a spent one included, ends them all. So each sign-in gets a random id in the shared
   storage (`bk.sign_in`), which renewals leave alone. A tab revokes its older token only when the

@@ -17,6 +17,7 @@ from uuid import uuid4
 from django.apps import apps
 from django.db.models.signals import post_save
 from django.test import Client
+from authentik.admin.models import SystemSettings
 from authentik.blueprints.models import BlueprintInstance
 from authentik.blueprints.v1.importer import Importer
 from authentik.blueprints.v1.tasks import blueprints_find
@@ -24,7 +25,7 @@ from authentik.core.management.commands.shell import Command as Shell
 from authentik.core.models import AuthenticatedSession, Token, TokenIntents, User, UserTypes
 from authentik.flows.models import FlowToken
 from authentik.policies.expression.models import ExpressionPolicy
-from authentik.providers.oauth2.models import AuthorizationCode, RefreshToken
+from authentik.providers.oauth2.models import AuthorizationCode, OAuth2Provider, RefreshToken
 from authentik.stages.password.models import PasswordDevice
 
 OURS = "mounted/ours/beekeepingit.yaml"
@@ -215,6 +216,67 @@ def signed_out_after_the_session_ended():
         None if challenge.get("to", "").startswith(APP) else f"{challenge}",
     )
     check("session open: it ended", "still signed in" if browser.signed_in() else None)
+
+
+def claims(token):
+    body = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+
+
+def token_claims():
+    """No avatar in a token: authentik's own `profile` mapping would send one (NFR-SEC-1, #1003)."""
+    settings = SystemSettings.objects.all()
+    before = settings.get().avatars
+    # An avatar that needs no network, which the stock mapping would put in `picture`.
+    settings.update(avatars="attributes.avatar")
+    user = User.objects.get(email=EMAIL)
+    user.attributes["avatar"] = "https://example.test/avatar.png"
+    user.save()
+    expected = {
+        "name": user.name,
+        "given_name": user.name,
+        "preferred_username": user.username,
+        "nickname": user.username,
+        "groups": sorted(group.name for group in user.groups.all()),
+    }
+    for app in CLIENTS:
+        tokens = Browser().authorize(app)
+        for kind in ("access_token", "id_token"):
+            got = claims(tokens[kind])
+            check(f"{app} {kind}: no picture", got.get("picture"))
+            profile = {key: got.get(key) for key in expected}
+            profile["groups"] = sorted(profile["groups"] or [])
+            check(
+                f"{app} {kind}: the profile claims",
+                None if profile == expected and "family_name" not in got else f"{got}",
+            )
+    settings.update(avatars=before)
+
+
+def reused_refresh_tokens():
+    """A rotated refresh token used again ends the sign-in, on both apps' providers (#1003)."""
+    providers = OAuth2Provider.objects.filter(name__startswith="beekeepingit-")
+    providers.update(refresh_token_revoke_family_on_reuse=False)
+    importer = Importer.from_string(BlueprintInstance(path=OURS).retrieve())
+    check("reuse: ours applies", None if importer.apply() else "did not apply")
+    values = sorted(providers.values_list("refresh_token_revoke_family_on_reuse", flat=True))
+    check("reuse: revocation is on for both providers", None if values == [True, True] else values)
+
+    old = Browser().authorize("pwa")["refresh_token"]
+    response = Browser().http.post(
+        "/application/o/token/",
+        {"grant_type": "refresh_token", "client_id": CLIENTS["pwa"][0], "refresh_token": old},
+        secure=True,
+    )
+    new = response.json()["refresh_token"]
+    # Without the 30 seconds in which a retry is still answered.
+    providers.update(refresh_token_reuse_grace_period="seconds=0")
+    time.sleep(1)
+    status = refresh("pwa", old)
+    check("reuse: the spent token is refused", None if status == 400 else f"HTTP {status}")
+    status = refresh("pwa", new)
+    check("reuse: so is the newest one", None if status == 400 else f"HTTP {status}")
+    providers.update(refresh_token_reuse_grace_period="seconds=30")
 
 
 def register(browser, query, username):
@@ -448,6 +510,8 @@ for scenario in (
     signed_out_after_the_session_ended,
     create_account_with_an_old_login,
     account_page,
+    token_claims,
+    reused_refresh_tokens,
     end_every_session,
 ):
     try:

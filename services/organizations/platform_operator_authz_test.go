@@ -291,7 +291,7 @@ func TestPlatformOperator_NonOperatorCallers_StillGet404_OnAllSixEndpoints(t *te
 }
 
 // TestPlatformOperator_GroupsClaimAlone_DoesNotGrantAccess is the #465
-// landmine regression (handoff comment on #466): Authentik's managed
+// landmine regression (handoff comment on #466): the
 // `profile` scope mapping emits `groups` containing "platform-operator" on
 // BOTH OIDC clients, so a real beekeepingit-pwa token for an operator lists
 // that group too. A token carrying ONLY `groups: ["platform-operator"]` --

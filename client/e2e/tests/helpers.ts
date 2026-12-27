@@ -452,8 +452,8 @@ export async function messageIdsTo(
 // Extracts the one-time verification link for `recipient` from the Mailpit
 // API. The message body is the built-in account-confirmation template whose
 // text part carries the bare flow URL on its own line. (The body renders in
-// English regardless of user locale on the pinned Authentik 2026.11.1 — see
-// the blueprint's i18n note — so no locale-sensitive matching is needed.)
+// English here: the test users have no saved locale and the browser asks for
+// English — auth.md §8.10 — so no locale-sensitive matching is needed.)
 //
 // Resolves the newest message NOT listed in `options.notIn` that actually
 // carries an IdP flow URL. When several emails can exist for the same address
