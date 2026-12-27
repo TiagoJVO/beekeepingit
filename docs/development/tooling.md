@@ -138,8 +138,8 @@ Two bots open pull requests, assigned to the repository owner. Nothing merges by
 No bot watches test images, `NEXT_CNPG_*`, the distroless tag, the Authentik `appVersion` or the
 tools in the gitops repository's `minio-image.yml`.
 
-Security updates skip the schedule only once both **Dependabot alerts** and **Dependabot security
-updates** are on (Settings → Advanced Security); both are off today. Renovate runs only where the
+Security updates skip the schedule while both **Dependabot alerts** and **Dependabot security
+updates** stay on (Settings → Advanced Security). Renovate runs only where the
 [Renovate GitHub App](https://github.com/apps/renovate) is installed.
 
 A version pinned in a cluster script or a workflow has a `# renovate:` comment above it; add one for
