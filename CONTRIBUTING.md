@@ -11,8 +11,8 @@ small, reviewable changes. Keep it simple.
 ## Code from outside
 
 We do not accept code from outside contributors for now. The project is under a
-[noncommercial licence](LICENSE), and its owner must be able to sell it, so outside code would first need a
-written agreement. Reports of problems and ideas are welcome as
+[noncommercial licence](LICENSE), and its owner keeps all the rights to the code, so outside code would first
+need a written agreement. Reports of problems and ideas are welcome as
 [issues](https://github.com/TiagoJVO/beekeepingit/issues).
 
 ## Getting set up

@@ -109,7 +109,7 @@ Work is tracked on **GitHub** (Issues + Projects):
   research, health and environmental bodies and governments may use it too. Any other commercial use needs
   permission from the copyright holder. The text of the licence decides. The code is public, but this is not an
   open source licence.
-- **Earlier versions:** every version published before this change, `v0.0.1-rc26` and the later commits on `main`
+- **Earlier versions:** every version published before this change, `v0.0.1-rc27` and the later commits on `main`
   included, came out under the AGPL-3.0 and stays available under it.
 - **Work of others:** the typefaces, libraries and services that the project uses keep their own licences.
 - **Melargil name and logo:** Melargil® is a registered trademark for honey and natural bee products. Only the
