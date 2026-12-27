@@ -1056,6 +1056,7 @@ void main() {
       final platform = FakeAuthPlatform();
       platform.writeLocal('bk.refresh_token', 'revoked-refresh');
       platform.writeLocal('bk.id_token', 'id-revoked');
+      platform.writeLocal('bk.sign_in', 'sign-in-revoked');
       final client = MockClient(
         (req) async => http.Response(
           jsonEncode({'error': 'invalid_grant'}),
@@ -1086,6 +1087,7 @@ void main() {
       expect(session, isNull);
       expect(platform.readLocal('bk.refresh_token'), isNull);
       expect(platform.readLocal('bk.id_token'), isNull);
+      expect(platform.readLocal('bk.sign_in'), isNull);
       // Rejection must not wipe the on-device PowerSync local store — that
       // wipe stays exclusive to explicit logout()/membership-loss purge.
       expect(localStore.clearCalls, 0);

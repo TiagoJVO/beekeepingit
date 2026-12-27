@@ -81,7 +81,7 @@
 #      `invalidation_flow` by `!KeyOf` at the three IDENTIFIERS-ONLY pin entries,
 #      never by `!Find` (#599). `signing_key` is the one field of the three a
 #      null actually SURVIVES — `OAuth2ProviderSerializer` has it
-#      `required=False, allow_null=True` at 2026.5.4, where the two flows are
+#      `required=False, allow_null=True` at 2026.11.1, where the two flows are
 #      `required=True, allow_null=False` — so an `!Find` that lost its race left
 #      the provider with NO RS256 key: `jwt_key` falls back to
 #      `(client_secret, HS256)` and the JWKS serves `{}`, breaking every relying
@@ -306,7 +306,7 @@ awk -v MAPPING="${link_mapping_id}" -v ENROLL_FLOW="${enroll_flow_id}" \
     # Every provider must reach all three through the pin entries, by `!KeyOf`.
     # `!Find` is rejected outright (see the file-wide rule near the bottom): for
     # `signing_key` it resolved to a SILENT null — `OAuth2ProviderSerializer` has
-    # that field `required=False, allow_null=True` at 2026.5.4 — leaving the
+    # that field `required=False, allow_null=True` at 2026.11.1 — leaving the
     # provider with no RS256 key, an HS256 fallback and an EMPTY JWKS. The two
     # flows are `required=True` there, so their null was already rejected; they
     # are pinned too because that loudness is upstream`s serializer choice, not a

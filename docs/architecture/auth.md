@@ -898,7 +898,7 @@ on rather than building it fresh, and making the one call this design left open.
 ## 8.10 As built (#361) — real `email_verified` + outbound email
 
 Closes §7's email-verification caveat (NFR-SEC-1, NFR-CMP-1, NFR-I18N-1; [ADR-0019](../adr/0019-outbound-email-and-real-email-verified.md)).
-The forcing fact: on the pinned Authentik 2026.5.4 the built-in email scope mapping hardcodes
+The forcing fact: on the pinned Authentik 2026.11.1 the built-in email scope mapping hardcodes
 `email_verified: false` (changed from `true` in Authentik 2025.10 upstream) — so the #170
 invitation accept-on-login gate (§8.7), which only matches invitations for a **verified** token
 email, could never fire in a live environment. Either hardcoded constant is cosmetic; this issue
@@ -911,6 +911,11 @@ makes the claim mean something and revives that gate.
   attribute junk fails closed. The Go side already parsed the claim fail-closed
   (`servicetemplate/authn`); `TestMiddleware_EmailVerifiedClaim_FailsClosed` now pins that a
   missing/non-boolean claim parses as unverified.
+- **No `picture` claim (#1003).** Both providers use our own `profile` mapping: `name`, `given_name`,
+  `preferred_username`, `nickname` and `groups`, as Authentik sent up to 2026.5. From 2026.11 the
+  managed one adds `picture` from the avatar, which can ask gravatar.com about a hash of the email.
+  The chart also sets `AUTHENTIK_AVATARS=initials`, which switches that lookup off everywhere else
+  (the password step, the user pages) on a new database.
 - **Verification happens at login, for existing accounts.** When #361 shipped, registration was
   disabled and accounts were invite/admin-provisioned, so verification couldn't ride an enrollment
   flow. (#366 has since added a self-service enrollment flow that **rides these same stages** —
@@ -927,16 +932,16 @@ makes the claim mean something and revives that gate.
   their own IdP email at a victim's pending invitation while keeping `email_verified: true` (the
   #170 shape one layer down) is blocked at the source: the default user-settings flow's own
   validation policy rejects any email change ("Not allowed to change email address.") unless
-  `Tenant.default_user_change_email` is enabled, and on the pinned 2026.5.4 that setting
-  **defaults to false** (`authentik/tenants/models.py` lines 64–66 — found live by this PR's
+  `SystemSettings.default_user_change_email` is enabled, and on the pinned 2026.11.1 that setting
+  **defaults to false** (`authentik/admin/models.py`; before 2026.11 the model was `Tenant` — found live by this PR's
   e2e, whose email-change attempt was rejected by exactly this control). The setting **cannot be
-  pinned in the blueprint**: the Tenant model subclasses `InternallyManagedMixin`, which
+  pinned in the blueprint**: that model subclasses `InternallyManagedMixin`, which
   `blueprints/v1/importer.py`'s `is_model_allowed` excludes from blueprint management; it exists
   on neither the Brand model nor any `AUTHENTIK_*` env at this version. The pin is therefore the
   **version pin + the live e2e** (which asserts the rejection through the real flow executor and
   that a same-email submit still completes) + the [oidc-integration.md §8](oidc-integration.md)
   watch-list. An earlier revision carried a reset-on-change policy on that flow's write binding
-  (upstream identifiers verified: order 100 at 2026.5.4); it was removed as dead config — the
+  (upstream identifiers verified: order 100 at 2026.11.1); it was removed as dead config — the
   validation rejects the change before the write stage could ever see a different address. If
   `default_user_change_email` is ever deliberately enabled, that reset policy becomes mandatory
   again (recover from PR #411 history; re-verify the binding identifiers first). **Accepted
@@ -959,7 +964,7 @@ makes the claim mean something and revives that gate.
   it (Authentik's pods are excluded from default-deny, so only the sink-side ingress allow may
   render — the mirror of `egressOnly`).
 - **EN/PT email content (NFR-I18N-1) — English-only today; a verified upstream limitation.**
-  Authentik 2026.5.4 ships complete `en` **and `pt_PT`** catalogs for the account-confirmation
+  Authentik 2026.11.1 ships `en` **and `pt_PT`** catalogs for the account-confirmation
   template, and the stage subject is deliberately the catalog msgid `Account Confirmation`
   (pt_PT: "Confirmação de Conta") so translation engages the moment it can. But source-verifying
   the pinned 2026.5.4 (during the #361 review) shows flow-triggered mail **cannot render pt_PT**:
@@ -975,7 +980,9 @@ makes the claim mean something and revives that gate.
   (the msgid subject choice stands either way). **Superseded on #412:** the negotiation above was
   re-run inside the container and `pt-PT` **does** reach the `pt_PT` catalogue — `pt-PT` narrows to
   `pt`, and Python's gettext expands a bare `pt` to `pt_PT`. #412 was closed as invalid; the English
-  mail observed in the 2026-09-03 audit was sent to a browser advertising `en-GB`.
+  mail observed in the 2026-09-03 audit was sent to a browser advertising `en-GB`. **From 2026.11** `User.locale()` returns the recipient's saved locale
+  (`attributes.settings.locale`, set on the account page) before the request's, so the stored
+  choice decides the mail's language (read in the source, not tested with a mail).
   **~~Limitation (deliberate):~~ closed by #648, live since #858** — the mail is
   BeekeepingIT-branded now (§8.19): the chart ships the template as a ConfigMap, the external
   HelmRelease mounts it at `/templates/email`, and Django finds it through
@@ -1022,12 +1029,12 @@ matches an invitation, before the emailed one-time link is used.
   policy — deterministic static rule; HIBP/zxcvbn deliberately off, and the final strength
   policy is EPIC-14 [#15](https://github.com/TiagoJVO/beekeepingit/issues/15) security-review
   scope) → `user_write` in `always_create` mode → the **same email stage** as §8.10's login-time
-  verification (safe to share: at the pinned 2026.5.4 each send mints a flow token whose
+  verification (safe to share: at the pinned 2026.11.1 each send mints a flow token whose
   identifier embeds a fresh uuid4, so enrollment and login-time links never collide) → the
   **same policy-gated `user_write` stamp** (`attributes.email_verified: true` only on
   restored-flow-token proof) → the default user-login stage (session behavior identical to a
   normal login). Surfaced by setting the default identification stage's `enrollment_flow`: the
-  login page renders "Need an account? Sign up.", and at 2026.5.4 that link **preserves the
+  login page renders "Need an account? Sign up.", and at 2026.11.1 that link **preserves the
   executor's stored `?next`** (`reverse_with_qs`), so a registration started from the app's
   OIDC redirect finishes **back in the app**, straight into onboarding.
   - **The app now enters that chain directly (#647, FR-ONB-1/FR-UX-1).** As #366 shipped it, the
@@ -1105,7 +1112,7 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
 - **i18n (NFR-I18N-1) — same limitation class as §8.10's email finding.** Prompt
   labels/placeholders and flow titles are DB strings Authentik renders without a gettext
   lookup, and the flow executor UI's own strings translate only into the shipped **web**
-  catalogs — which at the pinned 2026.5.4 include `pt-BR` but **no `pt-PT`** — so the
+  catalogs — which at the pinned 2026.11.1 include `pt-BR` but **no `pt-PT`** — so the
   registration screens render in English for a pt-PT browser today (tracked with the email
   limitation, [#412](https://github.com/TiagoJVO/beekeepingit/issues/412); re-check on version
   bumps). The verification email is §8.10's stage (msgid subject; English-rendering limitation
@@ -1119,7 +1126,7 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
 - **Account page (#895).** Authentik creates enrolled users as `external` by default and refuses them
   `/if/user/`, the page behind the app's "Manage account". Both enrollment stages (this one and
   §8.15's) therefore create `internal` users, like the seed users. Someone who registered before that
-  becomes `internal` at their next sign-in, by password or Google. Read from the source at 2026.5.4,
+  becomes `internal` at their next sign-in, by password or Google. Read from the source at 2026.11.1,
   `internal` opens three things and grants no permission: Authentik's user pages, including its list
   of applications (the admin app is hidden from it for everybody, `meta_hide`, #940; that does not
   change who may sign in there, and the admin app still refuses them),
@@ -1242,7 +1249,7 @@ the two paths apart, which is precisely the "social/SSO-ready later" property D-
   Google being reachable.
 - **Account posture.** _(**Superseded by §8.15** — #365 opened self-service registration via the
   source; the historical posture below is why it was closed at the time.)_ As #363 shipped,
-  `enrollment_flow` was **deliberately unset**: at the pinned 2026.5.4,
+  `enrollment_flow` was **deliberately unset**: at the pinned 2026.11.1,
   `SourceFlowManager.handle_enroll` returns
   `bad_request_message("Source is not configured for enrollment.")` — an **HTTP 400** — _before_
   `_prepare_flow`, and the connection row is only ever persisted later by `PostSourceStage`, so an
@@ -1339,7 +1346,7 @@ true` — so the invariant survives without extending this flow.)_ That flow als
 - **i18n limitation, same class as §8.10/§8.11.** The **provider-rendered** button is labelled
   `Continue with {source.name}`: `source.name` is a DB string Authentik never runs through gettext,
   and the surrounding template translates only into the web catalogs Authentik ships — which at
-  2026.5.4 include `pt-BR` but **no `pt-PT`** — so the IdP's own login card renders in English for a
+  2026.11.1 include `pt-BR` but **no `pt-PT`** — so the IdP's own login card renders in English for a
   pt-PT browser. Tracked with the existing limitations in
   [#412](https://github.com/TiagoJVO/beekeepingit/issues/412); re-check on version bumps. The app's
   own screens are fully EN/PT via gen-l10n.
@@ -1576,7 +1583,7 @@ issuance. Everything is config-as-code in the blueprint
   - **No automated test completes a sign-in through a real Google account.** Everything above runs
     against the dev/CI stand-in source with a **synthesized** userinfo payload. That the field
     Google actually returns is `verified_email` (and that it is a JSON boolean) is
-    **source-verified against the pinned 2026.5.4 and Google's documented v1 userinfo shape, not
+    **source-verified against the pinned 2026.11.1 and Google's documented v1 userinfo shape, not
     observed**. If Google's payload differed, the resolver would deny every Google login — visibly
     broken, not silently permissive — but it is unverified until the manual checklist in
     [`infra/README.md`](../../infra/README.md) runs against a real Google client
@@ -1798,7 +1805,7 @@ flow-default-authentication` (the existing "Sign in" title entry, given an id an
 - **What this deliberately does NOT fix, stated plainly.** `!Find` against an **optional** FK is a
   defect _class_, and three more instances survive in the same file, all on the OAuth2 providers:
   `signing_key` (nullable; a null means no RS256 key and an HS256 fallback — worse than a 400),
-  `invalidation_flow` and `authorization_flow` (both `null=True` at 2026.5.4, both resolved against
+  `invalidation_flow` and `authorization_flow` (both `null=True` at 2026.11.1, both resolved against
   objects authentik's own bundled blueprints create). They are untouched here because each has a
   different blast radius and needs its own verification, not because they are safe; the
   self-signed certificate in particular comes from `authentik/crypto/apps.py` at boot rather than
@@ -1826,7 +1833,7 @@ and its two guards changed — no Go service, no client, no token, no requiremen
 - **One of the three was genuinely silent, and §8.16 over-counted — corrected here.** All three
   FKs are `null=True` on the **model** (`core/models.py` 645/654, `providers/oauth2/models.py` 308),
   which is what #594/#599 checked. But the blueprint importer validates through the **API
-  serializer**, and on `OAuth2ProviderSerializer` at 2026.5.4 that is where they part company —
+  serializer**, and on `OAuth2ProviderSerializer` at 2026.11.1 that is where they part company —
   measured on the deployed serializer, not read off the source:
 
   | field                | `required` | `allow_null` | a null `!Find` therefore…                  |
@@ -2021,7 +2028,7 @@ not just the local token cache (NFR-SEC-1) — and it was never true. Found by t
 e2e (#162/PR #234), whose logout test was `test.fixme`'d on it.
 
 **One root cause, two symptoms.** Both providers' `invalidation_flow` is upstream's
-`default-provider-invalidation-flow`, and at the pinned 2026.5.4 that flow has **no stage bindings
+`default-provider-invalidation-flow`, and at the pinned 2026.11.1 that flow has **no stage bindings
 at all** — its whole upstream body is a designation, a name, a title and `authentication: none`
 (`blueprints/default/flow-default-provider-invalidation.yaml`). `EndSessionView.get`
 (`providers/oauth2/views/end_session.py`) deletes the provider's `AccessToken`s, plans that flow, and
@@ -2041,7 +2048,7 @@ appends an in-memory `SessionEndStage` **last**. With no stages of its own:
   appends `SessionEndStage`, so the logout always runs **first**; `UserLogoutStageView` calls
   Django's `logout()` (which flushes the session) and then `executor.stage_ok()`, which re-writes
   the remaining plan into the **new** session — so the flow survives its own session flush.
-- **(a) Return.** `post_logout_redirect_uris` is **not a field** at 2026.5.4: it is a property over
+- **(a) Return.** `post_logout_redirect_uris` is **not a field** at 2026.11.1: it is a property over
   the provider's existing `redirect_uris`, filtered to `redirect_uri_type: logout`, while the
   authorize view matches the complementary `authorization_redirect_uris`
   (`providers/oauth2/models.py`). The logout allow-list is therefore **four** added entries on the
@@ -2136,9 +2143,25 @@ CORS, stayed green.
   rotated token it returns is revoked instead of persisted. The same holds for a refresh in
   **another tab**, which sees the sign-out through the shared storage.
 - **One refresh at a time (#889).** Callers in a tab share one refresh. A tab holding an older token
-  revokes it and uses the newer stored one if that belongs to the same user; signing in over an
-  existing session revokes the token it replaces; and a rejection never deletes a token other than
-  the rejected one. A refresh that outlives the 5s boot limit still stores its result.
+  uses the newer stored one if that belongs to the same user; signing in over an existing session
+  revokes the token it replaces; and a rejection never deletes a token other than the rejected one.
+  A refresh that outlives the 5s boot limit still stores its result.
+- **Refresh-token families (authentik 2026.11).** Reusing an already rotated refresh token more than
+  30 seconds later revokes every token of that sign-in. The blueprint sets
+  `refresh_token_revoke_family_on_reuse` on both providers (only the PWA rotates), and
+  `infra/ci/authentik-sign-in-pages-test.py` checks it (#1003).
+- **Never the sign-in in use (#1008).** From authentik 2026.11 on, revoking any refresh token of a
+  sign-in, a spent one included, ends them all. So each sign-in gets a random id in the shared
+  storage (`bk.sign_in`), which renewals leave alone. A tab revokes its older token only when the
+  stored one is another user's or has another id. The tokens are opaque, and `sid` and `auth_time`
+  are shared by separate sign-ins of one provider session, so neither can tell. Two tokens of one
+  user with no id (stored before #1008) count as the same sign-in: a wrong guess that way leaves a
+  token its replacing sign-in has already revoked, a wrong guess the other way signs the user out.
+  [`authentik-two-tabs-test.sh`](../../infra/ci/authentik-two-tabs-test.sh) checks it against a real
+  authentik; it is run by hand, before an authentik update (last passed on 2026.11.1, #1003).
+  The id stays needed: it is what keeps a tab from revoking the family it still uses. The spare
+  token of an overlapping renewal (a browser without Web Locks, never stored) ends with the family
+  at sign-out.
 - **Honest offline.** If the provider is unreachable the app skips the end-session redirect and stays
   on the login screen. It used to navigate to the browser's error page.
 
@@ -2164,9 +2187,10 @@ validation this section introduces: a **second admin tab** signing out after the
 that case and only clears its own state
 ([#831](https://github.com/TiagoJVO/beekeepingit/issues/831), `admin/src/auth/signOut.ts`).
 
-**By way of the cancel step ([#958](https://github.com/TiagoJVO/beekeepingit/issues/958)).** At the
-pinned 2026.5.4, `EndSessionView.dispatch` answers with a bare "Logout successful" page, and ends
-nothing, whenever the browser's session holds an unfinished flow. The self-service account page
+**By way of the cancel step ([#958](https://github.com/TiagoJVO/beekeepingit/issues/958)).** Up to
+2026.5, `EndSessionView.dispatch` answered with a bare "Logout successful" page, and ends
+nothing, whenever the browser's session held an unfinished flow (from 2026.11 it does that only
+for the iframe callbacks of a running logout; read in the source, the cancel step stays). The self-service account page
 starts one just by loading, so opening "Manage account" and then signing out left the SSO session
 alive: the next "Sign in" needed no password. Both apps therefore send the browser to authentik's
 own `/flows/-/cancel/`, with the end-session request in `next`. That view drops the unfinished flow
@@ -2268,7 +2292,7 @@ for a Google one. After that only an operator may write it. The account page's p
 (`beekeepingit-user-settings`): name, email, locale and a **hidden** username, which authentik
 overwrites with the account's value, so a submitted one is ignored, not refused. It keeps
 authentik's `default-user-settings-authorization` policy, which refuses an email change and, with
-`Tenant.default_user_change_username` off (the default, checked by
+`SystemSettings.default_user_change_username` off (the default, checked by
 `infra/ci/authentik-abuse-probe.py`), a changed username too.
 
 ## 8.19 As built (#648) — the IdP surfaces look like this product
@@ -2367,7 +2391,7 @@ the email is one of Authentik's **own** msgids, copied byte-for-byte from the te
 the shipped `pt_PT` catalogue keeps translating it (see §8.10 — `pt-PT` negotiates to `pt`, and
 Python's gettext expands `pt` to the `pt_PT` catalogue). The flow **titles** ("Sign in", "Create your
 account", "Signing you in") remain English for everybody. This is a limit of the pinned version
-(#860, checked at 2026.5.4): `Flow.title` is one database string, `ChallengeStageView.format_title`
+(#860, checked at 2026.11.1): `Flow.title` is one database string, `ChallengeStageView.format_title`
 (`flows/stage.py`) only fills in `%(app)s` and `%(user)s`, nothing looks it up in a catalogue, and the
 web interface ships `pt-BR` but no `pt-PT`. Re-check on a version bump.
 
@@ -2413,7 +2437,7 @@ rejections drifts into rejecting everything, which here would make the guard its
 it. The chart renders `ConfigMap beekeepingit-authentik-email-templates` and sets
 `AUTHENTIK_EMAIL__TEMPLATE_DIR=/templates`, but only the external HelmRelease
 (`beekeepingit-gitops`, ADR-0012/ADR-0016) owns a pod. It now declares the ConfigMap under the
-upstream chart's `global.volumes` / `global.volumeMounts`, which chart `2026.5.4` concatenates into
+upstream chart's `global.volumes` / `global.volumeMounts`, which chart `2026.11.1` concatenates into
 **both** the server and the worker deployment — the worker sends the mail, the server renders the
 admin-UI preview, and one entry keeps the two from drifting apart.
 
@@ -2439,7 +2463,7 @@ projecting a ConfigMap into a running pod does not restart it, so the chart tag 
 must reach a cluster before the mount does). The verification is a captured mail in the Mailpit sink,
 never a pod that came up.
 
-**The favicon (#859) — what `branding_favicon` actually accepts.** Read at the pinned `2026.5.4`,
+**The favicon (#859) — what `branding_favicon` actually accepts.** Read at `2026.5.4` and unchanged at the pinned `2026.11.1`,
 replacing the untested claim #648's blueprint comment carried. The three image fields are
 `authentik.admin.files.fields.FileField`, a `TextField` whose `default_validators` are
 `[validate_file_name]` (`authentik/admin/files/validation.py`). That validator short-circuits to
@@ -2474,7 +2498,8 @@ instead of an outage. #859 carries the full mechanism and the one live check it 
 Abuse protection for the unauthenticated flows (NFR-SEC-1). It is not usage quotas: NFR-RL-1 stays
 deferred by D-4.
 
-**What Authentik already did, read from the source at 2026.5.4.** Less than its settings suggest:
+**What Authentik already did, read from the source at 2026.5.4** (2026.11.1 also limits the first
+verification send, to 5 per 5 minutes; our controls stay). Less than its settings suggest:
 
 | Surface           | Built in                                                                                                                                                  | Gap                                                                                                                                                                                                                   |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2608,11 +2633,11 @@ is then, keeping the `#` route and the history entry's state.
 ## 8.23 Signing up and signing out with a session left behind (#981, #856)
 
 **Sign-out after the login session has ended** (after 8 hours, or when the other app signed out
-first). Authentik's end-session page asks an anonymous visitor to sign in. That page's "Sign up"
-link and confirmation email would carry the sign-out address with the previous person's
-`id_token_hint`. So `beekeepingit-signed-out-redirect`, on the login flow's first stage, redirects
-to the return address that `EndSessionView`'s own checks accept, and to the field app when they
-refuse the address or the token, or fail in any other way.
+first). Authentik's end-session page takes an anonymous visitor through the invalidation flow and
+back to the registered return address; it never shows the sign-in page, whose "Sign up" link and
+confirmation email would carry the previous person's `id_token_hint`. A refused address or hint
+gets authentik's error page (HTTP 400), with no redirect. Authentik does this by itself from
+2026.8; up to 2026.5 our own `beekeepingit-signed-out-redirect` policy did it, removed in #1003.
 
 **"Create account" with an old login still open.** A logout stage runs first in
 `beekeepingit-enrollment`: the old login ends and the form shows. On a shared phone that login may

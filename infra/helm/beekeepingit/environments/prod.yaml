@@ -28,6 +28,8 @@ global:
   # TODO: real prod domain, once one exists — not nip.io (that's a staging
   # convenience; prod needs a real, owned, brandable domain).
   appOrigin: https://app.beekeepingit.example # TODO: real domain
+  # Where authentik answers: the origin of services.oidc.issuerUrl (#1003).
+  authOrigin: https://auth.beekeepingit.example # TODO: real domain
   # Admin app origin (#449) — its own host, cross-origin from the API; the
   # services' CORS_ALLOWED_ORIGINS derives from this. Placeholder until prod exists.
   adminOrigin: https://admin.beekeepingit.example # TODO: real domain

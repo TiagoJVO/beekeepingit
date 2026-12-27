@@ -14,7 +14,7 @@
 //   - The ONLY signal this file (or anything else in this codebase) may
 //     authorize on is authn.Claims.PlatformOperator. NEVER authn.Claims.Raw
 //     ["groups"] or the literal string "platform-operator" -- Authentik's
-//     managed `profile` scope mapping emits `groups` containing
+//     `profile` scope mapping emits `groups` containing
 //     "platform-operator" on BOTH the beekeepingit-pwa and beekeepingit-admin
 //     OIDC clients (#465 handoff comment on #466; oidc-integration.md §3.2;
 //     auth.md §3.4), so a field-app (PWA) token for an operator ALSO lists

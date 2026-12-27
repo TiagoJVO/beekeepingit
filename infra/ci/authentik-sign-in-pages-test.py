@@ -17,14 +17,16 @@ from uuid import uuid4
 from django.apps import apps
 from django.db.models.signals import post_save
 from django.test import Client
+from authentik.admin.models import SystemSettings
 from authentik.blueprints.models import BlueprintInstance
 from authentik.blueprints.v1.importer import Importer
 from authentik.blueprints.v1.tasks import blueprints_find
 from authentik.core.management.commands.shell import Command as Shell
 from authentik.core.models import AuthenticatedSession, Token, TokenIntents, User, UserTypes
 from authentik.flows.models import FlowToken
-from authentik.providers.oauth2.models import AuthorizationCode, RefreshToken
-from authentik.providers.oauth2.views.end_session import EndSessionView
+from authentik.policies.expression.models import ExpressionPolicy
+from authentik.providers.oauth2.models import AuthorizationCode, OAuth2Provider, RefreshToken
+from authentik.stages.password.models import PasswordDevice
 
 OURS = "mounted/ours/beekeepingit.yaml"
 AUTH = "auth.beekeepingit.local:8443"
@@ -164,7 +166,16 @@ def redirected_to(challenge, target):
 
 
 def signed_out_after_the_session_ended():
-    """#981: no login page, and so no token in a "Sign up" link or a confirmation email."""
+    """#981: no login page, and so no token in a "Sign up" link or a confirmation email.
+
+    Authentik does it by itself from 2026.8: no policy of ours is left (#1003).
+    """
+    check(
+        "session ended: no policy of ours is involved",
+        "it exists"
+        if ExpressionPolicy.objects.filter(name="beekeepingit-signed-out-redirect").exists()
+        else None,
+    )
     pwa = Browser().authorize("pwa")["id_token"]
     admin = Browser().authorize("admin")["id_token"]
     browser = Browser()
@@ -183,6 +194,7 @@ def signed_out_after_the_session_ended():
         None if page["component"] == "ak-stage-identification" else f"{page}",
     )
 
+    # An error page: neither the address nor the login page, which would carry the token.
     forged = pwa[:-8] + ("AAAAAAAA" if not pwa.endswith("AAAAAAAA") else "BBBBBBBB")
     refused = {
         "a forged return address": (pwa, "https://evil.example/"),
@@ -190,16 +202,11 @@ def signed_out_after_the_session_ended():
         "no hint": ("", CLIENTS["pwa"][1]),
     }
     for label, (hint, back) in refused.items():
+        page = sign_out(Browser(), hint, back)
         check(
-            f"{label}: our app, never the login page with the token",
-            redirected_to(sign_out(Browser(), hint, back), APP),
+            f"{label}: an error page, no redirect and no login page",
+            None if page["component"] == "http 400" else f"{page}",
         )
-
-    broken = mock.patch.object(EndSessionView, "validate", side_effect=RuntimeError("boom"))
-    with broken:
-        # The end-session page itself must still reach the login flow.
-        page = Browser().flow(LOGIN, urlencode({"next": end_session(pwa, CLIENTS["pwa"][1])}))
-    check("an unexpected error: our app, never the login page", redirected_to(page, APP))
 
     browser = Browser()
     tokens = browser.authorize("pwa")
@@ -210,15 +217,66 @@ def signed_out_after_the_session_ended():
     )
     check("session open: it ended", "still signed in" if browser.signed_in() else None)
 
-    browser = Browser()
-    tokens = browser.authorize("pwa")
-    page = browser.flow(
-        LOGIN, urlencode({"next": end_session(tokens["id_token"], CLIENTS["pwa"][1])})
+
+def claims(token):
+    body = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+
+
+def token_claims():
+    """No avatar in a token: authentik's own `profile` mapping would send one (NFR-SEC-1, #1003)."""
+    settings = SystemSettings.objects.all()
+    before = settings.get().avatars
+    # An avatar that needs no network, which the stock mapping would put in `picture`.
+    settings.update(avatars="attributes.avatar")
+    user = User.objects.get(email=EMAIL)
+    user.attributes["avatar"] = "https://example.test/avatar.png"
+    user.save()
+    expected = {
+        "name": user.name,
+        "given_name": user.name,
+        "preferred_username": user.username,
+        "nickname": user.username,
+        "groups": sorted(group.name for group in user.groups.all()),
+    }
+    for app in CLIENTS:
+        tokens = Browser().authorize(app)
+        for kind in ("access_token", "id_token"):
+            got = claims(tokens[kind])
+            check(f"{app} {kind}: no picture", got.get("picture"))
+            profile = {key: got.get(key) for key in expected}
+            profile["groups"] = sorted(profile["groups"] or [])
+            check(
+                f"{app} {kind}: the profile claims",
+                None if profile == expected and "family_name" not in got else f"{got}",
+            )
+    settings.update(avatars=before)
+
+
+def reused_refresh_tokens():
+    """A rotated refresh token used again ends the sign-in, on both apps' providers (#1003)."""
+    providers = OAuth2Provider.objects.filter(name__startswith="beekeepingit-")
+    providers.update(refresh_token_revoke_family_on_reuse=False)
+    importer = Importer.from_string(BlueprintInstance(path=OURS).retrieve())
+    check("reuse: ours applies", None if importer.apply() else "did not apply")
+    values = sorted(providers.values_list("refresh_token_revoke_family_on_reuse", flat=True))
+    check("reuse: revocation is on for both providers", None if values == [True, True] else values)
+
+    old = Browser().authorize("pwa")["refresh_token"]
+    response = Browser().http.post(
+        "/application/o/token/",
+        {"grant_type": "refresh_token", "client_id": CLIENTS["pwa"][0], "refresh_token": old},
+        secure=True,
     )
-    check(
-        "a signed-in person is not redirected by the login flow",
-        "redirected to the app" if page.get("to") == CLIENTS["pwa"][1] else None,
-    )
+    new = response.json()["refresh_token"]
+    # Without the 30 seconds in which a retry is still answered.
+    providers.update(refresh_token_reuse_grace_period="seconds=0")
+    time.sleep(1)
+    status = refresh("pwa", old)
+    check("reuse: the spent token is refused", None if status == 400 else f"HTTP {status}")
+    status = refresh("pwa", new)
+    check("reuse: so is the newest one", None if status == 400 else f"HTTP {status}")
+    providers.update(refresh_token_reuse_grace_period="seconds=30")
 
 
 def register(browser, query, username):
@@ -379,8 +437,8 @@ def end_every_session():
     other_email = "other-person@example.test"
     other = User.objects.create(username="other-person", email=other_email, name="Other")
     other.attributes = {"email_verified": True, "upn": "other-upn"}
-    other.set_password(PASSWORD)
     other.save()
+    PasswordDevice.set_password(other, PASSWORD)
     robot = User.objects.create(username="robot", type=UserTypes.SERVICE_ACCOUNT)
     kept = [
         Token.objects.create(identifier="robot-token", user=robot, intent=TokenIntents.INTENT_API),
@@ -452,6 +510,8 @@ for scenario in (
     signed_out_after_the_session_ended,
     create_account_with_an_old_login,
     account_page,
+    token_claims,
+    reused_refresh_tokens,
     end_every_session,
 ):
     try:

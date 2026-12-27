@@ -43,11 +43,14 @@ jobs:
               - '.github/workflows/helm-ci.yml'
               - 'scripts/check-seed-accounts-posture.py'
               - 'scripts/check-backup-render.py'
+              - 'scripts/check-authentik-base-url.py'
               - 'scripts/check-pod-token-mount.sh'
               - 'mise.toml'
               - 'infra/ci/authentik-blueprint-order-test.*'
               - 'infra/ci/authentik-sign-in-pages-test.py'
               - 'infra/cluster/authentik-end-sessions.py'
+              - 'infra/cluster/authentik-release.sh'
+              - 'scripts/test-authentik-release.sh'
             blueprint:
               - 'infra/helm/beekeepingit/charts/authentik/**'
               - 'infra/helm/beekeepingit/environments/dev.yaml'
@@ -121,6 +124,17 @@ jobs:
         if: steps.changes.outputs.helm == 'true'
         working-directory: .
         run: python3 scripts/check-backup-render.py
+
+      # Authentik 2026.11 stores the first base URL it gets (#1003).
+      - name: Authentik's base URL is the issuer's origin in every overlay
+        if: steps.changes.outputs.helm == 'true'
+        working-directory: .
+        run: python3 scripts/check-authentik-base-url.py
+
+      - name: CI and dev-up.sh install our Authentik version, not the gitops pin
+        if: steps.changes.outputs.helm == 'true'
+        working-directory: .
+        run: scripts/test-authentik-release.sh
 
       # Authentik applies its own files and ours in no fixed order. A bad one left fresh clusters
       # without a login, so every order is tried here instead of left to chance in helm-e2e.

@@ -1,0 +1,10 @@
+{{- /*
+Checks that need the values of two subcharts. Renders nothing.
+
+Authentik stores the first base URL it is given (#1003): a release whose values lack
+`global.authOrigin` would store dev's, so it must be the origin of the issuer the services trust.
+*/}}
+{{- $issuer := .Values.services.oidc.issuerUrl }}
+{{- if not (hasPrefix (printf "%s/" .Values.global.authOrigin) $issuer) }}
+{{- fail (printf "global.authOrigin %q is not the origin of services.oidc.issuerUrl %q" .Values.global.authOrigin $issuer) }}
+{{- end }}
