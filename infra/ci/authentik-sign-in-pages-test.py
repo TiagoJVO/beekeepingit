@@ -21,7 +21,14 @@ from authentik.blueprints.models import BlueprintInstance
 from authentik.blueprints.v1.importer import Importer
 from authentik.blueprints.v1.tasks import blueprints_find
 from authentik.core.management.commands.shell import Command as Shell
-from authentik.core.models import AuthenticatedSession, Token, TokenIntents, User, UserTypes
+from authentik.core.models import (
+    AuthenticatedSession,
+    Group,
+    Token,
+    TokenIntents,
+    User,
+    UserTypes,
+)
 from authentik.flows.models import FlowToken
 from authentik.providers.oauth2.models import AuthorizationCode, RefreshToken
 from authentik.providers.oauth2.views.end_session import EndSessionView
@@ -478,6 +485,125 @@ def verification_writes_only_what_it_proved():
     )
 
 
+def person(name, verified=True):
+    user = User.objects.create(username=name, email=f"{name}@example.test")
+    user.attributes = {"upn": f"upn-{name}", **({"email_verified": True} if verified else {})}
+    user.set_password(PASSWORD)
+    user.save()
+    return user
+
+
+def left_at_password(browser, user):
+    """A sign-in for `user`, left at the password step."""
+    browser.http.get("/flows/-/cancel/", secure=True)
+    browser.flow(LOGIN, "")
+    browser.flow(LOGIN, "", {"component": "ak-stage-identification", "uid_field": user.username})
+
+
+def emailed_link(browser, user, password=PASSWORD):
+    """A sign-in by an unverified `user` mails a link; returns its key."""
+    left_at_password(browser, user)
+    page = browser.flow(LOGIN, "", {"component": "ak-stage-password", "password": password})
+    if page["component"] != "ak-stage-email":
+        raise AssertionError(f"no email stage: {page}")
+    return FlowToken.objects.filter(user=user).order_by("expires").last().key
+
+
+def follow(browser, slug, key):
+    page = browser.flow(slug, urlencode({"flow_token": key}))
+    if page["component"] == "ak-stage-consent":
+        body = {"component": "ak-stage-consent", "token": page["token"]}
+        page = browser.flow(slug, "", body)
+    return page
+
+
+def signed_in_as(browser):
+    response = browser.get("/api/v3/core/users/me/")
+    return response.json()["user"]["username"] if response.status_code == 200 else None
+
+
+def a_link_signs_in_only_its_own_account():
+    """An emailed link never gives a session for another account (NFR-SEC-1)."""
+    verified = person("other-verified")
+    superuser = person("other-superuser")
+    Group.objects.create(name="link-superusers", is_superuser=True).users.add(superuser)
+    for number, other in enumerate((verified, superuser)):
+        mine = person(f"link-owner-{number}", verified=False)
+        browser = Browser()
+        key = emailed_link(browser, mine)
+        left_at_password(browser, other)
+        page = follow(browser, LOGIN, key)
+        who = signed_in_as(browser)
+        check(
+            f"sign-in link, with {other.username} pending: no session for them",
+            None if who != other.username else f"signed in as {who}",
+        )
+        check(
+            f"sign-in link, with {other.username} pending: refused",
+            None if page["component"] == "ak-stage-access-denied" and not who else f"{page}",
+        )
+
+    browser = Browser()
+    browser.flow(ENROLL, "")
+    form = {"component": "ak-stage-prompt", "username": "link-signup", "email": "s@example.test"}
+    form["password"] = form["password_repeat"] = "a-long-throwaway-password"
+    browser.flow(ENROLL, "", form)
+    key = FlowToken.objects.get(user__username="link-signup").key
+    left_at_password(browser, verified)
+    follow(browser, ENROLL, key)
+    who = signed_in_as(browser)
+    check("sign-up link with another account pending: no session", f"{who}" if who else None)
+
+    # Its own pending sign-in does not get in the way.
+    mine = person("link-own", verified=False)
+    browser = Browser()
+    key = emailed_link(browser, mine)
+    follow(browser, LOGIN, key)
+    check("sign-in link: signs its own account in", None if signed_in_as(browser) == mine.username else "no")
+
+
+def an_older_copy_of_the_account_is_not_written():
+    """The verification write starts from the account as it is now (NFR-SEC-1)."""
+    user = person("changed-since", verified=False)
+    old = Browser()
+    left_at_password(old, user)
+    user.email = "changed-since.new@example.test"
+    user.set_password(PASSWORD + "-new")
+    user.save()
+    key = emailed_link(Browser(), user, PASSWORD + "-new")
+    follow(old, LOGIN, key)
+    user = User.objects.get(pk=user.pk)
+    check(
+        "older copy: the email stays the current one",
+        None if user.email == "changed-since.new@example.test" else user.email,
+    )
+    check(
+        "older copy: the password stays the current one",
+        None if user.check_password(PASSWORD + "-new") else "the old one is back",
+    )
+    known = user.attributes.get("known_emails")
+    check(
+        "older copy: the current address is the verified one",
+        None if known == ["changed-since.new@example.test"] else f"{known}",
+    )
+
+    # A link sent to an address the account no longer has proves nothing about the new one.
+    user = person("moved-since", verified=False)
+    browser = Browser()
+    key = emailed_link(browser, user)
+    User.objects.filter(pk=user.pk).update(email="moved-since.new@example.test")
+    follow(browser, LOGIN, key)
+    user = User.objects.get(pk=user.pk)
+    check(
+        "address changed after the link: not marked verified",
+        None if user.attributes.get("email_verified") is not True else f"{user.attributes}",
+    )
+    check(
+        "address changed after the link: the new address stays",
+        None if user.email == "moved-since.new@example.test" else user.email,
+    )
+
+
 apps.get_app_config("authentik_crypto").self_signed()
 post_save.disconnect(Shell.post_save_handler)
 upstream = sorted(
@@ -496,6 +622,8 @@ for scenario in (
     account_page,
     end_every_session,
     verification_writes_only_what_it_proved,
+    a_link_signs_in_only_its_own_account,
+    an_older_copy_of_the_account_is_not_written,
 ):
     try:
         scenario()

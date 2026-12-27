@@ -924,7 +924,9 @@ makes the claim mean something and revives that gate.
   mark an address verified without inbox control. Superusers bypass the stage (operator-lockout
   guard if SMTP is down; they never log into the PWA). The write holds **only** what the stamp
   sets: authentik's executor merges the browser session's earlier plan into the restored one, so
-  whatever else the plan holds is dropped before it can reach the account.
+  whatever else the plan holds is dropped before it can reach the account. For the same reason the
+  write loads the account again and marks only the address the link was sent to, and the login
+  stage signs in only the account the link belongs to (`policy-login-own-account`).
 - **Self-service email change is disabled — the #170-shape guard.** A verified user re-pointing
   their own IdP email at a victim's pending invitation while keeping `email_verified: true` (the
   #170 shape one layer down) is blocked at the source: the default user-settings flow's own
