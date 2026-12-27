@@ -622,7 +622,10 @@ load-bearing). Turning it on is three steps, none of which put a secret in git.
    onto the server and worker.
 
    Run the **`cluster-ops`** workflow (`up`) against that environment to apply them. It is
-   idempotent, so this is also how a **rotated** client secret lands.
+   idempotent, so this is also how a **rotated** client secret lands. When the credentials are new
+   or changed, the run also reconciles the release, restarts Authentik (a short sign-in
+   interruption) and applies the blueprint again. It fails if that does not work, and the next run
+   tries again.
 
    > **Prefer this to a manual `kubectl create secret`.** A hand-made Secret is invisible to the
    > bring-up path, so the next cluster rebuild drops it — and because the blueprint entry is

@@ -448,8 +448,8 @@ per environment (`gateway.adminHost`, ADR-0016, `oidc-integration.md` §2). As-b
   asking Let's Encrypt for the dev default `admin.beekeepingit.local` and killed renewal for five
   weeks (#556). The gateway chart now fails the render on such a value —
   `gateway.assertPublicHostnames` covers `gateway.appHost`/`authHost`/`adminHost` and
-  `global.appOrigin`/`global.adminOrigin`, and also rejects an `adminOrigin` with an empty
-  `adminHost`. Create the A record **before** adding the host to the deployed values: a host with
+  `global.appOrigin`/`global.adminOrigin` for loopback and reserved names (#615), and also
+  rejects an `adminOrigin` with an empty `adminHost`. Create the A record **before** adding the host to the deployed values: a host with
   no A record only swaps a `rejectedIdentifier` failure for a failed HTTP-01 challenge, and one
   failed authorization invalidates the whole multi-SAN order (ADR-0020 consequences).
 
