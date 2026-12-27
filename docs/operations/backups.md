@@ -69,7 +69,8 @@ off-hours.
 2. In gitops set `backups: {enabled: true, folder: "<folder>"}` and merge.
 3. `mise exec -- infra/cluster/scw-backup-switch.sh <env> first-backup`. Until it says `completed` for both
    `beekeepingit-postgres` and `authentik-db`, they cannot be restored.
-4. The first time, also remove the hold on the Postgres image in `renovate.json` (`#996`).
+4. The first time, also remove the hold on new major versions of Postgres in `renovate.json`: an
+   update then follows [its own steps](maintenance.md#move-postgres-to-a-new-major-version).
 
 Nothing watches the backups yet (`#1024`). Look now and then:
 
