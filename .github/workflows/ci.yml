@@ -23,6 +23,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # full history for gitleaks
+
+      # A pull request into main that changes only documentation runs `task repo:docs` instead of
+      # everything below (#1022, NFR-MNT-1). HEAD is GitHub's merge commit, so HEAD^1 is main. The
+      # job itself always runs, because `ci` is a required check. Any doubt means "not docs".
+      - name: Is this a documentation-only pull request?
+        id: docs
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" = pull_request ] && [ "$BASE_REF" = main ] &&
+            git rev-parse -q --verify 'HEAD^2' >/dev/null &&
+            ./scripts/docs-only.sh 'HEAD^1' HEAD; then
+            echo docs_only=true >>"$GITHUB_OUTPUT"
+          else
+            echo docs_only=false >>"$GITHUB_OUTPUT"
+          fi
+
       - name: Set up toolchains from mise.toml
         id: mise
         continue-on-error: true
@@ -40,7 +58,12 @@ jobs:
         if: steps.mise.outcome == 'failure'
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - name: Lint + test
+        if: steps.docs.outputs.docs_only != 'true'
         run: task ci
+
+      - name: Lint documentation
+        if: steps.docs.outputs.docs_only == 'true'
+        run: task repo:docs
 
       # --- Client↔server sync validation parity (#585, FR-OF-2, D-12, NFR-TST-1) ---
       #
@@ -64,6 +87,8 @@ jobs:
       # and they run only when something in the parity surface actually moved.
       - name: Detect changes to the sync-validation parity surface
         id: parity
+        # The steps that read its outputs compare with 'true', so they skip with it.
+        if: steps.docs.outputs.docs_only != 'true'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           # Listed out flat rather than via a YAML anchor: `filters` is a literal
