@@ -44,27 +44,28 @@ FakeAuthPlatform _signedInPlatform() =>
       ..writeSession('bk.oauth_state', 's')
       ..writeSession('bk.pkce_verifier', 'v');
 
+http.Response _tokens(http.Request req) => http.Response(
+  jsonEncode({
+    'access_token': 'a',
+    'refresh_token': 'r',
+    'id_token': 'i',
+    'expires_in': 300,
+    'token_type': 'Bearer',
+  }),
+  200,
+  headers: {'content-type': 'application/json'},
+  request: req,
+);
+
 /// Pumps the whole app and records every location the router shows.
 Future<(ProviderContainer, GoRouter, List<String>)> _pumpApp(
   WidgetTester tester,
-  FakeAuthPlatform platform, [
+  FakeAuthPlatform platform, {
   LocalStoreEngine? store,
   Future<Issuer> Function()? discover,
-]) async {
-  final client = MockClient(
-    (req) async => http.Response(
-      jsonEncode({
-        'access_token': 'a',
-        'refresh_token': 'r',
-        'id_token': 'i',
-        'expires_in': 300,
-        'token_type': 'Bearer',
-      }),
-      200,
-      headers: {'content-type': 'application/json'},
-      request: req,
-    ),
-  );
+  Future<http.Response> Function(http.Request)? answer,
+}) async {
+  final client = MockClient(answer ?? (req) async => _tokens(req));
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -134,7 +135,11 @@ void main() {
   ) async {
     final platform = _signedInPlatform();
     final store = _SlowStore();
-    final (container, _, shown) = await _pumpApp(tester, platform, store);
+    final (container, _, shown) = await _pumpApp(
+      tester,
+      platform,
+      store: store,
+    );
 
     final signedOut = container.read(authControllerProvider.notifier).logout();
     await _settle(tester);
@@ -160,8 +165,7 @@ void main() {
     final (container, _, _) = await _pumpApp(
       tester,
       platform,
-      null,
-      () async => offline ? throw Exception('offline') : fakeIssuer(),
+      discover: () async => offline ? throw Exception('offline') : fakeIssuer(),
     );
     offline = true;
     container.invalidate(oidcIssuerProvider);
@@ -172,5 +176,70 @@ void main() {
     expect(platform.assignedLocation, isNull);
     expect(find.byKey(const Key('login-button')), findsOneWidget);
     expect(find.text('Signing out'), findsNothing);
+  });
+
+  // The callback of this tab's own sign-in, while its code is exchanged.
+  group('while a returning code is exchanged', () {
+    Future<void> pumpReturning(
+      WidgetTester tester,
+      Future<http.Response> Function(http.Request) answer,
+    ) => _pumpApp(tester, _signedInPlatform(), answer: answer);
+
+    testWidgets('shows "Signing you in", never the sign-in page', (
+      tester,
+    ) async {
+      final answer = Completer<http.Response>();
+      late http.Request exchange;
+      await pumpReturning(tester, (req) {
+        exchange = req;
+        return answer.future;
+      });
+      expect(find.byKey(const Key('login-button')), findsNothing);
+      await _settle(tester);
+
+      expect(find.text('Signing you in'), findsOneWidget);
+      expect(find.byKey(const Key('login-button')), findsNothing);
+
+      answer.complete(_tokens(exchange));
+      await _settle(tester);
+
+      expect(find.text('Signing you in'), findsNothing);
+      expect(find.byKey(const Key('login-button')), findsNothing);
+    });
+
+    testWidgets('gives way to the sign-in page with its error when the '
+        'exchange fails', (tester) async {
+      await pumpReturning(
+        tester,
+        (req) async => http.Response(
+          '{"error":"invalid_grant"}',
+          400,
+          headers: {'content-type': 'application/json'},
+          request: req,
+        ),
+      );
+      await _settle(tester);
+
+      expect(find.byKey(const Key('login-button')), findsOneWidget);
+      expect(find.byKey(const Key('login-error-message')), findsOneWidget);
+    });
+
+    testWidgets('does not wait for ever for an answer', (tester) async {
+      await pumpReturning(tester, (req) => Completer<http.Response>().future);
+      await tester.pump(const Duration(seconds: 20));
+      await _settle(tester);
+
+      expect(find.byKey(const Key('login-button')), findsOneWidget);
+      expect(find.byKey(const Key('login-error-message')), findsOneWidget);
+    });
+
+    testWidgets('is not shown by a start without a code', (tester) async {
+      await _pumpApp(tester, FakeAuthPlatform());
+      expect(find.text('Signing you in'), findsNothing);
+      await _settle(tester);
+
+      expect(find.text('Signing you in'), findsNothing);
+      expect(find.byKey(const Key('login-button')), findsOneWidget);
+    });
   });
 }

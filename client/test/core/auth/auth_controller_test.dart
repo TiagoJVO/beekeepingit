@@ -1541,6 +1541,29 @@ void main() {
       expect(platform.assignedLocations, isEmpty);
     });
 
+    test('is restarted when the provider rejects the stored token', () async {
+      final platform = FakeAuthPlatform(initialUri: callback);
+      platform.writeLocal('bk.refresh_token', 'refresh-0');
+      platform.writeLocal('bk.id_token', 'id-token-1');
+      final container = _container(
+        platform,
+        MockClient(
+          (req) async => http.Response(
+            jsonEncode({'error': 'invalid_grant'}),
+            400,
+            headers: {'content-type': 'application/json'},
+            request: req,
+          ),
+        ),
+      );
+
+      final session = await container.read(authControllerProvider.future);
+
+      expect(session, isNull);
+      expect(platform.assignedLocations, hasLength(1));
+      expect(platform.assignedLocation, contains('state=restart.'));
+    });
+
     test('is refused, not restarted, when this tab has a sign-in of its own '
         'under way', () async {
       final platform = FakeAuthPlatform(initialUri: callback);
@@ -1680,6 +1703,38 @@ void main() {
 
         async.elapse(const Duration(seconds: 1));
         expect(container.read(leavingForProviderProvider), isNull);
+      });
+    });
+
+    test('gives the navigation itself the whole bound, however long the steps '
+        'before it took', () {
+      fakeAsync((async) {
+        var slow = false;
+        late ProviderContainer container;
+        late FakeAuthPlatform platform;
+        late AuthController notifier;
+        unawaited(
+          signedIn(
+            discover: () async {
+              if (slow) {
+                await Future<void>.delayed(const Duration(seconds: 15));
+              }
+              return fakeIssuer();
+            },
+          ).then((built) => (container, platform, notifier) = built),
+        );
+        async.flushMicrotasks();
+        slow = true;
+        container.invalidate(oidcIssuerProvider);
+        unawaited(notifier.logout());
+
+        for (var i = 0; platform.assignedLocations.isEmpty && i < 60; i++) {
+          async.elapse(const Duration(seconds: 1));
+        }
+        expect(platform.assignedLocations, hasLength(1));
+        async.elapse(const Duration(seconds: 19));
+
+        expect(container.read(leavingForProviderProvider), Leaving.signingOut);
       });
     });
 

@@ -340,6 +340,44 @@ void main() {
       });
     }
 
+    testWidgets('a discovery that never answers gives the buttons back with '
+        'the error, and a late answer goes nowhere', (tester) async {
+      final platform = FakeAuthPlatform();
+      final discoveries = <Completer<Issuer>>[];
+      await tester.pumpWidget(
+        _buildLoginScreen(
+          overrides: [
+            authControllerProvider.overrideWith(
+              () => AuthController(platform: platform),
+            ),
+            oidcIssuerProvider.overrideWith((ref) {
+              discoveries.add(Completer<Issuer>());
+              return discoveries.last.future;
+            }),
+          ],
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('login-button')));
+      await tester.pump(const Duration(seconds: 20));
+      await tester.pump();
+
+      expect(enabled(tester, const Key('login-button')), isTrue);
+      expect(find.byKey(const Key('login-error-message')), findsOneWidget);
+      discoveries.first.complete(fakeIssuer());
+      await tester.pump();
+      expect(platform.assignedLocations, isEmpty);
+
+      // The next press asks again instead of waiting for the same answer.
+      discoveries.clear();
+      await tester.tap(find.byKey(const Key('login-button')));
+      expect(discoveries, hasLength(1));
+      await tester.pump(const Duration(seconds: 20));
+      await tester.pump();
+      expect(enabled(tester, const Key('login-button')), isTrue);
+    });
+
     testWidgets('the buttons stay off once the browser is leaving, and work '
         'again when the page is shown again', (tester) async {
       final platform = FakeAuthPlatform();

@@ -2201,7 +2201,8 @@ page is shown again with "Back". The buttons of the sign-in page work the same w
 and the pressed one spins, until the browser leaves or cannot. The limit of all of this is
 **20 seconds**: after that the app works again on a page that is still there, so on a very slow
 link a new sign-in can again replace the navigation. That is accepted, so that nothing waits for
-ever. `client/e2e/tests/sign-out-race.spec.ts` holds the provider's first answer back to show it.
+ever. It also covers only the tab that signs out: another open tab can still start a sign-in
+while the sign-out is on its way. `client/e2e/tests/sign-out-race.spec.ts` holds the provider's first answer back to show it.
 
 **Verified by.** [`scripts/check-logout-invalidation-posture.sh`](../../scripts/check-logout-invalidation-posture.sh)
 (offline, `task repo:lint` → `task ci`) asserts the stage, its `!KeyOf` binding onto the pinned
