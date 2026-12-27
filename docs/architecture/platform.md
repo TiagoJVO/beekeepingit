@@ -240,8 +240,9 @@ GitHub Actions runs a **path-filtered monorepo** pipeline (#88, D-9; see
   images each environment runs** (the tags in the gitops repo). A HIGH/CRITICAL with a fix, or an
   image that could not be scanned, opens or updates **one issue** assigned to the repository owner;
   a clean scan closes it. The issue shows a deadline per finding, counted from the first scan that
-  saw a fix: critical 7 days, high 30. Everything else waits for the monthly update. Third-party
-  images (Postgres, PowerSync, Authentik, MinIO, Traefik) are not scanned.
+  saw a fix: critical 7 days, high 30. Everything else waits for the monthly update. The third-party
+  images that run are scanned too, and get one line per image to move
+  ([maintenance.md](../operations/maintenance.md#a-third-party-image-is-vulnerable)).
 - [`helm-ci.yml`](../../.github/workflows/helm-ci.yml) — on any change under `infra/helm/**`:
   `helm dependency build`, `helm lint`, and `helm template` (base + each environment overlay) as a
   manifest-rendering dry-run. No live cluster is involved. It also fails if one of our pods would
@@ -256,7 +257,11 @@ GitHub Actions runs a **path-filtered monorepo** pipeline (#88, D-9; see
   checks path-relevance _inside_ the job (`dorny/paths-filter`) rather than on the trigger — so it
   can be a required check while still skipping the (minutes-long) live bring-up on PRs that don't
   touch `infra/helm/**`, `infra/cluster/**`, or `client/**`, reporting success in seconds for
-  those. The whole client tree gates the run (not just `client/e2e/**`) because the PWA image
+  those. All images are built before the cluster exists, the web ones in background steps
+  alongside the service ones; the CSP browser proof runs next, while port 8443 is still free for
+  its stub, and only then does the cluster come up. The umbrella release then installs in the
+  background while Authentik starts, once its Secret and ConfigMaps exist (`#1023`).
+  The whole client tree gates the run (not just `client/e2e/**`) because the PWA image
   under test is built in-job from the PR's own checkout (`#236`) — a client-only PR that skipped
   the e2e would ship the one artifact the test exists to exercise unverified (`#245`).
 - [`cnpg-operator.yml`](../../.github/workflows/cnpg-operator.yml) — the `postgres` chart alone, on

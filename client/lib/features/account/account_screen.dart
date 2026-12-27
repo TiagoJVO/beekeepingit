@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +9,7 @@ import '../../core/config/app_config.dart';
 import '../../core/l10n/supported_locales.dart';
 import '../../core/platform/external_link_platform.dart';
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../core/widgets/unsaved_changes.dart';
@@ -60,6 +62,7 @@ class AccountScreen extends ConsumerStatefulWidget {
 class _AccountScreenState extends ConsumerState<AccountScreen>
     with UnsavedChangesMixin {
   final _formKey = GlobalKey<FormState>();
+  final _nameLimit = CharacterLimitFormatter(200);
   final _nameController = TextEditingController();
   String _locale = kDefaultLocaleTag;
   bool _saving = false;
@@ -257,6 +260,12 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                             child: TextFormField(
                               key: const Key('account-name-field'),
                               controller: _nameController,
+                              autovalidateMode:
+                                  AutovalidateMode.onUserInteraction,
+                              maxLength: 200,
+                              maxLengthEnforcement: MaxLengthEnforcement.none,
+                              inputFormatters: [_nameLimit],
+                              buildCounter: characterCounter(_nameController),
                               onChanged: (_) {
                                 _clearFieldError('name');
                                 markUnsavedChanges();
@@ -276,9 +285,16 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                               // releases it (see field_error.dart).
                               forceErrorText: _fieldErrors['name'],
                               errorBuilder: announcedFieldError,
-                              validator: (v) => sanitizedMemberName(v) == null
-                                  ? l10n.profileNameRequired
-                                  : null,
+                              // The server counts the name after cleaning it.
+                              validator: (v) {
+                                final name = sanitizedMemberName(v);
+                                return name == null
+                                    ? l10n.profileNameRequired
+                                    : characterLimitValidator(
+                                        200,
+                                        l10n.activityFieldTooLong,
+                                      )(name);
+                              },
                             ),
                           ),
                           const SizedBox(height: 16),

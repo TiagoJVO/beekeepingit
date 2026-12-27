@@ -14,6 +14,8 @@
 ///   maxLengthEnforcement: MaxLengthEnforcement.none,
 ///   inputFormatters: [_nameLimit],
 ///   buildCounter: characterCounter(controller),
+///   errorBuilder: announcedFieldError,
+///   validator: characterLimitValidator(200, message),
 /// )
 /// ```
 library;
@@ -68,6 +70,12 @@ class CharacterLimitFormatter extends TextInputFormatter {
     );
   }
 }
+
+/// The save-time check for a limited field: [CharacterLimitFormatter] lets a
+/// word still being composed run over [max]. Counts the trimmed text, which is
+/// what gets saved.
+FormFieldValidator<String> characterLimitValidator(int max, String message) =>
+    (value) => (value ?? '').trim().runes.length > max ? message : null;
 
 /// [fieldCounter], counting what [CharacterLimitFormatter] counts.
 InputCounterWidgetBuilder characterCounter(TextEditingController controller) =>

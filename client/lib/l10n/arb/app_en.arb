@@ -1640,7 +1640,7 @@
   },
   "activityFieldTooLong": "This text is too long",
   "@activityFieldTooLong": {
-    "description": "Validation message for an activity's notes or lot/batch over its length limit (#1002)"
+    "description": "Validation message for a text over its length limit, on any form (#1002, #1030)"
   },
   "activityFieldInvalid": "This value isn't valid",
   "@activityFieldInvalid": {

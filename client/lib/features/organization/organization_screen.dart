@@ -1,9 +1,11 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -27,7 +29,9 @@ class OrganizationScreen extends ConsumerStatefulWidget {
 
 class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _nameLimit = CharacterLimitFormatter(200);
   final _nameController = TextEditingController();
+  final _addressLimit = CharacterLimitFormatter(500);
   final _addressController = TextEditingController();
   bool _saving = false;
   Map<String, String> _fieldErrors = {};
@@ -155,6 +159,10 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
                     child: TextFormField(
                       key: const Key('organization-name-field'),
                       controller: _nameController,
+                      maxLength: 200,
+                      maxLengthEnforcement: MaxLengthEnforcement.none,
+                      inputFormatters: [_nameLimit],
+                      buildCounter: characterCounter(_nameController),
                       autofocus: true,
                       // Per-field, so a blocked save's "enter a name" error
                       // clears the moment the field holds one instead of
@@ -181,7 +189,10 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
                       errorBuilder: announcedFieldError,
                       validator: (v) => (v == null || v.trim().isEmpty)
                           ? l10n.organizationNameRequired
-                          : null,
+                          : characterLimitValidator(
+                              200,
+                              l10n.activityFieldTooLong,
+                            )(v),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -190,15 +201,22 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
                     child: TextFormField(
                       key: const Key('organization-address-field'),
                       controller: _addressController,
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
+                      maxLength: 500,
+                      maxLengthEnforcement: MaxLengthEnforcement.none,
+                      inputFormatters: [_addressLimit],
+                      buildCounter: characterCounter(_addressController),
                       onChanged: (_) => _clearFieldError('address'),
-                      // No local validator (the address is optional), but
-                      // the server can still reject it — that 422 message
-                      // must be announced AND mark the field invalid (#750,
-                      // FR-AX-1, D-18), which only `forceErrorText` does.
-                      // `errorBuilder` renders it, and stays wired for the
-                      // day a validator is added.
+                      // The server can still reject the address: that 422
+                      // message must be announced AND mark the field invalid
+                      // (#750, FR-AX-1, D-18), which only `forceErrorText`
+                      // does.
                       forceErrorText: _fieldErrors['address'],
                       errorBuilder: announcedFieldError,
+                      validator: characterLimitValidator(
+                        500,
+                        l10n.activityFieldTooLong,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 24),

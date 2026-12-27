@@ -982,6 +982,32 @@ void main() {
       },
     );
 
+    testWidgets('a default lot over the limit is not saved and says why '
+        '(#1030)', (tester) async {
+      final repo = _FakeJourneysRepository();
+      await _openNewJourneyForm(tester, repo: repo);
+      await tester.enterText(
+        find.byKey(const Key('journey-name-field')),
+        'Colheita de Primavera',
+      );
+      // Set directly: typing is already stopped at the limit.
+      tester
+              .widget<EditableText>(
+                find.descendant(
+                  of: find.byKey(const Key('journey-default-lot-batch-field')),
+                  matching: find.byType(EditableText),
+                ),
+              )
+              .controller
+              .text =
+          '🐝' * 101;
+      await tester.tap(find.byKey(const Key('journey-save-button')));
+      await tester.pumpAndSettle();
+
+      expect(repo.created, isEmpty);
+      expect(find.text('This text is too long'), findsOneWidget);
+    });
+
     testWidgets(
       'a journey with default attributes still saves — the bag reaches the '
       'check DECODED, the shape the wire op carries, not as JSON text',

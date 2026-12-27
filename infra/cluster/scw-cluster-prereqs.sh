@@ -27,6 +27,7 @@ install_cluster_prereqs() {
   # sites on the same source.
   # Pinned, and to the same version as up.sh: raising it restarts the database on the next resume (#890).
   echo "installing/upgrading the CloudNativePG operator"
+  # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/charts/cloudnative-pg
   helm upgrade --install cnpg-operator oci://ghcr.io/cloudnative-pg/charts/cloudnative-pg \
     --version 0.29.2 \
     --namespace cnpg-system --create-namespace --wait
@@ -57,7 +58,9 @@ install_cluster_prereqs() {
       exit 1
       ;;
   esac
+  # renovate: datasource=helm depName=traefik registryUrl=https://traefik.github.io/charts
   helm upgrade --install traefik traefik/traefik \
+    --version 43.4.0 \
     --namespace traefik --create-namespace --wait "${traefik_args[@]}"
 
   # Dynamic DNS. Kapsule assigns Traefik's LoadBalancer a fresh IP on every
@@ -158,7 +161,9 @@ install_cluster_prereqs() {
   echo "installing/upgrading cert-manager"
   helm repo add jetstack https://charts.jetstack.io >/dev/null
   helm repo update jetstack >/dev/null
+  # renovate: datasource=helm depName=cert-manager registryUrl=https://charts.jetstack.io
   helm upgrade --install cert-manager jetstack/cert-manager \
+    --version v1.22.0 \
     --namespace cert-manager --create-namespace --wait \
     --set crds.enabled=true
 

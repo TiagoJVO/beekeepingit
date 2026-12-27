@@ -11,6 +11,7 @@
 #
 # Everything is asserted in pairs, blocked AND not blocked: a policy that errors is skipped by
 # design, and one that denies everybody would pass a blocked-only test.
+import os
 import re
 import subprocess
 import sys
@@ -156,18 +157,32 @@ def mail_to(address, subject=""):
     return None
 
 
-def branded(label, message):
+def template_link(name):
+    """Which link between our template and this pod is broken (#863, auth.md §8.20)."""
+    root = os.environ.get("AUTHENTIK_EMAIL__TEMPLATE_DIR")
+    if not root:
+        return "AUTHENTIK_EMAIL__TEMPLATE_DIR is unset"
+    folder = os.path.join(root, "email")
+    if not os.path.isdir(folder):
+        return f"nothing is mounted at {folder}"
+    if not os.path.isfile(os.path.join(folder, name)):
+        return f"{folder} has no {name}: the ConfigMap beekeepingit-authentik-email-templates is missing"
+    return f"{folder}/{name} is there"
+
+
+def branded(label, template, message):
     body = (message or {}).get("HTML", "")
     check(
         f"the {label} mail has our design and shows no template code",
         "#F0A81F" in body and not re.search(r"{[#%{]|LOAD-BEARING|WHAT THIS OVERRIDES", body),
-        body[:300] or "no mail",
+        f"{template_link(template)} (docs/architecture/auth.md §8.20); the mail: {body[:300] or 'none'}",
     )
 
 
 def branded_mail():
     """The mail that mail() caused carries our template, and none of its notes (#973)."""
-    branded("confirmation", mail_to(f"probe.mail.{RUN}+0@beekeepingit.local"))
+    sent = mail_to(f"probe.mail.{RUN}+0@beekeepingit.local")
+    branded("confirmation", "account_confirmation.html", sent)
 
 
 def forget_authentik_limit():
@@ -194,7 +209,7 @@ def reset():
     known = ask_reset(ip, address)
     check("reset: a known name is answered the same", known == unknown, known)
     mail = mail_to(address, "Password Reset")
-    branded("password reset", mail)
+    branded("password reset", "password_reset.html", mail)
     text = (mail or {}).get("Text", "") + (mail or {}).get("HTML", "")
     check("reset: the mail names no other product", bool(mail) and not re.search("authentik", text, re.I), text[:400])
     # Registering sent one link; 5 live links are the limit for a mailbox. Authentik's own limit
