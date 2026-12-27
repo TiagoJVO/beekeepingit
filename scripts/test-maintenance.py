@@ -324,6 +324,10 @@ class Weekly(Base):
             self.assertIn(f"repos/{repo}/actions/workflows/{name}", self.github.asked)
         # A filter on the status would hide a run that has not ended.
         self.assertNotIn("status=", "".join(self.github.asked))
+        runs = [path for path in self.github.asked if "/runs" in path]
+        self.assertEqual(len(runs), 2)
+        for path in runs:
+            self.assertIn("branch=main", path)
 
     def test_a_switched_off_schedule_is_reported_although_the_last_run_passed(self):
         for state in ("disabled_inactivity", "disabled_manually"):
@@ -380,6 +384,9 @@ class Weekly(Base):
         self.assertEqual(self.check(failed, going), 0)
         self.assert_one_quiet_issue()
         self.assertEqual(self.github.open[0]["body"], body)
+
+    def test_a_run_that_never_ends_is_reported_after_10_days(self):
+        self.assertEqual(self.check(("schedule", None, date(2026, 11, 20))), 1)
 
     def test_an_unreadable_repository_does_not_stop_the_other(self):
         self.github.broken = "beekeepingit-gitops"
