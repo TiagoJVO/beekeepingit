@@ -66,6 +66,14 @@
 #      "true", no prompt_data, ...) — the real flow cannot produce them, and
 #      an ungated `user_write` is exactly what they exist to stop.
 #
+#   9. THE OWNER IS TOLD (#563). Linking a source to an existing account mails its address,
+#      in both languages, naming the source and the time: on a first sign-in through the
+#      source and from an open session. Creating an account through the source mails
+#      nothing, but a later link of such an account does. The account that was linked is told,
+#      whatever else the browser has open or the request is signed in as, and a mailbox gets at most 3 of these a day. The mail is read
+#      back from authentik's own `email_sent` event, which the worker writes once the SMTP
+#      server has taken it.
+#
 # WHY THE POSITIVE CASES ARE LOAD-BEARING, NOT DECORATION. The resolver's whole
 # body runs inside a blanket `except: return {"username": None}`, and
 # `username_link` with no username DENIES. So ANY error in the resolver — an
@@ -111,13 +119,28 @@ import sys
 def _run():
     """Returns the list of failed assertion labels (empty == pass)."""
     import json
+    import time
 
     from django.contrib.auth.models import AnonymousUser
+    from django.db.models import Q
+    from django.utils.timezone import now
 
-    from authentik.core.models import Application, Group, User, UserSourceConnection, UserTypes
+    from authentik.core.models import (
+        Application,
+        Group,
+        Source,
+        Token,
+        TokenIntents,
+        User,
+        UserSourceConnection,
+        UserTypes,
+    )
     from authentik.brands.models import Brand
+    from authentik.events.models import Event, EventAction
     from authentik.core.sources.flow_manager import Action
     from authentik.flows.models import FlowStageBinding
+    from authentik.flows.planner import FlowPlan
+    from authentik.flows.views.executor import SESSION_KEY_PLAN
     from authentik.policies.expression.models import ExpressionPolicy
     from authentik.stages.user_login.models import UserLoginStage
     from authentik.policies.types import PolicyRequest
@@ -138,6 +161,7 @@ def _run():
     # run is swept before a new one starts and nothing leaks into the specs
     # that share this cluster.
     prefix = "ci-probe-364-"
+    link_subject = "New sign-in method / Novo método de início de sessão"
     addr_current = prefix + "current@example.invalid"
     addr_former = prefix + "former@example.invalid"
     addr_unverified = prefix + "unverified@example.invalid"
@@ -146,6 +170,7 @@ def _run():
     addr_nobody = prefix + "nobody@example.invalid"
 
     failures = []
+    started = now()
 
     def check(label, ok, detail=""):
         if ok:
@@ -237,6 +262,10 @@ def _run():
         # probe prefix — but their email is probe-prefixed, so sweep on that too.
         User.objects.filter(email__startswith=prefix).delete()
         Group.objects.filter(name__startswith=prefix).delete()
+        # What the daily limit of the linked-source mail counts.
+        Event.objects.filter(
+            action="custom_beekeepingit_link_mail", context__mailbox__startswith=prefix
+        ).delete()
 
     def make_user(suffix, email, verified=True, history=None, superuser=False):
         user = User.objects.create(
@@ -294,6 +323,62 @@ def _run():
         if verified_key is not None:
             payload[verified_key] = verified_value
         return payload
+
+    def link_mails(address):
+        return [
+            event
+            for event in Event.objects.filter(
+                action=EventAction.EMAIL_SENT,
+                context__subject=link_subject,
+                created__gte=started,
+            )
+            if address in str(event.context.get("to_email"))
+        ]
+
+    def link_from_session(rf, user, identifier, leftover=None):
+        """Link the source from an open session, maybe with an unfinished flow left in it."""
+        request = rf.get("/", user=user)
+        if leftover is not None:
+            plan = FlowPlan(flow_pk="leftover")
+            plan.context["pending_user"] = leftover
+            request.session[SESSION_KEY_PLAN] = plan
+        OAuthSourceFlowManager(
+            OAuthSource.objects.get(slug=source_slug),
+            request,
+            identifier,
+            {"info": upstream(user.email)},
+            {},
+        ).get_flow()
+
+    def check_link_mail(label, user):
+        """The worker sends the mail, some time after the link."""
+        linked = Event.objects.filter(
+            Q(user__pk=user.pk) | Q(user__authenticated_as__pk=user.pk),
+            action=EventAction.SOURCE_LINKED,
+            created__gte=started,
+        ).first()
+        for _ in range(60):
+            mails = link_mails(user.email)
+            if mails:
+                break
+            time.sleep(1)
+        body = str(mails[0].context.get("body")) if mails else ""
+        source_name = OAuthSource.objects.get(slug=source_slug).name
+        stamp = linked.created.strftime("%Y-%m-%d %H:%M UTC") if linked else "no link event"
+        check(
+            "#563 {}: one mail, in both languages, naming the source and the time".format(label),
+            len(mails) == 1
+            and all(
+                part in body
+                for part in (
+                    "{} was linked on {}".format(source_name, stamp),
+                    "{} foi associado em {}".format(source_name, stamp),
+                    "If this was not you",
+                    "Se não reconhece esta alteração",
+                )
+            ),
+            "{} mail(s): {!r}".format(len(mails), body),
+        )
 
     def probe():
         rf = RequestFactory()
@@ -856,7 +941,7 @@ def _run():
 
         from authentik.flows.views.executor import FlowExecutorView
 
-        def complete_flow(identifier, payload):
+        def complete_flow(identifier, payload, **signed_in):
             """Plan a federated sign-in and drive the REAL FlowExecutorView.
 
             Returns (planned, executed): `planned` is get_flow()'s response,
@@ -887,7 +972,7 @@ def _run():
             view = FlowExecutorView.as_view()
             executed = None
             for _hop in range(12):
-                hop_request = rf.get(path, user=AnonymousUser())
+                hop_request = rf.get(path, user=AnonymousUser(), **signed_in)
                 hop_request.session = session
                 executed = view(hop_request, flow_slug=slug)
                 if getattr(executed, "status_code", None) not in (301, 302):
@@ -958,6 +1043,8 @@ def _run():
             (persist_user.attributes or {}).get("email_verified") is True,
             "got {!r}".format((persist_user.attributes or {}).get("email_verified")),
         )
+
+        check_link_mail("a first sign-in through the source links it", persist_user)
 
         # ---------- #365: enrollment is actually EXECUTED, and well-formed ----
         # Everything above stops at get_action()'s ENROLL verdict. This drives
@@ -1053,6 +1140,82 @@ def _run():
                     action_again, getattr(connection_again, "user_id", None)
                 ),
             )
+
+        # ---------- #563: none for an account created through the source ------
+        # Linking from an open session afterwards is the second way to link, and its mail
+        # shows that the worker has got past the enrollment's event.
+        session_user = make_user("session", prefix + "session@example.invalid")
+        link_from_session(rf, session_user, prefix + "sub-session")
+        check_link_mail("linking from an open session", session_user)
+        check(
+            "#563 an account created through the source was linked, and got no mail",
+            enrolled is not None
+            and Event.objects.filter(
+                action=EventAction.SOURCE_LINKED, user__pk=enrolled.pk, created__gte=started
+            ).exists()
+            and not link_mails(enroll_addr),
+            "got {!r}".format([e.context.get("body") for e in link_mails(enroll_addr)]),
+        )
+
+        # A flow left open in the browser names another account, or nobody.
+        stale = make_user("stale", prefix + "stale@example.invalid")
+        link_from_session(rf, stale, prefix + "sub-stale", User(username=prefix + "nobody"))
+        check_link_mail("a flow left open for an unknown name", stale)
+        owner = make_user("owner", prefix + "owner@example.invalid")
+        bystander = make_user("bystander", prefix + "bystander@example.invalid")
+        link_from_session(rf, owner, prefix + "sub-owner", bystander)
+        check_link_mail("a flow left open for another account", owner)
+        check("#563 the other account got no mail", not link_mails(bystander.email))
+
+        # A first sign-in whose requests are also signed in as somebody else.
+        linked_account = make_user("flow", prefix + "flow@example.invalid")
+        caller = make_user("caller", prefix + "caller@example.invalid")
+        token = Token.objects.create(
+            identifier=prefix + "token", user=caller, intent=TokenIntents.INTENT_API
+        )
+        complete_flow(
+            prefix + "sub-flow",
+            upstream(linked_account.email),
+            HTTP_AUTHORIZATION="Bearer " + token.key,
+        )
+        check(
+            "#563 the sign-in's requests really were signed in as the other account",
+            Event.objects.filter(
+                action=EventAction.SOURCE_LINKED,
+                user__authenticated_as__pk=caller.pk,
+                created__gte=started,
+            ).exists(),
+        )
+        check_link_mail("a first sign-in signed in as somebody else", linked_account)
+        check("#563 and that other account got no mail", not link_mails(caller.email))
+
+        # Signed up with the source minutes ago, but it is not this account's only connection.
+        second = make_user("second", prefix + "second@example.invalid")
+        User.objects.filter(pk=second.pk).update(username="federated-" + prefix + "second")
+        second.refresh_from_db()
+        UserSourceConnection.objects.create(
+            user=second,
+            source=Source.objects.exclude(pk=source.pk).first(),
+            identifier=prefix + "sub-other-source",
+        )
+        link_from_session(rf, second, prefix + "sub-second")
+        check_link_mail("a second connection of a new account", second)
+
+        # At most 3 a day for a mailbox: unlink and link again, 4 times in all.
+        often = make_user("often", prefix + "often@example.invalid")
+        for attempt in range(4):
+            UserOAuthSourceConnection.objects.filter(user=often).delete()
+            link_from_session(rf, often, "{}sub-often-{}".format(prefix, attempt))
+        # Linked last, so its mail shows the worker has got past the four.
+        after = make_user("after", prefix + "after@example.invalid")
+        link_from_session(rf, after, prefix + "sub-after")
+        check_link_mail("linking after the limit of another mailbox", after)
+        time.sleep(10)
+        check(
+            "#563 a mailbox gets at most 3 of these mails a day",
+            len(link_mails(often.email)) == 3,
+            "got {}".format(len(link_mails(often.email))),
+        )
 
         # ---------- #365 gate 2: the write guard, negative cases -------------
         # The enrollment above is the guard's happy path. The guard exists for

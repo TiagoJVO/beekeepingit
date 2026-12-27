@@ -2642,8 +2642,11 @@ entries:
             throttled = links.count() >= MAX_LIVE_LINKS
         if not throttled:
             # `to_email` is a JSON list of `addr` or `Name <addr>`; match whole addresses.
+            # The linked-source mail (#563) has its own limit and uses none of this one.
             throttled = (
-                sent_today.filter(context__to_email__iregex='["<]' + mailbox + '[">]').count()
+                sent_today.filter(context__to_email__iregex='["<]' + mailbox + '[">]')
+                .exclude(context__subject="New sign-in method / Novo método de início de sessão")
+                .count()
                 >= MAX_PER_DAY
             )
         full = False
@@ -3163,6 +3166,99 @@ entries:
       target: !KeyOf flow-default-user-settings
       stage: !KeyOf stage-user-settings-prompt
       order: 20
+
+  # === A mail when a sign-in method is linked (#563, NFR-SEC-1, D-7) ==========
+  #
+  # An upstream address that changes hands can link into an account (auth.md §8.14), so its
+  # owner is told. Authentik's own notification mail cannot name the provider, so the rule has
+  # no transport: its one policy sends the mail and matches nothing. The worker has no browser
+  # language, so the mail is in both. A failed send is logged and blocks no sign-in: rules run
+  # in the worker, after the sign-in.
+  - model: authentik_events.notificationrule
+    id: rule-source-linked
+    identifiers: { name: beekeepingit-source-linked }
+    attrs:
+      name: beekeepingit-source-linked
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-source-linked-mail
+    identifiers: { name: beekeepingit-source-linked-mail }
+    attrs:
+      name: beekeepingit-source-linked-mail
+      expression: |
+        from datetime import timedelta
+
+        from django.db import connection, transaction
+        from django.utils.timezone import now
+
+        from authentik.core.models import User, UserSourceConnection
+        from authentik.events.models import Event
+
+        MAX_PER_DAY = 3
+
+        event = request.context.get("event")
+        if not event or event.action != "source_linked":
+            return False
+        # The account that was linked. A flow writes the event for the account it is signing in,
+        # `event.user`, whoever the request is signed in as. Elsewhere the link is made from an
+        # open session, and `event.user` may name the account of another flow still open.
+        actor = event.user
+        path = event.context.get("http_request", {}).get("path", "")
+        if not path.startswith("/api/v3/flows/executor/"):
+            signed_in = actor.get("authenticated_as")
+            if signed_in and not signed_in.get("is_anonymous"):
+                actor = signed_in
+            actor = actor.get("on_behalf_of") or actor
+        owner = User.objects.filter(pk=actor.get("pk")).first()
+        if not owner or not owner.email:
+            return False
+        # Signing up with Google links too, and says nothing new to its owner. Only the
+        # resolver makes `federated-` usernames; the rest keeps a later link of that account.
+        if (
+            owner.username.startswith("federated-")
+            and event.created - owner.date_joined < timedelta(minutes=10)
+            and UserSourceConnection.objects.filter(user=owner).count() == 1
+        ):
+            return False
+
+        # Per mailbox, case and `+tag` ignored. Counted here, not from `email_sent`, which the
+        # worker writes later. The lock keeps two links at once from both taking the last one.
+        local, _, domain = owner.email.strip().lower().partition("@")
+        mailbox = local.split("+", 1)[0] + "@" + domain
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", [mailbox])
+            queued = Event.objects.filter(
+                action="custom_beekeepingit_link_mail",
+                context__mailbox=mailbox,
+                created__gte=now() - timedelta(hours=24),
+            ).count()
+            if queued >= MAX_PER_DAY:
+                ak_logger.warning("sign-in method linked, daily mail limit reached", user=owner.pk)
+                return False
+            Event.new("beekeepingit_link_mail", app="beekeepingit", mailbox=mailbox).save()
+
+        provider = event.context["source"]["name"]
+        when = event.created.strftime("%Y-%m-%d %H:%M UTC")
+        body = "\n\n".join(
+            [
+                "A new sign-in method was added to your BeekeepingIT account. "
+                f"{provider} was linked on {when}. If this was not you, open Manage account, "
+                "remove it, and change your password.",
+                "Foi adicionado um novo método de início de sessão à sua conta BeekeepingIT. "
+                f"{provider} foi associado em {when}. Se não reconhece esta alteração, abra Gerir "
+                "conta, remova-o e altere a palavra-passe.",
+            ]
+        )
+        # policy-email-send-throttle leaves mail with this subject out of its mailbox count.
+        subject = "New sign-in method / Novo método de início de sessão"
+        if not ak_send_email(owner.email, subject, body=body):
+            ak_logger.warning("sign-in method linked, but the mail was not sent", user=owner.pk)
+        return False
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-source-linked-mail
+      target: !KeyOf rule-source-linked
+      order: 0
 
   # === The login session ends 8 hours after sign-in (NFR-SEC-1, D-7) ==========
   #

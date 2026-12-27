@@ -1516,14 +1516,9 @@ issuance. Everything is config-as-code in the blueprint
     account" flow, it is what the issue asks for, and the compensating control is operational:
     **deactivate the account when the person leaves** — the same class of accepted precondition as
     §8.10's "an admin changing a user's email does not reset `email_verified`".
-  - **What is _not_ mitigated.** Nothing tells the account owner a new sign-in method was linked,
-    so there is no detection signal — the one cheap control that would let a real owner notice a
-    takeover in progress. Authentik already raises a `SOURCE_LINKED` **Event** when
-    `PostSourceStage` persists a new connection, so the work is binding a notification rule and
-    transport to it; §8.10's SMTP path already exists. Tracked in
-    [#563](https://github.com/TiagoJVO/beekeepingit/issues/563). It should land **before** federation is enabled on an
-    environment holding real user data — which today none does (D-26; and Google federation is
-    inert until its credentials Secret exists at all, [#510](https://github.com/TiagoJVO/beekeepingit/issues/510)).
+  - **The detection signal.** The owner gets a mail when a sign-in method is linked (§8.25), so
+    a real owner can notice a takeover. It detects, it does not prevent: whoever holds the mailbox
+    reads that mail too.
 - **The guard evolved rather than weakened.**
   [`scripts/check-federation-source-posture.sh`](../../scripts/check-federation-source-posture.sh)
   no longer asserts `identifier` — it asserts `username_link` **plus** that the resolver is attached
@@ -2472,6 +2467,12 @@ projecting a ConfigMap into a running pod does not restart it, so the chart tag 
 must reach a cluster before the mount does). The verification is a captured mail in the Mailpit sink,
 never a pod that came up.
 
+**CI proves it (#863).** `infra/ci/authentik-abuse-probe.py` reads the real confirmation and
+reset mails from Mailpit and fails without the honey fill `#F0A81F`, which Authentik's own templates
+do not have. The failure says which link broke: `AUTHENTIK_EMAIL__TEMPLATE_DIR` unset, nothing
+mounted at `/templates/email`, or the folder lacking the file (the optional mount leaves it empty
+when the ConfigMap is missing).
+
 **The favicon (#859) — what `branding_favicon` actually accepts.** Read at `2026.5.4` and unchanged at the pinned `2026.11.1`,
 replacing the untested claim #648's blueprint comment carried. The three image fields are
 `authentik.admin.files.fields.FileField`, a `TextField` whose `default_validators` are
@@ -2711,6 +2712,43 @@ and [`password-reset.spec.ts`](../../client/e2e/tests/password-reset.spec.ts) (b
 ship a release that sets the brand's and the sign-in stage's recovery flow to null and marks the
 current-password binding `state: absent`, or do it in the admin interface: clear the brand's and the
 stage's recovery flow, and delete that binding.
+
+## 8.25 As built (#563) — a mail when a sign-in method is linked
+
+The account's address is told when a federation source is linked to it (FR-ONB-1, NFR-SEC-1, D-7):
+a first Google sign-in that finds the account (§8.14), or a link made from an open session. One
+plain-text mail in English and Portuguese, naming the source and the time (UTC). The worker has no
+browser to take a language from.
+
+Authentik's `source_linked` event runs the notification rule `beekeepingit-source-linked`. The rule
+has **no transport**: authentik's notification mail cannot name the source. Its one policy,
+`beekeepingit-source-linked-mail`, sends the mail with `ak_send_email` and matches nothing.
+
+- **The mail goes to the account that did the linking**, whatever other sign-in flow the browser
+  still has open.
+- **No mail for an account created with Google**, which also raises the event: the resolver's
+  `federated-` username, an age under 10 minutes and no other connection. A password account
+  linked minutes after it was registered is told.
+- **At most 3 a day per mailbox**; a skipped one is logged. These mails use none of the mailbox's
+  reset or verification allowance (§8.21). They do count towards the environment's daily ceiling,
+  which mirrors the relay's.
+- **A failed send never blocks a sign-in.** Rules and mail both run in the worker. A mail that
+  cannot be queued is logged; the send itself is retried, then recorded as a failed task.
+- **A sign-in method changes only by unlinking and linking**, which is mailed. The gateway refuses
+  `PUT` and `PATCH` under `/api/v3/sources/user_connections`, also for administrators; unlinking
+  (`DELETE`) works. It also serves no `/api` path of the auth host with an encoded slash, which
+  the path rules, the per-IP limits of §8.21 included, would not see. This needs Traefik and holds
+  at the gateway only, not inside the cluster.
+- A link that an administrator creates raises no event, so it sends nothing.
+
+**Tests.** `scripts/check-federation-source-posture.sh` (the wiring) and
+`infra/ci/authentik-federation-probe.py` (Helm CI: both ways of linking send one mail, signing up
+sends none, a left-open flow and the daily limit). `scripts/test-auth-abuse-posture.py` (the
+allowance), `scripts/check-gateway-connection-edits.py` (rendered routes) and a `curl` step in Helm
+E2E (the refusal at the gateway). Google is off in CI, so the stand-in source is the proof.
+
+**Undo.** Authentik keeps rows removed from the file: ship the rule with `state: absent`, or delete
+it in the admin interface under Events.
 
 ## 9. Acceptance-criteria traceability (#109)
 

@@ -508,6 +508,10 @@ optional.
     `infra/ci/authentik-federation-probe.py`, which also asserts both providers advertise the **same
     `kid`** — the shared-signing-key property this section calls load-bearing, now structural
     (one pin entry) rather than two lookups agreeing.
+  - **The linked-sign-in-method mail** (#563, [auth.md §8.25](auth.md)) rides the `source_linked`
+    event (raised by `PostSourceStage` and `handle_existing_link`), its `context.source.name`, and
+    `ak_send_email` inside a notification rule's policy. The federation probe goes red if any
+    of them changes.
   - **`attributes.known_emails`** is the per-account known-email history (#364). Its **only** writer
     is the `beekeepingit-mark-email-verified` expression policy (#361's stamp, same restored
     flow-token gate); entries are lowercase by construction because the resolver's JSONB `@>`
