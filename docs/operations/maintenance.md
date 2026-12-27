@@ -25,16 +25,16 @@ work. Dates that only a live system knows are looked up as the linked section sa
 
 ### What must be updated
 
-| What                                             | Who                             | How often                                | How we notice                                                            | What to do                                                        |
-| ------------------------------------------------ | ------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| Security fixes in the images that run            | Owner                           | Critical in 7 days, high in 30 (`D-39`)  | [`image-rescan.yml`][rescan], weekly: one issue with deadlines           | [Steps](#a-fix-with-a-deadline)                                   |
-| Libraries, languages, tools, base images, charts | [Dependabot and Renovate][bots] | [Weekly or monthly][bots]                | Pull requests; a monthly issue to merge them                             | [Steps](#merge-the-updates)                                       |
-| Authentik                                        | Owner                           | Monthly                                  | `image-rescan.yml`; a pull request in gitops once `#1003` lifts its hold | [Steps](../../infra/README.md#updating-authentik-1003)            |
-| CloudNativePG, cert-manager, Traefik             | Renovate                        | Monthly; CloudNativePG held until `#890` | Pull requests                                                            | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
-| Flux                                             | Renovate                        | Monthly                                  | Pull requests move the pinned version; it is not scanned                 | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
-| Kubernetes                                       | Owner                           | Every 3 months                           | `maintenance.yml`: an issue when due                                     | [Steps](#update-kubernetes)                                       |
-| Postgres, same major version                     | Renovate                        | Weekly                                   | Pull requests; the PostGIS extension does not follow by itself (`#1034`) | [Steps](#merge-the-updates)                                       |
-| Postgres, new major version                      | Owner                           | Before the running one loses support     | Not watched: [held][bots]                                                | [Steps](#move-postgres-to-a-new-major-version)                    |
+| What                                                       | Who                             | How often                                             | How we notice                                                            | What to do                                                        |
+| ---------------------------------------------------------- | ------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| Security fixes in the images that run                      | Owner                           | Critical in 7 days, high in 30 (`D-39`)               | [`image-rescan.yml`][rescan], weekly: one issue with deadlines           | [Steps](#a-fix-with-a-deadline)                                   |
+| Libraries, languages, tools, base images, charts           | [Dependabot and Renovate][bots] | [Weekly or monthly][bots]                             | Pull requests; a monthly issue to merge them                             | [Steps](#merge-the-updates)                                       |
+| Authentik                                                  | Owner                           | Monthly                                               | `image-rescan.yml`; a pull request in gitops once `#1003` lifts its hold | [Steps](../../infra/README.md#updating-authentik-1003)            |
+| CloudNativePG and its backup plugin, cert-manager, Traefik | Renovate                        | Monthly; the CloudNativePG operator held until `#890` | Pull requests                                                            | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
+| Flux                                                       | Renovate                        | Monthly                                               | Pull requests move the pinned version; it is not scanned                 | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
+| Kubernetes                                                 | Owner                           | Every 3 months                                        | `maintenance.yml`: an issue when due                                     | [Steps](#update-kubernetes)                                       |
+| Postgres, same major version                               | Renovate                        | Weekly                                                | Pull requests; the PostGIS extension does not follow by itself (`#1034`) | [Steps](#merge-the-updates)                                       |
+| Postgres, new major version                                | Owner                           | Before the running one loses support                  | Not watched: [held][bots]                                                | [Steps](#move-postgres-to-a-new-major-version)                    |
 
 ### What must be checked
 
@@ -68,7 +68,7 @@ started from a workstation is not seen.
 
 - Nothing outside GitHub notices if the daily run itself stops (`#993`).
 - The token that the `beekeepingit-gitops` repository keeps has no expiry check (`#1044`).
-- Flux's controllers and what Scaleway runs in the cluster are not scanned.
+- Flux's controllers, the backup plugin and what Scaleway runs in the cluster are not scanned.
 - Metrics and logs are kept in no environment that runs all the time (`#610`).
 - What the tables above call "not watched".
 
@@ -213,10 +213,11 @@ Flux is not a Helm release: put the old version back in `mise.toml` and run `clu
 ## Move Postgres to a new major version
 
 **Never done yet**, so rehearse it first on a local cluster that holds data, then on staging.
-CloudNativePG does it in place when the image changes
-([its guide](https://cloudnative-pg.io/documentation/current/postgres_upgrades/)). Both databases
-use the same image, so sign-in and the API stop together. The end of support is on
-[postgresql.org](https://www.postgresql.org/support/versioning/).
+CloudNativePG does it in place when the image changes ([its
+guide](https://cloudnative-pg.io/documentation/current/postgres_upgrades/)). Where Authentik has
+[its own database](backups.md#authentiks-own-database), both use the same image, so sign-in and the
+API stop together. Elsewhere these steps move only the app's database: leave out `authentik-db`. The
+end of support is on [postgresql.org](https://www.postgresql.org/support/versioning/).
 
 1. Check that PowerSync, Authentik and the pinned operator support the new version, and that there is
    a PostGIS image for it on the same system (`trixie`, the end of the tag).
@@ -249,10 +250,14 @@ use the same image, so sign-in and the API stop together. The end of support is 
 7. With backups on, run `first-backup` again: until it is done, the new databases cannot be restored.
    Then check sign-in, and that a change on one device reaches another.
 
-**If the upgrade fails**, the data is untouched: put the old image back (revert the promotion pull
-request, with one more unused folder), and CloudNativePG starts the old version again. **After it has
-worked** there is no way back but a [restore](backups.md#restore) with the old image, which loses
-what came after.
+**If the upgrade fails**, the data of that database is untouched. If none was upgraded, put the old
+image back (revert the promotion pull request; with backups on, with one more unused folder, then run
+`first-backup` again), and CloudNativePG starts the old version again. If only one was upgraded, do
+not put the image back, because that one cannot go back: fix the cause of the other.
+
+**After it has worked** there is no way back but, with backups on, a [restore](backups.md#restore)
+with the old image or, with backups off, new databases filled from the `pg_dump`s. Both destroy the
+running databases and lose what came after.
 
 ## The check is broken
 
