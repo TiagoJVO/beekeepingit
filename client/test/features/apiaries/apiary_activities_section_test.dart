@@ -219,7 +219,10 @@ void main() {
           ],
         );
 
-        await tester.tap(find.byKey(const Key('activity-filter-type-field')));
+        final typeFilter = find.byKey(const Key('activity-filter-type-field'));
+        await tester.ensureVisible(typeFilter);
+        await tester.pumpAndSettle();
+        await tester.tap(typeFilter);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Honey harvest').last);
         await tester.pumpAndSettle();
@@ -237,7 +240,12 @@ void main() {
             activities: [_activity('1', type: 'feeding', date: '2026-06-02')],
           );
 
-          await tester.tap(find.byKey(const Key('activity-filter-type-field')));
+          final typeFilter = find.byKey(
+            const Key('activity-filter-type-field'),
+          );
+          await tester.ensureVisible(typeFilter);
+          await tester.pumpAndSettle();
+          await tester.tap(typeFilter);
           await tester.pumpAndSettle();
           await tester.tap(find.text('Honey harvest').last);
           await tester.pumpAndSettle();
