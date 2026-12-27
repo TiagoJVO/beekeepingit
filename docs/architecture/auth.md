@@ -303,6 +303,28 @@ Membership resolution is a hot path → **cache** it briefly (short TTL, per-ins
 [#108](https://github.com/TiagoJVO/beekeepingit/issues/108)/`#28` build detail — the **rule** (active
 membership ⇒ org + role) is fixed here.
 
+#### Internal endpoints: why they trust their caller (#280)
+
+Services call each other on `/internal/*`. The lookups, identity's `/internal/users/*` and
+organizations' `/internal/memberships/active`, take the identifier from the caller and do not compare
+it with the token's own user. `/internal` also exists on apiaries, activities, journeys and todos
+(sync write-back, and activities' validate), where the organization still comes from the token. Two
+controls guard them, and for now they are judged enough:
+
+- **A valid user token**, forwarded by the calling service. The one exception is sync's
+  `/internal/sync/jwks.json`, which holds public keys only.
+- **The network.** The gateway routes only `/v1/*` to a service, and `charts/networkpolicy` denies
+  all traffic by default and names the pods that may reach each service. `helm-ci.yml` fails a render
+  that changes either one without changing its list.
+
+What this does not cover:
+
+- A compromised pod on a service's list that holds any valid token can look up any user and any
+  user's membership. There is no service-to-service credential.
+- Every pod in the gateway's namespace can reach the services' pods, so only the routes keep
+  `/internal` closed to the internet.
+- All of it depends on the cluster enforcing network policies.
+
 ### 5.2 The authorization pipeline
 
 ```mermaid
@@ -889,6 +911,11 @@ makes the claim mean something and revives that gate.
   attribute junk fails closed. The Go side already parsed the claim fail-closed
   (`servicetemplate/authn`); `TestMiddleware_EmailVerifiedClaim_FailsClosed` now pins that a
   missing/non-boolean claim parses as unverified.
+- **No `picture` claim (#1003).** Both providers use our own `profile` mapping: `name`, `given_name`,
+  `preferred_username`, `nickname` and `groups`, as Authentik sent up to 2026.5. From 2026.11 the
+  managed one adds `picture` from the avatar, which can ask gravatar.com about a hash of the email.
+  The chart also sets `AUTHENTIK_AVATARS=initials`, which switches that lookup off everywhere else
+  (the password step, the user pages) on a new database.
 - **Verification happens at login, for existing accounts.** When #361 shipped, registration was
   disabled and accounts were invite/admin-provisioned, so verification couldn't ride an enrollment
   flow. (#366 has since added a self-service enrollment flow that **rides these same stages** —
@@ -900,7 +927,11 @@ makes the claim mean something and revives that gate.
   stamps `attributes.email_verified: true` — **only** when the plan carries the restored
   flow-token evidence (`is_restored`) that the link was actually used, so no partial failure can
   mark an address verified without inbox control. Superusers bypass the stage (operator-lockout
-  guard if SMTP is down; they never log into the PWA).
+  guard if SMTP is down; they never log into the PWA). The write holds **only** what the stamp
+  sets: authentik's executor merges the browser session's earlier plan into the restored one, so
+  whatever else the plan holds is dropped before it can reach the account. For the same reason the
+  write loads the account again and marks only the address the link was sent to, and the login
+  stage signs in only the account the link belongs to (`policy-login-own-account`).
 - **Self-service email change is disabled — the #170-shape guard.** A verified user re-pointing
   their own IdP email at a victim's pending invitation while keeping `email_verified: true` (the
   #170 shape one layer down) is blocked at the source: the default user-settings flow's own
@@ -2118,10 +2149,9 @@ CORS, stayed green.
   revokes the token it replaces; and a rejection never deletes a token other than the rejected one.
   A refresh that outlives the 5s boot limit still stores its result.
 - **Refresh-token families (authentik 2026.11).** Reusing an already rotated refresh token more than
-  30 seconds later revokes every token of that sign-in (the provider's
-  `refresh_token_revoke_family_on_reuse`, on by default for a new database, so in every
-  environment that starts on 2026.11). Only the PWA rotates. The blueprint does not set the field
-  yet (#1003).
+  30 seconds later revokes every token of that sign-in. The blueprint sets
+  `refresh_token_revoke_family_on_reuse` on both providers (only the PWA rotates), and
+  `infra/ci/authentik-sign-in-pages-test.py` checks it (#1003).
 - **Never the sign-in in use (#1008).** From authentik 2026.11 on, revoking any refresh token of a
   sign-in, a spent one included, ends them all. So each sign-in gets a random id in the shared
   storage (`bk.sign_in`), which renewals leave alone. A tab revokes its older token only when the
@@ -2562,9 +2592,11 @@ because a gateway that cannot see real addresses must not have it.
 **Residual risks.**
 
 - Someone can deliberately trip the limits for a victim: block their sign-in from unfamiliar
-  addresses, or use up a mailbox's daily mail, so
-  that an account not yet verified gets no link for up to 24 hours. They can repeat both. Google
-  sign-in and existing sessions are unaffected by the first; verified accounts by the second.
+  addresses, or use up a mailbox's daily mail. They can repeat both. Google sign-in and existing
+  sessions are unaffected. A blocked mailbox leaves an unverified account without its link, and
+  anybody, verified or not, without a password reset, for up to 24 hours.
+- Reset mails are not counted when a sign-up or a sign-in decides (§8.24), so a mailbox and the
+  daily ceiling can see up to twice their limit: resets first, then the other mails.
 - Failing through an account's email address also locks its username, so someone who knows both can
   confirm they belong together.
 - One guess against each of many accounts is only slowed by the gateway limit.
@@ -2647,7 +2679,11 @@ password page carries none, and ends on Authentik's own page.
 | The answer never says whether an account exists                                              | `pretend_user_exists` with no password stage; for an account that must not get mail, `policy-recovery-send` swaps in an unsaved account, which Authentik never mails      |
 | No reset by mail for disabled, superuser, `platform-operator` or service accounts            | the same swap, checked again when the link is used; operators keep the [kubectl route](../../infra/README.md#the-platform-operator-account-899)                           |
 | A full mailbox or the daily ceiling answers the same                                         | the mail throttle swaps instead of refusing                                                                                                                               |
+| Asking for a reset cannot show later whether the address has an account                      | a sign-up or sign-in does not count reset links or reset mails                                                                                                            |
 | The new password needs the link's proof, for that account, as it is now                      | `policy-recovery-proof`, the only policy on the prompt and write stages; it reads the account again                                                                       |
+| The write holds the new password and nothing else                                            | the same policy: the page starts empty, the write keeps `password` only, and only after the page was asked for this link                                                  |
+| A password changed since the link was made ends the link, open or not                        | the same policy                                                                                                                                                           |
+| A sign-in that passed the old password, left unfinished, does not finish                     | `policy-login-own-account`, on the login stage of sign-in and sign-up; an app password must still exist too                                                               |
 | The reset ends login sessions, both apps' refresh and access tokens, app passwords and links | the same policy, just before the write (the rows `authentik-end-sessions.py` deletes). Authentik itself would keep them                                                   |
 | Signed out only, and the refusal says to sign out first                                      | a policy on the flow, and on the email and new-password stages for a link opened in a signed-in browser (a restored plan is not planned again). That link is then used up |
 | A later request in the same browser does not spoil an earlier link                           | the link sets the pending account back to its own                                                                                                                         |
@@ -2663,6 +2699,9 @@ found: to reach the other, enter its username.
 - A linked Google account and second factors stay.
 - An access token already issued works until it expires (15 minutes; about 20 for sync).
 - A sign-in lockout already running still ends only by itself.
+- A sign-in left unfinished since before this release is not rechecked: its plan was made without
+  the check.
+- With the mail limit reached, a reset still says "Email sent" and sends nothing.
 - A recovery link made in Authentik's admin interface now goes through this flow (not tested).
 
 **Tests.** The wiring and the policy code: `scripts/test-auth-abuse-posture.py`. Against a real

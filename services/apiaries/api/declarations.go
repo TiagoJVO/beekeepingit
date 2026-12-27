@@ -296,6 +296,9 @@ func applyDeclarationOp(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID
 		if op.Op == "delete" {
 			return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
 		}
+		if op.Op == "patch" {
+			return OpResult{}, errMissingRecord
+		}
 		want := mergeDeclarationOp(declarationState{breakdown: "[]"}, op, data)
 		declaredOn, err := declaredOnParam(want.declaredOn)
 		if err != nil {

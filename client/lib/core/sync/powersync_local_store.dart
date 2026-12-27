@@ -7,10 +7,27 @@ import 'local_store.dart';
 /// [ps.PowerSyncDatabase] (NFR-ARC-2, #55). This is the one file that is
 /// allowed to know PowerSync's concrete types outside `core/sync/`; feature
 /// repositories depend on [LocalStoreEngine] instead.
-class PowerSyncLocalStore implements LocalStoreEngine {
+class PowerSyncLocalStore implements AtomicLocalStore {
   PowerSyncLocalStore(this._db);
 
   final ps.PowerSyncDatabase _db;
+
+  ps.PowerSyncDatabase get database => _db;
+
+  @override
+  Future<void> transaction(
+    Future<void> Function(LocalWrite write, LocalRead read) body,
+  ) {
+    return _db.writeTransaction(
+      (tx) => body(
+        (sql, [args = const []]) async {
+          await tx.execute(sql, args);
+        },
+        (sql, [args = const []]) async =>
+            _rowsToMaps(await tx.getAll(sql, args)),
+      ),
+    );
+  }
 
   @override
   Stream<List<Map<String, Object?>>> watch(

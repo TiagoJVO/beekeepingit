@@ -629,7 +629,10 @@ load-bearing). Turning it on is three steps, none of which put a secret in git.
    onto the server and worker.
 
    Run the **`cluster-ops`** workflow (`up`) against that environment to apply them. It is
-   idempotent, so this is also how a **rotated** client secret lands.
+   idempotent, so this is also how a **rotated** client secret lands. When the credentials are new
+   or changed, the run also reconciles the release, restarts Authentik (a short sign-in
+   interruption) and applies the blueprint again. It fails if that does not work, and the next run
+   tries again.
 
    > **Prefer this to a manual `kubectl create secret`.** A hand-made Secret is invisible to the
    > bring-up path, so the next cluster rebuild drops it — and because the blueprint entry is
@@ -758,26 +761,34 @@ to it, with no `global.image.tag`.
 **Only one feature line at a time.** Since 2026.8 Authentik refuses to start on a database whose last
 version is not the same or the previous feature line, and it cannot go back to an older version.
 
-**2026.5 to 2026.11 starts from a new database.** Decided by the product owner for staging, which
+**2026.5 to 2026.11 starts from a new environment.** Decided by the product owner for staging, which
 holds only test data (#1003): no step through 2026.8, no dump, no upgrade. Everybody signs up again,
 and because each person's `sub` changes, the app data goes too. A phone that was signed in shows the
-login screen, and its unsent changes are lost when the new account signs in. On staging, in this
-order:
+login screen, and its unsent changes are lost when the new account signs in.
 
-1. Merge the gitops change that sets `global.authOrigin` on the `beekeepingit` release.
-2. Release the chart, and promote it.
+Do not delete only the databases: the running 2026.5 pods would migrate the empty one again, which
+2026.11 then refuses, and Flux does not recreate a deleted CNPG cluster. First merge the gitops
+change that sets `global.authOrigin`, then release the chart and promote it. Then:
+
+1. Ask the owner.
+2. The owner runs the `cluster-ops` workflow, `down`, for staging, with
+   `confirm=beekeepingit-staging`. It ends once the cluster is gone; if it fails while waiting, do
+   not go on until `scw k8s cluster list name=beekeepingit-staging` is empty.
 3. Merge the gitops change that moves the Authentik release to the new version.
-4. Ask the owner again, then delete the database of Authentik (the volume of `authentik-postgresql`)
-   and the app database, and let Flux create them.
-5. Check that the pods run the new version, that our blueprint is `successful`, that
-   `AUTHENTIK_WEB__BASE_URL` is the sign-in host (Authentik stores the first value it gets; a wrong
-   one is changed in its system settings), then sign-up, a Google sign-in and sign-out.
+4. `cluster-ops`, `up`.
+5. Check that the pods run the new version, that our blueprint is `successful`, the sign-in host in
+   `AUTHENTIK_WEB__BASE_URL` (Authentik stores the first value it gets; change a wrong one in its
+   system settings), sign-up, a Google sign-in and sign-out.
 
 A local cluster made before the update is deleted and created again (`dev-down.sh`, `dev-up.sh`).
 
-**The way back** is another new database: revert the gitops commit (and the chart release), delete
-the same two databases and let the old version start empty. Whatever was created on 2026.11 is lost.
-There is no way back that keeps the data.
+**The way back** is the same route: ask the owner, `down` with the same confirmation, revert the
+gitops commits (version and chart release, in one pull request), `up`. Whatever was created on
+2026.11 is lost; no way back keeps the data.
+
+**Avatars.** A new database takes `AUTHENTIK_AVATARS=initials` from the chart, so nothing is asked of
+gravatar.com. On a database made without it, the owner sets **System settings > Avatars** to
+`initials` once, in Authentik's admin interface.
 
 **Before a later update**, when the data matters: upgrade one feature line at a time, take a
 `pg_dump` of Authentik's database before each step, and run `infra/ci/authentik-two-tabs-test.sh`.
@@ -823,8 +834,7 @@ Project, prod gets its own when it is set up.
 6. **Only after the release that carries #417 is on the environment**, store the login, then run
    `cluster-ops` `up`. An older release would send the login to Mailpit and stop sign-up.
 
-   Set the expiry variable together with the key: it turns the **Email check** workflow on.
-   Without it the workflow checks nothing and stays green.
+   Set the expiry variable together with the key: without it the **Email check** workflow fails.
 
    ```sh
    gh secret set AUTHENTIK_EMAIL_USERNAME --env staging-gate    # the Project ID
@@ -881,8 +891,9 @@ that is not verified, and note what the relay answers.
 ### When email fails
 
 Sign-up shows no error: the person waits at the email step. The daily **Email check** workflow
-logs in from GitHub without sending. Once `AUTHENTIK_EMAIL_KEY_EXPIRES` is set, it fails on a
-missing secret, a refused login or sender, or fewer than 30 days left on the key. An invitation shows "Not sent"; the organizations log has `smtp send refused` with the
+logs in from GitHub without sending. It fails on a missing expiry date or
+secret, a refused login or sender, or fewer than 30 days left on the key, and opens an issue
+([maintenance](../docs/operations/maintenance.md)). An invitation shows "Not sent"; the organizations log has `smtp send refused` with the
 step and the SMTP code. A relay that cannot be reached gives no code: the line is then
 `smtp send failed`, with a `kind` (`dns`, `timeout`, `tls`, `connect` or `other`).
 

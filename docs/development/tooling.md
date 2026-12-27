@@ -148,8 +148,12 @@ needs `k3d`, `kubectl`, and `helm` on `PATH`; these are pinned in [`mise.toml`](
 ## CI
 
 The [`ci`](../../.github/workflows/ci.yml) workflow runs `task ci` (lint + test) on every PR
-via `mise-action`. It does **not** cover Helm charts — those have their own path-filtered
-[`helm-ci.yml`](../../.github/workflows/helm-ci.yml), triggered only when `infra/helm/**` changes.
+via `mise-action`. A pull request into `main` that changes only documentation runs
+`task repo:docs` (Prettier, markdownlint, gitleaks) in its place; the security scans still run.
+[`docs-only.sh`](../../scripts/docs-only.sh) lists what counts as documentation, and a file that a
+script or test starts to read must leave that list. `ci` does **not** cover Helm charts — those
+have their own path-filtered [`helm-ci.yml`](../../.github/workflows/helm-ci.yml), triggered only
+when `infra/helm/**` changes.
 Per-language, path-filtered build/test matrices ([`build-publish.yml`](../../.github/workflows/build-publish.yml))
 and the OpenAPI/contract tooling ([`contracts-ci.yml`](../../.github/workflows/contracts-ci.yml),
 `task openapi:lint`/`breaking-diff`) shipped as part of **EPIC-13** (#88, closed).

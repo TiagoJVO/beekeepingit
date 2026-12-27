@@ -40,7 +40,7 @@ rule _data_ on the device cannot drift from this file. A stale copy fails
 5. `go test ./api/...` in the owning service, `go test ./syncvalidation/...` in
    `services/shared`, and `flutter test` in `client/` must pass.
 
-CI runs all of that whenever anything in the parity surface changes — this directory,
+CI runs all of that whenever anything in the parity surface changes — this directory (not this README),
 `services/shared/syncvalidation/`, any service's sync validators, or the client's validation
 layer — via the `ci` job's parity steps (`.github/workflows/ci.yml`). It has to be wired
 explicitly there: `build-publish.yml` picks a component up only when a changed path is
@@ -69,6 +69,7 @@ principle: **a rule belongs here only if mirroring it cannot cost a user a valid
   client by down-sync and be re-uploaded; a frozen client copy would then reject it
   **permanently**, with no server to overrule it. The asymmetry makes mirroring them worse
   than leaving them out.
+- Whether the record being edited still exists (`not_found` / `deleted`, #990) — server state.
 - Whole-request properties (batch/body size caps) — not something a queued edit can fix.
 
 ## Rule vocabulary

@@ -185,6 +185,13 @@ def branded_mail():
     branded("confirmation", "account_confirmation.html", sent)
 
 
+def forget_authentik_limit():
+    shell(
+        "from django.core.cache import cache;"
+        "cache.delete_many(cache.keys('goauthentik.io/stages/email/stage/*'))"
+    )
+
+
 def ask_reset(ip, name):
     """"Forgot password?" as a signed-out visitor: what that visitor can then tell."""
     browser = Browser(ip, RECOVERY)
@@ -205,14 +212,29 @@ def reset():
     branded("password reset", "password_reset.html", mail)
     text = (mail or {}).get("Text", "") + (mail or {}).get("HTML", "")
     check("reset: the mail names no other product", bool(mail) and not re.search("authentik", text, re.I), text[:400])
-    # Registering sent one link; 5 live links are the limit for a mailbox.
-    states = [ask_reset(ip, address) for _ in range(5)]
+    # Registering sent one link; 5 live links are the limit for a mailbox. Authentik's own limit
+    # of 5 sends in 5 minutes is forgotten each time, or it would hide ours.
+    states = []
+    for _ in range(5):
+        forget_authentik_limit()
+        states.append(ask_reset(ip, address))
     check("reset: past the mail limit the answer is still the same", all(s == unknown for s in states), states[-1])
     out = shell(
         "from authentik.flows.models import FlowToken;"
         f"print('LINKS=', FlowToken.objects.filter(user__username='{name}').count())"
     )
     check("reset: and no more links are made", "LINKS= 5" in out, out[-200:])
+    # A reset is mailed only to a real account, so it must not count against a sign-up: the link
+    # count above, and the sent mails by their address in the event log.
+    out = shell(
+        "from authentik.events.models import Event;"
+        "print('SENT=', Event.objects.filter(action='email_sent',"
+        f" context__body__icontains='/if/flow/{RECOVERY}/').exists())"
+    )
+    check("reset: a sent reset mail is told apart in the event log", "SENT= True" in out, out[-200:])
+    forget_authentik_limit()
+    state = register(ip, f"{name}.again", address)
+    check("reset: a sign-up for that address is not refused", state.get("component") == "ak-stage-email", state)
 
 
 def operator():
@@ -316,7 +338,17 @@ def username_stays():
     check("people may not change their username", "CHANGE= False" in out, out[-200:])
 
 
+def avatars_stay_local():
+    """No lookup at gravatar.com (NFR-SEC-1, #1003): a new database takes AUTHENTIK_AVATARS."""
+    out = shell(
+        "from authentik.admin.utils import get_system_settings;"
+        "print('AVATARS=', get_system_settings().avatars)"
+    )
+    check("avatars are initials only", "AVATARS= initials\n" in out, out[-200:])
+
+
 username_stays()
+avatars_stay_local()
 lockout()
 operator()
 change_password()

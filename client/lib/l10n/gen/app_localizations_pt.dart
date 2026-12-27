@@ -607,6 +607,55 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get syncNeedsFixRecordNotFound =>
+      'Este registo já não existe no servidor, por isso a alteração não foi guardada.';
+
+  @override
+  String get syncNeedsFixRecordDeleted =>
+      'Este registo foi eliminado, por isso a alteração não foi guardada.';
+
+  @override
+  String get syncNeedsFixParentApiaryFirst =>
+      'Corrija primeiro o apiário: ainda não foi guardado.';
+
+  @override
+  String get syncNeedsFixParentJourneyFirst =>
+      'Corrija primeiro a jornada: ainda não foi guardada.';
+
+  @override
+  String get syncNeedsFixCreateAgainAction => 'Criar de novo';
+
+  @override
+  String get syncNeedsFixDismissTitle => 'Dispensar esta alteração?';
+
+  @override
+  String get syncNeedsFixDismissBody =>
+      'Esta é a única cópia. Não é possível recuperá-la.';
+
+  @override
+  String get syncNeedsFixDismissCancelAction => 'Cancelar';
+
+  @override
+  String get syncNeedsFixApiaryDeleted => 'O apiário foi eliminado.';
+
+  @override
+  String get syncNeedsFixJourneyDeleted => 'A jornada foi eliminada.';
+
+  @override
+  String get syncNeedsFixCreatedAgain => 'Criado de novo.';
+
+  @override
+  String get syncNeedsFixApiaryNotRecreated =>
+      'As atividades, tarefas e planos de jornada não são criados de novo.';
+
+  @override
+  String get syncNeedsFixJourneyNotRecreated =>
+      'Os apiários planeados e as atividades não voltam a ficar associados.';
+
+  @override
+  String get syncNeedsFixValueUnknown => 'não disponível';
+
+  @override
   String get syncNeedsFixGenericProblem =>
       'Esta alteração foi rejeitada e precisa da sua atenção.';
 

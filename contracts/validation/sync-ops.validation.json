@@ -7,6 +7,7 @@
     "The extensible controlled vocabularies counter_type, main_activity_type, journey status and todo priority/status (D-20). A frozen client copy would PERMANENTLY reject a value a newer server accepts (a newer vocabulary value can reach an older client by down-sync and be re-uploaded), with no server to overrule it — the asymmetry makes mirroring them worse than not mirroring them.",
     "The 'patch must change at least one field' rules (apiary in services/apiaries/api/sync.go, stock_declaration in declarations.go) — each defined over an exact field list, so a field added server-side would make the client reject valid patches, for no user-visible benefit.",
     "A stock_declaration's breakdown snapshot (validateBreakdown, services/apiaries/api/declarations.go) — a bounded array of objects whose contents the server never reads. Its shape rules do not fit the field-check vocabulary here, and the client is the side that BUILDS it, so a client-side re-check would only restate the writer's own invariant.",
+    "An edit of a record the server does not have or has deleted (id, or a counter's apiary_id / a plan item's journey_id, code not_found or deleted, #990) — needs server state.",
     "Batch-size and body-size caps (maxBatchOps, maxSyncBatchBodyBytes) — properties of a whole request, not of a queued edit the user can fix."
   ],
   "envelope": {
