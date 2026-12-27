@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test, type CspGuard } from "../tests/fixtures";
 import { apiariesTab, enableSemantics, gotoAppRoot } from "../tests/helpers";
+import { signInToPwa } from "./pwa";
 import {
   ADMIN_ORIGIN,
   APP_ORIGIN,
@@ -128,19 +129,6 @@ async function expectAttacksBlocked(page: Page, csp: CspGuard) {
     );
 }
 
-async function signInToPwa(page: Page) {
-  await gotoAppRoot(page);
-  await enableSemantics(page);
-  await page.getByRole("button", { name: /sign in/i }).click();
-  // Wait for the screen, not the address: in Firefox the address has been seen
-  // to stay at `/?` with Home on screen. The redirect loads a new document, so
-  // semantics have to be switched on again whenever that lands.
-  await expect(async () => {
-    await enableSemantics(page);
-    await expect(page.getByRole("heading", { name: "Home" })).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 60_000 });
-}
-
 test("each image sends one enforcing policy naming its own environment", async ({ page }) => {
   for (const [origin, connectSrc] of [
     [
@@ -205,7 +193,7 @@ test.describe("field app", () => {
     await enableSemantics(page);
     const form = `${APP_ORIGIN}/#/apiaries/new`;
     await expect.poll(() => page.evaluate(() => location.href)).toBe(form);
-    const name = page.getByRole("textbox", { name: "Name" });
+    const name = page.getByRole("textbox", { name: "Name", exact: true });
     await name.click();
     await name.pressSequentially("Serra Nova");
     await context.setOffline(true);
