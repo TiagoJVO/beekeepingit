@@ -1197,6 +1197,10 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
 - **Patch deadlines.** A critical fix is deployed within **7 days** and a high one within **30**,
   counted from the first scan that sees a fix. Everything else waits for the monthly update.
 - The issue that lists what must be fixed, and by when, **may be public**.
+- **Intervals (product owner, 2026-12-27).** A real backup is restored **every 3 months**, and before
+  a new major version of Postgres. The agreements on personal data are reviewed **every 3 months**,
+  and when a supplier is added or changes. Passwords made inside the cluster are replaced **only
+  after a leak**.
 - **As built:** [maintenance.md](../docs/operations/maintenance.md) lists every task, who does it and
   how we notice, with what is not watched yet.
 - **Touches:** `NFR-SEC-1`, `NFR-MNT-1`, `NFR-OBS-1`, D-27 (a fix still ships by a release), #993.
