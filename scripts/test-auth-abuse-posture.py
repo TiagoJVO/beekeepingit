@@ -272,6 +272,10 @@ def problems(text):
 
 
 class Rows(list):
+    def exclude(self, **lookups):
+        out = self.filter(**lookups)
+        return Rows(row for row in self if row not in out)
+
     def filter(self, **lookups):
         def value(row, path):
             for part in path:
@@ -511,6 +515,14 @@ class EmailThrottle(PolicyCase):
 
     def send(self, email="ana@example.org", method="GET", **context):
         return self.run_policy({"pending_user": Obj(email=email), **context}, method=method)
+
+    def test_linked_source_mails_leave_the_allowance_alone(self):
+        link_mail = expression(BLUEPRINT.read_text(encoding="utf-8"), "policy-source-linked-mail")
+        subject = re.search(r'^subject = "(.+)"$', link_mail, flags=re.M).group(1)
+        self.sent("ana@example.org", times=10)
+        for event in EVENTS:
+            event.context["subject"] = subject
+        self.assertIsNone(self.send())
 
     def test_sixth_live_link_is_refused(self):
         self.token(times=4)

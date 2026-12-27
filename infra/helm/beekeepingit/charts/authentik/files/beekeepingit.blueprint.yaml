@@ -2512,12 +2512,15 @@ entries:
             )
         if not throttled:
             # `to_email` is a JSON list of `addr` or `Name <addr>`; match whole addresses.
+            # The linked-source mail (#563) has its own limit and uses none of this one.
             throttled = (
                 Event.objects.filter(
                     action="email_sent",
                     created__gte=now() - timedelta(hours=24),
                     context__to_email__iregex='["<]' + mailbox + '[">]',
-                ).count()
+                )
+                .exclude(context__subject="New sign-in method / Novo método de início de sessão")
+                .count()
                 >= MAX_PER_DAY
             )
         full = False
@@ -3041,14 +3044,51 @@ entries:
       expression: |
         from datetime import timedelta
 
+        from django.db import connection, transaction
+        from django.utils.timezone import now
+
+        from authentik.core.models import User, UserSourceConnection
+        from authentik.events.models import Event
+
+        MAX_PER_DAY = 3
+
         event = request.context.get("event")
-        if not event or event.action != "source_linked" or not request.user.email:
+        if not event or event.action != "source_linked":
+            return False
+        # The account that linked: `event.user` may name that of another flow still open.
+        actor = event.user.get("authenticated_as")
+        if not actor or actor.get("is_anonymous"):
+            actor = event.user
+        actor = actor.get("on_behalf_of") or actor
+        owner = User.objects.filter(pk=actor.get("pk")).first()
+        if not owner or not owner.email:
             return False
         # Signing up with Google links too, and says nothing new to its owner. Only the
-        # resolver makes `federated-` usernames; the age keeps a later link of that account.
-        user = request.user
-        if user.username.startswith("federated-") and event.created - user.date_joined < timedelta(minutes=10):
+        # resolver makes `federated-` usernames; the rest keeps a later link of that account.
+        if (
+            owner.username.startswith("federated-")
+            and event.created - owner.date_joined < timedelta(minutes=10)
+            and UserSourceConnection.objects.filter(user=owner).count() == 1
+        ):
             return False
+
+        # Per mailbox, case and `+tag` ignored. Counted here, not from `email_sent`, which the
+        # worker writes later. The lock keeps two links at once from both taking the last one.
+        local, _, domain = owner.email.strip().lower().partition("@")
+        mailbox = local.split("+", 1)[0] + "@" + domain
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", [mailbox])
+            queued = Event.objects.filter(
+                action="custom_beekeepingit_link_mail",
+                context__mailbox=mailbox,
+                created__gte=now() - timedelta(hours=24),
+            ).count()
+            if queued >= MAX_PER_DAY:
+                ak_logger.warning("sign-in method linked, daily mail limit reached", user=owner.pk)
+                return False
+            Event.new("beekeepingit_link_mail", app="beekeepingit", mailbox=mailbox).save()
+
         provider = event.context["source"]["name"]
         when = event.created.strftime("%Y-%m-%d %H:%M UTC")
         body = "\n\n".join(
@@ -3057,13 +3097,14 @@ entries:
                 f"{provider} was linked on {when}. If this was not you, open Manage account, "
                 "remove it, and change your password.",
                 "Foi adicionado um novo método de início de sessão à sua conta BeekeepingIT. "
-                f"{provider} foi associado em {when}. Se não foi você, abra Gerir conta, "
-                "remova-o e altere a palavra-passe.",
+                f"{provider} foi associado em {when}. Se não reconhece esta alteração, abra Gerir "
+                "conta, remova-o e altere a palavra-passe.",
             ]
         )
+        # policy-email-send-throttle leaves mail with this subject out of its mailbox count.
         subject = "New sign-in method / Novo método de início de sessão"
-        if not ak_send_email(user.email, subject, body=body):
-            ak_logger.warning("sign-in method linked, but the mail was not sent", user=user.pk)
+        if not ak_send_email(owner.email, subject, body=body):
+            ak_logger.warning("sign-in method linked, but the mail was not sent", user=owner.pk)
         return False
   - model: authentik_policies.policybinding
     identifiers:
