@@ -122,22 +122,28 @@ in [`helm-ci.yml`](../../.github/workflows/helm-ci.yml) instead, not by `task li
 
 ## Dependency updates
 
-Two bots split coverage by ecosystem — neither touches the other's files:
+Two bots open pull requests, assigned to the repository owner. Nothing merges by itself.
 
-| Ecosystem                               | Tool       | Config                                                   |
-| --------------------------------------- | ---------- | -------------------------------------------------------- |
-| GitHub Actions, Go modules, Flutter pub | Dependabot | [`.github/dependabot.yml`](../../.github/dependabot.yml) |
-| `mise.toml` tool pins                   | Renovate   | [`renovate.json`](../../renovate.json)                   |
+| What                                                          | Tool                                                                   | How often        |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------- |
+| GitHub Actions, Go modules, Flutter pub, npm                  | [Dependabot](../../.github/dependabot.yml)                             | Monthly, grouped |
+| Docker base images                                            | Dependabot                                                             | Weekly           |
+| `mise.toml` tools, tools pinned in workflows                  | [Renovate](../../renovate.json)                                        | Monthly, grouped |
+| Flutter                                                       | Renovate                                                               | Monthly          |
+| Go toolchain (`mise.toml`), third-party images in Helm values | Renovate                                                               | Weekly           |
+| Observability charts, Traefik and cert-manager charts         | Renovate                                                               | Monthly          |
+| CloudNativePG operator                                        | Held until [#890](https://github.com/TiagoJVO/beekeepingit/issues/890) | —                |
+| Postgres image                                                | Held until [#92](https://github.com/TiagoJVO/beekeepingit/issues/92)   | —                |
 
-Dependabot has no ecosystem for `mise.toml`'s pin format (bare pins plus `go:`/`npm:`
-backend-prefixed keys), so Renovate covers it instead via its built-in `mise` manager —
-`renovate.json` restricts Renovate to that one manager so it never proposes an update
-Dependabot already owns. Both open weekly PRs labeled `type/chore`, titled to pass the
-"PR Title Semantics" check.
+No bot watches test images, `NEXT_CNPG_*`, the distroless tag, the Authentik `appVersion` or the
+tools in the gitops repository's `minio-image.yml`.
 
-Renovate only runs once the [Renovate GitHub App](https://github.com/apps/renovate) is
-installed on this repository (Settings → GitHub Apps); the config takes effect immediately
-on install, no onboarding PR needed.
+Security updates skip the schedule while both **Dependabot alerts** and **Dependabot security
+updates** stay on (Settings → Advanced Security). Renovate runs only where the
+[Renovate GitHub App](https://github.com/apps/renovate) is installed.
+
+A version pinned in a cluster script or a workflow has a `# renovate:` comment above it; add one for
+any new pin.
 
 ## Infra toolchain
 

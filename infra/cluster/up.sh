@@ -82,6 +82,7 @@ echo "installing/upgrading the CloudNativePG operator"
 # Pinned, and to the same version as scw-cluster-prereqs.sh: an operator upgrade restarts every
 # database, so it is a deliberate change (docs/architecture/platform.md, #890). The override is for
 # cnpg-operator.yml, which runs the postgres chart against a newer operator too.
+# renovate: datasource=docker depName=ghcr.io/cloudnative-pg/charts/cloudnative-pg
 helm --kube-context "$kube_context" upgrade --install cnpg-operator oci://ghcr.io/cloudnative-pg/charts/cloudnative-pg \
   --version "${CNPG_CHART_VERSION:-0.29.2}" \
   --namespace cnpg-system --create-namespace --wait
