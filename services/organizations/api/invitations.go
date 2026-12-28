@@ -1,11 +1,14 @@
 // Package api (this file) -- member listing + email invitations (FR-ONB-3,
-// FR-TEN-2, NFR-ROL-1, D-3, #27). Every route here is admin-only within the
-// caller's own org (auth.md section 5.3: "member/invitation endpoints are
-// admin-only, 403 for a user") and asserts {orgId} matches the caller's own
-// resolved org before doing anything else (ADR-0002 -- the path never widens
-// scope; a caller from a *different* org gets 404, matching
-// organizations.go's getOrganization, since there's nothing to reveal about
-// another org's existence to a non-member).
+// FR-TEN-2, NFR-ROL-1, D-3, #27). The member-names roster is for any active
+// member; every other route here is admin-only within the caller's own org
+// (auth.md section 5.3: "member/invitation endpoints are admin-only, 403 for a
+// user"). Each asserts {orgId} matches the caller's own resolved org before
+// doing anything else (ADR-0002 -- the path never widens scope; a caller from a
+// *different* org gets 404, matching organizations.go's getOrganization, since
+// there's nothing to reveal about another org's existence to a non-member).
+// A verified platform operator may also act on any org on the member routes and
+// on creating an invitation, but not on listing, resending or withdrawing
+// invitations (platform_authz.go, ADR-0021).
 //
 // acceptPendingInvitationByEmail (called from organizations.go's
 // getMyOrganization) is the other half of the invitation lifecycle: it is
@@ -346,9 +349,12 @@ func listInvitationsHandler(q *sqlcgen.Queries, resolver UserResolver) http.Hand
 	}
 }
 
+// createInvitationHandler is admin-only and org-scoped; a verified platform
+// operator may also create one for any organization (#1115, ADR-0021). The
+// sending limits below hold for both.
 func createInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserResolver, sender invitationSender) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		member, ok := requireOrgAdmin(w, r, q, resolver)
+		member, ok := requirePlatformOperatorOrOrgAdmin(w, r, q, resolver)
 		if !ok {
 			return
 		}
@@ -443,12 +449,8 @@ func createInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 				return fmt.Errorf("claim invitation delivery slot: %w", err)
 			}
 
-			// actor_scope (#470): createInvitationHandler is gated by plain
-			// requireOrgAdmin, never requirePlatformOperatorOrOrgAdmin, so
-			// member.AuthorizedVia is always "" here -- actorScopeFor still
-			// used (not the literal actorScopeMember) so this call site
-			// tracks the actual authorization outcome automatically if it is
-			// ever wired to the platform path in the future.
+			// actor_scope (#470) follows the path the request was authorized
+			// through, so an operator's invitation is recorded as theirs.
 			if err := writeAuditLog(r.Context(), txq, member.OrgID, entityTypeInvitation, invitation.ID, member.UserID, actorScopeFor(member.AuthorizedVia), now,
 				history.ChangeCreate, nil, invitationFields(invitation)); err != nil {
 				return fmt.Errorf("write invitation audit log: %w", err)
@@ -763,9 +765,9 @@ func revokeInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 			}
 			revoked = invitationRow(row)
 
-			// actor_scope (#470): revokeInvitationHandler is also gated by
-			// plain requireOrgAdmin (never the platform path) -- same
-			// actorScopeFor rationale as createInvitationHandler above.
+			// actor_scope (#470): revokeInvitationHandler is gated by plain
+			// requireOrgAdmin, so this is always "member"; actorScopeFor keeps
+			// it tied to the actual authorization outcome.
 			if err := writeAuditLog(r.Context(), txq, member.OrgID, entityTypeInvitation, revoked.ID, member.UserID, actorScopeFor(member.AuthorizedVia), now,
 				history.ChangeUpdate, invitationFields(before), invitationFields(revoked)); err != nil {
 				return fmt.Errorf("write invitation audit log: %w", err)

@@ -54,6 +54,7 @@
       "submit": "Send invitation",
       "sending": "Sending…",
       "sent": "Invitation sent to {{email}}.",
+      "notSent": "The invitation for {{email}} is saved, but the email could not be sent. The person can still join by creating an account with that address.",
       "errors": {
         "emailRequired": "Email address is required.",
         "invalidEmail": "Enter a valid email address.",

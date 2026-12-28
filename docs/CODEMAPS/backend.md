@@ -38,7 +38,7 @@ PATCH  /v1/organizations/{orgId}                  → updateOrganization  api/or
 GET    /v1/organizations/{orgId}/members          → listMembers         api/invitations.go (admin)
 GET    /v1/organizations/{orgId}/members/names    → listMemberNames     api/invitations.go (any member or platform operator, #44/#922)
 GET    /v1/organizations/{orgId}/invitations      → listInvitations     api/invitations.go
-POST   /v1/organizations/{orgId}/invitations      → createInvitation    api/invitations.go (admin)
+POST   /v1/organizations/{orgId}/invitations      → createInvitation    api/invitations.go (admin or platform operator, #1115)
 POST   /v1/organizations/{orgId}/invitations/{id}/resend → resendInvitation api/invitations.go (admin, #641)
 DELETE /v1/organizations/{orgId}/invitations/{id} → revokeInvitation    api/invitations.go (admin)
 GET    /internal/memberships/active               → getActiveMembership api/memberships.go

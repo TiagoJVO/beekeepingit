@@ -901,10 +901,12 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   so the carve-out must be **narrow, per-endpoint and test-proven** (a non-operator still gets
   `404`). Designed and recorded in its own ADR under EPIC-18 (#466) — not decided here. **Built:**
   [ADR-0021](../docs/adr/0021-platform-operator-tenancy-carve-out.md) (per-endpoint
-  `requirePlatformOperatorOrOrgAdmin`/`...OrgMember`, wired into six existing organization-
-  scoped routes; `groups` never authorizes; non-operators unaffected, test-proven). The sixth,
-  the member-name roster (`GET .../members/names`), was added by the user's decision of
-  2026-12-26 (#922).
+  `requirePlatformOperatorOrOrgAdmin`/`...OrgMember`, wired into seven existing organization-
+  scoped routes; `groups` never authorizes; non-operators unaffected, test-proven). The member-name
+  roster (`GET .../members/names`) was added by the user's decision of 2026-12-26 (#922). Creating
+  an invitation (`POST .../invitations`) was added by the product owner's decision of 2026-12-28
+  (#1115): a platform operator may invite people to any organization; listing, resending and
+  withdrawing invitations stay with the organization's admins.
 - **Two-step verification (product owner, 2026-12-26, #898, #964).** Required for platform operators and
   for Authentik's own administrator (`akadmin`), which can reset an operator's second step;
   optional for everyone else, organization admins included. An operator who loses their device signs

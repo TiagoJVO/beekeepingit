@@ -55,9 +55,9 @@ const (
 // membership path's zero value "" becomes actorScopeMember; the platform
 // path's authorizedViaPlatformOperator becomes actorScopePlatformOperator.
 // Call this at every writeAuditLog call site that has a callerMembership in
-// scope (organizations.go's updateOrganization, member_lifecycle.go's
-// removeMemberHandler/changeMemberRoleHandler -- the three mutations #466
-// wired to the platform path) so the distinction is derived from the SAME
+// scope (the platform path reaches organizations.go's updateOrganization,
+// invitations.go's createInvitationHandler and member_lifecycle.go's
+// removeMemberHandler/changeMemberRoleHandler) so the distinction is derived from the SAME
 // authorization outcome the request was actually granted through, never
 // re-derived or guessed independently.
 func actorScopeFor(authorizedVia string) string {

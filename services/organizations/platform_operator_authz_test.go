@@ -85,7 +85,7 @@ type platformOrgFixture struct {
 	operatorID  string
 }
 
-func newPlatformOrgFixture(t *testing.T) *platformOrgFixture {
+func newPlatformOrgFixture(t *testing.T, routerOpts ...api.RouterOption) *platformOrgFixture {
 	t.Helper()
 
 	orgAAdminSub := "c0000001-0000-4000-8000-000000000001"
@@ -98,7 +98,7 @@ func newPlatformOrgFixture(t *testing.T) *platformOrgFixture {
 	operatorSub := "c0000009-0000-4000-8000-000000000009"
 	operatorID := "c0000000-0000-7000-8000-0000000000ff"
 
-	f := newOrgFixtureWithEmailClaims(t,
+	f := newOrgFixtureWithMailer(t,
 		map[string]stubUser{
 			orgAAdminSub:  {UserID: orgAAdminID},
 			orgAMemberSub: {UserID: orgAMemberID, Email: memberEmail},
@@ -113,6 +113,7 @@ func newPlatformOrgFixture(t *testing.T) *platformOrgFixture {
 		map[string]tokenClaim{
 			orgAMemberSub: {Email: memberEmail, EmailVerified: true},
 		},
+		routerOpts...,
 	)
 
 	orgAAdminTok := f.token(t, orgAAdminSub)

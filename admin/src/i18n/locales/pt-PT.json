@@ -54,6 +54,7 @@
       "submit": "Enviar convite",
       "sending": "A enviar…",
       "sent": "Convite enviado para {{email}}.",
+      "notSent": "O convite para {{email}} ficou guardado, mas não foi possível enviar o email. A pessoa pode na mesma aderir criando uma conta com esse endereço.",
       "errors": {
         "emailRequired": "O endereço de email é obrigatório.",
         "invalidEmail": "Introduza um endereço de email válido.",

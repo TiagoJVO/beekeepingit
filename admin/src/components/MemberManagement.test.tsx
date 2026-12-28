@@ -224,9 +224,13 @@ describe("MemberManagement — invite (FR-ONB-3, D-3)", () => {
   it("invites a member by email and sends the chosen role (NFR-ROL-1)", async () => {
     useAuthMock.mockReturnValue(authenticated());
     vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember]));
-    const invite = vi
-      .spyOn(members, "createInvitation")
-      .mockResolvedValue({ id: "inv-1", email: "new@hive.co", role: "admin", status: "pending" });
+    const invite = vi.spyOn(members, "createInvitation").mockResolvedValue({
+      id: "inv-1",
+      email: "new@hive.co",
+      role: "admin",
+      status: "pending",
+      delivery_status: "sent",
+    });
 
     await renderMembers();
     await screen.findByText("Member user-ada");
@@ -242,6 +246,31 @@ describe("MemberManagement — invite (FR-ONB-3, D-3)", () => {
     expect(invite.mock.calls[0]![1]).toBe("org-1");
     expect(invite.mock.calls[0]![2]).toEqual({ email: "new@hive.co", role: "admin" });
     expect(await screen.findByRole("status")).toHaveTextContent(/invitation sent to new@hive\.co/i);
+  });
+
+  it.each([
+    ["en-GB", /is saved, but the email could not be sent/i, /invitation sent/i],
+    ["pt-PT", /ficou guardado, mas não foi possível enviar o email/i, /convite enviado/i],
+  ])("warns when the invitation email was not sent (%s)", async (locale, warning, sent) => {
+    await i18n.changeLanguage(locale);
+    useAuthMock.mockReturnValue(authenticated());
+    vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember]));
+    vi.spyOn(members, "createInvitation").mockResolvedValue({
+      id: "inv-1",
+      email: "new@hive.co",
+      role: "user",
+      status: "pending",
+      delivery_status: "failed",
+    });
+
+    const { container } = await renderMembers();
+    await userEvent.type(container.querySelector("#invite-email")!, "new@hive.co");
+    await userEvent.click(container.querySelector('button[type="submit"]')!);
+    await settle();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(warning);
+    expect(screen.queryByText(sent)).not.toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it("blocks the invite when the email is malformed and never calls the API (validation)", async () => {
