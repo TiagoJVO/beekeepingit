@@ -181,7 +181,10 @@ async function expectHeldAtEmailStage(page: Page) {
 async function openEmailedLink(into: BrowserContext, link: string): Promise<Page> {
   const page = await into.newPage();
   await page.goto(link);
-  const continueButton = page.getByRole("button", { name: /continue|confirm|authorize|next/i });
+  // Inside the provider's own element, so it is never the app's "Continue" (#1116).
+  const continueButton = page
+    .locator("ak-flow-executor")
+    .getByRole("button", { name: /continue|confirm|authorize|next/i });
   if (
     await continueButton
       .first()
@@ -599,6 +602,8 @@ test.describe("self-service registration (#366)", () => {
     }
   });
 
+  // helm-e2e.yml runs this one on its own, after a quiet spell: the emailed link goes through the
+  // enrollment flow, whose share of the gateway's limit (#416) the registrations above use up.
   test("the link opened where another account is signed in keeps that account, says so, and lets the person change (#1116)", async ({
     page,
     request,

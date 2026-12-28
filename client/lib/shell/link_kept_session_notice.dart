@@ -56,7 +56,9 @@ class _Notice extends ConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   spacing: 16,
                   children: [
+                    // Each text a node of its own, or they are read as one.
                     Semantics(
+                      container: true,
                       header: true,
                       liveRegion: true,
                       child: Text(
@@ -67,15 +69,21 @@ class _Notice extends ConsumerWidget {
                         textAlign: TextAlign.center,
                       ),
                     ),
-                    Text(
-                      l10n.linkKeptSessionBody,
-                      style: text.bodyLarge,
-                      textAlign: TextAlign.center,
+                    Semantics(
+                      container: true,
+                      child: Text(
+                        l10n.linkKeptSessionBody,
+                        style: text.bodyLarge,
+                        textAlign: TextAlign.center,
+                      ),
                     ),
-                    Text(
-                      l10n.linkKeptSessionUnsent,
-                      style: text.bodyLarge,
-                      textAlign: TextAlign.center,
+                    Semantics(
+                      container: true,
+                      child: Text(
+                        l10n.linkKeptSessionUnsent,
+                        style: text.bodyLarge,
+                        textAlign: TextAlign.center,
+                      ),
                     ),
                     PrimaryActionButton(
                       label: l10n.linkKeptSessionContinue,

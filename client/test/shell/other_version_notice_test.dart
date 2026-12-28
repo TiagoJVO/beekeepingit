@@ -116,9 +116,14 @@ void main() {
       expect(find.text(title), findsOneWidget);
       expect(find.text(body), findsOneWidget);
       expect(tester.takeException(), isNull);
+      // The title is a heading of its own, and the body is read apart.
       expect(
         tester.getSemantics(find.text(title)),
-        isSemantics(isLiveRegion: true),
+        isSemantics(label: title, isLiveRegion: true, isHeader: true),
+      );
+      expect(
+        tester.getSemantics(find.text(body)),
+        isSemantics(label: body, isLiveRegion: false, isHeader: false),
       );
       expect(find.semantics.byLabel('behind'), findsNothing);
       // The retry timer.

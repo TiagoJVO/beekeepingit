@@ -128,10 +128,17 @@ void main() {
         find.widgetWithText(SecondaryActionButton, signOut),
         findsOneWidget,
       );
+      // The title is a heading of its own, and each paragraph is read apart.
       expect(
         tester.getSemantics(find.text(title)),
-        isSemantics(isLiveRegion: true, isHeader: true),
+        isSemantics(label: title, isLiveRegion: true, isHeader: true),
       );
+      for (final paragraph in [body, unsent]) {
+        expect(
+          tester.getSemantics(find.text(paragraph)),
+          isSemantics(label: paragraph, isLiveRegion: false, isHeader: false),
+        );
+      }
       expect(find.semantics.byLabel('behind'), findsNothing);
       semantics.dispose();
     });
