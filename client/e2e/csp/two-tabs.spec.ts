@@ -149,6 +149,16 @@ test("a tab's session ends with a sign-out elsewhere, and the next person gets n
   await saveApiary(second, "First person saved");
   await expect.poll(() => timesSent(gateway, "First person saved"), { timeout: 15_000 }).toBe(1);
   expect(gateway.batchSubs).toEqual([FIRST_PERSON.profile.id]);
+  // One change still waiting to be sent when the next person arrives. A new document for the
+  // second form, as `fillNewApiary` expects one.
+  await second.reload();
+  await expectHome(second);
+  gateway.failBatches(true);
+  await fillNewApiary(second, "First person unsent");
+  await saveApiary(second, "First person unsent");
+  await expect
+    .poll(() => gateway.refused.flat().map((op) => op.data?.name), { timeout: 15_000 })
+    .toContain("First person unsent");
   // Left filled in and not saved: it must never be sent.
   await fillNewApiary(page, "Never saved");
 
@@ -166,6 +176,7 @@ test("a tab's session ends with a sign-out elsewhere, and the next person gets n
   // No press and no reload here: the first tab notices by itself.
   const firstSignIn = page.getByRole("button", { name: /sign in/i });
   await expect(firstSignIn).toBeVisible({ timeout: 30_000 });
+  gateway.failBatches(false);
   const batches = gateway.batchSubs.length;
   const opened = gateway.streamSubs.length;
 
@@ -177,8 +188,8 @@ test("a tab's session ends with a sign-out elsewhere, and the next person gets n
   await fillNewApiary(second, "Second person saved");
   const before = checkpoints(gateway);
   await saveApiary(second, "Second person saved");
-  // Their own apiary is listed, so the list is loaded when the other is not on it.
-  await expect(second.getByRole("button", { name: /First person saved/ })).toHaveCount(0);
+  // Their own apiary is listed, so the list is loaded when the others are not on it.
+  await expect(second.getByRole("button", { name: /First person/ })).toHaveCount(0);
 
   // Never reloaded: a reload would rightly restore the second person here.
   await expect(firstSignIn).toBeVisible();
@@ -187,6 +198,7 @@ test("a tab's session ends with a sign-out elsewhere, and the next person gets n
   await expect.poll(() => timesSent(gateway, "Second person saved"), { timeout: 15_000 }).toBe(1);
   await expect.poll(() => checkpoints(gateway)).toBeGreaterThan(before);
   expect(timesSent(gateway, "Never saved")).toBe(0);
+  expect(timesSent(gateway, "First person unsent")).toBe(0);
   expect(timesSent(gateway, "First person saved")).toBe(1);
   // The provider is left out: the first tab rightly revokes its own token there.
   await expect.poll(() => gateway.streamSubs.length).toBeGreaterThan(opened);
