@@ -247,8 +247,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                     const SizedBox(height: 24),
                     SectionHeader(l10n.accountProfileSectionTitle),
                     const SizedBox(height: 16),
-                    Form(
-                      key: _formKey,
+                    AnnouncedForm(
+                      formKey: _formKey,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -270,21 +270,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                                 _clearFieldError('name');
                                 markUnsavedChanges();
                               },
-                              // Both messages — the local validator's and
-                              // the server's 422 — are announced, not just
-                              // painted (#750, FR-AX-1, D-18). The server
-                              // one travels as `forceErrorText:` so it also
-                              // sets `FormFieldState.hasError`, which is
-                              // what marks the field
-                              // `validationResult: invalid`; a
-                              // decoration-only `error:`/`errorText:` would
-                              // leave it reading as VALID under a visibly
-                              // red message. It overrides the validator and
-                              // blocks the next save until the value
-                              // changes — `onChanged` above is what
-                              // releases it (see field_error.dart).
+                              // The server's verdict; editing the field releases it.
                               forceErrorText: _fieldErrors['name'],
-                              errorBuilder: announcedFieldError,
                               // The server counts the name after cleaning it.
                               validator: (v) {
                                 final name = sanitizedMemberName(v);

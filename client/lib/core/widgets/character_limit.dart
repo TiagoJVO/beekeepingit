@@ -14,7 +14,6 @@
 ///   maxLengthEnforcement: MaxLengthEnforcement.none,
 ///   inputFormatters: [_nameLimit],
 ///   buildCounter: characterCounter(controller),
-///   errorBuilder: announcedFieldError,
 ///   validator: characterLimitValidator(200, message),
 /// )
 /// ```

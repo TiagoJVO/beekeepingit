@@ -245,8 +245,8 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Form(
-                  key: _formKey,
+                AnnouncedForm(
+                  formKey: _formKey,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -269,17 +269,8 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
                             if (_emailError == null) return;
                             setState(() => _emailError = null);
                           },
-                          // Both messages — the local validator's and the
-                          // server's 422 — are announced, not just painted
-                          // (#750, FR-AX-1, D-18). The server one travels
-                          // as `forceErrorText:` so it also sets
-                          // `FormFieldState.hasError`, which is what marks
-                          // the field `validationResult: invalid`; a
-                          // decoration-only `error:`/`errorText:` would
-                          // leave it reading as VALID under a visibly red
-                          // message. See field_error.dart.
+                          // The server's verdict; editing the field releases it.
                           forceErrorText: _emailError,
-                          errorBuilder: announcedFieldError,
                           validator: (v) {
                             final value = (v ?? '').trim();
                             if (value.isEmpty) {

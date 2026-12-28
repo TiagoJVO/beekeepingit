@@ -511,6 +511,7 @@ void main() {
         );
       },
     );
+    final announced = captureAnnouncements(tester);
     await tester.pumpWidget(_buildScreen(controller));
     await tester.pumpAndSettle();
 
@@ -523,11 +524,12 @@ void main() {
 
     expect(find.text('name must not be empty'), findsOneWidget);
 
-    // #750 (FR-AX-1, D-18): a server-supplied field error never passes
-    // through `Form.validate()`, so the SDK's own announcement path never
-    // sees it — it must carry the live region itself, or a screen-reader
-    // user is told nothing at all about why the save was rejected.
-    expectLiveRegion(tester, find.text('name must not be empty'));
+    // Spoken once, and kept on the field's own node (#801, #802).
+    expect(announced, ['name must not be empty']);
+    expect(
+      tester.getSemantics(find.byKey(const Key('profile-name-field'))).hint,
+      'name must not be empty',
+    );
     // And it announces the MESSAGE only — not the field's name a second
     // time (#629).
     expect(

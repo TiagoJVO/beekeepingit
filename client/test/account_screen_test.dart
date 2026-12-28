@@ -5,6 +5,7 @@ import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/core/storage/local_prefs.dart';
 import 'package:beekeepingit_client/core/widgets/field_action_button.dart';
+import 'package:beekeepingit_client/core/widgets/field_error.dart';
 import 'package:beekeepingit_client/features/account/account_screen.dart';
 import 'package:beekeepingit_client/features/notifications/notification_events.dart';
 import 'package:beekeepingit_client/features/notifications/notification_preferences_repository.dart';
@@ -228,7 +229,7 @@ void main() {
       (tester) async {
         await pumpForm(tester);
 
-        expectNoFloatingFieldLabels(tester, find.byType(Form));
+        expectNoFloatingFieldLabels(tester, find.byType(AnnouncedForm));
       },
     );
 
@@ -405,6 +406,7 @@ void main() {
         );
       },
     );
+    final announced = captureAnnouncements(tester);
     await tester.pumpWidget(_buildScreen(controller));
     await tester.pumpAndSettle();
 
@@ -413,11 +415,12 @@ void main() {
 
     expect(find.text('name must not be empty'), findsOneWidget);
 
-    // #750 (FR-AX-1, D-18): a server-supplied field error never passes
-    // through `Form.validate()`, so the SDK's own announcement path never
-    // sees it — the message node has to carry the live region itself, and
-    // announce the MESSAGE only, not the field's name a second time (#629).
-    expectLiveRegion(tester, find.text('name must not be empty'));
+    // Spoken once, and kept on the field's own node (#801, #802).
+    expect(announced, ['name must not be empty']);
+    expect(
+      tester.getSemantics(find.byKey(const Key('account-name-field'))).hint,
+      'name must not be empty',
+    );
     expect(
       tester.getSemantics(find.text('name must not be empty')).label,
       'name must not be empty',

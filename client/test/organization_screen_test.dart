@@ -296,6 +296,7 @@ void main() {
         );
       },
     );
+    final announced = captureAnnouncements(tester);
     await tester.pumpWidget(_buildScreen(controller));
     await tester.pumpAndSettle();
 
@@ -308,10 +309,14 @@ void main() {
 
     expect(find.text('name must be at most 200 characters'), findsOneWidget);
 
-    // #750 (FR-AX-1, D-18): a server-supplied field error never passes
-    // through `Form.validate()`, so the SDK's own announcement path never
-    // sees it — it must carry the live region itself.
-    expectLiveRegion(tester, find.text('name must be at most 200 characters'));
+    // Spoken once, and kept on the field's own node (#801, #802).
+    expect(announced, ['name must be at most 200 characters']);
+    expect(
+      tester
+          .getSemantics(find.byKey(const Key('organization-name-field')))
+          .hint,
+      'name must be at most 200 characters',
+    );
     expect(
       tester
           .getSemantics(find.text('name must be at most 200 characters'))

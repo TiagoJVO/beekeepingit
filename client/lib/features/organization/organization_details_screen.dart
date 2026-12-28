@@ -158,8 +158,8 @@ class _OrganizationDetailsScreenState
               24,
               BrandDimens.scrollBottomInsetOf(context),
             ),
-            child: Form(
-              key: _formKey,
+            child: AnnouncedForm(
+              formKey: _formKey,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -185,8 +185,6 @@ class _OrganizationDetailsScreenState
                       buildCounter: characterCounter(_nameController),
                       enabled: editable,
                       onChanged: (_) => markUnsavedChanges(),
-                      // Announced, not just painted (#750, FR-AX-1, D-18).
-                      errorBuilder: announcedFieldError,
                       validator: (v) => (v == null || v.trim().isEmpty)
                           ? l10n.organizationNameRequired
                           : characterLimitValidator(
@@ -208,7 +206,6 @@ class _OrganizationDetailsScreenState
                       buildCounter: characterCounter(_addressController),
                       enabled: editable,
                       onChanged: (_) => markUnsavedChanges(),
-                      errorBuilder: announcedFieldError,
                       validator: characterLimitValidator(
                         500,
                         l10n.activityFieldTooLong,
@@ -232,8 +229,6 @@ class _OrganizationDetailsScreenState
                       buildCounter: characterCounter(
                         _registrationNumberController,
                       ),
-                      // Announced, not just painted (#750, FR-AX-1, D-18).
-                      errorBuilder: announcedFieldError,
                       validator: characterLimitValidator(
                         50,
                         l10n.activityFieldTooLong,

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:beekeepingit_client/core/api/api_client.dart';
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
+import 'package:beekeepingit_client/core/widgets/field_error.dart';
 import 'package:beekeepingit_client/features/members/members_repository.dart';
 import 'package:beekeepingit_client/features/members/members_screen.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
@@ -223,7 +224,7 @@ void main() {
     ) async {
       await pumpForm(tester);
 
-      expectNoFloatingFieldLabels(tester, find.byType(Form));
+      expectNoFloatingFieldLabels(tester, find.byType(AnnouncedForm));
     });
 
     testWidgets('its label sits above the field, via LabeledField', (
@@ -623,6 +624,7 @@ void main() {
         );
       },
     );
+    final announced = captureAnnouncements(tester);
     await tester.pumpWidget(_buildScreen(controller));
     await tester.pumpAndSettle();
 
@@ -634,7 +636,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('that domain is not allowed'), findsOneWidget);
-    expectLiveRegion(tester, find.text('that domain is not allowed'));
+    // Spoken once, and kept on the field's own node (#801, #802).
+    expect(announced, ['that domain is not allowed']);
+    expect(
+      tester.getSemantics(find.byKey(const Key('invite-email-field'))).hint,
+      'that domain is not allowed',
+    );
     // The message only — the field's name is already announced by its own
     // node and must not be folded in a second time (#629).
     expect(

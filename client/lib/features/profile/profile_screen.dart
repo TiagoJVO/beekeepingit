@@ -185,8 +185,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   24,
                   BrandDimens.scrollBottomInsetOf(context),
                 ),
-                child: Form(
-                  key: _formKey,
+                child: AnnouncedForm(
+                  formKey: _formKey,
                   child: _ProfileFormFields(
                     l10n: l10n,
                     nameController: _nameController,
@@ -284,17 +284,8 @@ class _ProfileFormFields extends StatelessWidget {
             // soon as any one of them is touched.
             autovalidateMode: AutovalidateMode.onUserInteraction,
             onChanged: (_) => onFieldEdited('name'),
-            // Both messages — the local validator's and the server's 422 —
-            // are announced, not just painted (#750, FR-AX-1, D-18). The
-            // server one travels as `forceErrorText:` so it also sets
-            // `FormFieldState.hasError`, which is what marks the field
-            // `validationResult: invalid`; a decoration-only `error:`/
-            // `errorText:` would leave it reading as VALID under a visibly
-            // red message. It overrides the validator and blocks the next
-            // save until the value changes — see field_error.dart, and
-            // `onChanged` above, which is what releases it.
+            // The server's verdict; editing the field releases it.
             forceErrorText: fieldErrors['name'],
-            errorBuilder: announcedFieldError,
             // The server counts the name after cleaning it.
             validator: (v) {
               final name = sanitizedMemberName(v);

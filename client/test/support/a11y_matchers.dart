@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -397,4 +398,27 @@ void expectNoFloatingFieldLabels(WidgetTester tester, Finder scope) {
         'these fields still animate their label into the box border instead '
         'of wearing it above via LabeledField: $floating',
   );
+}
+
+/// Every message sent on the platform's own accessibility channel.
+List<String> captureAnnouncements(WidgetTester tester) {
+  final announced = <String>[];
+  tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<dynamic>(
+    SystemChannels.accessibility,
+    (dynamic message) async {
+      final event = message! as Map<dynamic, dynamic>;
+      if (event['type'] != 'announce') return null;
+      final data = event['data']! as Map<dynamic, dynamic>;
+      announced.add(data['message']! as String);
+      return null;
+    },
+  );
+  addTearDown(
+    () => tester.binding.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<dynamic>(
+          SystemChannels.accessibility,
+          null,
+        ),
+  );
+  return announced;
 }

@@ -367,8 +367,8 @@ class _RecordDeclarationDialogState extends State<_RecordDeclarationDialog> {
       // A RenderFlex overflow does not just look wrong — the clipped part is
       // unreachable, which here is the Note field (FR-AX-1, D-18).
       content: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
+        child: AnnouncedForm(
+          formKey: _formKey,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -403,8 +403,6 @@ class _RecordDeclarationDialogState extends State<_RecordDeclarationDialog> {
                   inputFormatters: [_notesLimit],
                   buildCounter: characterCounter(_notesController),
                   autovalidateMode: AutovalidateMode.onUserInteraction,
-                  // Announced, not just painted (#750, FR-AX-1, D-18).
-                  errorBuilder: announcedFieldError,
                   validator: characterLimitValidator(
                     2000,
                     l10n.activityFieldTooLong,

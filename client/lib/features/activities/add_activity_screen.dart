@@ -905,8 +905,8 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
                     Expanded(
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
-                        child: Form(
-                          key: _formKey,
+                        child: AnnouncedForm(
+                          formKey: _formKey,
                           // Any field edit arms the unsaved-changes guard (#345);
                           // edits outside the field tree (date, journey attachment)
                           // call markUnsavedChanges directly.
@@ -1092,10 +1092,6 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
               inputFormatters: [_lotBatchLimit],
               buildCounter: characterCounter(_lotBatchController),
               autovalidateMode: AutovalidateMode.onUserInteraction,
-              // Announced, not just painted (#750, FR-AX-1, D-18) — and this
-              // field's own `onUserInteraction` errors are exactly the ones
-              // the SDK's `Form.validate()` announcement never reaches.
-              errorBuilder: announcedFieldError,
               validator: (_) => _attrError(l10n, 'lot_batch'),
               onChanged: (_) => setState(() {}),
             ),
@@ -1242,8 +1238,6 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
       buildCounter: characterCounter(_notesController),
       textInputAction: TextInputAction.newline,
       autovalidateMode: AutovalidateMode.onUserInteraction,
-      // Announced, not just painted (#750, FR-AX-1, D-18).
-      errorBuilder: announcedFieldError,
       validator: (_) => _attrError(l10n, 'notes'),
       // No alignLabelWithHint: it only ever positioned the floating label
       // this field no longer has.
@@ -1273,8 +1267,6 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
         // _save() genuinely blocks submission when a required numeric
         // attribute is missing/invalid (HIGH review fix).
         autovalidateMode: AutovalidateMode.onUserInteraction,
-        // Announced, not just painted (#750, FR-AX-1, D-18).
-        errorBuilder: announcedFieldError,
         validator: (_) => _numericFieldError(
           l10n,
           controller,
@@ -1308,8 +1300,6 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
         // (HIGH fix) — a no-op when [attrKey] isn't currently required (e.g.
         // treatment_type for a detection-only report, #291 AC).
         autovalidateMode: AutovalidateMode.onUserInteraction,
-        // Announced, not just painted (#750, FR-AX-1, D-18).
-        errorBuilder: announcedFieldError,
         validator: (_) => _attrError(l10n, attrKey),
         decoration: InputDecoration(helperText: helperText),
         items: [

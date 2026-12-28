@@ -330,8 +330,8 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
                     BrandDimens.gutterForm,
                     8,
                   ),
-                  child: Form(
-                    key: _formKey,
+                  child: AnnouncedForm(
+                    formKey: _formKey,
                     // Any field edit arms the unsaved-changes guard (#345); the
                     // apiary multi-select below (outside the field tree) calls it
                     // directly. It also drops the last save attempt's parity verdict
@@ -374,11 +374,6 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
                             // the shared sync description says about this column
                             // (#597), which also covers a
                             // value that did not come from typing.
-                            // Announced, not just painted (#750, FR-AX-1,
-                            // D-18) — this field autovalidates per
-                            // interaction, which the SDK's own
-                            // `Form.validate()` announcement never covers.
-                            errorBuilder: announcedFieldError,
                             validator: (v) => (v == null || v.trim().isEmpty)
                                 ? l10n.journeyNameRequired
                                 : _syncErrors.messageFor(l10n, 'name'),
@@ -412,9 +407,6 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
                                 });
                               }
                             },
-                            // Announced, not just painted (#750, FR-AX-1,
-                            // D-18).
-                            errorBuilder: announcedFieldError,
                             validator: (_) => _syncErrors.messageFor(
                               l10n,
                               'main_activity_type',

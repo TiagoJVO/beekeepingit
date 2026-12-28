@@ -840,39 +840,25 @@ void main() {
     });
   });
 
-  // A blocked save paints its errors in red under the fields — a signal a
-  // screen-reader user never receives. The SDK's own `InputDecorator` wraps
-  // the message in `Semantics(liveRegion: !supportsAnnounce)`, and
-  // `supportsAnnounce` is TRUE on web and iOS (this app ships as a Flutter
-  // Web PWA, D-10), so on our target platform that live region is switched
-  // OFF; the SDK instead relies on `FormState.validate()` announcing the
-  // FIRST error only — which never covers a server-supplied 422 error, the
-  // 2nd..nth error of one blocked save, or an error raised by per-field
-  // `autovalidateMode.onUserInteraction` (#649).
-  //
-  // Note these assertions read the REAL `SemanticsNode`'s flags and compare
-  // labels with `==`. `contains` is what hid the duplicate-announcement
-  // defect while #658 was being written (see the #662 group above), and the
-  // same discipline is what proves the fix here announces the MESSAGE and
-  // not the field's name a second time.
-  group('form validation errors are announced (#750, FR-AX-1, D-18)', () {
-    testWidgets('profile: the validator error is a live region', (
-      tester,
-    ) async {
+  // A blocked save's errors are spoken once, in one message, and each stays
+  // on its field's node as the hint (#801, #802, FR-AX-1).
+  group('form validation errors are announced (#750, #802, FR-AX-1)', () {
+    testWidgets('profile: the validator error is spoken once and stays on '
+        'the field', (tester) async {
       final handle = tester.ensureSemantics();
+      final announced = captureAnnouncements(tester);
       await _pumpProfileForm(tester);
       await _submitProfile(tester);
 
-      expect(find.text(_profileNameRequired), findsOneWidget);
-      // The error node must be a live region so a screen reader speaks the
-      // message when it appears (#750 AC1).
-      expectLiveRegion(tester, find.text(_profileNameRequired));
+      expect(announced, [_profileNameRequired]);
+      expect(
+        tester.getSemantics(find.byKey(const Key('profile-name-field'))).hint,
+        _profileNameRequired,
+      );
       handle.dispose();
     });
 
-    // AC2's guard: the announcement has to come from the MESSAGE node, not
-    // from the field. A live region on the field's own node would re-read
-    // the whole field — name, value, error — on every keystroke.
+    // A live region on the field's own node would re-read the whole field — name, value, error — on every keystroke.
     testWidgets('profile: the field node itself is NOT a live region', (
       tester,
     ) async {
@@ -909,10 +895,10 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('organization: the validator error is a live region', (
-      tester,
-    ) async {
+    testWidgets('organization: the validator error is spoken once and stays '
+        'on the field', (tester) async {
       final handle = tester.ensureSemantics();
+      final announced = captureAnnouncements(tester);
       await tester.pumpWidget(
         _withMaterial(
           const OrganizationScreen(),
@@ -926,7 +912,13 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(_organizationNameRequired), findsOneWidget);
-      expectLiveRegion(tester, find.text(_organizationNameRequired));
+      expect(announced, [_organizationNameRequired]);
+      expect(
+        tester
+            .getSemantics(find.byKey(const Key('organization-name-field')))
+            .hint,
+        _organizationNameRequired,
+      );
       expect(
         tester
             .getSemantics(find.byKey(const Key('organization-name-field')))
@@ -940,13 +932,12 @@ void main() {
       handle.dispose();
     });
 
-    // AC2, behaviourally: typing more invalid input leaves the message
-    // unchanged, so there must still be exactly ONE node carrying it, still
-    // a live region, still labelled only with the message. The announcement
-    // is driven by the message CHANGING, never by keystrokes.
+    // The announcement is driven by the message changing, never by
+    // keystrokes.
     testWidgets('profile: typing more invalid input leaves exactly one, '
         'unchanged error node', (tester) async {
       final handle = tester.ensureSemantics();
+      final announced = captureAnnouncements(tester);
       await _pumpProfileForm(tester);
       await _submitProfile(tester);
 
@@ -962,7 +953,7 @@ void main() {
         tester.getSemantics(find.text(_profileNameRequired)).label,
         _profileNameRequired,
       );
-      expectLiveRegion(tester, find.text(_profileNameRequired));
+      expect(announced, [_profileNameRequired]);
       expectLiveRegion(
         tester,
         find.byKey(const Key('profile-name-field')),

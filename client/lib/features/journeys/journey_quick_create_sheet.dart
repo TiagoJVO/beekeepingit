@@ -189,8 +189,8 @@ class _JourneyQuickCreateSheetState
           children: [
             Flexible(
               child: SingleChildScrollView(
-                child: Form(
-                  key: _formKey,
+                child: AnnouncedForm(
+                  formKey: _formKey,
                   // Drops the last attempt's parity verdict (#597): the name
                   // field autovalidates on interaction, so a stale message
                   // would otherwise sit under a value the user has already
@@ -218,9 +218,6 @@ class _JourneyQuickCreateSheetState
                           inputFormatters: [_nameLimit],
                           buildCounter: characterCounter(_nameController),
                           autovalidateMode: AutovalidateMode.onUserInteraction,
-                          // Announced, not just painted (#750, FR-AX-1,
-                          // D-18).
-                          errorBuilder: announcedFieldError,
                           validator: (v) => (v == null || v.trim().isEmpty)
                               ? l10n.journeyNameRequired
                               : _syncErrors.messageFor(l10n, 'name'),

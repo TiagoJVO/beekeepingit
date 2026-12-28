@@ -133,8 +133,8 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
               24,
               BrandDimens.scrollBottomInsetOf(context),
             ),
-            child: Form(
-              key: _formKey,
+            child: AnnouncedForm(
+              formKey: _formKey,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -174,19 +174,8 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
                       // address.
                       autovalidateMode: AutovalidateMode.onUserInteraction,
                       onChanged: (_) => _clearFieldError('name'),
-                      // Both messages — the local validator's and the
-                      // server's 422 — are announced, not just painted
-                      // (#750, FR-AX-1, D-18). The server one travels as
-                      // `forceErrorText:` so it also sets
-                      // `FormFieldState.hasError`, which is what marks the
-                      // field `validationResult: invalid`; a decoration-only
-                      // `error:`/`errorText:` would leave it reading as
-                      // VALID under a visibly red message. It overrides the
-                      // validator and blocks the next save until the value
-                      // changes — see field_error.dart, and `onChanged`
-                      // above, which is what releases it.
+                      // The server's verdict; editing the field releases it.
                       forceErrorText: _fieldErrors['name'],
-                      errorBuilder: announcedFieldError,
                       validator: (v) => (v == null || v.trim().isEmpty)
                           ? l10n.organizationNameRequired
                           : characterLimitValidator(
@@ -207,12 +196,8 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
                       inputFormatters: [_addressLimit],
                       buildCounter: characterCounter(_addressController),
                       onChanged: (_) => _clearFieldError('address'),
-                      // The server can still reject the address: that 422
-                      // message must be announced AND mark the field invalid
-                      // (#750, FR-AX-1, D-18), which only `forceErrorText`
-                      // does.
+                      // The server's verdict; editing the field releases it.
                       forceErrorText: _fieldErrors['address'],
-                      errorBuilder: announcedFieldError,
                       validator: characterLimitValidator(
                         500,
                         l10n.activityFieldTooLong,

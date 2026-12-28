@@ -537,8 +537,8 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                   Expanded(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
-                      child: Form(
-                        key: _formKey,
+                      child: AnnouncedForm(
+                        formKey: _formKey,
                         // Any field edit arms the unsaved-changes guard (#345);
                         // edits outside the field tree (the map pin) call
                         // markUnsavedChanges directly. It also drops the last
@@ -559,8 +559,9 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                           // not enough on a form that doesn't autovalidate.
                           // Only ever reached while a blocked save's errors
                           // are already on screen, so it can't turn this into
-                          // a validate-as-you-type form.
-                          _formKey.currentState?.validate();
+                          // a validate-as-you-type form. Not `validate()`,
+                          // which would announce the other errors again.
+                          _formKey.currentState?.validateGranularly();
                         },
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -591,12 +592,6 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                 // whatever the shared sync description says
                                 // about this column (#597), which also covers
                                 // a name that did not come from typing.
-                                // Announced, not just painted (#750,
-                                // FR-AX-1, D-18) — including a save-time
-                                // sync-validation message, which is never
-                                // the FIRST error the SDK announces once
-                                // another field also failed.
-                                errorBuilder: announcedFieldError,
                                 validator: (v) =>
                                     (v == null || v.trim().isEmpty)
                                     ? l10n.apiaryNameRequired
@@ -620,9 +615,6 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                 decoration: InputDecoration(
                                   hintText: l10n.apiaryPlaceLabelHint,
                                 ),
-                                // Announced, not just painted (#750,
-                                // FR-AX-1, D-18).
-                                errorBuilder: announcedFieldError,
                                 validator: (_) =>
                                     _syncErrors.messageFor(l10n, 'place_label'),
                               ),
@@ -766,9 +758,6 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                 decoration: InputDecoration(
                                   hintText: l10n.apiaryNotesHint,
                                 ),
-                                // Announced, not just painted (#750,
-                                // FR-AX-1, D-18).
-                                errorBuilder: announcedFieldError,
                                 validator: (_) =>
                                     _syncErrors.messageFor(l10n, 'notes'),
                               ),
@@ -802,9 +791,6 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                 decoration: InputDecoration(
                                   hintText: l10n.apiaryRegistrationNumberHint,
                                 ),
-                                // Announced, not just painted (#750,
-                                // FR-AX-1, D-18).
-                                errorBuilder: announcedFieldError,
                                 validator: (_) => _syncErrors.messageFor(
                                   l10n,
                                   'registration_number',
