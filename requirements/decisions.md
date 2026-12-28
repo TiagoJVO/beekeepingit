@@ -684,7 +684,7 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   commits. Import writes flow through the normal apiaries-service write path — record-level
   LWW (D-6), atomic write-back + validation parity (D-12), history capture (FR-HIS-1) — no
   privileged import bypass.
-- **Supersedes:** Q-IMP. **Refines:** D-14 (milestone list, adds M12). **Touches:** FR-IE-2,
+- **Supersedes:** Q-IMP. **Refines:** D-14 (adds the Import milestone, M12). **Touches:** FR-IE-2,
   #70.
 
 ## D-26 — Cloud hosting: Scaleway Kapsule (managed Kubernetes)
