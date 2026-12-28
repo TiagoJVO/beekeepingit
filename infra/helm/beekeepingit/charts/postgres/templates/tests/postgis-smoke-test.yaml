@@ -29,8 +29,17 @@ metadata:
 spec:
   automountServiceAccountToken: false
   restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 26
+    runAsGroup: 26
   containers:
     - name: postgis-smoke-test
+      securityContext:
+        readOnlyRootFilesystem: true
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
       image: {{ .Values.image }}
       command:
         - /bin/sh
