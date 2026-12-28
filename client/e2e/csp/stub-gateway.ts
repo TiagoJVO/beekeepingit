@@ -22,26 +22,49 @@ export const ADMIN_ORIGIN = "https://admin.beekeepingit.local:8443";
 export const AUTH_ORIGIN = "https://auth.beekeepingit.local:8443";
 
 const ISSUER = `${AUTH_ORIGIN}/application/o/beekeepingit/`;
-const EMAIL = "stub.beekeeper@beekeepingit.local";
 const NOW = "2026-01-01T00:00:00Z";
-const ORGANIZATION = {
-  id: "11111111-1111-4111-8111-111111111111",
-  name: "Stub Apiaries",
-  address: "",
-  role: "admin",
-  created_by: "22222222-2222-4222-8222-222222222222",
-  created_at: NOW,
-  updated_at: NOW,
-};
-const PROFILE = {
-  id: ORGANIZATION.created_by,
-  name: "Stub Beekeeper",
-  email: EMAIL,
-  locale: "en",
-  profile_complete: true,
-  created_at: NOW,
-  updated_at: NOW,
-};
+
+function stubPerson(userId: string, name: string, email: string, orgId: string, orgName: string) {
+  return {
+    profile: {
+      id: userId,
+      name,
+      email,
+      locale: "en",
+      profile_complete: true,
+      created_at: NOW,
+      updated_at: NOW,
+    },
+    organization: {
+      id: orgId,
+      name: orgName,
+      address: "",
+      role: "admin",
+      created_by: userId,
+      created_at: NOW,
+      updated_at: NOW,
+    },
+  };
+}
+
+/** Somebody who can sign in, with a profile and an organization of their own. */
+export type StubPerson = ReturnType<typeof stubPerson>;
+
+/** Who signs in unless a test says otherwise. */
+export const FIRST_PERSON = stubPerson(
+  "22222222-2222-4222-8222-222222222222",
+  "Stub Beekeeper",
+  "stub.beekeeper@beekeepingit.local",
+  "11111111-1111-4111-8111-111111111111",
+  "Stub Apiaries",
+);
+export const SECOND_PERSON = stubPerson(
+  "44444444-4444-4444-8444-444444444444",
+  "Second Beekeeper",
+  "second.beekeeper@beekeepingit.local",
+  "33333333-3333-4333-8333-333333333333",
+  "Second Apiaries",
+);
 
 export interface SyncOp {
   op: string;
@@ -57,11 +80,17 @@ export interface StubGateway {
   readonly grants: string[];
   /** The ops of every `POST /v1/sync/batch` answered 200. */
   readonly applied: SyncOp[][];
+  /** The `sub` each batch in {@link applied} was sent as, in the same order. */
+  readonly batchSubs: string[];
+  /** The `sub` of every sync stream opened. */
+  readonly streamSubs: string[];
   /** The ops of every batch answered 503, while {@link failBatches} is on. */
   readonly refused: SyncOp[][];
   failBatches(fail: boolean): void;
   /** Offline drops the open connections and every new request, in any worker. */
   setOnline(online: boolean): void;
+  /** Whoever signs in at the provider from now on. Sessions already open are kept. */
+  signInAs(person: StubPerson): void;
   /** Serves the field app from another web image, as a release does. */
   setPwaUpstream(upstream: string): void;
   close(): Promise<void>;
@@ -99,6 +128,13 @@ function selfSignedCertificate(): { key: Buffer; cert: Buffer } {
   }
 }
 
+/** The `sub` of the token a request carries, if it carries one. */
+function callerSub(request: IncomingMessage): string | undefined {
+  const payload = request.headers.authorization?.split(" ").pop()?.split(".")[1];
+  if (!payload) return undefined;
+  return (JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { sub?: string }).sub;
+}
+
 async function readBody(request: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of request) chunks.push(chunk as Buffer);
@@ -112,18 +148,24 @@ export async function startStubGateway(upstreams: {
   const hits: string[] = [];
   const grants: string[] = [];
   // Authorization codes, so the answer carries the client, nonce and scope asked for.
-  const codes = new Map<string, { clientId: string; nonce: string | null; scope: string }>();
-  // The field app's refresh tokens work once, as the provider's do (#916).
-  const unused = new Set<string>();
+  const codes = new Map<
+    string,
+    { clientId: string; nonce: string | null; scope: string; person: StubPerson }
+  >();
+  // Refresh tokens and whose they are. The field app's work once, as the provider's do (#916).
+  const unused = new Map<string, StubPerson>();
   let minted = 0;
+  let signingIn = FIRST_PERSON;
   const applied: SyncOp[][] = [];
+  const batchSubs: string[] = [];
+  const streamSubs: string[] = [];
   const refused: SyncOp[][] = [];
   let failing = false;
   let online = true;
   let pwa = upstreams.pwa;
-  const mint = () => {
+  const mint = (person: StubPerson) => {
     const token = `stub-refresh-token-${++minted}`;
-    unused.add(token);
+    unused.set(token, person);
     return token;
   };
 
@@ -172,6 +214,7 @@ export async function startStubGateway(upstreams: {
           clientId: url.searchParams.get("client_id") ?? "",
           nonce: url.searchParams.get("nonce"),
           scope: url.searchParams.get("scope") ?? "",
+          person: signingIn,
         });
         const back = new URL(url.searchParams.get("redirect_uri") ?? APP_ORIGIN);
         back.searchParams.set("code", code);
@@ -186,24 +229,27 @@ export async function startStubGateway(upstreams: {
         grants.push(`${clientId} ${form.get("grant_type")}`);
         const rotating =
           clientId === "beekeepingit-pwa" && form.get("grant_type") === "refresh_token";
-        if (rotating && !unused.delete(form.get("refresh_token") ?? "")) {
+        const presented = form.get("refresh_token") ?? "";
+        // A renewal is for whoever the refresh token was issued to.
+        const person = grant?.person ?? unused.get(presented) ?? FIRST_PERSON;
+        if (rotating && !unused.delete(presented)) {
           return json(response, 400, { error: "invalid_grant" });
         }
         const refreshToken =
-          rotating || grant?.scope.split(" ").includes("offline_access") ? mint() : undefined;
+          rotating || grant?.scope.split(" ").includes("offline_access") ? mint(person) : undefined;
         // Slow, so that two tabs refreshing together really do overlap.
         if (rotating) await new Promise((resolve) => setTimeout(resolve, 1_000));
         // Short for the admin app, which renews 60 s ahead, so a test sees it happen.
         const lifetime = clientId === "beekeepingit-admin" ? 65 : 3600;
         const claims = {
           iss: ISSUER,
-          sub: PROFILE.id,
+          sub: person.profile.id,
           aud: clientId,
           iat: issued,
           exp: issued + lifetime,
-          email: EMAIL,
+          email: person.profile.email,
           email_verified: true,
-          name: PROFILE.name,
+          name: person.profile.name,
           ...(grant?.nonce ? { nonce: grant.nonce } : {}),
         };
         return json(response, 200, {
@@ -220,6 +266,15 @@ export async function startStubGateway(upstreams: {
         // For real, so that revoking the wrong token signs a test out.
         unused.delete(new URLSearchParams(await readBody(request)).get("token") ?? "");
         return json(response, 200, {});
+      }
+      // The field app signs out by way of this step (#958, `AppConfig.oidcSignOutViaPath`).
+      case "/flows/-/cancel/": {
+        const next = new URL(url.searchParams.get("next") ?? "/", AUTH_ORIGIN);
+        return response.writeHead(302, { location: next.href }).end();
+      }
+      case "/end-session": {
+        const back = url.searchParams.get("post_logout_redirect_uri") ?? APP_ORIGIN;
+        return response.writeHead(302, { location: back }).end();
       }
       case "/jwks":
         return json(response, 200, {
@@ -238,6 +293,7 @@ export async function startStubGateway(upstreams: {
       return json(response, 503, { title: "Service Unavailable", status: 503 });
     }
     applied.push(ops);
+    batchSubs.push(callerSub(request) ?? "");
     return json(response, 200, {
       results: ops.map(({ id, op }) => ({ id, op, result: "applied" })),
     });
@@ -250,23 +306,29 @@ export async function startStubGateway(upstreams: {
     if (url.pathname === "/sync-stream/write-checkpoint2.json") {
       return json(response, 200, { data: { write_checkpoint: "1" } });
     }
-    if (url.pathname === "/v1/profile") return json(response, 200, PROFILE);
-    if (url.pathname === "/v1/organizations/me") return json(response, 200, ORGANIZATION);
+    // Each caller is answered as the person their token names.
+    const sub = callerSub(request);
+    const { profile, organization } =
+      sub === SECOND_PERSON.profile.id ? SECOND_PERSON : FIRST_PERSON;
+    if (url.pathname === "/v1/profile") return json(response, 200, profile);
+    if (url.pathname === "/v1/organizations/me") return json(response, 200, organization);
     if (url.pathname === "/v1/sync/token") {
       const issued = Math.floor(Date.now() / 1000);
       return json(response, 200, {
-        token: jwt({ sub: PROFILE.id, aud: "powersync", iat: issued, exp: issued + 3600 }),
+        token: jwt({ sub: profile.id, aud: "powersync", iat: issued, exp: issued + 3600 }),
       });
     }
     if (url.pathname === "/sync-stream/sync/stream") {
+      streamSubs.push(sub ?? "");
       // Held open like a real stream with nothing new to say.
       response.writeHead(200, { "content-type": "application/x-ndjson" });
       return response.write(`${JSON.stringify({ token_expires_in: 3600 })}\n`);
     }
     if (url.pathname.startsWith("/sync-stream/")) return json(response, 200, {});
-    if (url.pathname === `/v1/organizations/${ORGANIZATION.id}/members`) {
+    if (url.pathname === `/v1/organizations/${organization.id}/members`) {
+      const { id, email, name } = profile;
       return json(response, 200, {
-        data: [{ user_id: PROFILE.id, email: EMAIL, name: PROFILE.name, role: "admin" }],
+        data: [{ user_id: id, email, name, role: "admin" }],
         page: { next_cursor: null, has_more: false },
       });
     }
@@ -306,6 +368,8 @@ export async function startStubGateway(upstreams: {
     hits,
     grants,
     applied,
+    batchSubs,
+    streamSubs,
     refused,
     failBatches: (fail) => {
       failing = fail;
@@ -313,6 +377,9 @@ export async function startStubGateway(upstreams: {
     setOnline: (next) => {
       online = next;
       if (!next) server.closeAllConnections();
+    },
+    signInAs: (person) => {
+      signingIn = person;
     },
     setPwaUpstream: (upstream) => {
       pwa = upstream;

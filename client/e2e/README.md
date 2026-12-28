@@ -72,8 +72,10 @@ flows also run in Firefox, because Flutter decodes images differently outside
 Chromium (through `blob:` URLs) and a policy can blank the map there alone.
 
 The same suite holds two specs that need a real image and no cluster, in Chromium only:
-`two-tabs.spec.ts` (#1064, #1067) requires a change made in either of two tabs to be sent at once
-and only once, and a tab to wait while another version of the sync library has the data, and `update.spec.ts` (#1067) requires an apiary saved but not sent under main's published
+`two-tabs.spec.ts` (#1064, #1067, #982) requires a change made in either of two tabs to be sent at
+once and only once, a tab to wait while another version of the sync library has the data, and a tab's
+session to end when another tab signs out, so that nothing of that person's is shown or sent for
+whoever signs in next (FR-TEN-2, D-38). `update.spec.ts` (#1067) requires an apiary saved but not sent under main's published
 image to survive the switch to the new one and be sent exactly once. So the helpers in `csp/pwa.ts`
 must work on both main's image and this build: a rename in the UI accepts the old and the new text
 until it is on main.
@@ -96,6 +98,11 @@ cd client/e2e && CSP_PWA_UPSTREAM=http://127.0.0.1:18080 CSP_ADMIN_UPSTREAM=http
 It needs port 8443 free (no local cluster running) and `openssl` on the `PATH`.
 
 ## The other specs
+
+**`tests/registration.spec.ts`** (#366, #1116) registers accounts through the emailed link. Its last
+test opens a link where another account is signed in, and keeps the first tab open: after the sign-out
+in the other tab it must show the sign-in screen, and keep showing it once the second person is in
+(#982, D-38). It needs `E2E_MAILPIT_URL`, and CI runs that test on its own, last.
 
 **`tests/sign-out-after-account.spec.ts`** (#958, NFR-SEC-1) opens the provider's account page and
 then signs out, in both apps, and expects the password to be asked for again. The admin half needs

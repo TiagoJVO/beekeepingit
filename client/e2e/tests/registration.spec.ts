@@ -617,7 +617,13 @@ test.describe("self-service registration (#366)", () => {
       await submitIdpCredentials(earlier, ADMIN_USER, ADMIN_PASS);
       await earlier.waitForURL(APP_ORIGIN_RE, { timeout: 60_000 });
       const seed = await readIdTokenClaims(earlier);
-      await earlier.close();
+      // Kept open: a sign-out in another tab has to end its session too (#982, D-38).
+      const earlierHome = earlier.getByRole("heading", { name: "Home" });
+      const earlierSignIn = earlier.getByRole("button", { name: /sign in/i });
+      await expect(async () => {
+        await enableSemantics(earlier);
+        await expect(earlierHome).toBeVisible({ timeout: 1_000 });
+      }).toPass({ timeout: 60_000 });
 
       const inboxBefore = await messageIdsTo(request, SECOND_EMAIL);
       await startSignUp(page);
@@ -641,6 +647,8 @@ test.describe("self-service registration (#366)", () => {
       await tab.getByRole("button", { name: "Sign out", exact: true }).click();
       await atProvider;
       await waitForUrlCommitted(tab, APP_ORIGIN_RE, 30_000);
+      // No press and no reload in the first tab.
+      await expect(earlierSignIn).toBeVisible({ timeout: 30_000 });
 
       // The provider's session is over too: it asks who is signing in.
       await enableSemantics(tab);
@@ -649,6 +657,7 @@ test.describe("self-service registration (#366)", () => {
       await expect(tab.getByLabel(/username|email/i).first()).toBeVisible({ timeout: 30_000 });
       await submitAuthentikForm(tab, SECOND_USERNAME, PASSWORD);
       await expectLoginCompleted(tab, SECOND_EMAIL);
+      await expect(earlierSignIn).toBeVisible();
     } finally {
       await signedIn.close();
     }
