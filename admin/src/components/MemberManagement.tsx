@@ -49,7 +49,7 @@ interface MemberManagementProps {
   orgId: string | undefined;
 }
 
-type InviteStatus = "idle" | "inviting" | "invited" | "undelivered";
+type InviteStatus = "idle" | "inviting" | "invited" | "undelivered" | "unconfirmed";
 
 /**
  * View, invite, remove and re-role the caller's organization members — the admin member-management
@@ -179,7 +179,9 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
       // Reset the role to the least-privilege default so the next invite doesn't silently
       // inherit an elevated role the admin picked for the previous person.
       setRole(DEFAULT_INVITE_ROLE);
-      setInviteStatus(invitation.delivery_status === "sent" ? "invited" : "undelivered");
+      // "pending" means the outcome was not recorded: the email may have gone out.
+      const outcome = { sent: "invited", failed: "undelivered", pending: "unconfirmed" } as const;
+      setInviteStatus(outcome[invitation.delivery_status]);
     } catch (error) {
       setInviteStatus("idle");
       mapInviteError(error);
@@ -404,9 +406,14 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
             </p>
           )}
 
-          {inviteStatus === "undelivered" && (
+          {(inviteStatus === "undelivered" || inviteStatus === "unconfirmed") && (
             <p className="notice notice-danger" role="alert">
-              {t("members.invite.notSent", { email: invitedEmail })}
+              {t(
+                inviteStatus === "undelivered"
+                  ? "members.invite.notSent"
+                  : "members.invite.unconfirmed",
+                { email: invitedEmail },
+              )}
             </p>
           )}
 

@@ -183,7 +183,8 @@ GET /v1/organizations/{orgId}/members?limit=&cursor=  ──▶ { data[], page{ 
         ▼
 invite:  POST /v1/organizations/{orgId}/invitations  { email, role }
         ├─ 201, delivery_status "sent" ▶ "invitation sent" status; roster query invalidated
-        ├─ 201, otherwise ▶ warning: saved, but the email was not sent
+        ├─ 201, delivery_status "failed" ▶ warning: saved, but the email was not sent
+        ├─ 201, delivery_status "pending" ▶ warning: saved, but the send is not confirmed
         ├─ 422 ▶ email field error (bad address); invite blocked
         └─ 409 ▶ "already invited / already a member" form error
 remove:  confirm dialog ─▶ DELETE /v1/organizations/{orgId}/members/{userId}

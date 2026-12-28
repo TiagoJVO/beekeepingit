@@ -905,8 +905,8 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   scoped routes; `groups` never authorizes; non-operators unaffected, test-proven). The member-name
   roster (`GET .../members/names`) was added by the user's decision of 2026-12-26 (#922). Creating
   an invitation (`POST .../invitations`) was added by the product owner's decision of 2026-12-28
-  (#1115): a platform operator may invite people to any organization; listing, resending and
-  withdrawing invitations stay with the organization's admins.
+  (#1115): a platform operator may invite people to any organization. Listing, resending and
+  withdrawing invitations are unchanged: they stay with the organization's admins.
 - **Two-step verification (product owner, 2026-12-26, #898, #964).** Required for platform operators and
   for Authentik's own administrator (`akadmin`), which can reset an operator's second step;
   optional for everyone else, organization admins included. An operator who loses their device signs

@@ -273,6 +273,31 @@ describe("MemberManagement — invite (FR-ONB-3, D-3)", () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it.each([
+    ["en-GB", /is saved, but we could not confirm that the email was sent/i, /could not be sent/i],
+    ["pt-PT", /não foi possível confirmar que o email foi enviado/i, /não foi possível enviar/i],
+  ])("says an unrecorded send is unconfirmed (%s)", async (locale, warning, failed) => {
+    await i18n.changeLanguage(locale);
+    useAuthMock.mockReturnValue(authenticated());
+    vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember]));
+    vi.spyOn(members, "createInvitation").mockResolvedValue({
+      id: "inv-1",
+      email: "new@hive.co",
+      role: "user",
+      status: "pending",
+      delivery_status: "pending",
+    });
+
+    const { container } = await renderMembers();
+    await userEvent.type(container.querySelector("#invite-email")!, "new@hive.co");
+    await userEvent.click(container.querySelector('button[type="submit"]')!);
+    await settle();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(warning);
+    expect(screen.queryByText(failed)).not.toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it("blocks the invite when the email is malformed and never calls the API (validation)", async () => {
     useAuthMock.mockReturnValue(authenticated());
     vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember]));
