@@ -50,6 +50,10 @@ type UserNameResponse struct {
 	Name   string `json:"name"`
 }
 
+type userEmailResponse struct {
+	Email string `json:"email"`
+}
+
 type userNameListResponse struct {
 	Data []UserNameResponse `json:"data"`
 }
@@ -61,6 +65,7 @@ func InternalRouter(pool *pgxpool.Pool) http.Handler {
 	r := chi.NewRouter()
 	r.Get("/users/by-sub/{sub}", getUserBySub(q))
 	r.Get("/users/by-email/{email}", getUserByEmail(q))
+	r.Get("/users/by-id/{id}/email", getUserEmailByID(q))
 	r.Get("/users/names", getUsersByNames(q))
 	return r
 }
@@ -133,6 +138,34 @@ func getUserByEmail(q *sqlcgen.Queries) http.HandlerFunc {
 			Email:   u.Email,
 			Locale:  u.Locale,
 		})
+	}
+}
+
+// getUserEmailByID returns one user's stored address and nothing else (#970),
+// so organizations can withdraw a removed member's invitation. The address may
+// be empty or out of date (see getUserByEmail), so it may only take access
+// away, never match or grant an invitation. It trusts its input (auth.md
+// section 5.1, "Internal endpoints").
+func getUserEmailByID(q *sqlcgen.Queries) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			problem.Write(w, r, problem.NotFound("no user for the given id"))
+			return
+		}
+
+		email, err := q.GetUserEmailByID(r.Context(), pgtype.UUID{Bytes: id, Valid: true})
+		if errors.Is(err, pgx.ErrNoRows) {
+			problem.Write(w, r, problem.NotFound("no user for the given id"))
+			return
+		}
+		if err != nil {
+			logging.FromContext(r.Context()).ErrorContext(r.Context(), "users: get user email by id failed", "error", err)
+			problem.Write(w, r, problem.Internal())
+			return
+		}
+
+		writeJSON(w, http.StatusOK, userEmailResponse{Email: email})
 	}
 }
 

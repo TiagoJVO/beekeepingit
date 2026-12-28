@@ -144,7 +144,9 @@ type organizationCreateRequest struct {
 // verified OIDC subject: identity.users' current row. UserID is the only
 // field used for anything security-sensitive. Email mirrors
 // identity.users.email, which MUST NOT be used to decide access (e.g. which
-// invitation to auto-accept).
+// invitation to auto-accept). The one exception takes access away: a removal
+// may use the stored address to WITHDRAW an invitation, never to match or
+// grant one (ResolveEmailByID, #970).
 //
 // The reason has outlived the attack that produced it. Originally the field
 // was settable: PATCH /v1/profile let a caller point their profile email at
@@ -199,6 +201,10 @@ type UserResolver interface {
 	// Returns ErrUnknownUser (not a generic error) when identity has no row
 	// for the email, exactly like Resolve does for an unknown subject.
 	ResolveByEmail(ctx context.Context, bearer, email string) (ResolvedUser, error)
+	// ResolveEmailByID returns the address identity stores for a user id (#970).
+	// It may be empty or out of date, so it may only WITHDRAW an invitation,
+	// never match or grant one. Returns ErrUnknownUser on identity's 404.
+	ResolveEmailByID(ctx context.Context, bearer, userID string) (string, error)
 }
 
 // HTTPUserResolver calls identity's internal resolve endpoint directly --
@@ -289,6 +295,30 @@ func (h *HTTPUserResolver) ResolveByEmail(ctx context.Context, bearer, email str
 		return ResolvedUser{}, fmt.Errorf("resolve user by email: decode identity response: %w", err)
 	}
 	return ResolvedUser{UserID: out.UserID, Email: out.Email, Locale: out.Locale}, nil
+}
+
+// ResolveEmailByID reads one user's stored address via identity's internal
+// GET /internal/users/by-id/{id}/email (#970); see UserResolver for what the
+// address may be used for.
+func (h *HTTPUserResolver) ResolveEmailByID(ctx context.Context, bearer, userID string) (string, error) {
+	reqURL := h.IdentityBaseURL + "/internal/users/by-id/" + url.PathEscape(userID) + "/email"
+	status, body, err := h.getJSON(ctx, reqURL, bearer)
+	if err != nil {
+		return "", fmt.Errorf("resolve email by id: call identity: %w", err)
+	}
+	if status == http.StatusNotFound {
+		return "", ErrUnknownUser
+	}
+	if status != http.StatusOK {
+		return "", fmt.Errorf("resolve email by id: identity responded %d", status)
+	}
+	var out struct {
+		Email string `json:"email"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", fmt.Errorf("resolve email by id: decode identity response: %w", err)
+	}
+	return out.Email, nil
 }
 
 // ResolveNames maps a batch of app user_ids to display names via identity's

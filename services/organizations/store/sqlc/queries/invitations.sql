@@ -51,6 +51,17 @@ WHERE id = $1 AND organization_id = $2 AND status = 'pending'
 RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
           delivery_attempts, last_delivery_at, invited_by, created_at, updated_at;
 
+-- name: RevokePendingInvitationsByEmail :many
+-- A removal withdraws this organization's pending invitation to the removed
+-- member's address (#970). clock_timestamp(), not now(), as RemoveMembership:
+-- now() can be earlier than the created_at of an invitation the removal
+-- waited for.
+UPDATE organizations.invitations
+SET status = 'revoked', updated_at = clock_timestamp()
+WHERE organization_id = $1 AND lower(email) = lower(sqlc.arg(email)) AND status = 'pending'
+RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
+          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at;
+
 -- name: GetPendingInvitationByEmail :one
 -- The accept-on-login lookup (FR-ONB-3 AC 2): does this verified profile
 -- email have a pending invitation anywhere? v1 is single-org-per-user (C-1),

@@ -56,6 +56,11 @@ _Last updated: 2026-12-26._
   distinct operation. A **last-admin guard** forbids removing or demoting the org's
   only remaining admin, so an organization always keeps at least one admin. Both
   actions are recorded in `organizations.audit_log` (FR-HIS-1).
+- **Refined by #970:** removing a member also **revokes** the organization's pending invitation
+  to their address, in the same transaction, with a history entry. The address is `identity`'s
+  stored copy, which may be empty or out of date, so it may only **withdraw** an invitation, never
+  match or grant one. With no address known, the removal still succeeds; if `identity` does not
+  answer, nothing changes and the removal can be retried.
 - **Clarified by D-32 (2026-07-26):** this rule is the **organization tier**. "Org creator =
   its first admin" describes the `admin` **membership** role inside one organization and is
   **unchanged**. It is **not** the platform tier — a platform operator's authority comes from
