@@ -15,11 +15,11 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/charts" "$tmp/scan"
 
 # Copies, so that the dependency build writes nothing into the repository.
-cp -r "$root/infra/helm/beekeepingit" "$tmp/charts/umbrella"
+cp -R "$root/infra/helm/beekeepingit" "$tmp/charts/umbrella"
 helm dependency build "$tmp/charts/umbrella" >/dev/null
 # The alert sink alone, with its parent's template helpers: the other observability charts are
 # not ours and need the network.
-cp -r "$root/infra/helm/observability/charts/alert-webhook-sink" "$tmp/charts/sink"
+cp -R "$root/infra/helm/observability/charts/alert-webhook-sink" "$tmp/charts/sink"
 cp "$root/infra/helm/observability/templates/_helpers.tpl" "$tmp/charts/sink/templates/_parent.tpl"
 
 # render <name> <chart> [helm args...]
