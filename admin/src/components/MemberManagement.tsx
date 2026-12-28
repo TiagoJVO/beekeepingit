@@ -49,7 +49,7 @@ interface MemberManagementProps {
   orgId: string | undefined;
 }
 
-type InviteStatus = "idle" | "inviting" | "invited";
+type InviteStatus = "idle" | "inviting" | "invited" | "undelivered" | "unconfirmed";
 
 /**
  * View, invite, remove and re-role the caller's organization members — the admin member-management
@@ -128,7 +128,7 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
   function handleEmailChange(value: string): void {
     setEmail(value);
     if (emailError) setEmailError(null);
-    setInviteStatus((prev) => (prev === "invited" ? "idle" : prev));
+    setInviteStatus((prev) => (prev === "inviting" ? prev : "idle"));
   }
 
   function mapInviteError(error: unknown): void {
@@ -170,13 +170,18 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
     const trimmedEmail = email.trim();
     setInviteStatus("inviting");
     try {
-      await inviteMutation.mutateAsync({ orgId, invite: { email: trimmedEmail, role } });
+      const invitation = await inviteMutation.mutateAsync({
+        orgId,
+        invite: { email: trimmedEmail, role },
+      });
       setInvitedEmail(trimmedEmail);
       setEmail("");
       // Reset the role to the least-privilege default so the next invite doesn't silently
       // inherit an elevated role the admin picked for the previous person.
       setRole(DEFAULT_INVITE_ROLE);
-      setInviteStatus("invited");
+      // "pending" means the outcome was not recorded: the email may have gone out.
+      const outcome = { sent: "invited", failed: "undelivered", pending: "unconfirmed" } as const;
+      setInviteStatus(outcome[invitation.delivery_status]);
     } catch (error) {
       setInviteStatus("idle");
       mapInviteError(error);
@@ -398,6 +403,17 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
           {inviteStatus === "invited" && (
             <p className="notice notice-success" role="status">
               {t("members.invite.sent", { email: invitedEmail })}
+            </p>
+          )}
+
+          {(inviteStatus === "undelivered" || inviteStatus === "unconfirmed") && (
+            <p className="notice notice-danger" role="alert">
+              {t(
+                inviteStatus === "undelivered"
+                  ? "members.invite.notSent"
+                  : "members.invite.unconfirmed",
+                { email: invitedEmail },
+              )}
             </p>
           )}
 

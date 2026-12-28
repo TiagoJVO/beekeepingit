@@ -61,6 +61,8 @@ export interface Invitation {
   readonly email: string;
   readonly role: MembershipRole;
   readonly status: "pending" | "accepted" | "expired" | "revoked";
+  /** What the send did; the invitation is saved even when this is not "sent". */
+  readonly delivery_status: "pending" | "sent" | "failed";
 }
 
 /** Mirrors the server default page size (`LimitParam.default`); a page holds up to this many. */

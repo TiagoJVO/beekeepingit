@@ -352,7 +352,7 @@ paths:
           $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
     post:
       operationId: createInvitation
-      summary: Invite a member by email (admin only)
+      summary: Invite a member by email (admin or platform operator)
       description: >-
         Creates the invitation and immediately attempts to email it to the invited
         address (D-3, FR-ONB-3, #641). The invitation is committed first, so a relay
@@ -362,6 +362,8 @@ paths:
         organization -- this endpoint causes mail to be sent to a caller-chosen address --
         by an hourly budget shared with the resend endpoint (#854). An environment may also
         cap the emails of all organizations together per day (#417); that answers `429` too.
+        A verified platform operator may also invite to any organization, within the same limits
+        (ADR-0021); listing, resending and withdrawing invitations are not open to operators.
       tags: [Invitations]
       requestBody:
         required: true
