@@ -84,7 +84,7 @@ problems += sorted({f"{target}: {m['ID']} {m['Severity']}: {m['Message']}"
                     and (m["Severity"] in ("HIGH", "CRITICAL") or m["ID"] == "KSV-0012")})
 
 if problems:
-    print("\n".join(f"✗ [chart-scan] {p}" for p in problems), file=sys.stderr)
+    print("\n".join(f"[chart-scan] {p}" for p in problems), file=sys.stderr)
     sys.exit(1)
-print(f"✓ [chart-scan] {len(rendered) - 1} rendered chart(s), no finding")
+print(f"[chart-scan] {len(rendered) - 1} rendered chart(s), no finding")
 PY
