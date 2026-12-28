@@ -877,13 +877,17 @@ jobs:
           # account is signed in run on their own: see below.
           npm test -- --grep-invert "password reset|sign-in look|another account is signed in"
 
-      # On its own: it ends every session of the user that the other specs share (#980).
+      # On its own: it ends every session of the user that the other specs share (#980). After a quiet
+      # spell: the specs above sign in just before, and all browsers share the gateway's `auth-flows`
+      # limit, which forgets an address that was quiet for about 31s.
       - name: Verify that ending every session refuses the old refresh token
         if: steps.changes.outputs.e2e == 'true'
         working-directory: client/e2e
         env:
           E2E_KUBE_NAMESPACE: beekeepingit-dev
-        run: npx playwright test slice.spec.ts --grep "ending every session"
+        run: |
+          sleep 35
+          npx playwright test slice.spec.ts --grep "ending every session"
 
       # Last of the browser specs (#883): the whole suite shares one address at the gateway's
       # per-address limit, so what this one uses up starves no other spec.

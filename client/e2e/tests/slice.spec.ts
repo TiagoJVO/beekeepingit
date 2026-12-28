@@ -511,6 +511,17 @@ test("logout revokes the session — no local credential survives, and the IdP a
   await page.waitForURL(AUTH_ORIGIN_RE, { timeout: 60_000 });
   await expect(page.getByLabel(/username|email/i).first()).toBeVisible({ timeout: 30_000 });
   expect(page.url()).not.toMatch(APP_ORIGIN_RE);
+
+  // Signed in again in the same browser, sync runs: the header says Online only once connected
+  // with no sync error left shown.
+  await submitAuthentikForm(page, TEST_USER, TEST_PASS);
+  await page.waitForURL(APP_ORIGIN_RE, { timeout: 60_000 });
+  await expect(async () => {
+    await enableSemantics(page);
+    await expect(page.getByRole("button", { name: /Sync status: Online/ })).toBeVisible({
+      timeout: 1_000,
+    });
+  }).toPass({ timeout: 60_000 });
 });
 
 // #830: with no connection the revocation cannot happen at sign-out, so the app
