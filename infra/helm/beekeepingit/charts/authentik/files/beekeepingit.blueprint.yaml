@@ -868,16 +868,15 @@ entries:
       # WHERE THE VALUES COME FROM. Every hex is a token from
       # client/lib/theming/brand_tokens.dart, not a hand-picked approximation (the values
       # this replaces — #E8B979 on #1a120b — matched no token in the app):
-      #   #F0A81F BrandTokens.honey     — "the primary action + highlights (one accent)"
-      #   #F7B637 BrandTokens.honeyHover— hover/pressed state of honey
-      #   #3A2E14 BrandTokens.onHoney   — the ink that sits on honey at 6.5:1
-      #   #4A3F63 BrandTokens.plum700   — the ground, as on the app's sign-in page; with the app it
-      #                                   moves to #50446D (#1078)
+      #   #FCAE1A BrandTokens.honey     — "the primary action + highlights (one accent)"
+      #   #FFC24D BrandTokens.honeyHover— hover/pressed state of honey
+      #   #3A2E14 BrandTokens.onHoney   — the ink that sits on honey at 7.09:1
+      #   #50446D BrandTokens.plum700   — the ground, as on the app's sign-in page
       #   #F6F3EC BrandTokens.cream     — body text on the plum ground
       # That makes the primary control on the password page the SAME honey fill as the
       # app's PrimaryActionButton, which is the "one honey primary action" rule the blue
-      # Bootstrap default was breaking. On the ground: cream 8.7:1, muted #D9D2E6 6.6:1,
-      # errors #F2C7C3 6.3:1, honey links 4.7:1, field borders #B7AFC7 4.6:1.
+      # Bootstrap default was breaking. On the ground: cream 7.93:1, muted #D9D2E6 5.99:1,
+      # errors #F2C7C3 5.75:1, honey links 4.69:1, field borders #B7AFC7 4.17:1.
       #
       # TYPOGRAPHY (#1082). The app's own faces, Archivo and Playfair Display, inlined as
       # WOFF2 data URIs from files/fonts/ (see SOURCES.txt there). A media file cannot be
@@ -895,7 +894,7 @@ entries:
       # ACCESSIBILITY (D-18). The stock PatternFly controls are ~36px high and the flow
       # footer links have no hit box at all, so the min-height/inline-flex rules below are
       # the 44x44 target floor applied to the pages this issue brands. `:focus-visible`
-      # keeps a 3px honeyHover ring (8.9:1 on the plum ground) instead of letting the
+      # keeps a 3px honeyHover ring (5.47:1 on the plum ground) instead of letting the
       # `!important` fills above swallow the default focus outline.
       #
       # NO `<`, `>` OR `&` ANYWHERE IN THIS BLOCK (infra review, #648). authentik does not
@@ -950,17 +949,17 @@ entries:
         .pf-c-brand::after{--bkit-name:url("data:image/svg+xml;base64,{{ .Files.Get "files/beekeepingit-name.svg" | required "the sign-in name is not in the chart: see .sourceignore" | b64enc }}");content:var(--bkit-name);line-height:0}
         @supports (content:'a' / 'b'){.pf-c-brand::after{content:var(--bkit-name) / "BeekeepingIT"}}
         .pf-c-login__footer{display:none!important}
-        :root{--ak-global--background-image:none!important;--bkit-ground:#4A3F63;--bkit-border:#B7AFC7;--bkit-error:#F2C7C3}
+        :root{--ak-global--background-image:none!important;--bkit-ground:#50446D;--bkit-border:#B7AFC7;--bkit-error:#F2C7C3}
         .pf-c-background-image,.pf-c-background-image::before{background:var(--bkit-ground)!important;background-image:none!important}
         .ak-static-page,body{background:var(--bkit-ground)!important;font-family:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif}
-        .pf-c-button.pf-m-primary{background:#F0A81F!important;border-color:#F0A81F!important;color:#3A2E14!important;font-weight:600;min-height:44px}
-        .pf-c-button.pf-m-primary:hover,.pf-c-button.pf-m-primary:active{background:#F7B637!important;border-color:#F7B637!important;color:#3A2E14!important}
+        .pf-c-button.pf-m-primary{background:#FCAE1A!important;border-color:#FCAE1A!important;color:#3A2E14!important;font-weight:600;min-height:44px}
+        .pf-c-button.pf-m-primary:hover,.pf-c-button.pf-m-primary:active{background:#FFC24D!important;border-color:#FFC24D!important;color:#3A2E14!important}
         .pf-c-button,.pf-c-form-control{min-height:44px}
         .pf-c-login__main-footer-links-item a,.pf-c-login__main-footer-band a,.ak-static-page a{display:inline-flex;align-items:center;min-height:44px}
-        .pf-c-button:focus-visible,.pf-c-form-control:focus-visible,a:focus-visible{outline:3px solid #F7B637!important;outline-offset:2px!important}
+        .pf-c-button:focus-visible,.pf-c-form-control:focus-visible,a:focus-visible{outline:3px solid #FFC24D!important;outline-offset:2px!important}
         :root[data-theme="dark"]{--pf-global--BackgroundColor--100:#3D3454;--pf-global--BackgroundColor--150:var(--bkit-ground);--pf-global--BackgroundColor--200:var(--bkit-ground);--pf-global--BackgroundColor--300:var(--bkit-ground);--pf-global--BackgroundColor--light-100:var(--bkit-ground);--pf-global--BackgroundColor--light-200:var(--bkit-ground);--pf-global--BackgroundColor--light-300:#3D3454;--pf-global--BackgroundColor--dark-100:var(--bkit-ground);--pf-global--BackgroundColor--dark-200:var(--bkit-ground);--pf-global--BackgroundColor--dark-300:#3D3454}
         :root[data-theme="dark"]{--pf-global--Color--100:#F6F3EC;--pf-global--Color--200:#D9D2E6;--pf-global--Color--dark-100:#F6F3EC;--pf-global--Color--dark-200:#D9D2E6;--pf-global--Color--light-100:#F6F3EC;--pf-global--Color--light-200:#D9D2E6;--pf-global--BorderColor--100:var(--bkit-border);--pf-global--BorderColor--200:var(--bkit-border);--pf-global--BorderColor--300:var(--bkit-border);--pf-global--BorderColor--dark-100:var(--bkit-border);--pf-global--BorderColor--light-100:var(--bkit-border)}
-        :root[data-theme="dark"]{--pf-global--primary-color--100:#F0A81F;--pf-global--primary-color--light-100:#F0A81F;--pf-global--primary-color--dark-100:#F0A81F;--pf-global--active-color--100:#F0A81F;--pf-global--link--Color:#F0A81F;--pf-global--link--Color--hover:#F7B637;--pf-global--link--Color--visited:#F0A81F;--pf-global--link--Color--light:#F0A81F;--pf-global--link--Color--light--hover:#F7B637;--pf-global--link--Color--dark:#F0A81F;--pf-global--link--Color--dark--hover:#F7B637}
+        :root[data-theme="dark"]{--pf-global--primary-color--100:#FCAE1A;--pf-global--primary-color--light-100:#FCAE1A;--pf-global--primary-color--dark-100:#FCAE1A;--pf-global--active-color--100:#FCAE1A;--pf-global--link--Color:#FCAE1A;--pf-global--link--Color--hover:#FFC24D;--pf-global--link--Color--visited:#FCAE1A;--pf-global--link--Color--light:#FCAE1A;--pf-global--link--Color--light--hover:#FFC24D;--pf-global--link--Color--dark:#FCAE1A;--pf-global--link--Color--dark--hover:#FFC24D}
         :root[data-theme="dark"]{--pf-global--FontFamily--sans-serif:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif;--pf-global--FontFamily--redhat-updated--sans-serif:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif;--pf-global--FontFamily--heading--sans-serif:'Playfair Display',Georgia,'Times New Roman',serif;--pf-global--FontFamily--redhat-updated--heading--sans-serif:'Playfair Display',Georgia,'Times New Roman',serif}
         :root[data-theme="dark"]{--ak-c-login--MaxWidth:28.5rem;--ak-c-login__main--BoxShadow:none;--ak-c-login__main--brand-PaddingIdeal:1rem}
         .pf-c-login__main{--pf-global--BackgroundColor--100:var(--bkit-ground);--bkit-field-height:56px;--bkit-field-radius:14px;--bkit-align:center;--bkit-label-gap:6px}

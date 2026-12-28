@@ -21,21 +21,17 @@ import 'brand_tokens.dart';
 ///
 /// **Honey is a fill, not the `primary` role.** Material draws `primary` as a
 /// *foreground* on the surface for outlined/text-button labels, accent icons
-/// and selection tints, and honey-on-cream is 1.84:1 — the light-mode gap
-/// #627 reported. So the light scheme's `primary` is plum 700 (8.68:1 on
+/// and selection tints, and honey-on-cream is 1.69:1 — the light-mode gap
+/// #627 reported. So the light scheme's `primary` is plum 700 (7.93:1 on
 /// cream) and the honey fill is pinned where the *one* primary action per
 /// screen actually lives: `PrimaryActionButton` and the FAB theme, both with
 /// the dark [BrandTokens.onHoney] label (white-on-honey fails AA). The dark
-/// scheme keeps honey as `primary` — on plum 950 it measures 8.02:1, so there
+/// scheme keeps honey as `primary` — on plum 950 it measures 8.70:1, so there
 /// it is legible as a foreground. Every `on*` role pair the scheme defines is
 /// enforced in
 /// `test/theming/app_theme_contrast_test.dart`, each against the bar its
 /// actual usage needs: WCAG 2.2 AA text contrast (4.5:1) for the pairs used
-/// as body/label text, except the light-mode `tertiary`/`onTertiary` pair
-/// (gold-on-paper, ~3.3:1) — used only for a small map-pin badge, not body
-/// text — which is held to WCAG 2.2 SC 1.4.11's non-text/graphical floor
-/// (3:1) instead, the same documented gap [BrandTokens.gold] itself already
-/// calls out for body-text usage.
+/// as body/label text.
 ///
 /// Typography is bundled (offline-first, no runtime font fetching): **Archivo**
 /// is the app-wide default (`fontFamily`) for all UI/body; **Playfair Display**
@@ -184,7 +180,7 @@ abstract final class AppTheme {
     // headers"): plum ground with white title/icons. Centralizing it here
     // (rather than as inline hexes in the shell's AppBar) means the sync pill's
     // white label/dot and the Playfair title read on a known plum background
-    // (white-on-plum700 ~9.6:1; verified computationally in the #243 PR — the
+    // (white-on-plum700 8.79:1; verified computationally in the #243 PR — the
     // automated contrast test covers the ColorScheme role pairs).
     final headerBackground = scheme.brightness == Brightness.light
         ? BrandTokens.plum700
@@ -195,17 +191,17 @@ abstract final class AppTheme {
     final brand = isLight ? BrandTheme.light : BrandTheme.dark;
 
     // The secondary action's own colors ("Secondary = outlined plum"). Light:
-    // plum label on a plum border over cream (8.68:1 / 8.68:1). Dark: plum is
+    // plum label on a plum border over cream (7.93:1 / 7.93:1). Dark: plum is
     // the ground, so the label is the body cream (14.71:1) and the border the
-    // scheme's plum-500 outline (3.51:1, SC 1.4.11). Either way honey stays
+    // scheme's plum-500 outline (4.41:1, SC 1.4.11). Either way honey stays
     // reserved for the single primary action (#627).
     final secondaryActionForeground = isLight
         ? scheme.primary
         : scheme.onSurface;
     final secondaryActionBorder = isLight ? scheme.primary : scheme.outline;
 
-    // The field focus ring — plum on light (8.68:1 on cream), the lifted body
-    // tint on dark (11.13:1 on plum 950). Both are stronger than the resting
+    // The field focus ring — plum on light (7.93:1 on cream), the lifted body
+    // tint on dark (11.11:1 on plum 950). Both are stronger than the resting
     // `outline` border they replace, which the contrast test asserts.
     final focusRing = isLight ? scheme.secondary : scheme.onSurfaceVariant;
 
@@ -277,7 +273,7 @@ abstract final class AppTheme {
       // radius. In light mode the label and the border are both plum
       // ("Secondary = outlined plum", docs/design/prototype.md): Material's
       // default would draw them in `primary`/`outline`, which used to mean a
-      // honey label at 1.84:1 on cream (#627). In dark mode plum *is* the
+      // honey label at 1.69:1 on cream (#627). In dark mode plum *is* the
       // ground, so the label takes the body-text cream and the border keeps
       // the scheme's (plum-500) outline.
       outlinedButtonTheme: OutlinedButtonThemeData(

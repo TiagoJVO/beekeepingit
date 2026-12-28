@@ -43,12 +43,6 @@ const double _kMinNormalTextContrast = 4.5;
 
 /// WCAG 2.2's non-text/graphical floor (SC 1.4.11 "Non-text Contrast": UI
 /// components and graphical objects need 3:1, not the 4.5:1 body-text bar).
-/// `tertiary`/`onTertiary` is used for a single small map-pin badge
-/// (`apiary_map_screen.dart`'s "Você"/"You" user-location marker) rather
-/// than for body copy, so it's held to this floor instead — matching
-/// `brand_tokens.dart`'s own precedent of documenting where a brand token
-/// (there, [BrandTokens.gold]) intentionally falls short of the text-AA bar
-/// for a decorative/non-body role.
 const double _kMinNonTextContrast = 3.0;
 
 /// A comfortable margin above the 4.5:1 AA floor (WCAG 2.2 AAA for normal
@@ -135,7 +129,7 @@ void _checkBadgeTextPair(String themeName, ColorScheme scheme) {
 /// ground it sits on (`surface`): its label/icon draws `primary` and its
 /// border draws `outline` (Material 3's `OutlinedButton` defaults). Neither
 /// pair was in the list above, which is how light mode ended up rendering
-/// secondary buttons as honey-on-cream at ~1.84:1 (#627) — honey is a *fill*
+/// secondary buttons as honey-on-cream at ~1.69:1 (#627) — honey is a *fill*
 /// color (it pairs with the dark `onHoney` ink), never a foreground on a light
 /// ground. Asserting them here applies `brand_tokens.dart`'s own "AppTheme
 /// picks a different token for that role" rule to the roles Material sprays
@@ -252,18 +246,11 @@ void main() {
     _checkBadgeTextPair('dark', AppTheme.dark().colorScheme);
   });
 
-  test('light theme tertiary/onTertiary meets the non-text 3:1 floor, not '
-      'full text AA (#79, matches brand_tokens.dart\'s gold-as-body-text '
-      'precedent)', () {
-    // Gold-on-paper (light tertiary/onTertiary) measures ~3.3:1 — below
-    // the 4.5:1 text bar, but this pair is only ever used for a small
-    // map-pin badge (apiary_map_screen.dart's "Você" marker), not body
-    // text, so it's asserted against WCAG 2.2 SC 1.4.11's non-text/UI
-    // component floor instead of forced to artificially pass 4.5:1.
+  test('light theme tertiary/onTertiary meets WCAG 2.2 AA (4.5:1)', () {
     _checkTertiaryPair(
       'light',
       AppTheme.light().colorScheme,
-      minRatio: _kMinNonTextContrast,
+      minRatio: _kMinNormalTextContrast,
     );
   });
 
@@ -280,7 +267,7 @@ void main() {
   test('outlined-control roles (surface/primary, surface/outline) are legible '
       'on the surface in both brightnesses (#627)', () {
     // An outlined secondary button's label draws `primary` and its border
-    // draws `outline`. In light mode `primary` was honey — 1.84:1 on cream —
+    // draws `outline`. In light mode `primary` was honey — 1.69:1 on cream —
     // so the label was effectively invisible in the sunlight the field app is
     // used in, and `outline` (the prototype's #D8D1C0 hairline) sat at 1.37:1,
     // below SC 1.4.11's 3:1 floor for a control boundary.
@@ -302,7 +289,7 @@ void main() {
       'dimmer than the resting border (#627)', () {
     // Lifting the dark `outline` to plum 500 without touching the focus ring
     // would have inverted the two in dark mode: focusing a field would have
-    // made its border dimmer (2.06:1) than when unfocused (3.51:1).
+    // made its border dimmer (2.46:1) than when unfocused (4.41:1).
     _checkFocusRing('light', AppTheme.light());
     _checkFocusRing('dark', AppTheme.dark());
   });

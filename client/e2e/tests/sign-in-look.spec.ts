@@ -26,7 +26,7 @@ const PASSWORD = "look-password-123456";
 
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
-const HONEY = "rgb(240, 168, 31)";
+const HONEY = "rgb(252, 174, 26)";
 
 test.use({ viewport: PHONE, colorScheme: "light", actionTimeout: 30_000 });
 

@@ -41,7 +41,7 @@ task web:icons-check   # verify
 It also writes one transparent PNG beside each logo SVG in `docs/brand/logos/`, for places that
 cannot show an SVG, such as email. A file whose pixels did not change is left untouched.
 
-All five icons are a **white bee on the brand amber `#F0A81F`**, which is also the manifest's
+All five icons are a **white bee on the brand amber `#FCAE1A`**, which is also the manifest's
 `theme_color` and `background_color` — so the icon, the splash screen and the browser
 omnibox agree rather than the icon being the odd one out.
 
@@ -76,7 +76,8 @@ The master is the whole logo, but the app icon is the bee alone:
 1. **Draw only the paths filled with `#FCAE1A`**, at `scale: 24`, on a transparent 5323 × 2409 px
    canvas. The bee is the only artwork with that fill. The size is far above any output size.
 2. **Find its box** (845 × 723) and **pad it by 2%** of the longest side (879 × 757).
-3. **Recolour to flat white**, alpha preserved, and centre on an amber tile.
+3. **Recolour to flat white**, alpha preserved, and centre on an amber tile. The bee is halved
+   repeatedly towards the output size before the last draw: one big reduction leaves jagged edges.
 
 ## Pinned, and reproducible
 

@@ -247,7 +247,7 @@ and restoring it in an `addTearDown`.
   approach. `lib/theming/brand_tokens.dart` names the prototype palette
   (`docs/design/prototype.md` §Design tokens — plum/honey/gold/cream/ink/…) and is the **only**
   place brand hexes live; `lib/theming/app_theme.dart` maps those tokens onto the `ColorScheme`
-  (honey `#F0A81F` is the single primary — the "one honey primary action" shared by
+  (honey `#FCAE1A` is the single primary — the "one honey primary action" shared by
   `PrimaryActionButton`/`FilledButton` and the shell FAB — with a dark on-primary because
   white-on-honey fails AA). Every `on*` role is chosen for WCAG 2.2 AA and enforced in
   `test/theming/app_theme_contrast_test.dart`. Default `VisualDensity` (not compact) for
@@ -312,6 +312,6 @@ The PowerSync **web assets** (wasm SQLite + workers) and a few **deploy-time** w
 (OIDC issuer/host resolution, the `/sync-stream` gateway route) were validated against the
 live cluster in `#23` (#160). The full-slice **Playwright e2e** lives in
 [`e2e/`](e2e/). App icons (`web/icons/`, `web/favicon.png`) carry the Melargil bee brand mark
-(white on `#F0A81F`, matching the manifest theme), rasterised from the vector logo master (#233).
+(white on `#FCAE1A`, matching the manifest theme), rasterised from the vector logo master (#233).
 The in-app mark is that same file, bundled as `assets/brand/app-icon-512.png` and drawn by
 `BrandMark` (#686) — there is one brand mark, not one per source.

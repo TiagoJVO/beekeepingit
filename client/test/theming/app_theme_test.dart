@@ -31,7 +31,7 @@ void main() {
         'is drawn on the light surface (#627)', () {
       final scheme = AppTheme.light().colorScheme;
       // Material draws `primary` as a foreground (outlined/text-button
-      // labels, accent icons) on the surface, and honey-on-cream is 1.84:1.
+      // labels, accent icons) on the surface, and honey-on-cream is 1.69:1.
       // Plum is the brand hue that reads there; the honey fill is pinned on
       // the one primary action instead (see below).
       expect(scheme.primary, BrandTokens.plum700);
@@ -40,7 +40,7 @@ void main() {
     });
 
     test(
-      'dark primary is honey — on plum it reads as a foreground (8.02:1)',
+      'dark primary is honey — on plum it reads as a foreground (8.70:1)',
       () {
         expect(AppTheme.dark().colorScheme.primary, BrandTokens.honey);
         // White-on-honey fails AA, so on-primary is the dark ink the FAB uses.

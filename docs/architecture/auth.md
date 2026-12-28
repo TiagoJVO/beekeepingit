@@ -2384,7 +2384,7 @@ so each component keeps its own pairs.
 appear nowhere in the app. They read as brand colours and were nobody's brand. Every hex on both
 branded surfaces is now a token in
 [`client/lib/theming/brand_tokens.dart`](../../client/lib/theming/brand_tokens.dart) — honey
-`#F0A81F` / honeyHover `#F7B637` / onHoney `#3A2E14` / plum700 `#4A3F63` / cream `#F6F3EC` on the
+`#FCAE1A` / honeyHover `#FFC24D` / onHoney `#3A2E14` / plum700 `#50446D` / cream `#F6F3EC` on the
 flow pages, plus paper, ink, muted and hairline in the email — which is the file that carries the
 measured contrast ratios and the role rules, so the primary control on the password page is the
 **same** honey fill as the app's `PrimaryActionButton`. The faces are the app's: Archivo, with
@@ -2489,7 +2489,7 @@ must reach a cluster before the mount does). The verification is a captured mail
 never a pod that came up.
 
 **CI proves it (#863).** `infra/ci/authentik-abuse-probe.py` reads the real confirmation and
-reset mails from Mailpit and fails without the honey fill `#F0A81F`, which Authentik's own templates
+reset mails from Mailpit and fails without the honey fill `#FCAE1A`, which Authentik's own templates
 do not have. The failure says which link broke: `AUTHENTIK_EMAIL__TEMPLATE_DIR` unset, nothing
 mounted at `/templates/email`, or the folder lacking the file (the optional mount leaves it empty
 when the ConfigMap is missing).

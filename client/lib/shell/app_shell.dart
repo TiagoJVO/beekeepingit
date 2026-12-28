@@ -743,7 +743,7 @@ class _SyncStatusPill extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     // The pill sits on the plum header; its label/tint use the header's own
-    // foreground (white) so they read on plum (white-on-plum700 is ~9.6:1 AA —
+    // foreground (white) so they read on plum (white-on-plum700 is 8.79:1 AA —
     // the automated contrast test covers the ColorScheme role pairs, this
     // header pair was verified computationally in the #243 PR).
     final onHeader =
@@ -760,7 +760,7 @@ class _SyncStatusPill extends StatelessWidget {
     // offline), green is reserved for "online and caught up". Amber ==
     // BrandTokens.honey; green == BrandTokens.online (#243). Honey is named
     // directly rather than taken from `colorScheme.primary`: this dot sits on
-    // the *plum* header (4.73:1), which is a ground honey reads on — unlike
+    // the *plum* header (4.69:1), which is a ground honey reads on — unlike
     // the light surface `primary` now has to stay legible against (#627).
     final color = status.hasError && !status.syncing
         ? theme.colorScheme.error
@@ -842,8 +842,7 @@ class _OfflineBanner extends ConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
     // Plum banner ground with a honey cloud-off icon and cream text — from the
     // tokens/theme (BrandTokens plum800 / honey / cream), not inline hexes.
-    // Cream-on-plum800 is AA-legible (~10.4:1, verified computationally in the
-    // #243 PR) (#243). The error variant swaps in the theme's error color and
+    // Cream-on-plum800 is AA-legible (10.43:1) (#243). The error variant swaps in the theme's error color and
     // icon so it reads as distinctly "stuck retrying", not plain offline
     // (HIGH-3, SyncStatus.hasError).
     return Container(

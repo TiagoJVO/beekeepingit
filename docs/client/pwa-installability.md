@@ -63,7 +63,7 @@ whether the artwork is project-branded. Only a human looking at the files can te
 so the audit passing is necessary but not sufficient for the "real project app icons" AC.
 
 That AC (#93, tracked in #233) is **met as of #233**: `client/web/icons/*` and `favicon.png`
-carry the Melargil bee mark — a white bee on the brand amber `#F0A81F`, which is also the
+carry the Melargil bee mark — a white bee on the brand amber `#FCAE1A`, which is also the
 manifest's `theme_color`/`background_color`, so the icon, the splash screen and the browser
 omnibox agree rather than the icon being the odd one out.
 

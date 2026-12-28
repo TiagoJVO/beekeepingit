@@ -176,7 +176,7 @@ def branded(label, template, message):
     body = (message or {}).get("HTML", "")
     check(
         f"the {label} mail has our design and shows no template code",
-        "#F0A81F" in body and not re.search(r"{[#%{]|LOAD-BEARING|WHAT THIS OVERRIDES", body),
+        "#FCAE1A" in body and not re.search(r"{[#%{]|LOAD-BEARING|WHAT THIS OVERRIDES", body),
         f"{template_link(template)} (docs/architecture/auth.md §8.20); the mail: {body[:300] or 'none'}",
     )
 

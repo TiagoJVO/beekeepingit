@@ -51,7 +51,7 @@ const PAD_FRACTION = 0.02;
 const SILHOUETTE_MIN_ALPHA = 8;
 
 /** Brand amber — also the manifest's `theme_color`/`background_color`. */
-const BRAND_AMBER = "#F0A81F";
+const BRAND_AMBER = "#FCAE1A";
 
 /**
  * The shipped set. `fill` is the fraction of the canvas's shorter side the bee
@@ -167,6 +167,20 @@ function whiten(bee) {
   return canvas;
 }
 
+/**
+ * `image` halved until the next halving would go below `width` x `height`. One big
+ * reduction samples too few source pixels and leaves jagged edges.
+ */
+function halveTowards(image, width, height) {
+  let current = image;
+  while (current.width >= 2 * width && current.height >= 2 * height) {
+    const next = createCanvas(Math.ceil(current.width / 2), Math.ceil(current.height / 2));
+    next.getContext("2d").drawImage(current, 0, 0, next.width, next.height);
+    current = next;
+  }
+  return current;
+}
+
 /** Centre `bee` on a `size`-square amber tile, spanning `fill` of the canvas. */
 function renderIcon(bee, size, fill) {
   const canvas = createCanvas(size, size);
@@ -176,7 +190,7 @@ function renderIcon(bee, size, fill) {
   const scale = (size * fill) / Math.max(bee.width, bee.height);
   const w = bee.width * scale;
   const h = bee.height * scale;
-  cx.drawImage(bee, (size - w) / 2, (size - h) / 2, w, h);
+  cx.drawImage(halveTowards(bee, w, h), (size - w) / 2, (size - h) / 2, w, h);
   return canvas.toBuffer("image/png");
 }
 

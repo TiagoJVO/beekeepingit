@@ -251,16 +251,16 @@ blocked. An error rendered **outside** a field's decoration (the apiary location
   outlined plum (`SecondaryActionButton`); destructive =
   `SecondaryActionButton(destructive: true)`.
 - **Honey is a fill, never a foreground on a light ground** — honey text or
-  icons on cream measure 1.84:1. So `colorScheme.primary` is **plum** in light
+  icons on cream measure 1.69:1. So `colorScheme.primary` is **plum** in light
   mode (the accent Material draws as a foreground: outlined/text-button
   labels, chevrons, selection tints) and honey only appears as a background
   paired with `BrandTokens.onHoney`, or as a highlight on a plum ground / map
   imagery. In dark mode plum is the ground, so `primary` is honey there
-  (8.02:1 on plum 950) and the secondary button's label is cream (`#627`).
+  (8.70:1 on plum 950) and the secondary button's label is cream (`#627`).
 - **Selection state is the accent, not honey** — a selected view-toggle
   segment, a switched-on `Switch`, a selected chip and a focus ring all draw
   `primary`, so in light mode they are plum-filled with a white on-colour
-  (9.62:1) rather than honey-filled. That is the point: honey marks the one
+  (8.79:1) rather than honey-filled. That is the point: honey marks the one
   action to take, so it can't also mark every "this one is selected".
 - **One field-label pattern, app-wide** — every form field wears its label
   above the box via `LabeledField`; `InputDecoration.labelText` is not used on

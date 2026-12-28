@@ -64,8 +64,7 @@ redraw the PNGs.
   the ® from the Melargil logo; it is never typed in another face. All the lettering, "by" included, is
   one colour: white on dark grounds, `plum700` on light ones. Only the bee is amber. "by" is drawn in
   Playfair Display 600, on the same baseline and at the same letter height as "Melargil".
-- One app icon everywhere: the white bee on honey. It is `#F0A81F` today and moves to the brand
-  amber `#FCAE1A` when the icons are next generated
+- One app icon everywhere: the white bee on `honey`
   ([#686](https://github.com/TiagoJVO/beekeepingit/issues/686),
   [#692](https://github.com/TiagoJVO/beekeepingit/issues/692)).
 - Never redraw the bee. Generate icons from the master; draw it in the app with `BrandMark`.

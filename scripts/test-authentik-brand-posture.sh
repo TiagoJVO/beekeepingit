@@ -137,13 +137,13 @@ expect_reject "the lookup of the invalidation flow writes to it" \
 
 # --- the honey primary action --------------------------------------------------------------
 expect_reject "primary button back to a Bootstrap blue" \
-  'sed -i "s/\.pf-c-button\.pf-m-primary{background:#F0A81F/.pf-c-button.pf-m-primary{background:#0066CC/" "$BP"'
+  'sed -i "s/\.pf-c-button\.pf-m-primary{background:#FCAE1A/.pf-c-button.pf-m-primary{background:#0066CC/" "$BP"'
 expect_reject "primary-button rule deleted outright" \
   'sed -i "/^        \.pf-c-button\.pf-m-primary{background:/d" "$BP"'
 
 # --- brand values stay tokens ---------------------------------------------------------------
 expect_reject "an invented ground hex on the flow pages" \
-  'sed -i "s/--bkit-ground:#4A3F63/--bkit-ground:#1a120b/" "$BP"'
+  'sed -i "s/--bkit-ground:#50446D/--bkit-ground:#1a120b/" "$BP"'
 expect_reject "an invented hex in the branded email" \
   'sed -i "s/#F6F3EC/#EFEAE0/g" "$ET"'
 
@@ -271,7 +271,7 @@ expect_reject "the Google button is honey again" \
 # --- the app's ground and faces (#1082) ----------------------------------------------------------
 F="${chart_rel}/files/fonts"
 expect_reject "the ground is not the app's plum" \
-  'sed -i "s/--bkit-ground:#4A3F63/--bkit-ground:#221D31/" "$BP"'
+  'sed -i "s/--bkit-ground:#50446D/--bkit-ground:#221D31/" "$BP"'
 expect_reject "a chart font differs from what was made of the client's" \
   'printf drift >> "$R/'"$F"'/Archivo-Regular.woff2"'
 expect_reject "the client's font changed and the chart's copy was not remade" \

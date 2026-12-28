@@ -208,8 +208,8 @@ primary_rule="$(printf '%s\n' "${css}" | grep -F '.pf-c-button.pf-m-primary{' ||
   "enrolment pages falls back to authentik's Bootstrap blue, which is the 'one honey" \
   "primary action' rule broken on the one page where a password is typed."
 case "${primary_rule}" in
-  *"background:#F0A81F"*) : ;;
-  *) fail "the primary button is not filled with BrandTokens.honey (#F0A81F)." \
+  *"background:#FCAE1A"*) : ;;
+  *) fail "the primary button is not filled with BrandTokens.honey (#FCAE1A)." \
       "That fill is the app's own PrimaryActionButton colour; anything else makes the" \
       "primary action of the auth flow a different colour from the primary action of the app." ;;
 esac
