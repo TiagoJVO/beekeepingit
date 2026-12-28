@@ -229,6 +229,10 @@ enum Leaving {
 /// that navigation. In memory only.
 final leavingForProviderProvider = StateProvider<Leaving?>((ref) => null);
 
+/// Set when a link with a sign-in code opens where a session is already
+/// stored, and that session is kept (#1116). In memory only.
+final linkKeptSessionProvider = StateProvider<bool>((ref) => false);
+
 /// Drives the OIDC Authorization Code + PKCE flow (auth.md §3.2) for the PWA
 /// public client via `package:openid_client` (discovery-driven, so no provider
 /// URL scheme lives here — oidc-integration.md §7), entirely client-side (no
@@ -361,6 +365,13 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     if (ref.mounted) ref.read(loginErrorProvider.notifier).state = error;
   }
 
+  /// Tells the person that the link did not change who is signed in (#1116).
+  Future<void> _noteKeptSession() async {
+    // [build] may not touch another provider's state while it is still running.
+    await Future<void>.value();
+    if (ref.mounted) ref.read(linkKeptSessionProvider.notifier).state = true;
+  }
+
   @override
   Future<AuthSession?> build() async {
     _returning = false;
@@ -435,7 +446,10 @@ class AuthController extends AsyncNotifier<AuthSession?> {
             signIn: platform.readLocal(_kSignIn),
             timeout: _authNetworkTimeout,
           );
-          if (restored != null) return restored;
+          if (restored != null) {
+            if (code != null) await _noteKeptSession();
+            return restored;
+          }
         } on Exception catch (e, st) {
           // The token may have been rejected, or signed out in another tab,
           // while boot waited. A stale session would then have no id token, and
@@ -457,6 +471,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
               error: e,
               stackTrace: st,
             );
+            if (code != null) await _noteKeptSession();
             return _staleSession(platform, refresh);
           }
         }
@@ -795,6 +810,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   /// "Signing out" screen and no new sign-in can start (#1106,
   /// [leavingForProviderProvider]).
   Future<void> logout() async {
+    ref.read(linkKeptSessionProvider.notifier).state = false;
     final session = state.value;
     final platform = _platform;
     // Another person's session may have taken over this browser: the store and

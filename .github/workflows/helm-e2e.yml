@@ -873,8 +873,9 @@ jobs:
             beekeepingit-platform-operator -o jsonpath='{.data.password}' | base64 -d)
           echo "::add-mask::$E2E_OPERATOR_PASS"
           export E2E_OPERATOR_PASS
-          # The password reset and the look of the sign-in pages run on their own: see below.
-          npm test -- --grep-invert "password reset|sign-in look"
+          # The password reset, the look of the sign-in pages and the link opened where another
+          # account is signed in run on their own: see below.
+          npm test -- --grep-invert "password reset|sign-in look|another account is signed in"
 
       # On its own: it ends every session of the user that the other specs share (#980).
       - name: Verify that ending every session refuses the old refresh token
@@ -903,6 +904,18 @@ jobs:
           E2E_MAILPIT_URL: http://localhost:8025
           E2E_AUTH_ORIGIN: https://auth.beekeepingit.local:8443
         run: npx playwright test sign-in-look.spec.ts
+
+      # Last, after a quiet spell (#1116): the emailed link goes through the enrollment flow, whose
+      # share of the gateway's limit (50, then 1 a minute) the registrations above use up. Traefik
+      # forgets an address that was quiet for 61s, which gives it the whole share again.
+      - name: Verify the link opened where another account is signed in
+        if: steps.changes.outputs.e2e == 'true'
+        working-directory: client/e2e
+        env:
+          E2E_MAILPIT_URL: http://localhost:8025
+        run: |
+          sleep 65
+          npx playwright test registration.spec.ts --grep "another account is signed in"
 
       - name: Upload the pictures of the sign-in pages
         if: always() && steps.changes.outputs.e2e == 'true'

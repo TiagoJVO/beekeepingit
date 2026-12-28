@@ -893,5 +893,30 @@
   "otherVersionBody": "Há outro separador ou janela com uma versão diferente do BeekeepingIT. Guarde o que estiver a fazer lá e feche-o, ou recarregue este separador. Depois, este abre sozinho. As alterações que já guardou estão seguras neste dispositivo.",
   "@otherVersionBody": {
     "description": "Body of that message; the waiting tab may itself be the old one"
+  },
+  "linkKeptSessionTitle": "Tem a sessão iniciada como {account}",
+  "@linkKeptSessionTitle": {
+    "description": "Title of the message over the app after a link with a sign-in code opened where someone was already signed in (#1116)",
+    "placeholders": {
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "linkKeptSessionTitleNoName": "Já tem a sessão iniciada",
+  "@linkKeptSessionTitleNoName": {
+    "description": "The same title when the account has no name to show"
+  },
+  "linkKeptSessionBody": "A ligação que abriu não mudou a conta em uso aqui. Para usar outra conta, termine a sessão e inicie sessão com essa conta.",
+  "@linkKeptSessionBody": {
+    "description": "Body of that message"
+  },
+  "linkKeptSessionUnsent": "Terminar a sessão apaga deste dispositivo as alterações que ainda não foram enviadas.",
+  "@linkKeptSessionUnsent": {
+    "description": "Warns, in that message, what the Sign out button also does"
+  },
+  "linkKeptSessionContinue": "Continuar",
+  "@linkKeptSessionContinue": {
+    "description": "Closes that message and stays signed in"
   }
 }

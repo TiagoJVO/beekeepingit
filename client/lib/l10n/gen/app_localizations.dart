@@ -3913,6 +3913,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Another tab or window has a different version of BeekeepingIT open. Save what you are doing there and close it, or reload this tab. This tab then opens by itself. Changes you already saved are safe on this device.'**
   String get otherVersionBody;
+
+  /// Title of the message over the app after a link with a sign-in code opened where someone was already signed in (#1116)
+  ///
+  /// In en, this message translates to:
+  /// **'You are signed in as {account}'**
+  String linkKeptSessionTitle(String account);
+
+  /// The same title when the account has no name to show
+  ///
+  /// In en, this message translates to:
+  /// **'You are already signed in'**
+  String get linkKeptSessionTitleNoName;
+
+  /// Body of that message
+  ///
+  /// In en, this message translates to:
+  /// **'The link you opened did not change the account in use here. To use another account, sign out and then sign in with it.'**
+  String get linkKeptSessionBody;
+
+  /// Warns, in that message, what the Sign out button also does
+  ///
+  /// In en, this message translates to:
+  /// **'Signing out deletes from this device the changes that were not sent yet.'**
+  String get linkKeptSessionUnsent;
+
+  /// Closes that message and stays signed in
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get linkKeptSessionContinue;
 }
 
 class _AppLocalizationsDelegate

@@ -57,7 +57,9 @@ class _Notice extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   spacing: 16,
                   children: [
+                    // Each text a node of its own, or they are read as one.
                     Semantics(
+                      container: true,
                       header: true,
                       liveRegion: true,
                       child: Text(
@@ -66,10 +68,13 @@ class _Notice extends StatelessWidget {
                         textAlign: TextAlign.center,
                       ),
                     ),
-                    Text(
-                      l10n.otherVersionBody,
-                      style: text.bodyLarge,
-                      textAlign: TextAlign.center,
+                    Semantics(
+                      container: true,
+                      child: Text(
+                        l10n.otherVersionBody,
+                        style: text.bodyLarge,
+                        textAlign: TextAlign.center,
+                      ),
                     ),
                   ],
                 ),

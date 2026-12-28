@@ -3080,5 +3080,30 @@
   "otherVersionBody": "Another tab or window has a different version of BeekeepingIT open. Save what you are doing there and close it, or reload this tab. This tab then opens by itself. Changes you already saved are safe on this device.",
   "@otherVersionBody": {
     "description": "Body of that message; the waiting tab may itself be the old one"
+  },
+  "linkKeptSessionTitle": "You are signed in as {account}",
+  "@linkKeptSessionTitle": {
+    "description": "Title of the message over the app after a link with a sign-in code opened where someone was already signed in (#1116)",
+    "placeholders": {
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "linkKeptSessionTitleNoName": "You are already signed in",
+  "@linkKeptSessionTitleNoName": {
+    "description": "The same title when the account has no name to show"
+  },
+  "linkKeptSessionBody": "The link you opened did not change the account in use here. To use another account, sign out and then sign in with it.",
+  "@linkKeptSessionBody": {
+    "description": "Body of that message"
+  },
+  "linkKeptSessionUnsent": "Signing out deletes from this device the changes that were not sent yet.",
+  "@linkKeptSessionUnsent": {
+    "description": "Warns, in that message, what the Sign out button also does"
+  },
+  "linkKeptSessionContinue": "Continue",
+  "@linkKeptSessionContinue": {
+    "description": "Closes that message and stays signed in"
   }
 }
