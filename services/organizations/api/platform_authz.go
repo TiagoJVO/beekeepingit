@@ -6,8 +6,8 @@
 // header/query param) may act on an organization it is NOT a member of, for
 // the explicit, per-endpoint allowlist this story wires it into:
 // organizations.go's getOrganization/updateOrganization, invitations.go's
-// listMembersHandler/listMemberNamesHandler, and member_lifecycle.go's
-// removeMemberHandler / changeMemberRoleHandler.
+// listMembersHandler/listMemberNamesHandler/createInvitationHandler, and
+// member_lifecycle.go's removeMemberHandler / changeMemberRoleHandler.
 //
 // SECURITY CONTRACT (read before touching this file):
 //
@@ -127,8 +127,8 @@ func requirePlatformOperatorOrOrgMember(w http.ResponseWriter, r *http.Request, 
 
 // requirePlatformOperatorOrOrgAdmin is requireOrgAdmin's platform-path
 // counterpart (#466) -- same shape as requirePlatformOperatorOrOrgMember,
-// for this story's admin-gated writes: updateOrganization, listMembersHandler,
-// removeMemberHandler, changeMemberRoleHandler. The platform path grants the
+// for the admin-gated routes: updateOrganization, listMembersHandler,
+// createInvitationHandler, removeMemberHandler, changeMemberRoleHandler. The platform path grants the
 // same full capability requireOrgAdmin would for an actual org admin -- there
 // is no separate "platform member" vs "platform admin" tier.
 func requirePlatformOperatorOrOrgAdmin(w http.ResponseWriter, r *http.Request, q *sqlcgen.Queries, resolver UserResolver) (callerMembership, bool) {
