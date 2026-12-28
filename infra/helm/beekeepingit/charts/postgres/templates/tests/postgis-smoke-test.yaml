@@ -60,6 +60,24 @@ spec:
           done
           # PostGIS availability assertion (the actual AC).
           psql -v ON_ERROR_STOP=1 -c "SELECT postgis_version();"
+          # The extension is at the image's version (#1034). CNPG updates it (templates/
+          # database.yaml), maybe after this pod starts: ~150s cap (30 * 5s).
+          i=0
+          while true; do
+            versions="$(psql -tAX -v ON_ERROR_STOP=1 -c "SELECT e.extversion, a.default_version \
+              FROM pg_extension e JOIN pg_available_extensions a ON a.name = e.extname \
+              WHERE e.extname = 'postgis'" || true)"
+            if [ -n "$versions" ] && [ "${versions%|*}" = "${versions#*|}" ]; then
+              break
+            fi
+            i=$((i + 1))
+            if [ "$i" -ge 30 ]; then
+              echo "postgis installed|image: ${versions:-unknown}, still different after ~150s" >&2
+              exit 1
+            fi
+            sleep 5
+          done
+          echo "postgis installed|image: $versions"
       env:
         - name: PGHOST
           value: {{ include "postgres.fullname" . }}-rw

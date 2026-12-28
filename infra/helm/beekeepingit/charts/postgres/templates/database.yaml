@@ -1,0 +1,31 @@
+{{/*
+The app's database as CNPG sees it, so that the PostGIS extension follows the image (#1034). A
+newer image brings a newer PostGIS, but an existing database keeps the old extension until
+`ALTER EXTENSION ... UPDATE`, which needs the superuser. CNPG runs it for this resource, and
+retries while it fails, as on the old instance before it restarts with the new image.
+*/}}
+{{- if .Values.enabled }}
+{{- /* The PostGIS version is in the tag: 18.7-3.7.0-system-trixie carries 3.7.0. */}}
+{{- $pattern := ":[0-9]+\\.[0-9]+-([0-9]+\\.[0-9]+\\.[0-9]+)-[^/:@]*(@sha256:[0-9a-f]+)?$" }}
+{{- if not (regexMatch $pattern .Values.image) }}
+{{- fail (printf "postgres.image %q names no PostGIS version in its tag (<postgres>-<postgis>-<rest>), which templates/database.yaml reads" .Values.image) }}
+{{- end }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: {{ include "postgres.fullname" . }}-beekeepingit
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "beekeepingit.labels" . | nindent 4 }}
+    app.kubernetes.io/name: postgres
+spec:
+  cluster:
+    name: {{ include "postgres.fullname" . }}
+  name: beekeepingit
+  owner: beekeepingit
+  # Removing this resource leaves the database and its data.
+  databaseReclaimPolicy: retain
+  extensions:
+    - name: postgis
+      version: {{ regexReplaceAll (printf "^.*%s" $pattern) .Values.image "${1}" | quote }}
+{{- end }}
