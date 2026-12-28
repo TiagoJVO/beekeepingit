@@ -1108,8 +1108,8 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
 - **i18n (NFR-I18N-1).** Prompt labels, placeholders and flow titles are DB strings Authentik
   renders without a gettext lookup, and the flow executor UI's own strings translate only into the
   shipped **web** catalogs, which at the pinned 2026.11.1 include `pt-BR` but **no `pt-PT`**. So for a
-  pt-PT browser the registration screens show English titles and field names, and Authentik's own
-  texts in Brazilian Portuguese
+  pt-PT browser the registration screens show English titles, field names in European Portuguese
+  (§8.26), and Authentik's own texts in Brazilian Portuguese
   ([#860](https://github.com/TiagoJVO/beekeepingit/issues/860); re-check on version bumps). The
   verification email does have Portuguese (§8.10). The app's own screens (login copy, onboarding)
   are fully EN/PT via gen-l10n.
@@ -2764,6 +2764,36 @@ E2E (the refusal at the gateway). Google is off in CI, so the stand-in source is
 
 **Undo.** Authentik keeps rows removed from the file: ship the rule with `state: absent`, or delete
 it in the admin interface under Events.
+
+## 8.26 As built (#1083) — field names in European Portuguese
+
+A browser set to Portuguese sees the field names, their placeholders and our own refusals (password
+length, reserved username) in European Portuguese on sign-up, password reset and change of password,
+in the app's words (NFR-I18N-1, D-34). Authentik does not translate prompt labels, so each of the two
+forms has a twin with the same field keys, types and password rules
+(`beekeepingit-enrollment-prompt-pt`, `beekeepingit-password-change-prompt-pt`). The twin takes the
+stage's place when the stage is reached and the request's language starts with `pt`, and gives it
+back when the language changes on an open form.
+
+| Page                        | Who chooses the twin                                        | On an error                                     |
+| --------------------------- | ----------------------------------------------------------- | ----------------------------------------------- |
+| Sign-up, change of password | `policy-portuguese-prompt`, the only policy on the stage    | the stage stays as it was, and a line is logged |
+| Password reset              | `policy-recovery-proof`, after its checks; no second policy | the stage stays as it was, and a line is logged |
+
+**What stays as it was.** Page titles (#860: one database string per flow) and Authentik's own texts,
+which its web interface has in Brazilian Portuguese only, the buttons included.
+
+**Tests.** `scripts/test-auth-abuse-posture.py` holds each twin equal to its English form, rules
+included. `infra/ci/authentik-sign-in-pages-test.py` asks a real Authentik in both languages and with
+the choice failing. [`sign-in-portuguese.spec.ts`](../../client/e2e/tests/sign-in-portuguese.spec.ts)
+looks at the sign-up page in a Portuguese browser.
+
+**Undo.** Reverting the version is not enough: Authentik keeps rows removed from the file. Ship a
+release that marks the two `policy-portuguese-prompt` bindings `state: absent`, or delete them in the
+admin interface. After a revert the policy is gone from the file, so such an entry names it and its
+binding with `!Find`, not `!KeyOf`. Until the bindings are removed, a later change to the English
+password rule does not reach the Portuguese form. The reset page follows the reverted
+`policy-recovery-proof` by itself.
 
 ## 9. Acceptance-criteria traceability (#109)
 

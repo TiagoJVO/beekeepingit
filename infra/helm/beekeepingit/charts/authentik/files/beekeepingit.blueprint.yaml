@@ -1313,9 +1313,9 @@ entries:
   # strings Authentik renders as-is (no gettext lookup), and the flow
   # executor's own UI strings ("Need an account? Sign up.", "Continue", ...)
   # translate only into the web catalogs Authentik ships — which at the
-  # pinned 2026.11.1 include pt-BR but NOT pt-PT — so the registration screens
-  # render in English for a pt-PT browser today (auth.md §8.11, #860; re-check
-  # on version bumps). The verification email does have Portuguese.
+  # pinned 2026.11.1 include pt-BR but NOT pt-PT — so a pt-PT browser gets English
+  # titles and Brazilian texts (#860; re-check on version bumps). The field names
+  # have Portuguese twins (auth.md §8.26). The verification email does have Portuguese.
   # It is the SAME stage object as login-time verification (msgid subject — see its entry above).
   - model: authentik_flows.flow
     id: flow-enrollment
@@ -1404,7 +1404,11 @@ entries:
       expression: |
         username = str(request.context.get("prompt_data", {}).get("username", ""))
         if username.strip().lower() == "platform-operator":
-            ak_message("This username is reserved.")
+            message = "This username is reserved."
+            # Through `request`: with no web request there is no `http_request` name.
+            if (getattr(request.http_request, "LANGUAGE_CODE", "") or "").startswith("pt"):
+                message = "Este nome de utilizador está reservado."
+            ak_message(message)
             return False
         return True
   - model: authentik_stages_prompt.promptstage
@@ -1487,6 +1491,10 @@ entries:
       target: !KeyOf flow-enrollment
       stage: !KeyOf stage-enrollment-prompt
       order: 10
+    attrs:
+      # Stage-time evaluation, for the language choice (#1083).
+      evaluate_on_plan: false
+      re_evaluate_policies: true
   - model: authentik_flows.flowstagebinding
     id: binding-enrollment-user-write
     identifiers:
@@ -2850,6 +2858,10 @@ entries:
       target: !Find [authentik_flows.flow, [slug, default-password-change]]
       stage: !KeyOf stage-password-change-prompt
       order: 0
+    attrs:
+      # Stage-time evaluation, for the language choice (#1083).
+      evaluate_on_plan: false
+      re_evaluate_policies: true
 
   # === Changing a password asks for the current one (#947, NFR-SEC-1) ===
   #
@@ -2901,6 +2913,130 @@ entries:
       policy: !KeyOf policy-login-lockout
       target: !KeyOf binding-password-change-current
       order: 5
+
+  # === Field names in European Portuguese (#1083, NFR-I18N-1) ===
+  #
+  # Authentik does not translate prompt labels. Each form therefore has a Portuguese twin: the same
+  # field keys, types and password rules, only the words differ. A browser set to Portuguese gets
+  # the twin, chosen when the stage is reached. Change a form and its twin together:
+  # scripts/test-auth-abuse-posture.py holds them equal.
+  - model: authentik_stages_prompt.prompt
+    id: prompt-enrollment-username-pt
+    identifiers: { name: beekeepingit-enrollment-field-username-pt }
+    attrs:
+      name: beekeepingit-enrollment-field-username-pt
+      field_key: username
+      label: Nome de utilizador
+      type: username
+      required: true
+      placeholder: Nome de utilizador
+      placeholder_expression: false
+      order: 0
+  - model: authentik_stages_prompt.prompt
+    id: prompt-enrollment-email-pt
+    identifiers: { name: beekeepingit-enrollment-field-email-pt }
+    attrs:
+      name: beekeepingit-enrollment-field-email-pt
+      field_key: email
+      label: Email
+      type: email
+      required: true
+      placeholder: Email
+      placeholder_expression: false
+      order: 10
+  - model: authentik_stages_prompt.prompt
+    id: prompt-enrollment-password-pt
+    identifiers: { name: beekeepingit-enrollment-field-password-pt }
+    attrs:
+      name: beekeepingit-enrollment-field-password-pt
+      field_key: password
+      label: Palavra-passe
+      type: password
+      required: true
+      placeholder: Palavra-passe
+      placeholder_expression: false
+      order: 20
+  - model: authentik_stages_prompt.prompt
+    id: prompt-enrollment-password-repeat-pt
+    identifiers: { name: beekeepingit-enrollment-field-password-repeat-pt }
+    attrs:
+      name: beekeepingit-enrollment-field-password-repeat-pt
+      field_key: password_repeat
+      label: Repetir palavra-passe
+      type: password
+      required: true
+      placeholder: Repetir palavra-passe
+      placeholder_expression: false
+      order: 30
+  - model: authentik_policies_password.passwordpolicy
+    id: policy-enrollment-password-pt
+    identifiers: { name: beekeepingit-enrollment-password-pt }
+    attrs:
+      name: beekeepingit-enrollment-password-pt
+      password_field: password
+      check_static_rules: true
+      length_min: 12
+      error_message: A palavra-passe tem de ter pelo menos 12 caracteres.
+  - model: authentik_stages_prompt.promptstage
+    id: stage-enrollment-prompt-pt
+    identifiers: { name: beekeepingit-enrollment-prompt-pt }
+    attrs:
+      name: beekeepingit-enrollment-prompt-pt
+      fields:
+        - !KeyOf prompt-enrollment-username-pt
+        - !KeyOf prompt-enrollment-email-pt
+        - !KeyOf prompt-enrollment-password-pt
+        - !KeyOf prompt-enrollment-password-repeat-pt
+      validation_policies:
+        - !KeyOf policy-enrollment-password-pt
+        - !KeyOf policy-enrollment-reserved-username
+  - model: authentik_stages_prompt.promptstage
+    id: stage-password-change-prompt-pt
+    identifiers: { name: beekeepingit-password-change-prompt-pt }
+    attrs:
+      name: beekeepingit-password-change-prompt-pt
+      fields:
+        - !KeyOf prompt-enrollment-password-pt
+        - !KeyOf prompt-enrollment-password-repeat-pt
+      validation_policies:
+        - !KeyOf policy-enrollment-password-pt
+  # The choice, for sign-up and change of password, made both ways: the chosen stage is saved with
+  # the plan and the language can change. It always lets the stage run, and an error leaves the stage
+  # as it was; `failure_result: true` on its bindings is the backup. The reset page is chosen inside
+  # policy-recovery-proof, which must stay the only policy there.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-portuguese-prompt
+    identifiers: { name: beekeepingit-portuguese-prompt }
+    attrs:
+      name: beekeepingit-portuguese-prompt
+      expression: |
+        try:
+            from authentik.stages.prompt.models import PromptStage
+
+            binding = request.context["flow_plan"].bindings[0]
+            language = getattr(request.http_request, "LANGUAGE_CODE", "") or ""
+            name = binding.stage.name.removesuffix("-pt")
+            if language.startswith("pt"):
+                name += "-pt"
+            if name != binding.stage.name:
+                binding.stage = PromptStage.objects.get(name=name)
+        except Exception:
+            ak_logger.warning("could not choose the language of the form, showing it as it was")
+        return True
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-portuguese-prompt
+      target: !KeyOf binding-enrollment-prompt
+      order: 0
+    attrs:
+      failure_result: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-portuguese-prompt
+      target: !KeyOf binding-password-change-prompt
+      order: 0
+    attrs:
+      failure_result: true
 
   # === Resetting a forgotten password (#883, FR-ONB-1, NFR-SEC-1) ===
   #
@@ -2996,7 +3132,7 @@ entries:
         flow_plan = request.context.get("flow_plan")
         if not flow_plan or not flow_plan.bindings:
             return False
-        portuguese = (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt")
+        portuguese = (getattr(request.http_request, "LANGUAGE_CODE", "") or "").startswith("pt")
 
         token = flow_plan.context.get("is_restored")
         pending = flow_plan.context.get("pending_user")
@@ -3038,6 +3174,18 @@ entries:
         flow_plan.context["prompt_data"] = dict(password=password) if writing else {}
         if not writing:
             flow_plan.context["password_asked"] = token.identifier
+        if not writing:
+            # The page or its Portuguese twin (#1083), only after every check above; the saved plan
+            # may hold the other one. An error must not leave this policy: that would skip the page.
+            try:
+                from authentik.stages.prompt.models import PromptStage
+
+                binding = flow_plan.bindings[0]
+                name = "beekeepingit-password-change-prompt" + ("-pt" if portuguese else "")
+                if name != binding.stage.name:
+                    binding.stage = PromptStage.objects.get(name=name)
+            except Exception:
+                ak_logger.warning("could not choose the language of the password page")
         if writing:
             # The same rows as infra/cluster/authentik-end-sessions.py.
             Session.objects.filter(authenticatedsession__user=user).delete()

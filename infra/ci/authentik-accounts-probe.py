@@ -125,7 +125,8 @@ def _run():
 
     check("nobody can register as Platform-Operator", not may_register("Platform-Operator"))
     check("other usernames can register", may_register("some.beekeeper"))
-    check("registration runs that check", reserved.promptstage_set.filter(name="beekeepingit-enrollment-prompt").exists())
+    for name in ("beekeepingit-enrollment-prompt", "beekeepingit-enrollment-prompt-pt"):
+        check(f"{name} runs that check", reserved.promptstage_set.filter(name=name).exists())
 
     user.delete()
     check("it applies without an operator", Importer.from_string(content).apply())
