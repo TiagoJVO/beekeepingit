@@ -14,8 +14,8 @@ paths: ["client/**/*.dart"]
 - **Generated files** (`client/lib/l10n/gen/`, `client/lib/core/validation/gen/`) are committed and
   never edited by hand. Change the source and re-run `flutter gen-l10n && dart format lib/l10n/gen` in `client/`, or
   `scripts/gen-sync-validation.sh` in the same commit.
-- **A column kept as JSON text is decoded before upload.** The local store has no JSON type, and
-  the connector (`lib/core/sync/powersync_connector.dart`) uploads a change as it is stored, so the
-  owning service would get a string and refuse it. Decode the column to an object in `_toOp`, as
-  `decodeActivityAttributes` does, and add a connector test that the field is sent as a map.
+- **A column kept as JSON text is decoded before upload.** The local store has no JSON type, so
+  without this the owning service would get a string and refuse it. Add the column to
+  `jsonColumnsByTable` in `lib/core/sync/powersync_connector.dart`, and add a connector test that
+  the field is sent as an object or a list, not a string.
 - **`task dart:test` skips `client/`.** Run `flutter test` inside `client/`.
