@@ -13,8 +13,10 @@ import {
   messageIdsTo,
   pollForVerificationLink,
   readIdTokenClaims,
+  submitAuthentikForm,
   submitButton,
   submitIdpCredentials,
+  waitForUrlCommitted,
 } from "./helpers";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -23,6 +25,7 @@ import { join } from "node:path";
 // Anchored to the origin — see helpers.ts's APP_ORIGIN_RE note for why the
 // unanchored form is a trap (encoded redirect_uri substrings).
 const AUTH_ORIGIN_RE = /^https:\/\/auth\.beekeepingit\.local/;
+const APP_ORIGIN_RE = /^https:\/\/app\.beekeepingit\.local/;
 
 /**
  * Self-service registration e2e (#366, FR-ONB-1/2/3, FR-AU-1, NFR-SEC-1,
@@ -51,14 +54,17 @@ const AUTH_ORIGIN_RE = /^https:\/\/auth\.beekeepingit\.local/;
  *   6. registering with an EXISTING account's email address grants nothing:
  *      it creates a distinct, unlinked account (different `sub`) with no
  *      memberships, and the original account is untouched (AC 2's
- *      no-claim/no-merge reduction — account linking itself is #364).
+ *      no-claim/no-merge reduction — account linking itself is #364),
+ *   7. opening the emailed link where another account is signed in keeps that
+ *      account, says which one it is, and lets the person sign out and into the
+ *      new one (#1116).
  *
  * Same opt-in switch as verification.spec.ts: requires the Mailpit sink
  * (E2E_MAILPIT_URL, port-forwarded by helm-e2e.yml) and a blueprint-seeded
- * stack. All accounts are created BY this spec with a per-run unique suffix —
- * it deliberately never touches the seed users (slice.spec.ts and
- * verification.spec.ts, which run after this file alphabetically, depend on
- * their seeded state).
+ * stack. All accounts it registers are created BY this spec with a per-run unique
+ * suffix. It signs in as the seed admin, and leaves the seed users' state as it
+ * was (slice.spec.ts and verification.spec.ts, which run after this file
+ * alphabetically, depend on it).
  *
  * Test 3 is fully self-contained (registers its own "victim") so a CI retry
  * in a fresh worker — where this module's state from earlier tests is gone —
@@ -82,6 +88,8 @@ const FOUNDER_EMAIL = `reg.founder.${RUN}@beekeepingit.local`;
 const VICTIM_USERNAME = `reg.victim.${RUN}`;
 const VICTIM_EMAIL = `reg.victim.${RUN}@beekeepingit.local`;
 const SQUATTER_USERNAME = `reg.squatter.${RUN}`;
+const SECOND_USERNAME = `reg.second.${RUN}`;
+const SECOND_EMAIL = `reg.second.${RUN}@beekeepingit.local`;
 
 // The dev/CI seed admin's pinned sub (blueprint `upn`) — registered users'
 // subs must never collide with it.
@@ -166,20 +174,11 @@ async function expectHeldAtEmailStage(page: Page) {
 }
 
 /**
- * Opens the emailed one-time link in another tab, as a mail app does (#1105), and
- * expects the whole tail of the journey to complete: consent interstitial (Authentik's email-scanner guard, same
- * handling as verification.spec.ts) → verified-stamp → user_login → preserved
- * ?next → OAuth authorize → back on the app origin with a REAL
- * `email_verified: true` id_token.
- *
- * `into` is the browser that opens it: the one that registered, unless given. Returns the new tab.
+ * Opens the emailed one-time link in a new tab of `into`, as a mail app does (#1105), and passes
+ * Authentik's consent interstitial (its email-scanner guard, same handling as
+ * verification.spec.ts).
  */
-async function completeViaEmailedLink(
-  registering: Page,
-  link: string,
-  email: string,
-  into: BrowserContext = registering.context(),
-): Promise<Page> {
+async function openEmailedLink(into: BrowserContext, link: string): Promise<Page> {
   const page = await into.newPage();
   await page.goto(link);
   const continueButton = page.getByRole("button", { name: /continue|confirm|authorize|next/i });
@@ -192,6 +191,23 @@ async function completeViaEmailedLink(
   ) {
     await continueButton.first().click();
   }
+  return page;
+}
+
+/**
+ * Opens the emailed link and expects the whole tail of the journey to complete: verified-stamp →
+ * user_login → preserved ?next → OAuth authorize → back on the app origin with a REAL
+ * `email_verified: true` id_token.
+ *
+ * `into` is the browser that opens it: the one that registered, unless given. Returns the new tab.
+ */
+async function completeViaEmailedLink(
+  registering: Page,
+  link: string,
+  email: string,
+  into: BrowserContext = registering.context(),
+): Promise<Page> {
+  const page = await openEmailedLink(into, link);
   await expectLoginCompleted(page, email);
   return page;
 }
@@ -580,6 +596,56 @@ test.describe("self-service registration (#366)", () => {
       expect(await countMessagesTo(request, VICTIM_EMAIL)).toBe(before);
     } finally {
       await recheck.close();
+    }
+  });
+
+  test("the link opened where another account is signed in keeps that account, says so, and lets the person change (#1116)", async ({
+    page,
+    request,
+    browser,
+  }) => {
+    test.setTimeout(480_000);
+
+    const signedIn = await browser.newContext();
+    try {
+      const earlier = await signedIn.newPage();
+      await submitIdpCredentials(earlier, ADMIN_USER, ADMIN_PASS);
+      await earlier.waitForURL(APP_ORIGIN_RE, { timeout: 60_000 });
+      const seed = await readIdTokenClaims(earlier);
+      await earlier.close();
+
+      const inboxBefore = await messageIdsTo(request, SECOND_EMAIL);
+      await startSignUp(page);
+      await submitEnrollmentForm(page, SECOND_USERNAME, SECOND_EMAIL);
+      await expectHeldAtEmailStage(page);
+      const link = await pollForVerificationLink(request, SECOND_EMAIL, { notIn: inboxBefore });
+
+      const tab = await openEmailedLink(signedIn, link);
+      await tab.waitForURL(APP_ORIGIN_RE, { timeout: 60_000 });
+      await enableSemantics(tab);
+      await expect(
+        tab.getByRole("heading", { name: `You are signed in as ${seed.email}` }),
+      ).toBeVisible({ timeout: 60_000 });
+      expect((await readIdTokenClaims(tab)).sub).toBe(seed.sub);
+
+      // The provider's page first, then the way back, as a sign-out goes.
+      const atProvider = tab.waitForEvent("framenavigated", {
+        predicate: (frame) => frame === tab.mainFrame() && AUTH_ORIGIN_RE.test(frame.url()),
+        timeout: 60_000,
+      });
+      await tab.getByRole("button", { name: "Sign out", exact: true }).click();
+      await atProvider;
+      await waitForUrlCommitted(tab, APP_ORIGIN_RE, 30_000);
+
+      // The provider's session is over too: it asks who is signing in.
+      await enableSemantics(tab);
+      await tab.getByRole("button", { name: /sign in/i }).click();
+      await tab.waitForURL(AUTH_ORIGIN_RE, { timeout: 60_000 });
+      await expect(tab.getByLabel(/username|email/i).first()).toBeVisible({ timeout: 30_000 });
+      await submitAuthentikForm(tab, SECOND_USERNAME, PASSWORD);
+      await expectLoginCompleted(tab, SECOND_EMAIL);
+    } finally {
+      await signedIn.close();
     }
   });
 });

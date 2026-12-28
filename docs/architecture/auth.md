@@ -1087,6 +1087,19 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
   provider shows its sign-in form. The `state` of that sign-in starts with `restart.`, and a
   callback that carries it is never restarted, so it cannot loop. A callback that does not match
   a sign-in under way in this tab is still refused. The same holds for the link of §8.10.
+- **A link never replaces a session, and the app says so (#1116).** When such a callback opens
+  where a session is stored, the app keeps that session, even offline, and covers itself with a
+  notice. It names the account in use, from the `email` claim of the stored id token, never from
+  the address. "Continue" stays signed in; it is the main button, because "Sign out" is the
+  ordinary sign-out and drops unsent changes (the notice says so). The notice is held in memory
+  only, so a reload does not bring it back. The app cannot tell whose link it was, so a
+  re-verification link of the same account shows it too. The browser's provider session may by
+  then belong to the link's account. "Sign out" sends the kept account's `id_token_hint`, and
+  the provider ends the session the browser has, so the next "Sign in" shows the form. One
+  limit remains: after "Continue", if the kept account's refresh token is later refused, the
+  next "Sign in" can be answered by the other account's provider session, and the local store
+  of the kept account is then cleared (D-38). `registration.spec.ts` covers the notice and the
+  sign-out against the live provider.
 - **Abuse posture (#416).** Registration is throttled per mailbox and, where the gateway sees real
   client addresses, per IP. Where `authentik.email.dailyCeiling` is set, all verification email of
   the environment also has a daily ceiling (#417). Limits, behavior and residual risks: §8.21.

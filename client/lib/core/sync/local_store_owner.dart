@@ -90,7 +90,22 @@ StoreOwner storeOwnerFromSession({
 /// **Never throws.** It runs ahead of the local store opening, and
 /// [ensureLocalStoreBelongsTo] has to be able to fail *closed* (purge) rather
 /// than crash the app on a malformed token.
-String? oidcSubject(String? idToken) {
+String? oidcSubject(String? idToken) => _claim(_claims(idToken), 'sub');
+
+/// The name to show for the account of [idToken]: its email, else its
+/// username, else null. Unverified, as for [oidcSubject]: it is only shown.
+String? oidcAccountName(String? idToken) {
+  final claims = _claims(idToken);
+  return _claim(claims, 'email') ?? _claim(claims, 'preferred_username');
+}
+
+String? _claim(Map<dynamic, dynamic>? claims, String name) {
+  final value = claims?[name];
+  return (value is String && value.isNotEmpty) ? value : null;
+}
+
+/// The payload of a raw id token, or null. Never throws.
+Map<dynamic, dynamic>? _claims(String? idToken) {
   if (idToken == null || idToken.isEmpty) return null;
   final parts = idToken.split('.');
   if (parts.length != 3) return null;
@@ -101,9 +116,7 @@ String? oidcSubject(String? idToken) {
     final claims = jsonDecode(payload);
     // A JWT payload is a JSON object; anything else (an array, a bare string)
     // is not a token we can read an owner out of.
-    if (claims is! Map) return null;
-    final sub = claims['sub'];
-    return (sub is String && sub.isNotEmpty) ? sub : null;
+    return claims is Map ? claims : null;
   } on FormatException {
     // The one exception family every step above throws: `base64Url.normalize`
     // on a non-base64url segment, `base64Url.decode` on bad padding,

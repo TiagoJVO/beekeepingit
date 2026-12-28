@@ -1500,6 +1500,7 @@ void main() {
         container.read(leavingForProviderProvider),
         Leaving.restartingSignIn,
       );
+      expect(container.read(linkKeptSessionProvider), isFalse);
     });
 
     test('is not restarted again when it answers a restart', () async {
@@ -1539,6 +1540,59 @@ void main() {
       expect(grants, ['refresh_token']);
       expect(platform.replacedUri.toString(), 'https://app.example/');
       expect(platform.assignedLocations, isEmpty);
+      expect(container.read(linkKeptSessionProvider), isTrue);
+    });
+
+    test('says that the stored session was kept when it cannot be renewed '
+        'for now', () async {
+      final platform = FakeAuthPlatform(initialUri: callback);
+      platform.writeLocal('bk.refresh_token', 'refresh-0');
+      platform.writeLocal('bk.id_token', 'id-token-1');
+      final container = _container(
+        platform,
+        MockClient((req) async => throw http.ClientException('offline')),
+      );
+
+      final session = await container.read(authControllerProvider.future);
+
+      expect(session?.refreshToken, 'refresh-0');
+      expect(session?.accessToken, isEmpty);
+      expect(platform.assignedLocations, isEmpty);
+      expect(container.read(linkKeptSessionProvider), isTrue);
+    });
+
+    test('stops saying it on sign-out', () async {
+      final platform = FakeAuthPlatform(initialUri: callback);
+      platform.writeLocal('bk.refresh_token', 'refresh-0');
+      platform.writeLocal('bk.id_token', 'id-token-1');
+      final container = _container(
+        platform,
+        MockClient((req) async => _tokenResponse(req)),
+        localStore: FakeLocalStoreEngine(),
+        localPrefs: FakeLocalPrefs(),
+      );
+      await container.read(authControllerProvider.future);
+      expect(container.read(linkKeptSessionProvider), isTrue);
+
+      await container.read(authControllerProvider.notifier).logout();
+
+      expect(container.read(linkKeptSessionProvider), isFalse);
+    });
+
+    test('says nothing for an ordinary start with a stored session', () async {
+      final platform = FakeAuthPlatform();
+      platform.writeLocal('bk.refresh_token', 'refresh-0');
+      platform.writeLocal('bk.id_token', 'id-token-1');
+      final container = _container(
+        platform,
+        MockClient((req) async => _tokenResponse(req)),
+      );
+
+      final session = await container.read(authControllerProvider.future);
+      await pumpEventQueue();
+
+      expect(session, isNotNull);
+      expect(container.read(linkKeptSessionProvider), isFalse);
     });
 
     test('is restarted when the provider rejects the stored token', () async {
@@ -1562,6 +1616,7 @@ void main() {
       expect(session, isNull);
       expect(platform.assignedLocations, hasLength(1));
       expect(platform.assignedLocation, contains('state=restart.'));
+      expect(container.read(linkKeptSessionProvider), isFalse);
     });
 
     test('is refused, not restarted, when this tab has a sign-in of its own '

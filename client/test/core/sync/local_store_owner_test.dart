@@ -110,6 +110,40 @@ void main() {
     });
   });
 
+  group('oidcAccountName', () {
+    test('is the email of the id token', () {
+      expect(
+        oidcAccountName(
+          _jwt({'email': 'a@example.test', 'preferred_username': 'ana'}),
+        ),
+        'a@example.test',
+      );
+    });
+
+    test('is the username when there is no email', () {
+      for (final email in [null, '', 7]) {
+        expect(
+          oidcAccountName(_jwt({'email': email, 'preferred_username': 'ana'})),
+          'ana',
+        );
+      }
+    });
+
+    test('is null when the token names nobody or cannot be read', () {
+      for (final token in [
+        null,
+        '',
+        'not-a-token',
+        'a.!!!.c',
+        _jwt(['a@example.test']),
+        _jwt({'sub': 'user-a'}),
+        _jwt({'email': '', 'preferred_username': ''}),
+      ]) {
+        expect(oidcAccountName(token), isNull);
+      }
+    });
+  });
+
   group('storeOwnerFromSession', () {
     test('no session at all is SignedOutOwner', () {
       expect(

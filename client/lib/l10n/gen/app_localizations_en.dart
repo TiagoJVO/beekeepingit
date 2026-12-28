@@ -2389,6 +2389,25 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get otherVersionBody =>
       'Another tab or window has a different version of BeekeepingIT open. Save what you are doing there and close it, or reload this tab. This tab then opens by itself. Changes you already saved are safe on this device.';
+
+  @override
+  String linkKeptSessionTitle(String account) {
+    return 'You are signed in as $account';
+  }
+
+  @override
+  String get linkKeptSessionTitleNoName => 'You are already signed in';
+
+  @override
+  String get linkKeptSessionBody =>
+      'The link you opened did not change the account in use here. To use another account, sign out and then sign in with it.';
+
+  @override
+  String get linkKeptSessionUnsent =>
+      'Signing out deletes from this device the changes that were not sent yet.';
+
+  @override
+  String get linkKeptSessionContinue => 'Continue';
 }
 
 /// The translations for English, as used in the United Kingdom (`en_GB`).

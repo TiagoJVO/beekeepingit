@@ -21,6 +21,9 @@ onException:    any unmatched location → /home/not-found (#638; logs the attem
 /leaving                   LeavingScreen          features/auth      (only while the browser leaves
                                                   to sign out or to sign in again, and while a
                                                   returning code is exchanged — #1105, #1106)
+(cover, no route)          LinkKeptSessionNotice  shell/link_kept_session_notice.dart (over any
+                                                  route after an emailed link left the stored
+                                                  session in place — #1116)
 /profile                   ProfileScreen          features/profile   (onboarding FR-ONB-1)
 /organization/new          OrganizationScreen     features/organization (onboarding FR-ONB-2)
 /organization/waiting      OrganizationWaitingScreen features/organization (onboarding FR-ONB-2 —

@@ -2405,6 +2405,25 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get otherVersionBody =>
       'Há outro separador ou janela com uma versão diferente do BeekeepingIT. Guarde o que estiver a fazer lá e feche-o, ou recarregue este separador. Depois, este abre sozinho. As alterações que já guardou estão seguras neste dispositivo.';
+
+  @override
+  String linkKeptSessionTitle(String account) {
+    return 'Tem a sessão iniciada como $account';
+  }
+
+  @override
+  String get linkKeptSessionTitleNoName => 'Já tem a sessão iniciada';
+
+  @override
+  String get linkKeptSessionBody =>
+      'A ligação que abriu não mudou a conta em uso aqui. Para usar outra conta, termine a sessão e inicie sessão com essa conta.';
+
+  @override
+  String get linkKeptSessionUnsent =>
+      'Terminar a sessão apaga deste dispositivo as alterações que ainda não foram enviadas.';
+
+  @override
+  String get linkKeptSessionContinue => 'Continuar';
 }
 
 /// The translations for Portuguese, as used in Portugal (`pt_PT`).
