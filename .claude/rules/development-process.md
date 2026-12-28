@@ -75,9 +75,9 @@ Everything else. The agents decide, review and merge, and do not message the own
 
 ## How to ask
 
-Say what changes, why it matters, what is recommended, and what happens if the answer is no. Do not
-repeat a question, and do not report progress in between. Never show the whole diff: for a change
-that is already written, copy [`.claude/templates/human-review.md`](../templates/human-review.md) to
+Say what changes, why it matters, what is recommended, and what happens if the answer is no. Name
+a decision or a milestone by what it is, not only by its code. Do not repeat a question, and do not
+report progress in between. Never show the whole diff: for a change that is already written, copy [`.claude/templates/human-review.md`](../templates/human-review.md) to
 `.reviews/`, which Git ignores, with only the decisions and the lines of the real diff that show
 them. The owner answers in it or in the chat. Ask again only if the decision changes afterwards.
 
@@ -85,3 +85,21 @@ them. The owner answers in it or in the chat. Ask again only if the decision cha
 
 CI is the slowest step. Put related issues in the same PR when they touch the same area and could
 be reverted together. Before pushing, run the affected tests that can run locally.
+
+## Several PRs at once
+
+Start at the same time every PR that does not block another: no shared files, and no dependency
+between them. There is no fixed limit. A plan for several PRs says which ones run in parallel and
+what each of the others waits for. Each agent commits as it goes, so that work survives if it is
+stopped.
+
+## Models
+
+Opus plans, Sonnet implements, and Opus reviews the plan and the code. For the plan only, use Fable
+when the work is complex or critical, such as sign-in, security, backups or a complex feature.
+
+## Where planning ends
+
+Planning ends as GitHub items: a milestone, an epic and its stories, with the context in their
+bodies. It never ends as a pull request with planning files. A change to a decision or a requirement
+lands with the work that implements it.

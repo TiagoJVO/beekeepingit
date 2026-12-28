@@ -22,6 +22,9 @@ For the non-obvious conventions of that folder, see the **`requirements-folder` 
 - If contradicting one genuinely makes sense, **stop and propose it to the user**. On
   confirmation, **update** the decision/requirement (note it). Never silently diverge.
 - If an unresolved `Q-*` blocks the task, surface it.
+- `requirements/decisions.md` says how the work is organized. It never lists which milestones or
+  issues exist: the backlog changes all the time and lives only on GitHub. When the two disagree,
+  take the backlog detail out of the document.
 
 Finishing a task (tests, docs, traceability, tenancy, security) is governed by
 [`definition-of-done.md`](definition-of-done.md).
