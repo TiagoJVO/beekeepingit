@@ -513,9 +513,9 @@
   "@accountChangePasswordButton": {
     "description": "Button that opens the identity provider's account page to change password"
   },
-  "accountTwoStepHint": "Asks for a second step when you sign in, with an authenticator app or a passkey. On your account page, in a new tab, choose Enroll, then TOTP Device for an app or WebAuthn device for a passkey.",
+  "accountTwoStepHint": "Asks for a second step when you sign in, with an authenticator app or a passkey. On your account page, in a new tab, choose Enroll, then TOTP Device for an app or WebAuthn device for a passkey. To turn it off, delete every device listed there, Static Token (the recovery codes) included.",
   "@accountTwoStepHint": {
-    "description": "Explanatory text above the two-step verification button. 'Enroll', 'TOTP Device' and 'WebAuthn device' are the labels on the identity provider's page: keep them as they are."
+    "description": "Explanatory text above the two-step verification button. 'Enroll', 'TOTP Device', 'WebAuthn device' and 'Static Token' are the labels on the identity provider's page: keep them as they are."
   },
   "accountTwoStepButton": "Two-step verification",
   "@accountTwoStepButton": {

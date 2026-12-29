@@ -983,6 +983,7 @@ entries:
         .pf-c-card{--pf-global--BackgroundColor--dark-100:#3D3454;border-radius:16px}
         select.pf-c-form-control{padding-left:16px!important}
         .primary-content .username{min-width:0;overflow-wrap:anywhere}
+        .qr-buttons .pf-c-button,.pf-c-button.authenticator-button,.authenticator-button .pf-c-title{white-space:normal}
         input.pf-c-form-control.pf-m-monospace{font-family:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif}
         .pf-c-form-control{--pf-c-form-control--PaddingLeft:16px;height:auto;min-height:var(--bkit-field-height,44px);border:1px solid var(--bkit-border)!important;border-radius:var(--bkit-field-radius,12px)!important}
         .pf-c-button{border-radius:12px}
@@ -1009,6 +1010,7 @@ entries:
         .pf-c-page{--ak-user-interface--slant-m-dark:var(--bkit-ground)!important;--ak-user-interface--slant-m-light:var(--bkit-ground)!important}
         .pf-c-page__header-brand .pf-c-brand{height:36px!important;width:auto}
         @media (max-width:600px){ak-form-element-horizontal::part(form-group){grid-template-columns:[label control] 1fr}}
+        @media (max-width:600px){ak-tabs{grid-template-columns:minmax(0,1fr)!important}}
         ak-locale-select{max-width:calc(100% - 2rem)}
         @media (max-width:22.5em) and (max-height:47.5em){.pf-c-login__main-header.pf-c-brand{padding-left:3.5rem}}
         @media (max-width:19.99em){.pf-c-login__main-header.pf-c-brand{padding-left:0;padding-right:0;margin-top:3rem}}

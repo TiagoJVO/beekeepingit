@@ -288,6 +288,9 @@ test("sign-in look", async ({ page, browser, request }) => {
   await enroll.waitFor({ timeout: 60_000 });
   await expect.soft(enroll).toHaveCSS("background-color", HONEY);
   await expect.soft(enroll).toHaveCSS("color", "rgb(58, 46, 20)");
+  // On a phone the menu of the page is above the devices: beside them, it left half the width.
+  const left = await enroll.evaluate((button) => button.getBoundingClientRect().left);
+  expect.soft(left, "sign-in methods: under the page's menu").toBeLessThan(100);
   await shoot(page, "sign-in-methods");
   const asked = watchSignIn(page);
   await enroll.click();

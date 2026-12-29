@@ -442,7 +442,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get accountTwoStepHint =>
-      'Pede um segundo passo ao iniciar sessão, com uma aplicação de autenticação ou uma chave de acesso. Na página da sua conta, num novo separador, escolha Inscrever e depois TOTP Device, para uma aplicação, ou WebAuthn device, para uma chave de acesso.';
+      'Pede um segundo passo ao iniciar sessão, com uma aplicação de autenticação ou uma chave de acesso. Na página da sua conta, num novo separador, escolha Inscrever e depois TOTP Device, para uma aplicação, ou WebAuthn device, para uma chave de acesso. Para a desligar, apague todos os dispositivos dessa lista, incluindo Static Token (os códigos de recuperação).';
 
   @override
   String get accountTwoStepButton => 'Verificação em dois passos';

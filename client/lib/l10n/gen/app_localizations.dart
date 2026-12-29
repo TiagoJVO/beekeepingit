@@ -793,10 +793,10 @@ abstract class AppLocalizations {
   /// **'Change password'**
   String get accountChangePasswordButton;
 
-  /// Explanatory text above the two-step verification button. 'Enroll', 'TOTP Device' and 'WebAuthn device' are the labels on the identity provider's page: keep them as they are.
+  /// Explanatory text above the two-step verification button. 'Enroll', 'TOTP Device', 'WebAuthn device' and 'Static Token' are the labels on the identity provider's page: keep them as they are.
   ///
   /// In en, this message translates to:
-  /// **'Asks for a second step when you sign in, with an authenticator app or a passkey. On your account page, in a new tab, choose Enroll, then TOTP Device for an app or WebAuthn device for a passkey.'**
+  /// **'Asks for a second step when you sign in, with an authenticator app or a passkey. On your account page, in a new tab, choose Enroll, then TOTP Device for an app or WebAuthn device for a passkey. To turn it off, delete every device listed there, Static Token (the recovery codes) included.'**
   String get accountTwoStepHint;
 
   /// Button that opens the sign-in methods of the identity provider's account page, to set up or remove a second step
