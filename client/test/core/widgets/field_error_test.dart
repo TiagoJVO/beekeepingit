@@ -5,6 +5,7 @@
 
 import 'package:beekeepingit_client/core/widgets/field_error.dart';
 import 'package:beekeepingit_client/theming/brand_widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -268,6 +269,91 @@ void main() {
       expect(announced, isEmpty);
       expectLiveRegion(tester, find.text('Enter your name.'));
       handle.dispose();
+    });
+  });
+
+  // A Future sent at once is interrupted there, so it waits a second, as the
+  // SDK's own FormState does. True of Safari on iOS too.
+  group('AnnouncedForm on iOS', () {
+    const second = Duration(seconds: 1);
+
+    void iOS(String name, Future<void> Function(WidgetTester) body) {
+      testWidgets(name, (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        try {
+          await body(tester);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+    }
+
+    iOS('the message is sent after a second', (tester) async {
+      final announced = captureAnnouncements(tester);
+      final harness = await _pump(tester);
+
+      harness.formKey.currentState!.validate();
+      await tester.pump(const Duration(milliseconds: 999));
+      expect(announced, isEmpty);
+      await tester.pump(const Duration(milliseconds: 1));
+
+      expect(announced, ['Enter your name. Choose a kind.']);
+    });
+
+    iOS('a second save replaces the pending message', (tester) async {
+      final announced = captureAnnouncements(tester);
+      final harness = await _pump(tester);
+
+      harness.formKey.currentState!.validate();
+      await tester.pump(const Duration(milliseconds: 500));
+      harness.formKey.currentState!.validate();
+      await tester.pump(second);
+
+      expect(announced, ['Enter your name. Choose a kind.']);
+    });
+
+    iOS('a change while one is pending sends all the current errors', (
+      tester,
+    ) async {
+      final announced = captureAnnouncements(tester);
+      final harness = await _pump(tester);
+
+      harness.formKey.currentState!.validate();
+      await tester.pump(const Duration(milliseconds: 500));
+      harness.update(() => harness.serverError = 'Server says no');
+      await tester.pump();
+      await tester.pump(second);
+
+      expect(announced, ['Server says no Choose a kind.']);
+    });
+
+    iOS('errors fixed within the second are not sent', (tester) async {
+      final announced = captureAnnouncements(tester);
+      final harness = await _pump(tester);
+
+      harness.formKey.currentState!.validate();
+      await tester.pump(const Duration(milliseconds: 500));
+      harness
+        ..nameError = null
+        ..kindError = null;
+      harness.update(() {});
+      await tester.pump();
+      harness.formKey.currentState!.validate();
+      await tester.pump(second);
+
+      expect(announced, isEmpty);
+    });
+
+    iOS('a form that is gone sends nothing', (tester) async {
+      final announced = captureAnnouncements(tester);
+      final harness = await _pump(tester);
+
+      harness.formKey.currentState!.validate();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(second);
+
+      expect(announced, isEmpty);
     });
   });
 

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,7 +14,8 @@ import 'package:material_ui/material_ui.dart';
 ///
 /// One message and no live regions because on web they all share one element,
 /// where the last one in a frame wins. Where the platform has no
-/// announcements, `InputDecorator`'s live region speaks instead.
+/// announcements, `InputDecorator`'s live region speaks instead. On iOS it is
+/// sent a second late, as the SDK does, or it would be interrupted.
 ///
 /// A server error goes through `forceErrorText`, never the decoration, so the
 /// field reads as invalid. It also keeps `validate()` false, so the screen
@@ -62,6 +66,15 @@ class _Form extends Form {
 class _FormState extends FormState {
   Map<FormFieldState<Object?>, String> _announced = {};
 
+  /// The message waiting to be sent on iOS.
+  Timer? _pending;
+
+  @override
+  void dispose() {
+    _pending?.cancel();
+    super.dispose();
+  }
+
   @override
   bool validate() {
     final valid = super.validate();
@@ -87,21 +100,39 @@ class _FormState extends FormState {
       final byRow = a.at.dy.compareTo(b.at.dy);
       return byRow != 0 ? byRow : a.at.dx.compareTo(b.at.dx);
     });
-    final messages = [
-      for (final (:field, at: _) in failing)
-        if (all || _announced[field] != field.errorText) field.errorText!,
-    ];
-    _announced = {
+    final current = {
       for (final (:field, at: _) in failing) field: field.errorText!,
     };
+    // A message still waiting is replaced, so the new one repeats it all.
+    final replaces =
+        (_pending?.isActive ?? false) && !mapEquals(current, _announced);
+    final messages = [
+      for (final (:field, at: _) in failing)
+        if (all || replaces || _announced[field] != field.errorText)
+          field.errorText!,
+    ];
+    _announced = current;
+    if (current.isEmpty) _pending?.cancel();
     if (messages.isEmpty || !(widget as _Form).supportsAnnounce) return;
+    _send(messages.join(' '));
+  }
+
+  void _send(String message) {
+    final view = View.of(context);
+    final direction = Directionality.of(context);
     // Assertive, so that a toast's polite live region cannot overwrite it.
-    SemanticsService.sendAnnouncement(
-      View.of(context),
-      messages.join(' '),
-      Directionality.of(context),
+    void send() => SemanticsService.sendAnnouncement(
+      view,
+      message,
+      direction,
       assertiveness: Assertiveness.assertive,
     );
+    _pending?.cancel();
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      _pending = Timer(const Duration(seconds: 1), send);
+    } else {
+      send();
+    }
   }
 
   Offset _position(FormFieldState<Object?> field) {
