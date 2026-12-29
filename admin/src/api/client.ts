@@ -11,7 +11,14 @@
 // UI can map field-level errors back onto the form.
 
 export type ApiErrorKind =
-  "unauthorized" | "forbidden" | "not-found" | "conflict" | "validation" | "network" | "http";
+  | "unauthorized"
+  | "forbidden"
+  | "not-found"
+  | "conflict"
+  | "validation"
+  | "rate-limited"
+  | "network"
+  | "http";
 
 /** A single field-level validation error (RFC 9457 `errors[]`, `422`). */
 export interface FieldError {
@@ -81,6 +88,7 @@ function kindForStatus(status: number): ApiErrorKind {
   if (status === 404) return "not-found";
   if (status === 409) return "conflict";
   if (status === 422) return "validation";
+  if (status === 429) return "rate-limited";
   return "http";
 }
 

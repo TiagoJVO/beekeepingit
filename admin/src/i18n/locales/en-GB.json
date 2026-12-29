@@ -9,7 +9,7 @@
     "heading": "Sign in to the admin app",
     "intro": "Use your BeekeepingIT account to manage your organisation, members and roles.",
     "signIn": "Sign in",
-    "accountNote": "Account and password are managed at your identity provider."
+    "accountNote": "Your account and password are managed on your account page."
   },
   "loading": {
     "authenticating": "Signing you in…",
@@ -40,6 +40,7 @@
       "nameTooLong": "Organisation name must be at most {{max}} characters.",
       "addressTooLong": "Address must be at most {{max}} characters.",
       "saveFailed": "We could not save your changes. Please try again.",
+      "invalidValue": "This value is not valid.",
       "loadFailed": "We could not load your organisation. Please try again.",
       "versionUnavailable": "We could not confirm the current version of your organisation, so we did not save to avoid overwriting someone else's changes. Please reload and try again."
     }
@@ -59,7 +60,7 @@
       "errors": {
         "emailRequired": "Email address is required.",
         "invalidEmail": "Enter a valid email address.",
-        "alreadyInvited": "That person already has a pending invitation or is already a member.",
+        "alreadyInvited": "That person already has a pending invitation.",
         "failed": "We could not send the invitation. Please try again."
       }
     },
@@ -109,7 +110,7 @@
       "success": "{{member}} is now {{role}}.",
       "confirm": {
         "title": "Change this member's role?",
-        "body": "{{member}} will change from {{from}} to {{to}}. The new permissions take effect on their next request.",
+        "body": "{{member}} will change from {{from}} to {{to}}. The new permissions apply the next time they use BeekeepingIT.",
         "confirm": "Change role",
         "changing": "Changing…",
         "cancel": "Cancel"
@@ -130,8 +131,8 @@
         "capability": "Capability"
       },
       "capabilities": {
-        "data": "Full access to apiaries, activities, journeys and to-dos",
-        "aiHistory": "Use the AI assistant and view history",
+        "data": "Full access to apiaries, activities, journeys and todos",
+        "aiHistory": "View history",
         "members": "Invite and remove members",
         "roles": "Assign member roles (promote or demote admin / member)",
         "orgSettings": "Edit organisation settings and manage pending invitations"
@@ -139,7 +140,7 @@
     }
   },
   "quotasSeam": {
-    "navLabel": "Quotas & rate limits (coming later)"
+    "navLabel": "Usage limits (coming later)"
   },
   "orgPicker": {
     "heading": "Choose an organisation to administer",
@@ -162,7 +163,7 @@
   "denied": {
     "heading": "Admin access required",
     "body": "Your account does not have the admin role in this organisation, so you cannot use the admin app. Ask an organisation admin to grant you the admin role, then sign in again.",
-    "noOrg": "Your account is not a member of any organisation yet. Join or create an organisation in the field app first.",
+    "noOrg": "Your account is not a member of any organisation yet. Join or create an organisation in the BeekeepingIT app first.",
     "signOut": "Sign out"
   },
   "error": {
@@ -170,6 +171,9 @@
     "accessHeading": "Could not verify your access",
     "network": "We could not reach the server. Check your connection and try again.",
     "generic": "Something went wrong. Please try again.",
+    "forbidden": "You do not have permission to do this.",
+    "rateLimited": "Too many requests. Wait a moment and try again.",
+    "server": "The server had a problem. Try again later.",
     "retry": "Try again"
   },
   "config": {

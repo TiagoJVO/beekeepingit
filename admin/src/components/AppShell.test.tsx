@@ -61,14 +61,14 @@ afterEach(() => {
 describe("AppShell quotas/rate-limit seam", () => {
   it("does not render the quotas seam by default (ships inert)", () => {
     renderShell(false);
-    expect(screen.queryByText(/quotas & rate limits/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/usage limits/i)).not.toBeInTheDocument();
     // #73's organization-settings screen still renders regardless of the deferred seam.
     expect(screen.getByText(/loading your organisation/i)).toBeInTheDocument();
   });
 
   it("renders a disabled, non-actionable entry only when the flag is on", () => {
     renderShell(true);
-    const seam = screen.getByRole("button", { name: /quotas & rate limits/i });
+    const seam = screen.getByRole("button", { name: /usage limits/i });
     expect(seam).toBeDisabled();
     expect(seam).toHaveAttribute("aria-disabled", "true");
     // Coexists with #73's organization-settings screen.

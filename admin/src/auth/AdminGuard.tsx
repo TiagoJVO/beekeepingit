@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { useAuth } from "react-oidc-context";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../api/client";
+import { errorText } from "../i18n/errorText";
 import type { AppConfig } from "../config/env";
 import type { OrganizationSummary } from "../api/organizations";
 import { useMembershipRole } from "../hooks/useMembershipRole";
@@ -101,7 +102,7 @@ export function AdminGuard({ config }: AdminGuardProps) {
         return (
           <ErrorScreen
             heading={t("error.authHeading")}
-            message={auth.error?.message ?? t("error.generic")}
+            message={t("error.generic")}
             onRetry={onSignIn}
           />
         );
@@ -111,7 +112,7 @@ export function AdminGuard({ config }: AdminGuardProps) {
         return (
           <ErrorScreen
             heading={t("error.accessHeading")}
-            message={decision.kind === "network" ? t("error.network") : t("error.generic")}
+            message={errorText(t, roleQuery.error, "error.generic")}
             onRetry={() => void roleQuery.refetch()}
           />
         );
@@ -151,7 +152,7 @@ export function AdminGuard({ config }: AdminGuardProps) {
       return (
         <ErrorScreen
           heading={t("error.accessHeading")}
-          message={operatorGate.kind === "network" ? t("error.network") : t("error.generic")}
+          message={errorText(t, organizationsQuery.error, "error.generic")}
           onRetry={() => void organizationsQuery.refetch()}
         />
       );
