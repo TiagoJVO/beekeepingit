@@ -474,4 +474,4 @@ final syncRejectedOpsProvider = StreamProvider<List<RejectedOp>>((ref) async* {
 final syncNeedsFixCountProvider = StreamProvider<int>((ref) async* {
   final repo = await ref.watch(syncRejectedRepositoryProvider.future);
   yield* repo.watchCount();
-}, retry: localReadRetry);
+});

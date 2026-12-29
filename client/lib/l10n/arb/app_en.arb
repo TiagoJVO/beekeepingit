@@ -577,6 +577,7 @@
     "description": "Toast shown after a failed apiary delete — resets the form's busy state rather than leaving an indefinite spinner"
   },
   "apiaryLoadError": "Could not load the apiary.",
+  "apiaryCountersLoadError": "Could not load the counters.",
   "@apiaryLoadError": {
     "description": "Toast shown when the edit form's initial load of the existing apiary fails — resets the form's busy state rather than leaving an indefinite spinner"
   },

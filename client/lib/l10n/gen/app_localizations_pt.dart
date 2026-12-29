@@ -496,6 +496,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get apiaryLoadError => 'Não foi possível carregar o apiário.';
 
   @override
+  String get apiaryCountersLoadError =>
+      'Não foi possível carregar os contadores.';
+
+  @override
   String get apiariesSearchHint => 'Pesquisar apiários por nome';
 
   @override

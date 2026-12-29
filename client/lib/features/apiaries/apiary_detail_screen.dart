@@ -666,7 +666,29 @@ class _CountersSectionState extends ConsumerState<_CountersSection> {
               ),
             ),
         ],
-        if (addable.isNotEmpty) ...[
+        if (counters.hasError && !counters.hasValue && !counters.isLoading) ...[
+          const SizedBox(height: 12),
+          // Its own surface: the view's colours are not made for the hero card.
+          Material(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: BorderRadius.circular(14),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: LoadErrorView(
+                compact: true,
+                message: l10n.apiaryCountersLoadError,
+                error: counters.error,
+                onRetry: () => retryLoad(ref, [
+                  apiariesRepositoryProvider,
+                  apiaryCountersProvider(apiary.id),
+                ]),
+              ),
+            ),
+          ),
+        ],
+        // Only over counters that were read: adding one that is already
+        // stored would overwrite its value.
+        if (counters.hasValue && addable.isNotEmpty) ...[
           const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerLeft,

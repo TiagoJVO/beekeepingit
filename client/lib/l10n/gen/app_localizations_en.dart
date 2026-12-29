@@ -490,6 +490,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get apiaryLoadError => 'Could not load the apiary.';
 
   @override
+  String get apiaryCountersLoadError => 'Could not load the counters.';
+
+  @override
   String get apiariesSearchHint => 'Search apiaries by name';
 
   @override

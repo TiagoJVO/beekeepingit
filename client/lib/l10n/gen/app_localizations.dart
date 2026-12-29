@@ -871,6 +871,12 @@ abstract class AppLocalizations {
   /// **'Could not load the apiary.'**
   String get apiaryLoadError;
 
+  /// No description provided for @apiaryCountersLoadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the counters.'**
+  String get apiaryCountersLoadError;
+
   /// Placeholder text in the apiaries list search field (FR-AP-6, #36)
   ///
   /// In en, this message translates to:

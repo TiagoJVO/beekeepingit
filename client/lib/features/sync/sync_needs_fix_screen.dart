@@ -81,6 +81,7 @@ class SyncNeedsFixScreen extends ConsumerWidget {
             onRetry: () => retryLoad(ref, [
               syncRejectedRepositoryProvider,
               syncRejectedOpsProvider,
+              syncNeedsFixCountProvider,
             ]),
           ),
           data: (ops) {

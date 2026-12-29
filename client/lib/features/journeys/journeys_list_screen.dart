@@ -8,6 +8,7 @@ import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
+import '../activities/activities_repository.dart';
 import '../activities/activity_list_widgets.dart';
 import '../activities/activity_types.dart';
 import 'journey_filters.dart';
@@ -154,6 +155,9 @@ class _JourneysListScreenState extends ConsumerState<JourneysListScreen> {
                 onRetry: () => retryLoad(ref, [
                   journeysRepositoryProvider,
                   journeysStreamProvider,
+                  journeyPlanApiariesByJourneyProvider,
+                  activitiesRepositoryProvider,
+                  activitiesStreamProvider,
                 ]),
               ),
               data: (vm) {

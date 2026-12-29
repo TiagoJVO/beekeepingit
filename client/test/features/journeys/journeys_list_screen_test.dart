@@ -11,6 +11,8 @@ import 'package:beekeepingit_client/features/organization/organization_repositor
 import 'package:beekeepingit_client/features/profile/profile_repository.dart';
 import 'package:beekeepingit_client/features/todos/todos_repository.dart';
 import 'package:beekeepingit_client/routing/app_router.dart';
+import 'package:beekeepingit_client/features/journeys/journeys_list_screen.dart';
+import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -193,6 +195,55 @@ void main() {
     expect(find.text('Old Journey'), findsOneWidget);
     expect(find.text('Open'), findsOneWidget);
     expect(find.text('Closed'), findsOneWidget);
+  });
+
+  testWidgets('Try again re-runs everything the list is built from (#1077)', (
+    tester,
+  ) async {
+    expect(journeyPlanApiariesByJourneyProvider.retry, isNull);
+    var repository = 0;
+    var activities = 0;
+    var plans = 0;
+    // An Error is not retried, so each runs once until Try again.
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          organizationProvider.overrideWith(
+            _ExistingOrganizationController.new,
+          ),
+          journeysStreamProvider.overrideWith(
+            (ref) => Stream.error(StateError('boom')),
+          ),
+          activitiesRepositoryProvider.overrideWith((ref) async {
+            repository++;
+            throw StateError('boom');
+          }),
+          activitiesStreamProvider.overrideWith((ref) {
+            activities++;
+            ref.watch(activitiesRepositoryProvider);
+            return Stream.error(StateError('boom'));
+          }),
+          journeyPlanApiariesByJourneyProvider.overrideWith((ref) {
+            plans++;
+            return Stream.error(StateError('boom'));
+          }),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: JourneysListScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final before = (repository, activities, plans);
+
+    await tester.tap(find.byKey(const Key('load-error-retry')));
+    await tester.pumpAndSettle();
+
+    expect(repository, greaterThan(before.$1));
+    expect(activities, greaterThan(before.$2));
+    expect(plans, greaterThan(before.$3));
   });
 
   testWidgets(

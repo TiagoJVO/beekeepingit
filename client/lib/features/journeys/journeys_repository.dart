@@ -692,4 +692,4 @@ final journeyPlanApiariesByJourneyProvider =
       final repo = await ref.watch(journeysRepositoryProvider.future);
       final org = await ref.watch(organizationProvider.future);
       yield* repo.watchPlanApiariesByJourney(organizationId: org?.id);
-    }, retry: localReadRetry);
+    });

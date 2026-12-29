@@ -23,7 +23,8 @@ void retryLoad(WidgetRef ref, List<ProviderBase<AsyncValue<Object?>>> failed) {
 }
 
 /// The retry of a local read: three short tries, so that a failure shows in
-/// seconds rather than after Riverpod's minute of back-off.
+/// seconds rather than after Riverpod's minute of back-off. Only for a read
+/// whose failure a LoadErrorView covers; the others keep the default.
 Duration? localReadRetry(int retryCount, Object error) =>
     error is Error || error is ProviderException || retryCount >= 3
     ? null
