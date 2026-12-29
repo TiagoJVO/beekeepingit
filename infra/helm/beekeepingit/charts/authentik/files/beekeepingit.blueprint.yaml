@@ -1006,11 +1006,8 @@ entries:
   # objects — keep them generic.
   #
   # i18n (NFR-I18N-1): the subject "Account Confirmation" is deliberately the
-  # exact gettext msgid from Authentik's catalogs (pt_PT: "Confirmação de Conta")
-  # so it stays translatable — a custom subject string would bypass translation
-  # entirely. Which language: from 2026.11 `User.locale()` prefers the recipient's
-  # saved locale (`attributes.settings.locale`) over the request's negotiated one
-  # (read in the source, not tested with a mail). See auth.md §8.10.
+  # exact gettext msgid from Authentik's catalogs, so it is translated even if
+  # `policy-page-title`, which sets the European Portuguese one, fails. See auth.md §8.27.
   - model: authentik_stages_email.emailstage
     id: stage-email-verification
     identifiers: { name: beekeepingit-email-verification }
@@ -3026,6 +3023,9 @@ entries:
         # The page's title first (auth.md §8.27), on this request's own copy of the flow.
         try:
             if (getattr(request.http_request, "LANGUAGE_CODE", "") or "").startswith("pt"):
+                from django.utils.translation import activate
+
+                activate("pt-pt")
                 flow = request.http_request.parser_context["view"].flow
                 flow.title = {
                     "beekeepingit-enrollment": "Criar conta",
@@ -3158,6 +3158,9 @@ entries:
         portuguese = (getattr(request.http_request, "LANGUAGE_CODE", "") or "").startswith("pt")
         if portuguese:
             try:
+                from django.utils.translation import activate
+
+                activate("pt-pt")
                 request.http_request.parser_context["view"].flow.title = "Redefinir palavra-passe"
             except Exception:
                 pass
@@ -3321,6 +3324,10 @@ entries:
   # It never votes: every binding below is shared with the policy that really decides, and an
   # error changes nothing. The two forms with a Portuguese twin and the new-password page are
   # titled by their own policy, the only one allowed there. auth.md §8.27.
+  #
+  # The web page only knows Brazilian Portuguese and asks for `pt-BR`, whatever the browser says. So
+  # these policies also turn the server's own texts ("Invalid password") to its `pt_PT` catalogue,
+  # and here the subject of the mail, which follows the person's saved language first (#1083).
   - model: authentik_policies_expression.expressionpolicy
     id: policy-page-title
     identifiers: { name: beekeepingit-page-title }
@@ -3329,6 +3336,9 @@ entries:
       expression: |
         try:
             if (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt"):
+                from django.utils.translation import activate
+
+                activate("pt-pt")
                 flow = http_request.parser_context["view"].flow
                 title = {
                     "default-authentication-flow": "Iniciar sessão",
@@ -3338,6 +3348,21 @@ entries:
                 }.get(flow.slug)
                 if title:
                     flow.title = title
+        except Exception:
+            pass
+        # Both ways: the stage is saved with the plan and the language can change.
+        try:
+            flow_plan = request.context["flow_plan"]
+            stage = flow_plan.bindings[0].stage
+            subjects = {
+                "beekeepingit-email-verification": ("Account Confirmation", "Confirmação de Conta"),
+                "beekeepingit-recovery-email": ("Password Reset", "Redefinição de Palavra-Passe"),
+            }.get(stage.name)
+            user = flow_plan.context.get("pending_user")
+            if subjects and user:
+                english, portuguese = subjects
+                language = (user.locale(http_request) or "").lower()
+                stage.subject = portuguese if language.startswith("pt") else english
         except Exception:
             pass
         return False

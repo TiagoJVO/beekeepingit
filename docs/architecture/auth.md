@@ -991,11 +991,10 @@ makes the claim mean something and revives that gate.
   it (Authentik's pods are excluded from default-deny, so only the sink-side ingress allow may
   render — the mirror of `egressOnly`).
 - **EN/PT email content (NFR-I18N-1).** The words of the confirmation mail are ours, in both
-  languages (§8.19). Its subject is Authentik's catalog msgid `Account Confirmation` (pt_PT:
-  "Confirmação de Conta"), so it is translated too. Mail uses the recipient's saved locale
-  (`attributes.settings.locale`, set on the account page), and without one the language of the
-  request (read in the source, not tested with a mail). `pt-PT` negotiates to `pt`, which gettext
-  expands to `pt_PT` ([#412](https://github.com/TiagoJVO/beekeepingit/issues/412)).
+  languages (§8.19). Its subject is Authentik's catalog msgid `Account Confirmation`; for a
+  Portuguese reader `policy-page-title` replaces it with "Confirmação de Conta" (§8.27). Mail uses the
+  recipient's saved locale (`attributes.settings.locale`, set on the account page), and without one
+  the language of the request.
   **~~Limitation (deliberate):~~ closed by #648, live since #858** — the mail is
   BeekeepingIT-branded now (§8.19): the chart ships the template as a ConfigMap, the external
   HelmRelease mounts it at `/templates/email`, and Django finds it through
@@ -2885,6 +2884,13 @@ any-mode, so each stage runs exactly when its other policies say so.
 | Password reset, the new password       | `policy-recovery-proof`                 | the same            |
 | Password change, the current password  | `policy-has-password`                   | `policy-page-title` |
 | Password change, the new password      | `policy-portuguese-prompt` (always yes) | the same            |
+
+**The server's own texts too (#1083).** Authentik's web page has Brazilian Portuguese only, and it
+asks the server for `pt-BR` in every Portuguese browser. The server has both, so a refusal said
+"Senha inválida" and the reset mail "Redefinição de senha". The three policies that set a title also
+switch the request to the `pt_PT` catalogue, and `policy-page-title` sets the subject of our two
+mails, by the person's saved language first, as their body is chosen. What the web page itself writes
+("E-mail ou Usuário", "Resend Email") comes from its own file and cannot be changed this way.
 
 The two identification stages ran with no policy. With one that never votes they would be skipped, so
 each also has `policy-always-run`; blueprint apply is atomic, so the pair lands together. The sign-in
