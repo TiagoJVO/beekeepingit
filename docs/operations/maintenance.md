@@ -114,7 +114,8 @@ gitops version then goes into the release's promotion pull request.
 
 A newer database image can bring a newer PostGIS. CloudNativePG then updates the extension of the app
 database by itself (the chart's `Database` resource, `#1034`). Going back to an older image leaves
-the extension at the newer version.
+the extension at the newer version: the `Database` then says `APPLIED` `false` and `helm test` fails
+until the image is newer again, but the data is untouched.
 
 ## Update Kubernetes
 
