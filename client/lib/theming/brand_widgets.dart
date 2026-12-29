@@ -60,6 +60,21 @@ class ProductLogo extends StatelessWidget {
   );
 }
 
+/// The title of a screen's header: smaller, rather than cut, where the whole
+/// of it does not fit.
+class ScreenTitle extends StatelessWidget {
+  const ScreenTitle(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: AlignmentDirectional.centerStart,
+    child: Text(text),
+  );
+}
+
 /// A gold, letter-spaced, uppercase section eyebrow (e.g. "ORDERED BY
 /// PROXIMITY", "STEP 1 OF 2").
 class Eyebrow extends StatelessWidget {

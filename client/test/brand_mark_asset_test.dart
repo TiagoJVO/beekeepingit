@@ -31,6 +31,18 @@ void main() {
     });
   }
 
+  test('the start-up screen has the ground of the sign-in screen', () {
+    final plum = BrandTokens.plum700
+        .toARGB32()
+        .toRadixString(16)
+        .substring(2)
+        .toUpperCase();
+    expect(
+      File('web/index.html').readAsStringSync(),
+      contains('background:#$plum;'),
+    );
+  });
+
   // #692: the browser chrome, the splash screen and the icon ground must be
   // the same amber as every honey control the app draws.
   test('the manifest, index.html and the icon generator use honey', () {

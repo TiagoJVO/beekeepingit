@@ -167,6 +167,18 @@ test("sign-in look", async ({ page, browser, request }) => {
   await page.setViewportSize({ width: 320, height: 420 });
   await page.waitForTimeout(500);
   await page.screenshot({ path: join(PICTURES, "sign-in-keyboard-320.png") });
+  // The language button is at the top left: the logo keeps clear of it.
+  const [icon, logo] = await Promise.all([
+    page.locator("ak-locale-select svg.icon").first().boundingBox(),
+    page.locator(".pf-c-login__main-header.pf-c-brand").evaluate((row) => {
+      const box = row.getBoundingClientRect();
+      const style = getComputedStyle(row);
+      const left = box.left + parseFloat(style.paddingLeft);
+      const right = box.right - parseFloat(style.paddingRight);
+      return (left + right - 240) / 2;
+    }),
+  ]);
+  expect.soft(logo, "the logo is over the language icon").toBeGreaterThan(icon!.x + icon!.width);
   await page.setViewportSize(PHONE);
 
   await page.goto(`${AUTH}/if/flow/beekeepingit-enrollment/`);

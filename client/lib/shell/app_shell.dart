@@ -702,7 +702,7 @@ class _ShellHeader extends ConsumerWidget implements PreferredSizeWidget {
       // the theme's appBarTheme.titleTextStyle now (AppTheme), replacing the
       // old inline `fontFamily: 'Playfair Display'` that had no bundled font
       // and silently fell back to Roboto (#243).
-      title: Text(title),
+      title: ScreenTitle(title),
       // Room for the badge of the last button.
       actionsPadding: const EdgeInsetsDirectional.only(end: 4),
       actions: [

@@ -1,3 +1,4 @@
+import 'package:beekeepingit_client/core/widgets/crash_screen.dart';
 import 'package:beekeepingit_client/main.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -61,6 +62,7 @@ void main() {
         );
 
         expect(find.textContaining('boom'), findsNothing);
+        expect(find.byType(CrashScreen), findsOneWidget);
         expect(find.text('Something went wrong.'), findsOneWidget);
 
         // Must be restored before this test body function returns —

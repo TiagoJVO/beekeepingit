@@ -2,6 +2,8 @@ import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:beekeepingit_client/theming/app_theme.dart';
 import 'package:beekeepingit_client/theming/brand_widgets.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -388,6 +390,80 @@ void main() {
     expect(find.text('Change password'), findsOneWidget);
     await tester.tap(find.text('Members & invitations'));
     expect(tappedOrg, isTrue);
+  });
+
+  group('ScreenTitle (#1076)', () {
+    setUpAll(() async {
+      await (FontLoader('Playfair Display')..addFont(
+            rootBundle.load(
+              'fonts/PlayfairDisplay/PlayfairDisplay-SemiBold.ttf',
+            ),
+          ))
+          .load();
+    });
+
+    for (final locale in kSupportedLocales) {
+      for (final width in [320.0, 360.0]) {
+        for (final scale in [1.0, 2.0]) {
+          testWidgets('the longest titles are whole in '
+              '${locale.toLanguageTag()} at ${width.round()}px, text '
+              '${scale}x', (tester) async {
+            tester.view.physicalSize = Size(width, 640);
+            tester.view.devicePixelRatio = 1;
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            addTearDown(tester.view.reset);
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+            final l10n = lookupAppLocalizations(locale);
+            for (final text in [
+              l10n.apiaryLocationPickerFullScreenTitle,
+              l10n.stockDeclarationsTitle,
+              l10n.organizationWaitingTitle,
+            ]) {
+              await tester.pumpWidget(
+                MaterialApp(
+                  theme: AppTheme.light(),
+                  home: Scaffold(
+                    appBar: AppBar(
+                      leading: const Icon(Icons.close),
+                      title: ScreenTitle(text),
+                      actions: [
+                        IconButton(
+                          icon: const Icon(Icons.check),
+                          onPressed: () {},
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+              final title = tester.renderObject<RenderParagraph>(
+                find.descendant(
+                  of: find.byType(ScreenTitle),
+                  matching: find.byType(RichText),
+                ),
+              );
+              expect(
+                title.size.width,
+                greaterThanOrEqualTo(
+                  title.getMaxIntrinsicWidth(double.infinity) - 0.5,
+                ),
+                reason: '"$text" is cut',
+              );
+              final right = title.localToGlobal(Offset(title.size.width, 0)).dx;
+              expect(
+                right,
+                lessThanOrEqualTo(
+                  tester.getTopLeft(find.byType(IconButton)).dx,
+                ),
+                reason: '"$text" runs under the button',
+              );
+            }
+          });
+        }
+      }
+    }
   });
 
   group('BrandMark (#686, #1079)', () {

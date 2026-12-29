@@ -2022,12 +2022,16 @@ void main() {
                     matching: find.byType(RichText),
                   ),
                 );
+                // As painted: a title that does not fit is drawn smaller.
+                final painted =
+                    title.localToGlobal(Offset(title.size.width, 0)).dx -
+                    title.localToGlobal(Offset.zero).dx;
                 expect(
-                  title.size.width,
+                  painted,
                   greaterThanOrEqualTo(
                     title.getMaxIntrinsicWidth(double.infinity) - 0.5,
                   ),
-                  reason: 'the title is cut',
+                  reason: 'the title is cut or shrunk',
                 );
               }
             });

@@ -214,7 +214,7 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
           // Back to Account, which lists this screen (#820).
           onPressed: () => context.go('/account'),
         ),
-        title: Text(l10n.membersTitle),
+        title: ScreenTitle(l10n.membersTitle),
       ),
       // ContentColumn (#650): caps the form + members/invitations lists at
       // BrandDimens.maxWidthList on a wide desktop viewport rather than
