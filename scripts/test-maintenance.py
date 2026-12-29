@@ -258,6 +258,13 @@ class Sites(Base):
             self.assertIn("paused", self.out)
         self.assertEqual(self.github.issues, {})
 
+    def test_the_effective_runs(self):
+        self.github.runs = [("run", "skipped"), ("scale-up staging cluster", "failure"),
+                            ("scale-down staging cluster", "success")]
+        runs = m.cluster_runs(ENV, "staging", self.github)
+        self.assertEqual([(off, conclusion) for off, conclusion, _ in runs],
+                         [(False, "failure"), (True, "success")])
+
     def test_anything_else_is_checked(self):
         self.sites = {"app.test": "no DNS record"}
         for runs in ([], [("scale-up staging cluster", "failure")],
@@ -327,7 +334,7 @@ class Weekly(Base):
         # A filter on the status would hide a run that has not ended.
         self.assertNotIn("status=", "".join(self.github.asked))
         runs = [path for path in self.github.asked if "/runs" in path]
-        self.assertEqual(len(runs), 3)
+        self.assertEqual(len(runs), 4)  # and the backup watch
         for path in runs:
             self.assertIn("branch=main", path)
 
@@ -396,6 +403,42 @@ class Weekly(Base):
         self.assertEqual([i["title"] for i in self.github.open],
                          ["The backup drill needs attention", "The maintenance check is broken"])
         self.assertIn("minio-image.yml", self.github.open[1]["body"])
+
+
+class BackupWatch(Base):
+    def check(self, *runs, **other):
+        self.github.weekly["backup-watch.yml"] = {"runs": list(runs), **other}
+        return self.run_maintenance()
+
+    def test_no_completed_scheduled_run_since_yesterday(self):
+        yesterday, older = TODAY - timedelta(1), TODAY - timedelta(2)
+        self.assertEqual(self.check(("schedule", "success", yesterday)), 0)
+        self.assertEqual(self.github.issues, {})
+        # A run by hand does not show that the schedule runs, and nor does one that has not ended.
+        self.assertEqual(self.check(("schedule", "success", older),
+                                    ("workflow_dispatch", "success", TODAY),
+                                    ("schedule", None, TODAY)), 1)
+        [issue] = self.github.open
+        self.assertEqual(issue["title"], "The backup watch does not run")
+        self.assertIn(str(older), issue["body"])
+        self.assertIn("#the-backup-watch-does-not-run", issue["body"])
+        self.assertEqual(self.check(("schedule", "success", TODAY)), 0)
+        self.assertEqual(self.github.open, [])
+
+    def test_any_conclusion_is_a_run(self):
+        for conclusion in ("failure", "cancelled", "timed_out"):
+            self.assertEqual(self.check(("schedule", conclusion, TODAY)), 0, conclusion)
+        self.assertEqual(self.github.issues, {})
+
+    def test_switched_off_or_never_ran(self):
+        self.assertEqual(self.check(created_at=TODAY - timedelta(1)), 0)
+        self.assertEqual(self.check(created_at=TODAY - timedelta(2)), 1)
+        self.github = GitHub()
+        self.assertEqual(self.check(("schedule", "success", TODAY), state="disabled_manually"), 1)
+
+    def test_the_heading_exists(self):
+        text = (ROOT / "docs" / "operations" / "maintenance.md").read_text(encoding="utf-8")
+        self.assertIn("\n## The backup watch does not run\n", text)
 
 
 class Probe(unittest.TestCase):

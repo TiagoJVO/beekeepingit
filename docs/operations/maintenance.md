@@ -22,6 +22,7 @@ work. Dates that only a live system knows are looked up as the linked section sa
 | Other keys, tokens and passwords we store                      | Owner              | Yearly                                                  | `maintenance.yml`: an issue when due; before that, only what they do fails | [Steps](#replace-keys-and-passwords)                                                                 |
 | Sync token's signing key                                       | The `sync` service | A new one at every start                                | Nothing to notice: devices ask for a new token                             | Nothing                                                                                              |
 | Authentik's signing key, and the passwords made in the cluster | Owner              | Only after a leak                                       | Not watched                                                                | [Accounts and keys](backups.md#after-a-leak), [passwords](backups.md#replace-the-clusters-passwords) |
+| Keys of the database backups, once there are some              | Owner              | Every 400 days                                          | [`backup-watch.yml`][watch], hourly: an issue 30 days before               | [Steps](backups.md#replace-the-key)                                                                  |
 | Agreements on personal data                                    | Owner              | Every 3 months, and when a supplier is added or changes | `maintenance.yml`: an issue when due                                       | [Steps](#agreements-on-personal-data)                                                                |
 
 ### What must be updated
@@ -39,19 +40,20 @@ work. Dates that only a live system knows are looked up as the linked section sa
 
 ### What must be checked
 
-| What                                    | Who                                        | How often                                                                               | How we notice                                                     | What to do                               |
-| --------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------- |
-| Backups run                             | CloudNativePG, once switched on            | Nightly, and the WAL all day                                                            | By hand until `#1024`                                             | [Switch on](backups.md#switch-on)        |
-| A backup can be restored                | [`backup-drill.yml`][drill]                | Weekly, on a throwaway cluster                                                          | `maintenance.yml`, daily: an issue when it fails or stops         | [Steps](#a-weekly-check-fails-or-is-off) |
-| The MinIO image can still be downloaded | `minio-image.yml` in `beekeepingit-gitops` | Weekly                                                                                  | `maintenance.yml`, daily: an issue when it fails or stops         | [Steps](#a-weekly-check-fails-or-is-off) |
-| Restore of a real one                   | Owner                                      | Once before production; then every 3 months, and before a new major version of Postgres | `#993`; then `maintenance.yml`: an issue when due                 | [Steps](#restore-a-real-backup)          |
-| Email reputation                        | Owner                                      | Every 3 months                                                                          | `maintenance.yml`: an issue when due; Scaleway also mails bounces | [Steps](#email-reputation)               |
+| What                                    | Who                                        | How often                                                                               | How we notice                                                     | What to do                                           |
+| --------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------- |
+| Backups run                             | CloudNativePG, once switched on            | Nightly, and the WAL all day                                                            | [`backup-watch.yml`][watch], hourly: one issue per environment    | [Steps](backups.md#when-the-watch-reports-a-problem) |
+| A backup can be restored                | [`backup-drill.yml`][drill]                | Weekly, on a throwaway cluster                                                          | `maintenance.yml`, daily: an issue when it fails or stops         | [Steps](#a-weekly-check-fails-or-is-off)             |
+| The MinIO image can still be downloaded | `minio-image.yml` in `beekeepingit-gitops` | Weekly                                                                                  | `maintenance.yml`, daily: an issue when it fails or stops         | [Steps](#a-weekly-check-fails-or-is-off)             |
+| Restore of a real one                   | Owner                                      | Once before production; then every 3 months, and before a new major version of Postgres | `#993`; then `maintenance.yml`: an issue when due                 | [Steps](#restore-a-real-backup)                      |
+| Email reputation                        | Owner                                      | Every 3 months                                                                          | `maintenance.yml`: an issue when due; Scaleway also mails bounces | [Steps](#email-reputation)                           |
 
 [maintenance]: ../../.github/workflows/maintenance.yml
 [table]: ../../.github/maintenance.json
 [email]: ../../.github/workflows/email-check.yml
 [rescan]: ../../.github/workflows/image-rescan.yml
 [drill]: ../../.github/workflows/backup-drill.yml
+[watch]: ../../.github/workflows/backup-watch.yml
 [bots]: ../development/tooling.md#dependency-updates
 
 ### How it reaches the owner
@@ -215,6 +217,13 @@ the issue.
   the failed run. Otherwise fix it: the issue closes after the next Monday run.
 - **Deploy token check.** The run says why. Replace `DEPLOY_NOTIFY_TOKEN`
   ([steps](#replace-keys-and-passwords)) unless GitHub did not answer, then **Run workflow**.
+
+## The backup watch does not run
+
+[`backup-watch.yml`](../../.github/workflows/backup-watch.yml) completed no scheduled run since
+yesterday, or is switched off. Until it runs, late backups go unnoticed. Enable it in the Actions tab
+if it is off, and run it by hand to see whether it passes. A run by hand does not close the issue:
+only a scheduled one does.
 
 ## An expired Scaleway or Cloudflare key
 
