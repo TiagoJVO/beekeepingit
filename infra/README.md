@@ -508,7 +508,7 @@ the release that brings this, on each environment:
    session, or an admin refresh token, works up to 8 hours without a second step.
 3. Sign in as each, set up the app, keep the codes. Until then whoever knows the password can set up
    their own device, so keep this to minutes, and check afterwards that each account lists exactly
-   the devices you made.
+   the devices you made. Do it on a device of your own, in a new private window.
 
 Whoever you add to the `platform-operator` group: end their sessions right after.
 
@@ -566,14 +566,14 @@ kubectl -n <namespace> exec deploy/authentik-worker -- ak shell -c \
 recovered by email. An administrator removes devices in `https://<AUTH_HOST>/if/admin/`, signed in
 as `akadmin`: _Directory → Users → the account → MFA Authenticators_.
 
-| What happened                            | What to do                                                                                                                                                |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Device lost, recovery codes kept         | Sign in with a code (each works once). On the account page, _Credentials_: remove the lost device, set up a new one, and make new codes (_Static tokens_) |
-| Device **stolen**                        | The same, but delete the old _Static Token_ before making new codes, which do not replace it. Also change the password and [end that account's sessions](#end-every-session-980) |
-| Device and codes lost, or all codes used | An administrator removes the devices. For an ordinary person, first confirm the request is theirs by another way than email alone                         |
-| The operator's device and codes lost     | `akadmin` removes the devices; the operator signs in and sets up at once. Do both in one sitting                                                          |
-| `akadmin`'s device and codes lost        | `kubectl -n <namespace> exec deploy/authentik-worker -- ak create_recovery_key 10 akadmin`, open the path, account page: remove, set up, new codes        |
-| Codes refused from the app               | Check the phone's clock; sign in with a recovery code meanwhile                                                                                           |
+| What happened                            | What to do                                                                                                                                                                                         |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Device lost, recovery codes kept         | Sign in with a code (each works once). On the account page, _Credentials_: remove the lost device, set up a new one, and make new codes (_Static tokens_)                                          |
+| Device **stolen**                        | The same, but delete the old _Static Token_ before making new codes, which do not replace it. Also change the password and [end that account's sessions](#end-every-session-980)                   |
+| Device and codes lost, or all codes used | An administrator removes the devices. For an ordinary person, first confirm the request is theirs by another way than email alone                                                                  |
+| The operator's device and codes lost     | `akadmin` removes the devices; the operator signs in and sets up at once. Do both in one sitting                                                                                                   |
+| `akadmin`'s device and codes lost        | `kubectl -n <namespace> exec deploy/authentik-worker -- ak create_recovery_key 10 akadmin`, open the path, account page: remove, set up, new codes                                                 |
+| Codes refused from the app               | Check the phone's clock; sign in with a recovery code meanwhile. If the clock is right, somebody may be typing wrong codes after your password: change it, then remove the app and set it up again |
 
 To turn it off, remove the app or passkey **and** the codes.
 

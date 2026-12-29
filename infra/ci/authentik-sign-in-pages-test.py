@@ -1914,16 +1914,13 @@ def by_password(browser, user, password=PASSWORD):
     return page
 
 
-def by_google(browser, user):
-    """Back from the upstream sign-in with `user`'s address; returns the page that follows."""
-    user.refresh_from_db()
-    user.attributes.setdefault("known_emails", [user.email])
-    user.save()
+def back_from_google(browser, sub, email, slug):
+    """The upstream sign-in answers with `email`; authentik sends the browser to flow `slug`."""
     info = {
-        "sub": f"sub-{user.pk}",
-        "email": user.email,
+        "sub": sub,
+        "email": email,
         "email_verified": True,
-        "name": user.name,
+        "name": "Somebody",
         "preferred_username": "upstream",
     }
 
@@ -1936,9 +1933,22 @@ def by_google(browser, user):
 
     with mock.patch.object(OAuthCallback, "get_client", lambda *_, **__: Upstream()):
         response = browser.get("/source/oauth/callback/federation-stub/")
-    if response.status_code != 302 or f"/if/flow/{GOOGLE}/" not in response.url:
-        raise AssertionError(f"no Google flow: {response.status_code} {response.get('Location')}")
-    return browser.flow(GOOGLE)
+    if response.status_code != 302 or f"/if/flow/{slug}/" not in response.url:
+        raise AssertionError(f"no {slug}: {response.status_code} {response.get('Location')}")
+
+
+def by_google(browser, user, follow_on=True):
+    """Back from the upstream sign-in with `user`'s address; returns the page that follows."""
+    user.refresh_from_db()
+    user.attributes.setdefault("known_emails", [user.email])
+    user.save()
+    back_from_google(browser, f"sub-{user.pk}", user.email, GOOGLE)
+    return browser.flow(GOOGLE) if follow_on else None
+
+
+def one_step(browser, slug):
+    """One stage of the flow, without following the redirect to the next."""
+    browser.http.get(f"/api/v3/flows/executor/{slug}/?query=", secure=True)
 
 
 PATHS = (("password", LOGIN, by_password), ("Google", GOOGLE, by_google))
@@ -2224,6 +2234,47 @@ def the_owner_enrolls_while_a_stranger_waits():
             check(f"{label}: no codes made", None if codes_of(user) == (2 if with_recovery else 0) else f"{codes_of(user)}")
 
 
+def an_app_added_since_is_asked_for():
+    """A sign-in begun before the person added an app was asked for none: it does not finish."""
+    for how, slug, start in PATHS:
+        user = account(f"added-since-{how}")
+        browser = Browser()
+        if how == "password":
+            browser.flow(LOGIN)
+            browser.flow(LOGIN, data={"component": "ak-stage-identification", "uid_field": user.username})
+            answer(browser, LOGIN, {"component": "ak-stage-password", "password": PASSWORD})
+        else:
+            by_google(browser, user, follow_on=False)
+        one_step(browser, slug)  # the code page: nothing to ask for yet
+        with_app(user)
+        page = browser.flow(slug)
+        check(f"{how}, an app added mid sign-in: refused", None if NEEDS_TWO_STEPS in refusal(page) else f"{page}")
+        not_in(f"{how}, an app added mid sign-in", browser)
+
+    user = person("added-before-the-link", verified=False)
+    browser = Browser()
+    key = emailed_link(browser, user)
+    with_app(user)
+    page = follow(browser, LOGIN, key)
+    check("an app added before the emailed link: refused", None if NEEDS_TWO_STEPS in refusal(page) else f"{page}")
+    not_in("an app added before the emailed link", browser)
+
+
+def a_noted_secret_opens_nothing():
+    """Somebody with the password notes the secret in a shared browser and leaves; the owner gets another."""
+    for how, slug, start in PATHS:
+        user = operator(f"noted-{how}")
+        browser = Browser()
+        noted = secret_of(start(browser, user))
+        browser.get("/flows/-/cancel/")
+        page = start(browser, user)
+        check(f"{how}: another secret at the next sign-in", None if secret_of(page) != noted else "the same")
+        check(f"{how}: the same after a reload", None if secret_of(browser.flow(slug)) == secret_of(page) else "another")
+        confirm_app(browser, slug, secret_of(page))
+        keep_codes(browser, slug)
+        is_in(f"{how}: the owner's own set-up", browser)
+
+
 def an_unsaved_secret_stays_with_its_account():
     """A secret left in the browser's session is never saved from another account's set-up page."""
     for how, _, start in PATHS:
@@ -2320,6 +2371,25 @@ def a_new_superuser_is_judged_as_one():
     not_in("made an operator before the sign-up link", browser)
 
 
+def a_google_sign_up_made_an_operator_is_judged_as_one():
+    browser, email = Browser(), "late-google@example.invalid"
+    back_from_google(browser, "sub-late-google", email, "beekeepingit-source-enrollment")
+    for _ in range(5):
+        if User.objects.filter(email=email).exists():
+            break
+        one_step(browser, "beekeepingit-source-enrollment")
+    User.objects.get(email=email).groups.add(Group.objects.get(name="platform-operator"))
+    not_in("Google sign-up made an operator: setup", browser)
+    page = browser.flow("beekeepingit-source-enrollment")
+    check("Google sign-up made an operator: refused", None if NEEDS_TWO_STEPS in refusal(page) else f"{page}")
+    not_in("Google sign-up made an operator", browser)
+
+    browser = Browser()
+    back_from_google(browser, "sub-new-google", "new-google@example.invalid", "beekeepingit-source-enrollment")
+    browser.flow("beekeepingit-source-enrollment")
+    is_in("an ordinary Google sign-up", browser)
+
+
 def set_up_from_the_account_page():
     """Codes follow the first app; they are never the only second step."""
     for via, open_set_up in (("its address", lambda b, s: b.flow(s)), ("Enrol", configure)):
@@ -2385,6 +2455,13 @@ def an_app_password_is_no_second_step():
 
 
 def the_google_second_step_is_locked_out_too():
+    user = account("google-wrong-passwords")
+    for _ in range(11):
+        by_password(Browser(), user, "wrong")
+    browser = Browser()
+    by_google(browser, user)
+    is_in("Google after eleven wrong passwords from the same address", browser)
+
     user = account("google-guessed")
     with_app(user)
     browser = Browser()
@@ -2487,9 +2564,12 @@ for scenario in (
     recovery_codes_still_work_after_many_app_codes,
     the_login_stage_refuses_without_a_second_step,
     the_owner_enrolls_while_a_stranger_waits,
+    an_app_added_since_is_asked_for,
+    a_noted_secret_opens_nothing,
     an_unsaved_secret_stays_with_its_account,
     a_deleted_device_proves_nothing,
     a_new_superuser_is_judged_as_one,
+    a_google_sign_up_made_an_operator_is_judged_as_one,
     set_up_from_the_account_page,
     a_password_reset_keeps_the_second_step,
     an_app_password_is_no_second_step,

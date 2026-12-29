@@ -1194,10 +1194,11 @@ entries:
   #
   # And a privileged account (a superuser, or in `platform-operator`, a parent group included) gets a
   # session only with a second step (#964, D-32): a device this sign-in proved, which still exists,
-  # or the app it set up. Whatever was skipped before, this holds. auth.md §8.28.
+  # or the app it set up. The same for anybody who has an app or a passkey: a sign-in begun before
+  # they added it was not asked for it. Whatever was skipped before, this holds. auth.md §8.28.
   #
-  # MUST stay the only policy that decides on these three bindings (the password, sign-up and Google
-  # login stages): with any-mode, one other passing policy would skip it.
+  # MUST stay the only policy that decides on these four bindings (the login stages of password,
+  # sign-up, Google sign-up and Google): with any-mode, one other passing policy would skip it.
   - model: authentik_policies_expression.expressionpolicy
     id: policy-login-own-account
     identifiers: { name: beekeepingit-login-own-account }
@@ -1247,12 +1248,21 @@ entries:
 
                 # Read again: a plan keeps the account, and its privilege, as they were.
                 person = User.objects.get(pk=user.pk)
-                if person.is_superuser or person.all_groups().filter(name="platform-operator").exists():
-                    # Imported here only, so that a renamed module can never refuse anybody else.
+                must = person.is_superuser or person.all_groups().filter(name="platform-operator").exists()
+                try:
                     from authentik.stages.authenticator_static.models import StaticDevice
                     from authentik.stages.authenticator_totp.models import TOTPDevice
                     from authentik.stages.authenticator_webauthn.models import WebAuthnDevice
-
+                except ImportError:
+                    # A renamed module refuses the privileged and nobody else.
+                    if must:
+                        raise
+                else:
+                    must = must or any(
+                        model.objects.filter(user_id=person.pk, confirmed=True).exists()
+                        for model in (TOTPDevice, WebAuthnDevice)
+                    )
+                if must:
                     args = flow_plan.context.get("auth_method_args") or {}
                     proven = any(
                         type(device) in (TOTPDevice, WebAuthnDevice, StaticDevice)
@@ -2048,6 +2058,14 @@ entries:
       stage:
         !Find [authentik_stages_user_login.userloginstage, [name, default-authentication-login]]
       order: 100
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-login-own-account
+      target: !KeyOf binding-source-enrollment-user-login
+      order: 0
 
   # === Source AUTHENTICATION flow, owned HERE (#594, NFR-TST-1, NFR-SEC-1) ====
   #
@@ -2645,6 +2663,10 @@ entries:
             # must lock in any case too, or the lock would reveal which accounts exist.
             context__username__iexact=user.username,
         )
+        # After Google only wrong codes count: wrong passwords, which take no credential at all,
+        # must not close this way in.
+        if flow_plan.context.get("is_sso"):
+            failures = failures.filter(context__auth_method_args__device_class__isnull=False)
         locked = failures.filter(client_ip=client_ip).count() >= MAX_PER_SOURCE
         # Guessing spread over many addresses. Never applied to an address the owner has
         # signed in from before, nor to someone who already passed the password (or Google),
@@ -3782,9 +3804,15 @@ entries:
             # Not for somebody who holds codes and was not asked for one.
             if strong or (confirmed(StaticDevice).exists() and not proven):
                 return False
+            # Each sign-in shows a secret of its own: one that an abandoned sign-in left in the
+            # browser may have been noted by somebody else. The login stage accepts this app, and no
+            # other, as set up by this sign-in.
             held = session.get("totp_device")
-            if held is not None:
-                # The login stage accepts this app, and no other, as set up by this sign-in.
+            if held is None or held.key != flow_plan.context.get("beekeepingit_two_step_key"):
+                held = TOTPDevice(
+                    user=person, confirmed=False, digits=stage.digits, name="TOTP Authenticator"
+                )
+                session["totp_device"] = held
                 flow_plan.context["beekeepingit_two_step_key"] = held.key
             return True
         key = flow_plan.context.get("beekeepingit_two_step_key")

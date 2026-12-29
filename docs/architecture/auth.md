@@ -2603,7 +2603,7 @@ unknown client address cannot lock everybody out. The third needs real addresses
 - **Every lock ends by itself.** Counts are sliding windows over Authentik's event log and flow
   tokens. Refused attempts are not counted, so a lock does not extend itself. The lockout also covers
   the second-step pages (§8.28), after the password or Google, where only the per-address rule
-  applies.
+  applies. After Google it counts wrong codes only, so wrong passwords cannot close that way in.
 - **The current password on the change page** (#947) is under the same lockout.
 - **A password reset never refuses** (§8.24): past the mail limit or the daily ceiling it sends
   nothing and shows the same "Email sent" page.
@@ -2961,11 +2961,14 @@ All in the [blueprint](../../infra/helm/beekeepingit/charts/authentik/files/beek
   stage.
 - **Set-up stages are bound directly.** A stage picked in a validation stage runs with no policy of
   its own.
-- **The login stage is what refuses**, on all of password, sign-up and Google
+- **The login stage is what refuses**, on all of password, sign-up, Google and Google sign-up
   (`beekeepingit-login-own-account`). A privileged account gets a session only with a device that
   this sign-in proved and that still exists, or with the app this sign-in set up (its key is noted
   in the flow plan). The account is read again, so a sign-in begun before it became privileged, or
-  before a release, is refused. An error refuses a privileged account in words and nobody else.
+  before a release, is refused. So is anybody else's begun before they added an app or a passkey.
+  A renamed Authentik module refuses only privileged accounts.
+- **Each sign-in shows a secret of its own.** Authentik would show again the one that an abandoned
+  sign-in left in the browser, which somebody else may have noted.
 - **Codes are not slowed down** (`static_otp_throttling_factor: 0`): Authentik tries a typed code on
   the codes first, so app codes would count as failures there. The lockout (§8.21) still counts
   wrong codes, on the Google path too.

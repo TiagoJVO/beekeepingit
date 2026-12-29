@@ -50,6 +50,12 @@ APP_SETUP = "default-authenticator-totp-setup"
 PASSKEY_SETUP = "default-authenticator-webauthn-setup"
 CODES_SETUP = "default-authenticator-static-setup"
 GOOGLE_LOGIN = "binding-source-authentication-login"
+LOGINS = (
+    "binding-auth-login",
+    "binding-enrollment-user-login",
+    "binding-source-enrollment-user-login",
+    GOOGLE_LOGIN,
+)
 # Who must have a second step (#964, D-32). Written in two policies, which must agree.
 PRIVILEGED = (
     'person.is_superuser or person.all_groups().filter(name="platform-operator").exists()'
@@ -544,7 +550,7 @@ def problems(text):
     found += mail_subject_problems(text, by_id, bound, require, live)
     found += two_step_problems(text, by_id, bound, require, live)
     # The login stage after an emailed link: the only policy there, and it fails closed.
-    for target in ("binding-auth-login", "binding-enrollment-user-login", GOOGLE_LOGIN):
+    for target in LOGINS:
         require(OWN_ACCOUNT, target)
         # The user-type policy never votes; it is beside the check on the Google login stage.
         silent = (OWN_ACCOUNT, USER_TYPE) if target == GOOGLE_LOGIN else (OWN_ACCOUNT,)
@@ -657,6 +663,12 @@ User.objects = USERS
 
 class TOTPDevice(Obj):
     objects = Rows()
+    made = 0
+
+    def __init__(self, **fields):
+        TOTPDevice.made += 1
+        user = fields.get("user")
+        super().__init__(**{"key": f"made-{TOTPDevice.made}", "user_id": user and user.pk, **fields})
 
 
 class WebAuthnDevice(Obj):
@@ -668,7 +680,7 @@ class StaticDevice(Obj):
 
 
 class AuthenticatorTOTPStage(Obj):
-    pass
+    digits = "6"
 
 
 class AuthenticatorStaticStage(Obj):
@@ -824,13 +836,13 @@ class PolicyCase(unittest.TestCase):
 class LoginLockout(PolicyCase):
     policy = LOCKOUT
 
-    def failures(self, username="ana", ip="203.0.113.1", times=1, minutes_ago=1):
+    def failures(self, username="ana", ip="203.0.113.1", times=1, minutes_ago=1, **context):
         for _ in range(times):
             EVENTS.append(
                 Obj(
                     action="login_failed",
                     created=NOW - timedelta(minutes=minutes_ago),
-                    context={"username": username},
+                    context={"username": username, **context},
                     client_ip=ip,
                 )
             )
@@ -889,6 +901,8 @@ class LoginLockout(PolicyCase):
         context = {"pending_user": Obj(username="ana", pk=7), "is_sso": True}
         self.assertIsNone(self.run_policy(context))
         self.failures(times=10)
+        self.assertIsNone(self.run_policy(context), "wrong passwords do not close Google")
+        self.failures(times=10, auth_method_args={"device_class": "totp"})
         self.assertIsNotNone(self.run_policy(context))
 
     def test_portuguese(self):
@@ -1707,9 +1721,15 @@ class TwoStepSetUp(PolicyCase):
         self.assertTrue(self.shown("app", user, context=self.proof(held)))
 
     def test_the_app_of_this_sign_in_is_noted(self):
+        """A secret of its own, kept while this sign-in lasts: not one an earlier sign-in left."""
         user = account(is_superuser=True)
-        self.shown("app", user, session={"totp_device": Obj(user_id=user.pk, key="k1")})
-        self.assertEqual(self.context["beekeepingit_two_step_key"], "k1")
+        session = {"totp_device": Obj(user_id=user.pk, key="left")}
+        self.shown("app", user, session=session)
+        key = self.context["beekeepingit_two_step_key"]
+        self.assertNotEqual(key, "left")
+        self.assertEqual(session["totp_device"].key, key)
+        self.shown("app", user, session=session, context={"beekeepingit_two_step_key": key})
+        self.assertEqual(self.context["beekeepingit_two_step_key"], key)
 
     def test_codes_are_shown_only_to_somebody_who_showed_a_second_step(self):
         user = account(is_superuser=True)
@@ -1805,6 +1825,13 @@ class LoginSecondStep(PolicyCase):
 
     def test_ordinary_accounts_are_left_alone(self):
         self.assertIsNone(self.refusal(self.context(account())))
+
+    def test_an_ordinary_person_with_a_device_must_have_been_asked(self):
+        for pk, model_ in ((21, TOTPDevice), (22, WebAuthnDevice)):
+            user = account(pk=pk)
+            used = device(model_, user)
+            self.assertIn("two-step", self.refusal(self.context(user)))
+            self.assertIsNone(self.refusal(self.context(user, used)))
 
     def test_a_privileged_account_needs_a_second_step(self):
         for user in (account(is_superuser=True), account(pk=8, groups=("platform-operator",))):
@@ -1915,7 +1942,7 @@ class Posture(unittest.TestCase):
                 self.assertTrue(problems(self.text.replace(old, new, 1)))
 
     def test_guard_rejects_a_login_stage_open_to_another_account(self):
-        for target in ("binding-auth-login", "binding-enrollment-user-login", GOOGLE_LOGIN):
+        for target in LOGINS:
             with self.subTest(target=target):
                 self.assertTrue(problems(self.drop(OWN_ACCOUNT, target)))
 
