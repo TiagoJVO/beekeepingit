@@ -313,12 +313,16 @@ func (h *HTTPUserResolver) ResolveEmailByID(ctx context.Context, bearer, userID 
 		return "", fmt.Errorf("resolve email by id: identity responded %d", status)
 	}
 	var out struct {
-		Email string `json:"email"`
+		Email *string `json:"email"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
 		return "", fmt.Errorf("resolve email by id: decode identity response: %w", err)
 	}
-	return out.Email, nil
+	// A missing field is not an answer: it must not pass for "no address".
+	if out.Email == nil {
+		return "", errors.New("resolve email by id: identity response has no email field")
+	}
+	return *out.Email, nil
 }
 
 // ResolveNames maps a batch of app user_ids to display names via identity's

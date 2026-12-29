@@ -23,6 +23,8 @@ func TestHTTPUserResolver_ResolveEmailByID(t *testing.T) {
 		{name: "unknown user", status: http.StatusNotFound, wantUnknown: true, wantErr: true},
 		{name: "server error", status: http.StatusInternalServerError, wantErr: true},
 		{name: "not JSON", status: http.StatusOK, body: "<html>", wantErr: true},
+		{name: "no email field", status: http.StatusOK, body: `{}`, wantErr: true},
+		{name: "null", status: http.StatusOK, body: "null", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
