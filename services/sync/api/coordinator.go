@@ -21,6 +21,7 @@ import (
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
+	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/authn"
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/problem"
 )
 
@@ -107,6 +108,13 @@ func NewCoordinator(apiariesURL, activitiesURL, journeysURL, todosURL string) (*
 	}, nil
 }
 
+// caller is what each owning service is told about who uploads.
+type caller struct {
+	bearer string
+	// organization is empty for an app that named none (#1124).
+	organization string
+}
+
 // upstreamResponse is a captured HTTP response from an owning service.
 type upstreamResponse struct {
 	status      int
@@ -116,8 +124,9 @@ type upstreamResponse struct {
 
 // handle groups body's ops by owning service, then runs validate-all then
 // apply-all across every INVOLVED service (sync.md §6.1-§6.3), forwarding
-// bearer. It returns the response to relay to the client:
+// from. It returns the response to relay to the client:
 //   - validate rejects (422)      → relay that problem+json; nothing applied.
+//   - 409 organization.mismatch   → relay it; the batch stays queued (#1124).
 //   - validate/apply unavailable  → 502; the batch stays queued and retries.
 //   - apply succeeds              → relay the per-op results (merged, when
 //     more than one service was involved).
@@ -127,15 +136,15 @@ type upstreamResponse struct {
 // unchanged from the pre-#39 behavior — so a malformed batch is still
 // rejected by an owning service's own JSON decode with its usual "malformed
 // sync batch" message, not a bespoke error from this layer.
-func (c *Coordinator) handle(ctx context.Context, bearer string, body []byte) upstreamResponse {
+func (c *Coordinator) handle(ctx context.Context, from caller, body []byte) upstreamResponse {
 	groups, order, indexes := groupOpsByOwner(body, c.apiariesURL, c.routes)
 	switch len(groups) {
 	case 0:
-		return c.handleSingle(ctx, bearer, c.apiariesURL, body)
+		return c.handleSingle(ctx, from, c.apiariesURL, body)
 	case 1:
-		return c.handleSingle(ctx, bearer, order[0], groups[order[0]])
+		return c.handleSingle(ctx, from, order[0], groups[order[0]])
 	default:
-		return c.handleMulti(ctx, bearer, groups, order, indexes)
+		return c.handleMulti(ctx, from, groups, order, indexes)
 	}
 }
 
@@ -143,8 +152,8 @@ func (c *Coordinator) handle(ctx context.Context, bearer string, body []byte) up
 // apply flow, now parameterized by ownerURL/body so it also serves as the
 // fast path for a batch that, after grouping, targets exactly one service —
 // the overwhelming majority of pushes (sync.md §1).
-func (c *Coordinator) handleSingle(ctx context.Context, bearer, ownerURL string, body []byte) upstreamResponse {
-	validate, err := c.post(ctx, ownerURL+"/internal/sync/validate", bearer, body)
+func (c *Coordinator) handleSingle(ctx context.Context, from caller, ownerURL string, body []byte) upstreamResponse {
+	validate, err := c.post(ctx, ownerURL+"/internal/sync/validate", from, body)
 	if err != nil {
 		slog.ErrorContext(ctx, "sync validate call failed", slog.Any("error", err), slog.String("owner", ownerURL))
 		return badGateway("sync validation is unavailable")
@@ -155,10 +164,10 @@ func (c *Coordinator) handleSingle(ctx context.Context, bearer, ownerURL string,
 	case http.StatusUnprocessableEntity:
 		return validate // relay the field-level rejection; nothing written (§6.2)
 	default:
-		return badGateway("sync validation failed")
+		return relayMismatch(validate, "sync validation failed")
 	}
 
-	apply, err := c.post(ctx, ownerURL+"/internal/sync/apply", bearer, body)
+	apply, err := c.post(ctx, ownerURL+"/internal/sync/apply", from, body)
 	if err != nil {
 		slog.ErrorContext(ctx, "sync apply call failed", slog.Any("error", err), slog.String("owner", ownerURL))
 		return badGateway("sync apply is unavailable")
@@ -166,7 +175,7 @@ func (c *Coordinator) handleSingle(ctx context.Context, bearer, ownerURL string,
 	if apply.status != http.StatusOK {
 		// A post-validation failure is transient by construction (§6.2); the
 		// idempotent batch heals on PowerSync's forward-retry.
-		return badGateway("sync apply failed; retry")
+		return relayMismatch(apply, "sync apply failed; retry")
 	}
 	return apply
 }
@@ -182,9 +191,9 @@ func (c *Coordinator) handleSingle(ctx context.Context, bearer, ownerURL string,
 // correctness (every group is still validated/applied regardless of order).
 // A rejection names its ops by their index in the client's batch (indexes,
 // from groupOpsByOwner).
-func (c *Coordinator) handleMulti(ctx context.Context, bearer string, groups map[string][]byte, order []string, indexes map[string][]int) upstreamResponse {
+func (c *Coordinator) handleMulti(ctx context.Context, from caller, groups map[string][]byte, order []string, indexes map[string][]int) upstreamResponse {
 	for _, ownerURL := range order {
-		validate, err := c.post(ctx, ownerURL+"/internal/sync/validate", bearer, groups[ownerURL])
+		validate, err := c.post(ctx, ownerURL+"/internal/sync/validate", from, groups[ownerURL])
 		if err != nil {
 			slog.ErrorContext(ctx, "sync validate call failed", slog.Any("error", err), slog.String("owner", ownerURL))
 			return badGateway("sync validation is unavailable")
@@ -195,19 +204,19 @@ func (c *Coordinator) handleMulti(ctx context.Context, bearer string, groups map
 			validate.body = batchIndexes(validate.body, indexes[ownerURL])
 			return validate
 		default:
-			return badGateway("sync validation failed")
+			return relayMismatch(validate, "sync validation failed")
 		}
 	}
 
 	var merged []json.RawMessage
 	for _, ownerURL := range order {
-		apply, err := c.post(ctx, ownerURL+"/internal/sync/apply", bearer, groups[ownerURL])
+		apply, err := c.post(ctx, ownerURL+"/internal/sync/apply", from, groups[ownerURL])
 		if err != nil {
 			slog.ErrorContext(ctx, "sync apply call failed", slog.Any("error", err), slog.String("owner", ownerURL))
 			return badGateway("sync apply is unavailable")
 		}
 		if apply.status != http.StatusOK {
-			return badGateway("sync apply failed; retry")
+			return relayMismatch(apply, "sync apply failed; retry")
 		}
 		var parsed struct {
 			Results []json.RawMessage `json:"results"`
@@ -227,6 +236,16 @@ func (c *Coordinator) handleMulti(ctx context.Context, bearer string, groups map
 		return badGateway("sync apply response could not be assembled")
 	}
 	return upstreamResponse{status: http.StatusOK, contentType: "application/json", body: out}
+}
+
+// relayMismatch relays an owner's 409 organization.mismatch (#1124), so the
+// app asks for its organization again. Any other answer is a 502.
+func relayMismatch(resp upstreamResponse, detail string) upstreamResponse {
+	var p problem.Problem
+	if resp.status == http.StatusConflict && json.Unmarshal(resp.body, &p) == nil && p.Code == authn.CodeOrganizationMismatch {
+		return resp
+	}
+	return badGateway(detail)
 }
 
 // opField is a rejection's field that names an op, "ops[3]..." (§6.2).
@@ -315,15 +334,18 @@ func groupOpsByOwner(body []byte, apiariesURL string, routes map[string]string) 
 	return out, order, indexes
 }
 
-func (c *Coordinator) post(ctx context.Context, url, bearer string, body []byte) (upstreamResponse, error) {
+func (c *Coordinator) post(ctx context.Context, url string, from caller, body []byte) (upstreamResponse, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return upstreamResponse{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	if bearer != "" {
-		req.Header.Set("Authorization", bearer)
+	if from.bearer != "" {
+		req.Header.Set("Authorization", from.bearer)
+	}
+	if from.organization != "" {
+		req.Header.Set(authn.ExpectedOrganizationHeader, from.organization)
 	}
 
 	resp, err := c.client.Do(req)

@@ -38,6 +38,8 @@ import (
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
+	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/authn"
 )
 
 // ErrJourneyUnavailable wraps a transport/5xx failure talking to the
@@ -102,6 +104,8 @@ func (v *JourneyVerifier) BelongsToOrg(ctx context.Context, bearer, journeyID st
 		req.Header.Set("Authorization", bearer)
 	}
 	req.Header.Set("Accept", "application/json")
+	// The org this service resolved; the owner may remember another (#1124).
+	authn.SetExpectedOrganization(ctx, req)
 
 	resp, err := v.client.Do(req)
 	if err != nil {

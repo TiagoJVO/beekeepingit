@@ -100,6 +100,11 @@ String? oidcAccountName(String? idToken) {
   return _claim(claims, 'email') ?? _claim(claims, 'preferred_username');
 }
 
+/// The organization a sync token was minted for, or null. Unverified, as for
+/// [oidcSubject]: it only decides whether this store may be filled with it.
+String? syncTokenOrganization(String token) =>
+    _claim(_claims(token), 'organization_id');
+
 String? _claim(Map<dynamic, dynamic>? claims, String name) {
   final value = claims?[name];
   return (value is String && value.isNotEmpty) ? value : null;
@@ -205,8 +210,15 @@ class StoreOrganizationChanged implements Exception {
 }
 
 /// The id of the organization the server last answered with, or null. The cache
-/// is written from a server answer only.
+/// is written from a server answer only. One fetched for another person than
+/// the store is (they signed in, but never opened it) says nothing about it
+/// (#1124).
 String? cachedOrganizationId(LocalPrefs prefs) {
+  final subject = _readMarker(prefs);
+  if (subject != null &&
+      !isCacheFor(prefs, kOrganizationCacheOwnerKey, subject)) {
+    return null;
+  }
   try {
     final json = jsonDecode(prefs.read(kOrganizationCacheKey) ?? 'null');
     final id = json is Map ? json['id'] : null;
@@ -264,16 +276,22 @@ class StoreOrganization {
   /// the server has said which organization. Once set it never changes.
   String? _id;
 
+  /// The organization this open is for, or null while the server has not said.
+  String? get id {
+    if (_id == null) {
+      final marker = _prefs.read(kLocalStoreOrgKey);
+      if (marker == cachedOrganizationId(_prefs)) _id = marker;
+    }
+    return _id;
+  }
+
   /// Throws [StoreOrganizationChanged] when the marker or the cached
   /// organization is no longer the one this open is for.
   void check() {
+    final id = this.id;
+    if (id == null) return;
     final marker = _prefs.read(kLocalStoreOrgKey);
     final cached = cachedOrganizationId(_prefs);
-    final id = _id;
-    if (id == null) {
-      if (marker == cached) _id = marker;
-      return;
-    }
     if ((marker != null && marker != id) || (cached != null && cached != id)) {
       throw const StoreOrganizationChanged();
     }

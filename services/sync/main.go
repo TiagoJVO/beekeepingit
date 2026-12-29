@@ -133,6 +133,9 @@ func buildSyncAuthnMiddleware(ctx context.Context, e env) (func(http.Handler) ht
 	orgMW, err := authn.NewOrgResolver(authn.ResolveConfig{
 		IdentityBaseURL:      e.identityURL,
 		OrganizationsBaseURL: e.organizationsURL,
+		// No cache (zero means the default): the token and the check of
+		// X-Expected-Organization must follow a move at once (#1124).
+		CacheTTL: time.Nanosecond,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build org resolver: %w", err)

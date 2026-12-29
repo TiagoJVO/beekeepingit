@@ -315,7 +315,13 @@ export async function startStubGateway(upstreams: {
     if (url.pathname === "/v1/sync/token") {
       const issued = Math.floor(Date.now() / 1000);
       return json(response, 200, {
-        token: jwt({ sub: profile.id, aud: "powersync", iat: issued, exp: issued + 3600 }),
+        token: jwt({
+          sub: profile.id,
+          organization_id: organization.id,
+          aud: "powersync",
+          iat: issued,
+          exp: issued + 3600,
+        }),
       });
     }
     if (url.pathname === "/sync-stream/sync/stream") {

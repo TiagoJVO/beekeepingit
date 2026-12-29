@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:beekeepingit_client/core/api/api_client.dart';
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/storage/local_prefs.dart';
 import 'package:beekeepingit_client/core/sync/connectivity_probe.dart';
@@ -12,6 +13,7 @@ import 'package:beekeepingit_client/core/sync/powersync_schema.dart';
 import 'package:beekeepingit_client/core/sync/powersync_service.dart';
 import 'package:beekeepingit_client/core/sync/sync_gate.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
+import 'package:beekeepingit_client/features/profile/profile_repository.dart';
 import 'package:beekeepingit_client/features/todos/todos_repository.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -166,6 +168,9 @@ class _Device {
   /// When set, an open waits for it.
   Completer<void>? gate;
 
+  /// Hands the database out closed, so that a wipe of it throws.
+  bool broken = false;
+
   Future<PowerSyncDatabase> open() async {
     opens++;
     await gate?.future;
@@ -175,6 +180,7 @@ class _Device {
     );
     await db.initialize();
     opened.add(db);
+    if (broken) await db.close();
     return db;
   }
 
@@ -209,6 +215,13 @@ Future<void> _quiet() =>
 Future<void> _write(PowerSyncDatabase db, String id) => db.execute(
   'INSERT INTO $todosTable (id, title) VALUES (?, ?)',
   [id, 'written offline'],
+);
+
+/// A record the app's own checks accept, so an upload sends it.
+Future<void> _writeValid(PowerSyncDatabase db, String id) => db.execute(
+  'INSERT INTO $todosTable (id, title, priority, status, updated_at) '
+  'VALUES (?, ?, ?, ?, ?)',
+  [id, 'written offline', 'low', 'open', '2026-07-14T09:00:00.000Z'],
 );
 
 Future<(int rows, int queued)> _count(PowerSyncDatabase db) async {
@@ -957,6 +970,276 @@ void main() {
         // The only wipe is the other tab's.
         expect(wipes, 1);
       }, () => client);
+    });
+
+    /// The server: the person belongs to [organizationId], and refuses uploads
+    /// made for another organization.
+    MockClient server(String Function() organizationId, List<String?> named) =>
+        MockClient((request) async {
+          http.Response json(int status, Map<String, dynamic> body) =>
+              http.Response(
+                jsonEncode(body),
+                status,
+                headers: {'content-type': 'application/json'},
+              );
+          const at = '2026-01-01T00:00:00.000Z';
+          if (request.url.path.endsWith('/organizations/me')) {
+            return json(200, {
+              'id': organizationId(),
+              'name': 'Serra',
+              'role': 'user',
+              'created_at': at,
+              'updated_at': at,
+            });
+          }
+          if (request.url.path.endsWith('/profile')) {
+            return json(200, {
+              'id': 'current-user',
+              'created_at': at,
+              'updated_at': at,
+            });
+          }
+          final expected = request.headers['X-Expected-Organization'];
+          named.add(expected);
+          if (expected != null && expected != organizationId()) {
+            return json(409, {'code': 'organization.mismatch'});
+          }
+          return json(200, {'results': <Object>[]});
+        });
+
+    /// A signed-in app that asks [client] for the organization and profile. A
+    /// failed request is retried only when [retries].
+    ProviderContainer online(http.Client client, {bool retries = false}) {
+      final container = ProviderContainer(
+        retry: retries ? null : (_, _) => null,
+        overrides: [
+          authControllerProvider.overrideWith(
+            () => _SwitchableAuthController(_sessionOf('a'), token: 'token'),
+          ),
+          localPrefsProvider.overrideWithValue(device.prefs),
+          hasOrganizationProvider.overrideWithValue(false),
+          apiClientProvider.overrideWith(
+            (ref) => ApiClient(ref, httpClient: client),
+          ),
+          authPlatformProvider.overrideWithValue(
+            FakeAuthPlatform(initialUri: Uri.parse('https://app.example/')),
+          ),
+          storeWipeProvider.overrideWithValue((db) => db.disconnectAndClear()),
+        ],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    test('a move while offline: the upload is refused, the app asks again and '
+        'wipes, and another tab recovers without a reload (#1124)', () async {
+      var current = 'org-a';
+      final named = <String?>[];
+      final client = server(() => current, named);
+      await http.runWithClient(() async {
+        final db = await device.open();
+        await _writeValid(db, '11111111-1111-4111-8111-111111111111');
+        await db.close();
+        device.prefs.values[kLocalStoreSubjectKey] = 'a';
+        device.prefs.values[kLocalStoreOrgKey] = 'org-a';
+        cache('org-a');
+        final sessions = <List<PowerSyncSession>>[[], []];
+        final tabs = <ProviderContainer>[];
+        for (final tab in sessions) {
+          final container = online(client);
+          tabs.add(container);
+          container.listen(organizationProvider, (_, _) {});
+          container.listen(membershipLossPurgeProvider, (_, _) {});
+          await container.read(organizationProvider.future);
+          container.listen(powerSyncProvider, (_, next) {
+            if (next case AsyncData(:final value) when !next.isLoading) {
+              tab.add(value);
+            }
+          });
+          await _until(() => tab.isNotEmpty);
+        }
+        final [first, second] = sessions;
+
+        current = 'org-b';
+        await expectLater(
+          first.first.connector.uploadData(first.first.db),
+          throwsA(isA<http.ClientException>()),
+        );
+        expect(named, ['org-a']);
+        await _until(() => first.length == 2);
+        expect(await _count(first.last.db), (0, 0));
+        expect(marker(), 'org-b');
+
+        await _writeValid(
+          first.last.db,
+          '22222222-2222-4222-8222-222222222222',
+        );
+        await expectLater(
+          second.first.connector.uploadData(second.first.db),
+          throwsA(isA<StoreOrganizationChanged>()),
+        );
+        await _until(() => second.length == 2);
+        expect(await _count(second.last.db), (1, 1));
+        expect(tabs[1].read(organizationProvider).value?.id, 'org-b');
+        await second.last.connector.uploadData(second.last.db);
+        expect(named, ['org-a', 'org-b']);
+        expect(await _count(second.last.db), (1, 0));
+      }, () => client);
+    });
+
+    /// A device whose caches and store are another person's.
+    void leftByAnother() {
+      device.prefs.values[kLocalStoreSubjectKey] = 'someone else';
+      device.prefs.values[kOrganizationCacheKey] = jsonEncode({
+        'id': 'their-organization',
+        'created_at': '2026-01-01T00:00:00.000Z',
+        'updated_at': '2026-01-01T00:00:00.000Z',
+      });
+      device.prefs.values[kProfileCacheKey] = jsonEncode({
+        'id': 'them',
+        'created_at': '2026-01-01T00:00:00.000Z',
+        'updated_at': '2026-01-01T00:00:00.000Z',
+      });
+    }
+
+    test('the purge for another user keeps what the server already answered '
+        'the current one (#1124)', () async {
+      final client = server(() => 'org-a', []);
+      await filledByOrgA();
+      leftByAnother();
+      final container = online(client);
+      container.listen(organizationProvider, (_, _) {});
+      container.listen(profileProvider, (_, _) {});
+      await container.read(organizationProvider.future);
+      await container.read(profileProvider.future);
+
+      await open(container);
+      await _quiet();
+
+      expect(cachedOrganizationId(device.prefs), 'org-a');
+      expect(device.prefs.values[kProfileCacheKey], contains('current-user'));
+    });
+
+    /// [client]'s requests, failing while [down] says so.
+    MockClient unreliable(bool Function() down) {
+      final up = server(() => 'org-a', []);
+      return MockClient((request) async {
+        if (down()) throw http.ClientException('offline');
+        final sent = http.Request(request.method, request.url)
+          ..headers.addAll(request.headers)
+          ..body = request.body;
+        return http.Response.fromStream(await up.send(sent));
+      });
+    }
+
+    /// Every organization and profile id the app showed, in order.
+    (List<String>, List<String>) shown(ProviderContainer container) {
+      final organizations = <String>[];
+      final profiles = <String>[];
+      container.listen(organizationProvider, (_, next) {
+        if (next.value case final value?) organizations.add(value.id);
+      });
+      container.listen(profileProvider, (_, next) {
+        if (next.value case final value?) profiles.add(value.id);
+      });
+      container.listen(membershipLossPurgeProvider, (_, _) {});
+      return (organizations, profiles);
+    }
+
+    test('a network blip at sign-in shows nothing of the person before, and '
+        'the current one once back online (#1124)', () async {
+      var down = true;
+      await filledByOrgA();
+      leftByAnother();
+      final container = online(unreliable(() => down), retries: true);
+      final (organizations, profiles) = shown(container);
+      await _quiet();
+
+      await open(container);
+      down = false;
+      await _until(() => organizations.isNotEmpty && profiles.isNotEmpty);
+      await _quiet();
+
+      expect(organizations.toSet(), {'org-a'});
+      expect(profiles.toSet(), {'current-user'});
+      expect(cachedOrganizationId(device.prefs), 'org-a');
+      expect(device.prefs.values[kProfileCacheKey], contains('current-user'));
+      expect(marker(), 'org-a');
+    });
+
+    test('the purge for another user keeps nothing of theirs while offline '
+        '(#1124)', () async {
+      await filledByOrgA();
+      leftByAnother();
+      final container = online(unreliable(() => true));
+      final (organizations, profiles) = shown(container);
+      await _quiet();
+
+      await open(container);
+      await _quiet();
+
+      expect(organizations, isEmpty);
+      expect(profiles, isEmpty);
+      expect(container.read(organizationProvider).value, isNull);
+      expect(container.read(profileProvider).value, isNull);
+      expect(device.prefs.values[kOrganizationCacheKey], isNull);
+      expect(device.prefs.values[kProfileCacheKey], isNull);
+    });
+
+    test('answers already there survive the purge with the network lost '
+        '(#1124)', () async {
+      var down = false;
+      await filledByOrgA();
+      leftByAnother();
+      final container = online(unreliable(() => down));
+      shown(container);
+      await container.read(organizationProvider.future);
+      await container.read(profileProvider.future);
+      down = true;
+
+      await open(container);
+      await _quiet();
+
+      expect(cachedOrganizationId(device.prefs), 'org-a');
+      expect(device.prefs.values[kProfileCacheKey], contains('current-user'));
+      // What the next offline start reads.
+      expect(
+        (await container.read(organizationRepositoryProvider).fetchMine()).id,
+        'org-a',
+      );
+    });
+
+    for (final (owner, kept) in [('b', 1), ('a', 0)]) {
+      test('opening as a, a cached org-b fetched for $owner leaves $kept '
+          'unsent record (#1124)', () async {
+        await filledByOrgA();
+        cache('org-b');
+        device.prefs.values[kOrganizationCacheOwnerKey] = owner;
+
+        final db = await open(signedIn());
+
+        expect(await _count(db), (kept, kept));
+        expect(marker(), kept == 1 ? 'org-a' : 'org-b');
+      });
+    }
+
+    test('the current person\'s caches survive a purge whose wipe throws '
+        '(#1124)', () async {
+      await filledByOrgA();
+      leftByAnother();
+      device.prefs.values[kOrganizationCacheKey] = 'mine';
+      device.prefs.values[kOrganizationCacheOwnerKey] = 'a';
+      device.broken = true;
+      final container = signedIn();
+      var failed = false;
+      container.listen(powerSyncProvider, (_, next) {
+        if (next.hasError) failed = true;
+      });
+
+      await _until(() => failed);
+
+      expect(device.prefs.values[kOrganizationCacheKey], 'mine');
+      expect(device.prefs.values[kProfileCacheKey], isNull);
     });
 
     test('signing out finishes while the wipe keeps failing', () async {

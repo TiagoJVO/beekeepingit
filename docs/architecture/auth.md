@@ -303,6 +303,11 @@ Membership resolution is a hot path → **cache** it briefly (short TTL, per-ins
 [#108](https://github.com/TiagoJVO/beekeepingit/issues/108)/`#28` build detail — the **rule** (active
 membership ⇒ org + role) is fixed here.
 
+A request can name the organization it was made for (`X-Expected-Organization`, offline uploads,
+[sync.md](sync.md) §6.2). A cached answer that disagrees is resolved again before the request is
+refused with `409` `organization.mismatch`, and the sync service caches nothing (#1124). The header
+is never where the organization comes from.
+
 #### Internal endpoints: why they trust their caller (#280)
 
 Services call each other on `/internal/*`. The lookups, identity's `/internal/users/*` and

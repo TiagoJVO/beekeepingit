@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/authn"
+	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/authn/authtest"
 )
 
 // stubResolveServers stands in for the identity + organizations services,
@@ -225,4 +227,98 @@ func TestNewOrgResolver_RequiresBaseURLs(t *testing.T) {
 	if _, err := authn.NewOrgResolver(authn.ResolveConfig{}); err == nil {
 		t.Error("want error when base URLs are empty")
 	}
+}
+
+const (
+	orgA = "a0000000-0000-4000-8000-00000000000a"
+	orgB = "b0000000-0000-4000-8000-00000000000b"
+)
+
+// expecting drives h with each value as one X-Expected-Organization header.
+func expecting(h http.Handler, values ...string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/v1/things", nil)
+	req.Header.Set("Authorization", "Bearer t")
+	for _, v := range values {
+		req.Header.Add("X-Expected-Organization", v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+// warmed is the real resolver after one request of a member of orgA.
+func warmed(t *testing.T) (*authtest.Memberships, http.Handler, *[]string) {
+	t.Helper()
+	m := authtest.NewMemberships(t, "user-uuid-1", orgA)
+	served := &[]string{}
+	h := m.Middleware(t, "sub-1")(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		c, _ := authn.FromContext(r.Context())
+		*served = append(*served, c.OrganizationID)
+	}))
+	if rec := expecting(h); rec.Code != http.StatusOK {
+		t.Fatalf("warm = %d %s", rec.Code, rec.Body.String())
+	}
+	return m, h, served
+}
+
+func TestOrgResolver_ExpectedOrganization(t *testing.T) {
+	refused := func(t *testing.T, rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"organization.mismatch"`) {
+			t.Fatalf("answer = %d %s, want 409 organization.mismatch", rec.Code, rec.Body.String())
+		}
+		if strings.Contains(rec.Body.String(), orgA) || strings.Contains(rec.Body.String(), orgB) {
+			t.Fatalf("answer = %s, want no organization id", rec.Body.String())
+		}
+		return rec.Body.String()
+	}
+
+	t.Run("the same organization is served from the cache", func(t *testing.T) {
+		m, h, served := warmed(t)
+		for _, v := range []string{orgA, strings.ToUpper(orgA)} {
+			if rec := expecting(h, v); rec.Code != http.StatusOK {
+				t.Fatalf("%s = %d %s", v, rec.Code, rec.Body.String())
+			}
+		}
+		if m.Lookups() != 1 || len(*served) != 3 {
+			t.Fatalf("lookups = %d, served = %v", m.Lookups(), *served)
+		}
+	})
+	t.Run("a stale cache is asked again", func(t *testing.T) {
+		m, h, served := warmed(t)
+		m.Move(orgB)
+		if rec := expecting(h, orgB); rec.Code != http.StatusOK {
+			t.Fatalf("answer = %d %s", rec.Code, rec.Body.String())
+		}
+		if got := (*served)[len(*served)-1]; got != orgB {
+			t.Fatalf("served as %s, want %s", got, orgB)
+		}
+		refused(t, expecting(h, orgA))
+	})
+	t.Run("another organization is refused with one answer", func(t *testing.T) {
+		_, h, served := warmed(t)
+		want := refused(t, expecting(h, orgB))
+		for _, values := range [][]string{{""}, {"not-a-uuid"}, {orgA, orgA}} {
+			if got := refused(t, expecting(h, values...)); got != want {
+				t.Fatalf("%q = %s, want %s", values, got, want)
+			}
+		}
+		if len(*served) != 1 {
+			t.Fatalf("served = %v, want only the warm request", *served)
+		}
+	})
+	t.Run("no header is served as before", func(t *testing.T) {
+		m, h, served := warmed(t)
+		m.Move(orgB)
+		if rec := expecting(h); rec.Code != http.StatusOK || (*served)[1] != orgA {
+			t.Fatalf("answer = %d, served = %v", rec.Code, *served)
+		}
+	})
+	t.Run("no membership stays 403", func(t *testing.T) {
+		m, h, _ := warmed(t)
+		m.Move("")
+		if rec := expecting(h, orgB); rec.Code != http.StatusForbidden {
+			t.Fatalf("answer = %d %s, want 403", rec.Code, rec.Body.String())
+		}
+	})
 }

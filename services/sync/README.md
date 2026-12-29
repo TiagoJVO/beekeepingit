@@ -36,6 +36,11 @@ idempotent forward-retry. Each sub-batch is numbered from zero, so the
 coordinator renames the `ops[i]` of such a `422` to the index in the client's
 batch (#1014).
 
+An upload may name the organization it was made for in `X-Expected-Organization`. When that is not
+the caller's current one, the answer is `409` `organization.mismatch` and the app keeps the batch
+queued (#1124, sync.md §6.2). This service resolves the organization on every request, with no
+cache, and tells the owning services the one it resolved.
+
 ## Configuration (env vars)
 
 | Variable                      | Required | Default          | Notes                                                                                           |

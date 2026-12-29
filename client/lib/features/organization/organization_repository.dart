@@ -6,7 +6,10 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/auth/auth_controller.dart';
+import '../../core/diagnostics/log.dart';
 import '../../core/storage/local_prefs.dart';
+import '../../core/sync/local_store_owner.dart' show oidcSubject;
+import '../../core/sync/powersync_service.dart' show localPrefsProvider;
 import '../profile/profile_repository.dart';
 
 /// The caller's organization
@@ -160,30 +163,63 @@ bool isNoOrganization(ApiException e) =>
 /// [ApiNetworkException] (never on the 404 "no org yet" [ApiException] —
 /// that is a real, resolved answer, not a network failure).
 class OrganizationRepository {
-  OrganizationRepository(this._api, {LocalPrefs? prefs})
-    : _prefs = prefs ?? createLocalPrefs();
+  OrganizationRepository(
+    this._api, {
+    LocalPrefs? prefs,
+    this._subject,
+    this._stillStored,
+  }) : _prefs = prefs ?? createLocalPrefs();
 
   final ApiClient _api;
   final LocalPrefs _prefs;
+
+  /// The signed-in OIDC subject, who the cache is written and read for (#1124).
+  final String? Function()? _subject;
+
+  /// Whether that subject's session is still the stored one. Every tab shares
+  /// the cache, so a late answer must not touch it for anybody else.
+  final bool Function(String? subject)? _stillStored;
+
+  bool _mayTouchCache(String? subject) => _stillStored?.call(subject) ?? true;
+
+  void _cache(Object? body, String? subject) {
+    if (!_mayTouchCache(subject)) return;
+    writeCache(
+      _prefs,
+      kOrganizationCacheKey,
+      kOrganizationCacheOwnerKey,
+      jsonEncode(body),
+      subject,
+    );
+  }
+
   static const _uuid = Uuid();
 
   /// Fetches the caller's own organization, or throws [ApiException] (404)
   /// if they have none yet — the signal the org-completion gate probes for.
   Future<Organization> fetchMine() async {
+    // Taken before the request: whose token it goes out with.
+    final subject = _subject?.call();
     try {
       final resp = await _api.get('/organizations/me');
       // The version stamp of THIS read travels with the organization it
       // describes (see [Organization.etag]) — the cache keeps the body only.
       // Read before caching: an unreadable body must not replace a good one.
       final org = Organization.fromJson(resp.body, etag: resp.headers['etag']);
-      _prefs.write(kOrganizationCacheKey, jsonEncode(resp.body));
+      _cache(resp.body, subject);
       return org;
     } on ApiException catch (e) {
-      if (isNoOrganization(e)) _prefs.remove(kOrganizationCacheKey);
+      if (isNoOrganization(e) && _mayTouchCache(subject)) {
+        _prefs.remove(kOrganizationCacheKey);
+        _prefs.remove(kOrganizationCacheOwnerKey);
+      }
       rethrow;
     } on ApiNetworkException {
       final cached = _prefs.read(kOrganizationCacheKey);
-      if (cached == null) rethrow;
+      if (cached == null ||
+          !isCacheFor(_prefs, kOrganizationCacheOwnerKey, _subject?.call())) {
+        rethrow;
+      }
       return Organization.fromJson(
         jsonDecode(cached) as Map<String, dynamic>,
         fromCache: true,
@@ -200,9 +236,10 @@ class OrganizationRepository {
       'name': name,
       if (address != null && address.isNotEmpty) 'address': address,
     };
+    final subject = _subject?.call();
     final json = await _api.postJson('/organizations', body);
     final org = Organization.fromJson(json);
-    _prefs.write(kOrganizationCacheKey, jsonEncode(json));
+    _cache(json, subject);
     return org;
   }
 
@@ -262,6 +299,7 @@ class OrganizationRepository {
     }
     if (body.isEmpty) return null;
 
+    final subject = _subject?.call();
     final resp = await _api.patch(
       '/organizations/${current.id}',
       body,
@@ -271,13 +309,19 @@ class OrganizationRepository {
     // The PATCH answers with the row's NEW stamp; carrying it forward is what
     // lets a second save from the same screen be conditional too.
     final org = Organization.fromJson(resp.body, etag: resp.headers['etag']);
-    _prefs.write(kOrganizationCacheKey, jsonEncode(resp.body));
+    _cache(resp.body, subject);
     return org;
   }
 }
 
 final organizationRepositoryProvider = Provider<OrganizationRepository>((ref) {
-  return OrganizationRepository(ref.watch(apiClientProvider));
+  return OrganizationRepository(
+    ref.watch(apiClientProvider),
+    prefs: ref.watch(localPrefsProvider),
+    subject: () => oidcSubject(ref.read(authControllerProvider).value?.idToken),
+    stillStored: (subject) =>
+        ref.read(authControllerProvider.notifier).isStoredFor(subject),
+  );
 });
 
 /// The caller's organization, or `null` when they have none yet (a 404 from
@@ -353,8 +397,40 @@ class OrganizationController extends AsyncNotifier<Organization?> {
   /// `ref.watch(organizationProvider.future)` consumer across the app for a
   /// check the user did not navigate away from.
   Future<void> refresh() async {
-    state = await AsyncValue.guard(_fetch);
+    // Taken now, as in [build]: a sign-out or sign-in while asking makes it
+    // unmounted, and the answer is then another person's.
+    final asked = ref;
+    final answer = await AsyncValue.guard(_fetch);
+    if (!asked.mounted) return;
+    state = answer;
     if (!state.hasError) _arrived = state.value;
+  }
+
+  /// Asks for the organization again after the server, or a sync token, named
+  /// another one than the local store's (#1124). Only a server answer changes
+  /// the state: offline, the live one stays. At most once a minute.
+  Future<void> confirm() async {
+    final since = ref.read(organizationConfirmClockProvider);
+    if (since.isRunning && since.elapsed < const Duration(minutes: 1)) return;
+    since
+      ..reset()
+      ..start();
+    final asked = ref; // as in [refresh]
+    final Organization? organization;
+    try {
+      organization = await _fetch();
+    } on Exception catch (e, st) {
+      appLog(
+        'the organization could not be confirmed',
+        name: 'sync',
+        error: e,
+        stackTrace: st,
+      );
+      return;
+    }
+    if (!asked.mounted || (organization?.fromCache ?? false)) return;
+    _arrived = organization;
+    state = AsyncData(organization);
   }
 
   /// Creates the organization and refreshes state with the server's
@@ -408,6 +484,11 @@ class OrganizationController extends AsyncNotifier<Organization?> {
     return true;
   }
 }
+
+/// Monotonic time since [OrganizationController.confirm] last asked.
+final organizationConfirmClockProvider = Provider<Stopwatch>(
+  (ref) => Stopwatch(),
+);
 
 final organizationProvider =
     AsyncNotifierProvider<OrganizationController, Organization?>(

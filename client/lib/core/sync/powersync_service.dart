@@ -301,19 +301,21 @@ Future<PowerSyncDatabase> _openOwnedDatabase(
     owner: owner,
     prefs: prefs,
     purge: () async {
+      // The `localStorage` caches are as much the previous user's as the rows:
+      // `bk.profile`/`bk.organization` are read as last-known-good whenever a
+      // post-login fetch fails, so leaving them would hand user B user A's
+      // identity and org id (see `kPerUserPrefsKeys`). Cleared first, before
+      // anything can read them; what was already fetched for this user stays.
+      clearPerUserPrefs(
+        prefs,
+        keepCachesOf: owner is KnownOwner ? owner.subject : null,
+      );
       // The wipe goes through [PowerSyncLocalStore] rather than
       // `db.disconnectAndClear()` directly, so it uses the same NFR-ARC-2 seam
       // (#55) the other two purge sites do.
       await PowerSyncLocalStore(db).clear();
       // Empty now, so filled for no organization.
       prefs.remove(kLocalStoreOrgKey);
-      if (!stillCurrent()) return;
-      // ...and the sibling `localStorage` caches, which are just as much the
-      // previous user's: `bk.profile`/`bk.organization` are read as
-      // last-known-good whenever a post-login fetch fails or the device is
-      // offline, so leaving them would hand user B user A's identity and org
-      // id one storage layer over (see `kPerUserPrefsKeys`).
-      clearPerUserPrefs(prefs);
     },
     guard: _teardownGuard,
     closeDb: db.close,
@@ -461,25 +463,28 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
     }
   }
   final filledFor = StoreOrganization(prefs);
-  // In a browser every tab uploads through one of them (powersync's shared
-  // sync worker), so a tab left open for the old organization would hold back
-  // what the others queued. It asks again and reopens the store, once; outside
-  // the upload, which the reopening closes the database under.
+  // The store, the server or a sync token named another organization (#1014,
+  // #1124). While the store is still the cached organization's, this device has
+  // not heard of the move: ask the server. Else reopen the store, once. In a
+  // browser every tab uploads through one of them (powersync's shared sync
+  // worker), so a tab left open for the old organization would hold back what
+  // the others queued. The reopening runs outside the upload, which it closes
+  // the database under.
   var reopening = false;
-  void checkStore() {
+  void onOrganizationMismatch() {
+    if (!ref.mounted) return;
     try {
       filledFor.check();
+      // Through the container: `ref` would report a circular dependency.
+      unawaited(ref.container.read(organizationProvider.notifier).confirm());
     } on StoreOrganizationChanged {
-      if (!reopening && ref.mounted) {
-        reopening = true;
-        Timer.run(() {
-          if (!ref.mounted) return;
-          // Through the container: `ref` would report a circular dependency.
-          ref.container.invalidate(organizationProvider);
-          ref.invalidateSelf();
-        });
-      }
-      rethrow;
+      if (reopening) return;
+      reopening = true;
+      Timer.run(() {
+        if (!ref.mounted) return;
+        ref.container.invalidate(organizationProvider);
+        ref.invalidateSelf();
+      });
     }
   }
 
@@ -495,7 +500,9 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
           ref.read(authControllerProvider.notifier).accessToken(),
     ),
     hasMembership: () => hasMembership,
-    checkStore: checkStore,
+    checkStore: filledFor.check,
+    sessionOrganization: () => filledFor.id,
+    onOrganizationMismatch: onOrganizationMismatch,
   );
   final probe = HttpConnectivityProbe();
 

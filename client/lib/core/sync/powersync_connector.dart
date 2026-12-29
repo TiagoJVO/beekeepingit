@@ -11,11 +11,15 @@ import '../diagnostics/log.dart';
 import '../validation/sync_op_validator.dart';
 import 'kept_record.dart';
 import 'local_store.dart';
+import 'local_store_owner.dart';
 import 'lww_delete.dart';
 import 'powersync_local_store.dart';
 import 'powersync_schema.dart';
 import 'sync_events.dart';
 import 'sync_op_draft.dart';
+
+/// Names the organization an upload was made for (sync.openapi.yaml, #1124).
+const expectedOrganizationHeader = 'X-Expected-Organization';
 
 /// Bridges PowerSync to the BeekeepingIT backend (walking-skeleton.md §4.4):
 ///   - fetchCredentials → GET /v1/sync/token (the short-TTL sync token).
@@ -26,6 +30,8 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
     required this.getAccessToken,
     required this.hasMembership,
     this.checkStore,
+    this.sessionOrganization,
+    this.onOrganizationMismatch,
     http.Client? client,
   }) : _http = client ?? http.Client();
 
@@ -48,6 +54,14 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
   /// (#1014). Asked before each upload and before its result is written: the
   /// upload then stays queued and nothing changes on the device.
   final void Function()? checkStore;
+
+  /// The organization the local store was opened for, or null while unknown.
+  /// Uploads name it, and a sync token for another one is not used (#1124).
+  final String? Function()? sessionOrganization;
+
+  /// Called when the store, the server or a sync token says the organization is
+  /// another one than the store's.
+  final void Function()? onOrganizationMismatch;
   final http.Client _http;
   static const _uuid = Uuid();
 
@@ -129,17 +143,27 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
       );
     }
     final json = jsonDecode(resp.body) as Map<String, dynamic>;
+    final syncToken = json['token'] as String;
+    final organization = sessionOrganization?.call();
+    if (organization != null &&
+        syncTokenOrganization(syncToken) != organization) {
+      // Another organization's records must not fill this store (#1124).
+      onOrganizationMismatch?.call();
+      return null;
+    }
     return PowerSyncCredentials(
       endpoint: AppConfig.powerSyncUrl,
-      token: json['token'] as String,
+      token: syncToken,
     );
   }
 
   @override
   Future<void> uploadData(PowerSyncDatabase database) async {
+    // Read once, so the header and the checks are about one organization.
+    final organization = sessionOrganization?.call();
     final tx = await database.getNextCrudTransaction();
     if (tx == null) return;
-    checkStore?.call();
+    _checkStore();
 
     final ops = <Map<String, dynamic>>[
       for (final e in tx.crud) await _toOp(database, e),
@@ -154,6 +178,7 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
         ops,
         PowerSyncLocalStore(database),
         () => tx.complete(),
+        organization,
       );
       return;
     }
@@ -165,7 +190,7 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
     // offline rather than coming back as a post-hoc rejection.
     final parityErrors = validateSyncOps(ops);
     if (parityErrors.isNotEmpty) {
-      checkStore?.call();
+      _checkStore();
       await handleLocalValidationFailure(
         ops: ops,
         errors: parityErrors,
@@ -175,9 +200,9 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
       return;
     }
 
-    final resp = await _push(ops);
+    final resp = await _push(ops, organization);
     if (resp == null) return; // will retry once authenticated
-    checkStore?.call();
+    _checkStore();
 
     await handleUploadResponse(
       status: resp.statusCode,
@@ -188,19 +213,48 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
     );
   }
 
-  /// Posts [ops], or null while there is no session.
-  Future<http.Response?> _push(List<Map<String, dynamic>> ops) async {
+  void _checkStore() {
+    try {
+      checkStore?.call();
+    } on StoreOrganizationChanged {
+      onOrganizationMismatch?.call();
+      rethrow;
+    }
+  }
+
+  /// Posts [ops], or null while there is no session. Throws, keeping the upload
+  /// queued, when the server says they were made for another organization.
+  Future<http.Response?> _push(
+    List<Map<String, dynamic>> ops,
+    String? organization,
+  ) async {
     final token = await getAccessToken();
     if (token == null) return null;
-    checkStore?.call();
-    return _http.post(
+    _checkStore();
+    final response = await _http.post(
       Uri.parse(AppConfig.syncBatchUrl),
       headers: {
         'Authorization': 'Bearer $token',
         'Content-Type': 'application/json',
+        expectedOrganizationHeader: ?organization,
       },
       body: jsonEncode({'ops': ops}),
     );
+    if (_isOrganizationMismatch(response)) {
+      onOrganizationMismatch?.call();
+      throw http.ClientException('sync batch refused: organization.mismatch');
+    }
+    return response;
+  }
+
+  bool _isOrganizationMismatch(http.Response response) {
+    if (response.statusCode != 409) return false;
+    try {
+      final body = jsonDecode(response.body);
+      return body is Map && body['code'] == 'organization.mismatch';
+    } on FormatException {
+      return false;
+    }
   }
 
   /// The service that owns an op, as services/sync's coordinator routes it.
@@ -220,6 +274,7 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
     List<Map<String, dynamic>> ops,
     LocalStoreEngine store,
     Future<void> Function() complete,
+    String? organization,
   ) async {
     var pending = ops;
     final refusals = <(List<Map<String, dynamic>>, RejectedProblem)>[];
@@ -229,9 +284,9 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
       if (errors.isNotEmpty) {
         problem = localValidationProblem(errors);
       } else {
-        final resp = await _push(pending);
+        final resp = await _push(pending, organization);
         if (resp == null) return;
-        checkStore?.call();
+        _checkStore();
         final outcome = classifyUploadOutcome(resp.statusCode, resp.body);
         if (outcome.disposition == UploadDisposition.retry) {
           throw http.ClientException('sync batch failed: ${resp.statusCode}');
@@ -273,7 +328,7 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
           if (!named.contains(i)) pending[i],
       ];
     }
-    checkStore?.call();
+    _checkStore();
     for (final (refused, problem) in refusals) {
       await _retainRejected(store, refused, problem);
     }
