@@ -26,6 +26,7 @@ from authentik.policies.expression.models import ExpressionPolicy
 from authentik.policies.models import PolicyBinding
 from authentik.policies.types import PolicyRequest
 from authentik.providers.oauth2.models import OAuth2Provider
+from authentik.stages.authenticator_validate.models import AuthenticatorValidateStage
 from authentik.stages.user_login.models import UserLoginStage
 
 OURS = "mounted/ours/beekeepingit.yaml"
@@ -38,6 +39,23 @@ LOGIN = "default-authentication-flow"
 BRAND_FLOWS = [LOGIN, "default-invalidation-flow", "default-user-settings-flow"]
 # Password and enrollment sign-ins, and a returning Google user.
 LOGIN_STAGES = ("default-authentication-login", "beekeepingit-source-authentication-login")
+# Two-step verification (#896, #964).
+GOOGLE = "beekeepingit-source-authentication"
+APP, PASSKEY, CODES = (f"default-authenticator-{x}-setup" for x in ("totp", "webauthn", "static"))
+SETUP_FILES = [f"default/flow-{flow}.yaml" for flow in (APP, PASSKEY, CODES)]
+# (flow, order) -> the set-up stage there, each decided by the one set-up policy.
+SET_UPS = {
+    (LOGIN, 32): APP,
+    (LOGIN, 34): CODES,
+    (GOOGLE, -30): APP,
+    (GOOGLE, -20): CODES,
+    (APP, 0): APP,
+    (APP, 10): CODES,
+    (PASSKEY, 0): PASSKEY,
+    (PASSKEY, 10): CODES,
+    (CODES, -5): APP,
+    (CODES, 0): CODES,
+}
 
 SCENARIO = os.environ.get("SCENARIO", "main")
 failed = []
@@ -99,6 +117,36 @@ def wiring():
         durations = [s.session_duration for s in UserLoginStage.objects.filter(name=name)]
         if durations != ["hours=8"]:
             return f"{name} has session_duration {durations}"
+    return two_step_wiring()
+
+
+def two_step_wiring():
+    for (flow, order), stage in SET_UPS.items():
+        bindings = FlowStageBinding.objects.filter(target__slug=flow, order=order)
+        if [b.stage.name for b in bindings] != [stage]:
+            return f"{flow} at {order} is {[b.stage.name for b in bindings]}"
+        flags = (bindings[0].evaluate_on_plan, bindings[0].re_evaluate_policies)
+        if flags != (False, True):
+            return f"{flow} at {order}: evaluate_on_plan, re_evaluate_policies are {flags}"
+        if not PolicyBinding.objects.filter(
+            target=bindings[0], policy__name="beekeepingit-two-step-setup", enabled=True
+        ).exists():
+            return f"{flow} at {order} has no set-up policy"
+    google = list(
+        FlowStageBinding.objects.filter(target__slug=GOOGLE).order_by("order")
+    )
+    if [b.order for b in google] != [-40, -30, -20, 0]:
+        return f"the Google flow's stages are at {[b.order for b in google]}"
+    deciding = sorted(
+        b.policy.name for b in PolicyBinding.objects.filter(target=google[-1]).select_related("policy")
+    )
+    if deciding != ["beekeepingit-internal-user-type", "beekeepingit-login-own-account"]:
+        return f"the Google login stage has {deciding}"
+    validate = AuthenticatorValidateStage.objects
+    for name in ("default-authentication-mfa-validation", "beekeepingit-two-step-validate"):
+        stage = validate.filter(name=name).first()
+        if not stage or (stage.static_otp_throttling_factor, stage.not_configured_action) != (0, "skip"):
+            return f"{name} is not as it must be"
     return None
 
 
@@ -381,6 +429,11 @@ with transaction_rollback():
           "it exists" if Flow.objects.filter(slug=CHANGE).exists() else None)
     row.save(force_insert=True)
     ours_then("ours before the password-change file", [CHANGE_FILE, LOGIN_FILE, BRAND])
+
+with transaction_rollback():
+    for path in SETUP_FILES:
+        check(f"setup: {path}", apply(path))
+    ours_then("authentik's set-up files before ours", [*SETUP_FILES, LOGIN_FILE])
 
 with transaction_rollback():
     broken_brand()

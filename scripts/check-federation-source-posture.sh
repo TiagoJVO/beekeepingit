@@ -20,7 +20,8 @@
 #      always-true policy read as a gate (auth.md §8.13/§8.15).
 #   1b. `authentication_flow` is EXACTLY the source-authentication flow this
 #      blueprint OWNS (#594: `!KeyOf flow-source-authentication`), and that flow
-#      carries its login stage, its SSO gate and NOTHING ELSE. Two properties
+#      carries its login stage, its SSO gate, the second step's three stages
+#      (#896, #964) and NOTHING ELSE. Two properties
 #      ride on this. First, DETERMINISM: the previous spelling — an `!Find` at
 #      authentik's bundled `default-source-authentication` — depended on
 #      another blueprint file having applied first, which nothing orders, and
@@ -28,8 +29,9 @@
 #      shipped with a null authentication flow, permanently, and only 400ed
 #      ("Configured flow does not exist.") two steps later. `!KeyOf` resolves
 #      inside the file and RAISES, so a genuinely missing flow is loud. Second,
-#      WRITE SAFETY: that flow must contain a user_login stage and no other —
-#      above all no `user_write`, which is what stops a RETURNING federated
+#      WRITE SAFETY: that flow must contain its user_login stage, the second
+#      step's stages at their orders (the code page at -40, the app set-up at
+#      -30, the recovery codes at -20) and no other — above all no `user_write`, which is what stops a RETURNING federated
 #      login overwriting the local `email`, `attributes.upn` or
 #      `attributes.email_verified`. An opaque `!Find` could resolve to any flow
 #      at all, including one that writes.
@@ -232,6 +234,15 @@ awk -v MAPPING="${link_mapping_id}" -v ENROLL_FLOW="${enroll_flow_id}" \
       ok = 0
     }
     return ok
+  }
+
+  function order_is(order) {
+    return body ~ ("(^|[^A-Za-z0-9_-])order[[:space:]]*:[[:space:]]*" order "([^0-9]|$)")
+  }
+
+  # Authentik`s own set-up stage of `kind`, by its name.
+  function setup_stage(kind) {
+    return body ~ ("(^|[^A-Za-z0-9_-])stage[[:space:]]*:[[:space:]]*!Find[[:space:]]*[[][[:space:]]*authentik_stages_authenticator_" kind "[.]authenticator" kind "stage,[[:space:]]*[[]name,[[:space:]]*default-authenticator-" kind "-setup[]][]]")
   }
 
   function flush() {
@@ -446,16 +457,35 @@ awk -v MAPPING="${link_mapping_id}" -v ENROLL_FLOW="${enroll_flow_id}" \
     if (model ~ /^authentik_stages_user_login[.]userloginstage$/ && id == AUTH_LOGIN_STAGE) {
       auth_login_stages++
     }
-    # EVERY stage binding on that flow must be the login stage. This is the
-    # write-safety property stated structurally: a `user_write` (or any other)
-    # stage bound here would let a RETURNING federated login overwrite the local
-    # `email`, `attributes.upn` or `attributes.email_verified` — the thing #363,
-    # #364 and #365 each rely on this flow NOT doing.
+    # EVERY stage binding on that flow is one of four, each at its own order: the login stage and
+    # the second step`s three (#896, #964). This is the write-safety property stated structurally:
+    # a `user_write` (or any other) stage bound here would let a RETURNING federated login overwrite
+    # the local `email`, `attributes.upn` or `attributes.email_verified` — the thing #363, #364 and
+    # #365 each rely on this flow NOT doing. And a second step moved behind the login stage would
+    # be asked after the session.
     if (model ~ /^authentik_flows[.]flowstagebinding$/ && keyof("target", AUTH_FLOW)) {
-      if (keyof("stage", AUTH_LOGIN_STAGE)) {
+      if (key_count("stage") != 1 || key_count("order") != 1 || body ~ /(^|[^A-Za-z0-9_-])state[[:space:]]*:/) {
+        printf("✗ [federation-source] a flow-stage binding of `%s` must declare `stage` and `order` once each and no `state:` (found %d and %d) — YAML takes the last of a duplicate key, and `absent` would remove the stage\n", AUTH_FLOW, key_count("stage"), key_count("order")) > "/dev/stderr"
+        status = 1
+      }
+      if (keyof("stage", AUTH_LOGIN_STAGE) && order_is("0")) {
         auth_flow_login_bindings++
+      } else if (keyof("stage", "stage-two-step-validate") && order_is("-40")) {
+        two_step_code_pages++
+      } else if (setup_stage("totp") && order_is("-30")) {
+        two_step_set_ups++
+      } else if (setup_stage("static") && order_is("-20")) {
+        two_step_recovery_codes++
       } else {
-        printf("✗ [federation-source] a flow-stage binding targets `%s` with a stage OTHER than `%s` — that flow must carry the login stage and NOTHING else; any additional stage (a `user_write` above all) would let a returning federated login overwrite the local email/upn/email_verified\n", AUTH_FLOW, AUTH_LOGIN_STAGE) > "/dev/stderr"
+        printf("✗ [federation-source] a flow-stage binding targets `%s` with a stage or order other than the four it may carry (`stage-two-step-validate` at -40, the app set-up at -30, the recovery codes at -20, `%s` at 0) — that flow must carry NOTHING else; any additional stage (a `user_write` above all) would let a returning federated login overwrite the local email/upn/email_verified\n", AUTH_FLOW, AUTH_LOGIN_STAGE) > "/dev/stderr"
+        status = 1
+      }
+    }
+    # The code page of this flow only ever asks for what a person has: `skip`, and no other.
+    if (model ~ /^authentik_stages_authenticator_validate[.]authenticatorvalidatestage$/ && id == "stage-two-step-validate") {
+      two_step_stages++
+      if (key_count("not_configured_action") != 1 || body !~ /not_configured_action[[:space:]]*:[[:space:]]*skip([^A-Za-z0-9_-]|$)/) {
+        printf("✗ [federation-source] `stage-two-step-validate` must keep `not_configured_action: skip` — somebody with no device is asked for nothing here, and the app set-up is a stage of its own (#964)\n") > "/dev/stderr"
         status = 1
       }
     }
@@ -676,6 +706,10 @@ awk -v MAPPING="${link_mapping_id}" -v ENROLL_FLOW="${enroll_flow_id}" \
       printf("✗ [federation-source] expected exactly ONE flow-stage binding of `%s` onto `%s`, found %d — without it the flow has no stage to sign the returning identity in with (#594)\n", AUTH_LOGIN_STAGE, AUTH_FLOW, auth_flow_login_bindings) > "/dev/stderr"
       status = 1
     }
+    if (two_step_stages != 1 || two_step_code_pages != 1 || two_step_set_ups != 1 || two_step_recovery_codes != 1) {
+      printf("✗ [federation-source] expected ONE `stage-two-step-validate` stage and ONE binding each of the code page, the app set-up and the recovery codes onto `%s`, found %d, %d, %d and %d — without them a Google sign-in asks for no second step (#896, #964)\n", AUTH_FLOW, two_step_stages, two_step_code_pages, two_step_set_ups, two_step_recovery_codes) > "/dev/stderr"
+      status = 1
+    }
     if (auth_flow_gates != 1) {
       printf("✗ [federation-source] expected exactly ONE `%s` binding targeting `%s`, found %d — the source-authentication flow must be SSO-gated or a browser could enter it directly, outside any federated sign-in (#594)\n", AUTH_SSO_POLICY, AUTH_FLOW, auth_flow_gates) > "/dev/stderr"
       status = 1
@@ -702,7 +736,7 @@ awk -v MAPPING="${link_mapping_id}" -v ENROLL_FLOW="${enroll_flow_id}" \
       status = 1
     }
     if (status == 0) {
-      printf("› [federation-source] ok: %d source(s) [%s ] are resolver-matched (%s), authenticated via %s (SSO-gated, login-stage-only), enrollment-open only via %s (SSO-gated + write-guarded), !Env-credentialed and conditions-gated; %d OAuth2 provider(s) reach signing_key/authorization_flow/invalidation_flow by !KeyOf at the three identifiers-only pins\n", sources, seen_ids, MAPPING, AUTH_FLOW, ENROLL_FLOW, providers)
+      printf("› [federation-source] ok: %d source(s) [%s ] are resolver-matched (%s), authenticated via %s (SSO-gated, second-step and login stages only), enrollment-open only via %s (SSO-gated + write-guarded), !Env-credentialed and conditions-gated; %d OAuth2 provider(s) reach signing_key/authorization_flow/invalidation_flow by !KeyOf at the three identifiers-only pins\n", sources, seen_ids, MAPPING, AUTH_FLOW, ENROLL_FLOW, providers)
     }
     exit status
   }
