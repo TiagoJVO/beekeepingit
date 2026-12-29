@@ -612,3 +612,68 @@ func (q *Queries) RevokeInvitation(ctx context.Context, arg RevokeInvitationPara
 	)
 	return i, err
 }
+
+const revokePendingInvitationsByEmail = `-- name: RevokePendingInvitationsByEmail :many
+UPDATE organizations.invitations
+SET status = 'revoked', updated_at = clock_timestamp()
+WHERE organization_id = $1 AND lower(email) = lower($2) AND status = 'pending'
+RETURNING id, organization_id, email, role, status, delivery_status, delivery_error,
+          delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
+`
+
+type RevokePendingInvitationsByEmailParams struct {
+	OrganizationID pgtype.UUID `json:"organization_id"`
+	Email          string      `json:"email"`
+}
+
+type RevokePendingInvitationsByEmailRow struct {
+	ID               pgtype.UUID        `json:"id"`
+	OrganizationID   pgtype.UUID        `json:"organization_id"`
+	Email            string             `json:"email"`
+	Role             string             `json:"role"`
+	Status           string             `json:"status"`
+	DeliveryStatus   string             `json:"delivery_status"`
+	DeliveryError    string             `json:"delivery_error"`
+	DeliveryAttempts int32              `json:"delivery_attempts"`
+	LastDeliveryAt   pgtype.Timestamptz `json:"last_delivery_at"`
+	InvitedBy        pgtype.UUID        `json:"invited_by"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+// A removal withdraws this organization's pending invitation to the removed
+// member's address (#970). clock_timestamp(), not now(), as RemoveMembership:
+// now() can be earlier than the created_at of an invitation the removal
+// waited for.
+func (q *Queries) RevokePendingInvitationsByEmail(ctx context.Context, arg RevokePendingInvitationsByEmailParams) ([]RevokePendingInvitationsByEmailRow, error) {
+	rows, err := q.db.Query(ctx, revokePendingInvitationsByEmail, arg.OrganizationID, arg.Email)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RevokePendingInvitationsByEmailRow
+	for rows.Next() {
+		var i RevokePendingInvitationsByEmailRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.Email,
+			&i.Role,
+			&i.Status,
+			&i.DeliveryStatus,
+			&i.DeliveryError,
+			&i.DeliveryAttempts,
+			&i.LastDeliveryAt,
+			&i.InvitedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

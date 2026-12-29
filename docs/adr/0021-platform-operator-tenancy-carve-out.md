@@ -117,7 +117,8 @@ For a caller whose verified access token carries `platform_operator: true`:
   own membership (there may be none) — it only needs to name a **real** organization.
 - The caller is granted the same capability `requireOrgAdmin` would grant an actual admin of that
   organization: read the organization, edit it, list/remove members, change roles, read member
-  names, create an invitation (within the same sending limits as an admin).
+  names, create an invitation (within the same sending limits as an admin). Removing a member
+  also withdraws that person's pending invitation to the organization (#970).
 - The caller's own identity (`identity.users` row, resolved the same way the ordinary path
   resolves it) is still what lands in `organizations.audit_log.actor_user_id` for any write —
   platform actions are attributed to the real operator, never to the target org's own admin.
