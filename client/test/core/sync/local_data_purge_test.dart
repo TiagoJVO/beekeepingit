@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:beekeepingit_client/core/auth/auth_platform.dart';
 import 'package:beekeepingit_client/core/storage/local_prefs.dart';
 import 'package:beekeepingit_client/core/sync/local_data_purge.dart';
@@ -201,11 +203,12 @@ void main() {
       },
     );
 
-    for (final (second, purges) in [('org-2', 1), ('org-1', 0)]) {
-      test('after a restart, org-1 then $second purges $purges time(s): the '
-          'marker is durable (#990, FR-TEN-1)', () async {
+    for (final (second, reopens) in [('org-2', 1), ('org-1', 0)]) {
+      test('after a restart, org-1 then $second reopens the store $reopens '
+          'time(s) and never wipes the live one (#990, #1014)', () async {
         final prefs = _FakePrefs();
         final store = _FakeLocalStoreEngine();
+        var opens = 0;
 
         Future<void> start(String org) async {
           // A new session each time: nothing but the durable prefs survives.
@@ -217,20 +220,26 @@ void main() {
               authPlatformProvider.overrideWithValue(_FakeSessionPlatform()),
               localPrefsProvider.overrideWithValue(prefs),
               localStoreProvider.overrideWith((ref) async => store),
+              powerSyncProvider.overrideWith((ref) {
+                opens++;
+                return Completer<PowerSyncSession>().future;
+              }),
             ],
           );
           addTearDown(container.dispose);
+          container.listen(powerSyncProvider, (_, _) {});
           container.listen(membershipLossPurgeProvider, (_, _) {});
           await container.read(organizationProvider.future);
           await Future<void>.delayed(Duration.zero);
         }
 
         await start('org-1');
-        expect(store.clearCalls, 0);
         await start(second);
 
-        expect(store.clearCalls, purges);
-        expect(prefs.values[kLocalStoreOrgKey], second);
+        expect(opens, 2 + reopens);
+        expect(store.clearCalls, 0);
+        // The wipe at open moves the marker, once it has finished.
+        expect(prefs.values[kLocalStoreOrgKey], 'org-1');
       });
     }
 

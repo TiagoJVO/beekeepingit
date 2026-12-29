@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:beekeepingit_client/core/storage/local_prefs.dart';
 import 'package:beekeepingit_client/core/sync/local_store.dart';
+import 'package:beekeepingit_client/core/sync/local_store_owner.dart';
 import 'package:beekeepingit_client/core/sync/powersync_connector.dart';
 import 'package:beekeepingit_client/core/sync/powersync_local_store.dart';
 import 'package:beekeepingit_client/core/sync/powersync_schema.dart';
@@ -835,6 +837,83 @@ void main() {
     });
   });
 
+  group('an upload only goes out for the organization the store was opened for '
+      '(#1014, FR-TEN-1)', () {
+    late _Prefs prefs;
+    late Future<void> Function() meanwhile;
+
+    /// A connector over a store opened with what [prefs] holds now.
+    BeekeepingitConnector opened() {
+      final filledFor = StoreOrganization(prefs);
+      return BeekeepingitConnector(
+        getAccessToken: () async => 'token',
+        hasMembership: () => true,
+        checkStore: filledFor.check,
+        client: MockClient((request) async {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          pushed.add((body['ops'] as List).cast<Map<String, dynamic>>());
+          await meanwhile();
+          return answers.removeAt(0);
+        }),
+      );
+    }
+
+    void answered(String id) =>
+        prefs.write(kOrganizationCacheKey, jsonEncode({'id': id}));
+
+    setUp(() async {
+      prefs = _Prefs();
+      meanwhile = () async {};
+      await syncedApiary();
+    });
+
+    test('a store opened before the marker uploads once it arrives, and stops '
+        'for another organization', () async {
+      final connector = opened();
+      addTearDown(connector.dispose);
+      answered('A');
+      await rename('Before the marker');
+      answers.add(http.Response('{"results":[]}', 200));
+      await connector.uploadData(db);
+
+      prefs.write(kLocalStoreOrgKey, 'A');
+      await rename('With the marker');
+      answers.add(http.Response('{"results":[]}', 200));
+      await connector.uploadData(db);
+      expect(pushed, hasLength(2));
+
+      prefs.write(kLocalStoreOrgKey, 'B');
+      await rename('Moved');
+      await expectLater(
+        connector.uploadData(db),
+        throwsA(isA<StoreOrganizationChanged>()),
+      );
+      expect(pushed, hasLength(2));
+      expect(await db.getNextCrudTransaction(), isNotNull);
+    });
+
+    test(
+      'a move while an upload is out writes nothing from its answer',
+      () async {
+        prefs.write(kLocalStoreOrgKey, 'A');
+        answered('A');
+        final connector = opened();
+        addTearDown(connector.dispose);
+        await rename('Serra Norte');
+        meanwhile = () async => answered('B');
+        answers.add(refused('id', 'not_found'));
+
+        await expectLater(
+          connector.uploadData(db),
+          throwsA(isA<StoreOrganizationChanged>()),
+        );
+
+        expect(await repo.watchAll().first, isEmpty);
+        expect(await db.getNextCrudTransaction(), isNotNull);
+      },
+    );
+  });
+
   test('after a put refused because the id is taken, the record is created '
       'again with a new one', () async {
     await db.writeTransaction((tx) async {
@@ -872,6 +951,19 @@ void main() {
 const _id = '11111111-1111-4111-8111-111111111111';
 const _counterId = '22222222-2222-4222-8222-222222222222';
 const _itemId = '33333333-3333-4333-8333-333333333333';
+
+class _Prefs implements LocalPrefs {
+  final values = <String, String>{};
+
+  @override
+  String? read(String key) => values[key];
+
+  @override
+  void write(String key, String value) => values[key] = value;
+
+  @override
+  void remove(String key) => values.remove(key);
+}
 
 /// A store whose app is closed after the first write of a transaction.
 class _ClosedHalfWay extends PowerSyncLocalStore {

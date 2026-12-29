@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import '../diagnostics/log.dart';
@@ -191,6 +192,91 @@ Future<bool> ensureLocalStoreBelongsTo({
       if (stillCurrent?.call() == false) return true;
       _writeMarker(prefs, subject);
       return true;
+  }
+}
+
+/// The store was filled for another organization than the server last said the
+/// person belongs to (#1014).
+class StoreOrganizationChanged implements Exception {
+  const StoreOrganizationChanged();
+
+  @override
+  String toString() => 'the local store belongs to another organization';
+}
+
+/// The id of the organization the server last answered with, or null. The cache
+/// is written from a server answer only.
+String? cachedOrganizationId(LocalPrefs prefs) {
+  try {
+    final json = jsonDecode(prefs.read(kOrganizationCacheKey) ?? 'null');
+    final id = json is Map ? json['id'] : null;
+    return id is String && id.isNotEmpty ? id : null;
+  } on FormatException {
+    return null;
+  }
+}
+
+/// How long the wipe of [ensureLocalStoreIsOfOrganization] may take.
+const _wipeTimeout = Duration(seconds: 30);
+
+/// Wipes a store filled for another organization than the cached one, before it
+/// is handed out (#1014, FR-TEN-1, FR-TEN-2, NFR-SEC-1). It needs no network,
+/// so a cached start finishes a wipe left pending; moving back cancels it.
+///
+/// [kLocalStoreOrgKey] moves only after a finished wipe, so a failed one, which
+/// throws, is tried again. It throws too when the organization changed while it
+/// ran: the store is not handed out for an answer that is no longer current.
+Future<void> ensureLocalStoreIsOfOrganization({
+  required LocalPrefs prefs,
+  required Future<void> Function() wipe,
+}) async {
+  final filledFor = prefs.read(kLocalStoreOrgKey);
+  final current = cachedOrganizationId(prefs);
+  if (filledFor == null || current == null || filledFor == current) return;
+  await wipe().timeout(_wipeTimeout);
+  try {
+    prefs.write(kLocalStoreOrgKey, current);
+  } on Object catch (e, st) {
+    if (e is Error) rethrow;
+    // The store is empty, so no marker is true; a stale one would wipe again.
+    prefs.remove(kLocalStoreOrgKey);
+    appLog(
+      'store organization marker could not be persisted',
+      name: 'sync',
+      level: LogLevel.error,
+      error: e,
+      stackTrace: st,
+    );
+  }
+  if (cachedOrganizationId(prefs) != current) {
+    throw const StoreOrganizationChanged();
+  }
+}
+
+/// The organization one open of the store is for. Uploads ask [check] first:
+/// another tab, or a move not yet acted on, may have changed it since (#1014).
+class StoreOrganization {
+  StoreOrganization(this._prefs) : _id = _prefs.read(kLocalStoreOrgKey);
+
+  final LocalPrefs _prefs;
+
+  /// Null until the marker is written: a first sign-in opens the store before
+  /// the server has said which organization. Once set it never changes.
+  String? _id;
+
+  /// Throws [StoreOrganizationChanged] when the marker or the cached
+  /// organization is no longer the one this open is for.
+  void check() {
+    final marker = _prefs.read(kLocalStoreOrgKey);
+    final cached = cachedOrganizationId(_prefs);
+    final id = _id;
+    if (id == null) {
+      if (marker == cached) _id = marker;
+      return;
+    }
+    if ((marker != null && marker != id) || (cached != null && cached != id)) {
+      throw const StoreOrganizationChanged();
+    }
   }
 }
 
