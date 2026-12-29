@@ -611,13 +611,20 @@ class _AccountAvatarCard extends StatelessWidget {
               color: BrandTokens.plum700,
               shape: BoxShape.circle,
             ),
-            child: Text(
-              _initials,
-              style: const TextStyle(
-                fontFamily: AppTheme.displayFontFamily,
-                fontWeight: FontWeight.w700,
-                fontSize: 22,
-                color: BrandTokens.honey,
+            // A picture of the name, which stands beside it at the full size.
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  _initials,
+                  style: const TextStyle(
+                    fontFamily: AppTheme.displayFontFamily,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 22,
+                    color: BrandTokens.honey,
+                  ),
+                ),
               ),
             ),
           ),
