@@ -211,6 +211,7 @@ class _TasksSection extends StatelessWidget {
     return BrandRowCard(
       key: Key('home-todo-${attention.todo.id}'),
       title: attention.todo.title,
+      wrapTitle: true,
       subtitle: _todoSubtitle(l10n, formatting, attention.todo),
       trailing: badge.widget,
       trailingSemanticLabel: badge.rowLabel,
@@ -369,6 +370,7 @@ class _StaleApiariesSection extends StatelessWidget {
     return BrandRowCard(
       key: Key('home-apiary-${recency.apiary.id}'),
       title: recency.apiary.name,
+      wrapTitle: true,
       subtitle: _apiarySubtitle(l10n, formatting, recency),
       trailing: badge.widget,
       trailingSemanticLabel: badge.rowLabel,

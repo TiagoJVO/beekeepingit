@@ -12,6 +12,7 @@ import '../../core/platform/external_link_platform.dart';
 import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
+import '../../core/widgets/email_text.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../core/widgets/load_error_view.dart';
@@ -329,7 +330,7 @@ class _ProfileFormFields extends StatelessWidget {
             readOnly: true,
             label: l10n.profileAccountEmailSemantics(accountEmail),
             child: ExcludeSemantics(
-              child: Text(
+              child: EmailText(
                 accountEmail,
                 key: const Key('profile-account-email-value'),
                 style: Theme.of(context).textTheme.bodyLarge,

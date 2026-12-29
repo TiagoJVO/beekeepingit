@@ -559,8 +559,9 @@ class AppShell extends ConsumerWidget {
 /// Flutter's bar lets a name grow to 130% and wraps it, and a tab is only 72px
 /// wide on a 360px phone: "Atividades" was drawn as "Atividad/es". So the five
 /// names share the largest size, up to the one asked for, at which the widest
-/// is on one line. The bar's own long-press tooltip shows a name at the full
-/// text size (FR-AX-1, D-18).
+/// is on one line. The space between their letters goes first: without it bold
+/// "Atividades" still has 12px on a 320px phone. The bar's own long-press
+/// tooltip shows a name at the full text size (FR-AX-1, D-18).
 class _BottomBar extends StatelessWidget {
   const _BottomBar({required this.selectedIndex, required this.onSelected});
 
@@ -613,20 +614,24 @@ class _BottomBar extends StatelessWidget {
       textScaler: MediaQuery.textScalerOf(context)
           .clamp(maxScaleFactor: _maxLabelScale),
     );
-    var widest = 0.0;
-    for (final tab in AppShell.tabs) {
-      painter
-        ..text = TextSpan(text: tab.label(l10n), style: drawn)
-        ..layout();
-      widest = math.max(widest, painter.width);
+    double widest() {
+      var width = 0.0;
+      for (final tab in AppShell.tabs) {
+        painter
+          ..text = TextSpan(text: tab.label(l10n), style: drawn)
+          ..layout();
+        width = math.max(width, painter.width);
+      }
+      return width;
     }
-    painter.dispose();
 
     final room =
         (width - MediaQuery.paddingOf(context).horizontal) /
             AppShell.tabs.length -
         _labelMargin;
-    final fit = math.min(1.0, room / widest);
+    if (widest() > room) drawn = drawn.copyWith(letterSpacing: 0);
+    final fit = math.min(1.0, room / widest());
+    painter.dispose();
     return WidgetStateProperty.resolveWith(
       (states) => themed
           .resolve(states)!

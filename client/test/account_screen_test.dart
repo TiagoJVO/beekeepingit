@@ -4,6 +4,7 @@ import 'package:beekeepingit_client/core/api/api_client.dart';
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/core/storage/local_prefs.dart';
+import 'package:beekeepingit_client/core/widgets/email_text.dart';
 import 'package:beekeepingit_client/core/widgets/field_action_button.dart';
 import 'package:beekeepingit_client/core/widgets/field_error.dart';
 import 'package:beekeepingit_client/features/account/account_screen.dart';
@@ -324,7 +325,8 @@ void main() {
     // prototype's account card) and once in the editable field below. The
     // email appears ONCE — the header only — now that the field is gone.
     expect(find.text('Ana'), findsNWidgets(2));
-    expect(find.text('ana@example.com'), findsOneWidget);
+    expect(find.bySemanticsLabel('ana@example.com'), findsOneWidget);
+    expect(find.byType(EmailText), findsOneWidget);
     // Presence/wiring only — not tapped: it opens a real browser tab via a
     // web-only platform call (see core/platform/external_link_platform.dart), matching how
     // widget_test.dart never taps 'login-button' for the same reason.
