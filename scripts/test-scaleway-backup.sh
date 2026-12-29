@@ -2,7 +2,8 @@
 # Behaviour of the cluster scripts around the database backups (NFR-DR-1, D-26, #92):
 # scw-backup-setup.sh (project, bucket, expiry, a key that cannot delete), the credentials Secret and
 # the refusal to start empty over backups in scaleway-up.sh, the plugin in the prerequisites, and
-# scw-backup-switch.sh.
+# scw-backup-switch.sh, with its restore commands. What the commands that bring organizations back do
+# inside a database is backup-drill.yml's to prove.
 #
 # Offline: `scw`, `gh`, `curl`, `kubectl`, `helm` and `flux` are stubs that keep a tiny fake cloud
 # in a temp dir and log their arguments. The scripts are COPIED there, so a developer's
@@ -35,7 +36,8 @@ key_secret=backup-secret-value
 # $FAKE/projects     project names      $FAKE/bucket-<name>  the bucket exists
 # $FAKE/apps         application names  $FAKE/policy         the policy's rules
 # $FAKE/gh-<env>     `NAME=value` per GitHub environment secret
-# $FAKE/objects      one `bucket/key` per stored object
+# $FAKE/objects      one `bucket/key [size] [last modified]` per stored object
+# $FAKE/body/<bucket/key>  what an object holds
 # $FAKE/cluster      the Kubernetes cluster exists
 # $FAKE/database     the CNPG Cluster exists
 # AUTHENTIK_DB=1     Authentik's own CNPG Cluster exists too
@@ -134,9 +136,20 @@ case "$method $query" in
   "PUT lifecycle="*) cp "$body" "$FAKE/lifecycle"; answer 200 "" ;;
   "GET list-type=2"*)
     [ -z "${S3_REFUSED:-}" ] || { answer 403 "<Error><Code>AccessDenied</Code></Error>"; exit 0; }
-    prefix="${query##*prefix=}" prefix="${prefix//%2F//}" count=0
-    ! grep -q "^$path/$prefix" "$FAKE/objects" 2>/dev/null || count=1
-    answer 200 "<ListBucketResult><KeyCount>$count</KeyCount></ListBucketResult>" ;;
+    param() { tr '&' '\n' <<<"$query" | sed -n "s/^$1=//p" | sed 's|%2F|/|g'; }
+    max="$(param max-keys)" max="${max:-${FAKE_PAGE:-1000}}"
+    found="$(LC_ALL=C sort "$FAKE/objects" | LC_ALL=C awk -v p="$path/$(param prefix)" -v a="$path/$(param start-after)" 'index($1, p) == 1 && $1 > a')"
+    total="$(grep -c . <<<"$found" || true)" count=0 xml=""
+    while read -r key size modified; do
+      [ -n "$key" ] && [ "$count" -lt "$max" ] || break
+      xml+="<Contents><Key>${key#"$path"/}</Key><LastModified>${modified:-2026-01-01T00:00:00.000Z}</LastModified><Size>${size:-1}</Size></Contents>"
+      count=$((count + 1))
+    done <<<"$found"
+    truncated=false
+    [ "$total" -le "$count" ] || truncated=true
+    answer 200 "<ListBucketResult><KeyCount>$count</KeyCount><IsTruncated>$truncated</IsTruncated>$xml</ListBucketResult>" ;;
+  "GET ")
+    if [ -e "$FAKE/body/$path" ]; then answer 200 "$(cat "$FAKE/body/$path")"; else answer 404 ""; fi ;;
   "PUT ")
     # A new policy takes a moment to reach Object Storage.
     left="$(cat "$FAKE/not-yet" 2>/dev/null || echo 0)"
@@ -153,7 +166,7 @@ set -euo pipefail
 echo "kubectl $*" >>"$FAKE/log"
 b64() { printf %s "$1" | base64 | tr -d '\n'; }
 case "$*" in
-  "config current-context") echo fake-context ;;
+  "config current-context") echo "${CONTEXT:-fake-context}" ;;
   cluster-info) ;;
   "create namespace "* | *" create secret generic "*)
     # The values come through process substitution: keep what they held.
@@ -165,6 +178,15 @@ case "$*" in
     applied="$(cat)"
     case "$applied" in *"kind: Backup"*) printf '%s\n' "$applied" >>"$FAKE/backup" ;; esac ;;
   "apply -f "*) echo "gitops applied" >>"$FAKE/log" ;;
+  *" get clusters.postgresql.cnpg.io beekeepingit-postgres authentik-db --ignore-not-found -o name")
+    printf %s "${LEFT_CLUSTERS:-}" ;;
+  *" get pods,pvc -l cnpg.io/cluster in (beekeepingit-postgres,authentik-db) -o name") printf %s "${LEFT_PODS:-}" ;;
+  *" get helmrelease beekeepingit -o jsonpath={.spec.suspend}") printf %s "${SUSPENDED-true}" ;;
+  *" get helmrelease beekeepingit -o jsonpath="*restore*) printf %s "${RELEASE_VALUES:-}" ;;
+  *" get clusters.postgresql.cnpg.io "*conditions*) printf %s "${READY:-True}" ;;
+  *" get clusters.postgresql.cnpg.io "*externalClusters*) printf %s "${RESTORE_FROM-1}" ;;
+  *" get clusters.postgresql.cnpg.io "*creationTimestamp*) printf %s 2026-01-02T03:00:00Z ;;
+  *" exec -i "*" psql "*) echo "-- $*" >>"$FAKE/sql"; cat >>"$FAKE/sql" ;;
   *" get clusters.postgresql.cnpg.io beekeepingit-postgres --ignore-not-found -o name")
     [ ! -e "$FAKE/database" ] || echo cluster.postgresql.cnpg.io/beekeepingit-postgres ;;
   *" get clusters.postgresql.cnpg.io beekeepingit-postgres -o jsonpath="*) printf %s "${SERVER_NAME:-}" ;;
@@ -193,7 +215,8 @@ STUB
 
 # shellcheck disable=SC2016 # expanded by the stub
 printf '#!/usr/bin/env bash\necho "helm $*" >>"$FAKE/log"\n' >"${tmp}/bin/helm"
-printf '#!/usr/bin/env bash\n' >"${tmp}/bin/flux"
+# shellcheck disable=SC2016 # expanded by the stub
+printf '#!/usr/bin/env bash\necho "flux $*" >>"$FAKE/log"\n' >"${tmp}/bin/flux"
 # The cases share a cluster name; the real lock would run them one by one.
 printf '#!/usr/bin/env bash\n' >"${tmp}/bin/flock"
 chmod +x "${tmp}"/bin/*
@@ -399,11 +422,47 @@ up fail "${keys[@]}"
 not_called "k8s cluster create"
 says "start empty"
 
+# backup_of <database> <folder> <ended> [status]: a base backup that started with WAL segment 3.
+backup_of() {
+  local dir="beekeepingit-backups-staging/staging/$1/$2/base/20260102T020000"
+  echo "$dir/data.tar.gz 500" >>"${FAKE}/objects"
+  echo "$dir/backup.info 200" >>"${FAKE}/objects"
+  mkdir -p "${FAKE}/body/$dir"
+  printf 'status=%s\nbegin_wal=000000010000000000000003\nend_time=%s\n' "${4:-DONE}" "$3" >"${FAKE}/body/$dir/backup.info"
+}
+# wal <database> <folder> <segment name> <stored at>
+wal() {
+  echo "beekeepingit-backups-staging/staging/$1/$2/wals/${3:0:16}/$3.gz 100 $4" >>"${FAKE}/objects"
+}
+# restorable [database...]: what a restore of folder 1 to 03:04:05 needs, and no more.
+restorable() {
+  local database
+  for database in "${@:-app authentik}"; do
+    backup_of "$database" 1 "2026-01-02 02:00:10.000000+00:00"
+    wal "$database" 1 000000010000000000000003 2026-01-02T02:00:11.000Z
+    wal "$database" 1 000000010000000000000004 2026-01-02T03:00:00.000Z
+    wal "$database" 1 000000010000000000000005 2026-01-02T03:14:05.000Z
+  done
+}
+both() { restorable app && restorable authentik; }
+
 scenario "a restore into an unused folder needs no confirmation"
 gitops true 2 1
-stored 1
+both
 up ok "${keys[@]}"
 started
+
+scenario "a restore that cannot work is refused before the cluster is made"
+gitops true 2 1
+restorable app
+up fail "${keys[@]}"
+not_called "k8s cluster create"
+says "authentik"
+
+scenario "a restore that cannot work is not confirmed away"
+gitops true 2 1
+up fail "${keys[@]}" BK_START_EMPTY=backup-test
+not_called "k8s cluster create"
 
 scenario "a restore into a used folder is refused"
 gitops true 2 1
@@ -536,6 +595,166 @@ switch fail SERVER_NAME=2 SIDECARS=bootstrap-controller BK_BACKUP_WAIT_SECONDS=1
 scenario "first-backup needs backups to be on"
 switch fail -- staging first-backup
 says "not on"
+
+# --- restoring ---------------------------------------------------------------
+at=2026-01-02T03:04:05Z
+restore_check() { # restore_check <want> [VAR=value ...]
+  local want="$1"
+  shift
+  switch "$want" "$@" -- staging restore-check 2 1 "$at"
+}
+
+scenario "restore-check passes with WAL up to 10 minutes after the time"
+both
+restore_check ok
+says "ok"
+
+scenario "restore-check reads every page of a listing"
+both
+restore_check ok FAKE_PAGE=2
+
+scenario "restore-check refuses WAL that ends a second too early"
+both
+sed -i 's/03:14:05/03:14:04/' "${FAKE}/objects"
+restore_check fail
+says "10 minutes"
+
+scenario "restore-check refuses a gap in the WAL"
+both
+sed -i '/authentik\/1\/wals.*000000010000000000000004/d' "${FAKE}/objects"
+restore_check fail
+says "authentik"
+
+scenario "restore-check counts WAL across the end of a log file and of a timeline"
+for database in app authentik; do
+  backup_of "$database" 1 "2026-01-02 02:00:10+00:00"
+  sed -i 's/^begin_wal=.*/begin_wal=0000000100000000000000FF/' \
+    "${FAKE}/body/beekeepingit-backups-staging/staging/$database/1/base/20260102T020000/backup.info"
+  wal "$database" 1 0000000100000000000000FF 2026-01-02T02:00:11.000Z
+  wal "$database" 1 000000020000000100000000 2026-01-02T03:14:05.000Z
+done
+restore_check ok
+
+scenario "restore-check needs the WAL the backup started with"
+both
+sed -i '/app\/1\/wals.*000000010000000000000003/d' "${FAKE}/objects"
+restore_check fail
+
+scenario "restore-check accepts a backup that ended just before the time"
+both
+sed -i 's/^end_time=.*/end_time=2026-01-02 03:04:04.000000+00:00/' \
+  "${FAKE}"/body/beekeepingit-backups-staging/staging/*/1/base/*/backup.info
+restore_check ok
+
+scenario "restore-check refuses a backup that ended after the time"
+both
+sed -i 's/^end_time=.*/end_time=2026-01-02 03:04:06.000000+00:00/' \
+  "${FAKE}/body/beekeepingit-backups-staging/staging/app/1/base/20260102T020000/backup.info"
+restore_check fail
+says "base backup"
+
+scenario "restore-check refuses a backup that did not finish"
+restorable app
+backup_of authentik 1 "2026-01-02 02:00:10+00:00" FAILED
+wal authentik 1 000000010000000000000003 2026-01-02T03:14:05.000Z
+restore_check fail
+
+scenario "restore-check refuses a backup without its data"
+both
+sed -i '/app\/1\/base.*data.tar/d' "${FAKE}/objects"
+restore_check fail
+
+scenario "restore-check refuses a new folder that is used"
+both
+stored 2
+restore_check fail
+says "used"
+
+for refused in S3_DOWN=1 S3_REFUSED=1 NO_SECRET=1; do
+  scenario "restore-check refuses: $refused"
+  both
+  restore_check fail "$refused"
+done
+
+scenario "restore-check refuses a time it cannot read, and the same folder twice"
+both
+switch fail -- staging restore-check 2 1 "2026-01-02 03:04"
+switch fail -- staging restore-check 1 1 "$at"
+
+scenario "gone passes with the release suspended and nothing left"
+switch ok -- staging gone
+called "-n flux-system get helmrelease beekeepingit"
+
+for left in SUSPENDED= LEFT_CLUSTERS=cluster.postgresql.cnpg.io/authentik-db LEFT_PODS=persistentvolumeclaim/authentik-db-1; do
+  scenario "gone refuses: $left"
+  switch fail "$left" -- staging gone
+done
+
+release="1 $at 2 true"
+scenario "resume resumes a release that restores what was checked"
+switch ok RELEASE_VALUES="$release" -- staging resume 2 1 "$at"
+called "flux resume hr beekeepingit -n flux-system"
+
+for wrong in "1 $at 3 true" "9 $at 2 true" "1 2026-01-02T03:00:00Z 2 true" "  2 true" "1 $at 2 false"; do
+  scenario "resume refuses a release with: $wrong"
+  switch fail RELEASE_VALUES="$wrong" -- staging resume 2 1 "$at"
+  not_called "flux resume"
+done
+
+scenario "resume refuses while a database is left"
+switch fail RELEASE_VALUES="$release" LEFT_PODS=pod/authentik-db-1 -- staging resume 2 1 "$at"
+not_called "flux resume"
+
+new_backups() {
+  backup_of app 2 "2026-01-02 03:05:00+00:00"
+  backup_of authentik 2 "2026-01-02 03:05:00+00:00"
+}
+
+scenario "restored passes with both ready, a backup each and restore still set"
+new_backups
+switch ok SERVER_NAME=2 AUTHENTIK_SERVER_NAME=2 -- staging restored
+says "minutes"
+
+for wrong in READY=False RESTORE_FROM= AUTHENTIK_SERVER_NAME=; do
+  scenario "restored refuses: $wrong"
+  new_backups
+  switch fail SERVER_NAME=2 AUTHENTIK_SERVER_NAME=2 "$wrong" -- staging restored
+done
+
+scenario "restored refuses without a backup of Authentik's database"
+backup_of app 2 "2026-01-02 03:05:00+00:00"
+switch fail SERVER_NAME=2 AUTHENTIK_SERVER_NAME=2 -- staging restored
+says "authentik"
+
+scenario "save keeps the rows of the organizations in the owner's home"
+switch ok -- staging save "$at"
+has "${FAKE}/sql" "organizations.memberships"
+[ -n "$(find "${tmp}/home/beekeepingit-restore" -name organizations-memberships.csv)" ] || fail "nothing was saved"
+rm -rf "${tmp}/home/beekeepingit-restore"
+
+organization=01890000-0000-7000-8000-000000000001
+scenario "differences and bring-back need what save wrote"
+switch fail -- staging differences "${tmp}/nowhere"
+switch fail -- staging bring-back "${tmp}/nowhere" "$organization"
+
+scenario "bring-back takes only organization ids, and at least one"
+mkdir -p "${FAKE}/saved"
+touch "${FAKE}"/saved/{identity-users,organizations-organizations,organizations-memberships}.csv
+switch fail -- staging bring-back "${FAKE}/saved"
+switch fail -- staging bring-back "${FAKE}/saved" "x'; DROP TABLE identity.users; --"
+[ ! -e "${FAKE}/sql" ] || fail "SQL was run"
+
+for override in BK_BACKUP_NAMESPACE=x BK_BACKUP_ENDPOINT=http://x BK_BACKUP_BUCKET=x BK_BACKUP_ENV_PATH=x \
+  BK_BACKUP_NO_FLUX=1 BK_BACKUP_WAL_MARGIN_SECONDS=1; do
+  scenario "an override is refused outside k3d: $override"
+  switch fail "$override" -- staging gone
+  says "k3d"
+done
+
+scenario "overrides work on k3d"
+switch ok CONTEXT=k3d-x BK_BACKUP_NAMESPACE=drill BK_BACKUP_NO_FLUX=1 SUSPENDED= -- staging gone
+called "-n drill get pods,pvc"
+not_called "helmrelease"
 
 if [ "${failures}" -gt 0 ]; then
   printf '✗ [scaleway-backup-test] %s checks failed (%s cases)\n' "${failures}" "${cases}" >&2

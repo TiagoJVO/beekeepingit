@@ -55,10 +55,100 @@ stored_backups() {
   if [ "$count" = 0 ]; then echo 0; else echo 1; fi
 }
 
+# stored_list <prefix>: a line "<key> <size> <last modified>" per object under the prefix. Fails when
+# the store does not say.
+stored_list() {
+  local prefix="${1//\//%2F}" after="" status page S3_ANSWER
+  S3_ANSWER="$(mktemp)"
+  while :; do
+    status="$(s3_request GET "$backup_bucket?list-type=2&prefix=$prefix${after:+&start-after=${after//\//%2F}}")" || return 1
+    if [ "$status" != 200 ] || ! grep -q '<ListBucketResult' "$S3_ANSWER"; then
+      echo "error: could not list the bucket '$backup_bucket' (HTTP $status)" >&2
+      return 1
+    fi
+    page="$(awk '
+      function field(tag) {
+        if (!match($0, "<" tag ">[^<]*")) return ""
+        return substr($0, RSTART + length(tag) + 2, RLENGTH - length(tag) - 2)
+      }
+      BEGIN { RS = "<Contents>" }
+      NR > 1 { print field("Key"), field("Size"), field("LastModified") }' "$S3_ANSWER")"
+    [ -z "$page" ] || printf '%s\n' "$page"
+    grep -q '<IsTruncated>true</IsTruncated>' "$S3_ANSWER" || break
+    after="$(tail -n 1 <<<"$page" | cut -d' ' -f1)"
+    [ -n "$after" ] || return 1
+  done
+  rm -f "$S3_ANSWER"
+}
+
+# finished_backup <list> <prefix> <before, in epoch seconds>: the first WAL segment of the newest base
+# backup under the prefix that is complete and ended before that time, or nothing. It reads the
+# backup.info, so it also shows that the key can read.
+finished_backup() {
+  local list="$1" prefix="$2" before="$3" id status ended S3_ANSWER
+  S3_ANSWER="$(mktemp)"
+  while read -r id; do
+    [ -n "$id" ] || continue
+    awk -v dir="$prefix/base/$id/data" 'index($1, dir) == 1 && $1 ~ /\.tar/ && $2 > 0 { found = 1 }
+      END { exit !found }' <<<"$list" || continue
+    status="$(s3_request GET "$backup_bucket/$prefix/base/$id/backup.info")" || return 1
+    if [ "$status" != 200 ]; then
+      echo "error: could not read $prefix/base/$id/backup.info (HTTP $status)" >&2
+      return 1
+    fi
+    grep -q '^status=DONE' "$S3_ANSWER" || continue
+    ended="$(sed -n 's/^end_time=//p' "$S3_ANSWER")"
+    [ -n "$ended" ] && ended="$(date -u -d "$ended" +%s)" || return 1
+    [ "$ended" -lt "$before" ] || continue
+    sed -n 's/^begin_wal=//p' "$S3_ANSWER"
+    break
+  done < <(sed -n "s|^$prefix/base/\([^/]*\)/backup\.info .*|\1|p" <<<"$list" | sort -r)
+  rm -f "$S3_ANSWER"
+}
+
+# How long after targetTime the WAL has to reach, so that it holds a commit later than targetTime:
+# the heartbeat commits every 5 minutes. Without such a commit a restore fails.
+restore_margin=600
+
+# restore_problem <from> <targetTime>: why a restore of both databases from the folder <from> to that
+# time cannot work, or nothing. It needs no cluster. Fails when the store does not say.
+restore_problem() {
+  local from="$1" target="$2" at need path prefix list begin next n name stored newest
+  if ! at="$(date -u -d "$target" +%s 2>/dev/null)" || [ -z "$target" ]; then
+    echo "'$target' is not a time to restore to"
+    return 0
+  fi
+  need="$(date -u -d "@$((at + restore_margin))" +%Y-%m-%dT%H:%M:%S)"
+  for path in "${backup_paths[@]}"; do
+    prefix="$env_name/$path/$from"
+    list="$(stored_list "$prefix/")" || return 1
+    begin="$(finished_backup "$list" "$prefix" "$at")" || return 1
+    if [ -z "$begin" ]; then
+      echo "the $path database has no finished base backup in folder '$from' that ended before $target"
+      return 0
+    fi
+    # WAL segments in order, from the backup's first one, up to the first one missing. A name is the
+    # timeline, the log file and one of its 256 segments, 8 hex digits each.
+    next=$((16#${begin:8:8} * 256 + 16#${begin:16:8})) newest=""
+    while read -r name stored; do
+      n=$((16#${name:8:8} * 256 + 16#${name:16:8}))
+      [ "$n" -le "$next" ] || break
+      if [ "$n" -eq "$next" ]; then next=$((next + 1)); elif [ -z "$newest" ]; then continue; fi
+      if [[ "$stored" > "$newest" ]]; then newest="$stored"; fi
+    done < <(sed -nE "s|^$prefix/wals/[0-9A-F]{16}/([0-9A-F]{24})(\.gz)? [0-9]+ (.*)|\1 \3|p" <<<"$list" |
+      LC_ALL=C sort -k1.9)
+    if [[ "${newest:0:19}" < "$need" ]]; then
+      echo "the WAL of the $path database in folder '$from' reaches, without a gap, only ${newest:-nothing}; it has to reach ${need}Z, 10 minutes after $target"
+      return 0
+    fi
+  done
+}
+
 # empty_start_problem <release file in gitops>: what speaks against creating the database anew, or
 # nothing. An empty database that opens to devices tells their users they have no organization, and
-# their devices then erase themselves (#990). BK_START_EMPTY=<cluster name> accepts that. Fails when
-# it cannot tell. The caller sets env_name and cluster_name.
+# their devices then erase themselves (#990). BK_START_EMPTY=<cluster name> accepts that. A restore
+# that cannot work speaks against it too. Fails when it cannot tell. The caller sets env_name and
+# cluster_name.
 empty_start_problem() {
   local file="$1" enabled folder restore in_folder any
   if [ ! -f "$file" ]; then
@@ -87,8 +177,14 @@ empty_start_problem() {
       return 0
     fi
   fi
+  if [ -n "$restore" ]; then
+    local target
+    target="$(yq -r '.spec.values.global.backups.restore.targetTime // ""' "$file")" || return 1
+    restore_problem "$restore" "$target"
+    return
+  fi
   # shellcheck disable=SC2154 # cluster_name is set by the caller
-  if [ -n "$restore" ] || [ "${BK_START_EMPTY:-}" = "$cluster_name" ]; then return 0; fi
+  if [ "${BK_START_EMPTY:-}" = "$cluster_name" ]; then return 0; fi
   any="$(stored_in "")" || return 1
   if [ "$enabled" = true ] || [ "$any" = 1 ]; then
     echo "the database would start empty although there are backups (on in gitops, or stored in '$backup_bucket'). To restore them, set global.backups.restore first (docs/operations/backups.md). To start empty, confirm with BK_START_EMPTY=$cluster_name (cluster-ops: confirm=$cluster_name)"
