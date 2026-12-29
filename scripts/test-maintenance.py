@@ -425,10 +425,16 @@ class BackupWatch(Base):
         self.assertEqual(self.check(("schedule", "success", TODAY)), 0)
         self.assertEqual(self.github.open, [])
 
-    def test_any_conclusion_is_a_run(self):
-        for conclusion in ("failure", "cancelled", "timed_out"):
+    def test_a_run_that_failed_is_a_run(self):
+        for conclusion in ("failure", "timed_out"):
             self.assertEqual(self.check(("schedule", conclusion, TODAY)), 0, conclusion)
         self.assertEqual(self.github.issues, {})
+
+    def test_a_run_that_never_did_its_work_is_not(self):
+        older = ("schedule", "success", TODAY - timedelta(2))
+        for conclusion in ("startup_failure", "cancelled"):
+            self.github = GitHub()
+            self.assertEqual(self.check(("schedule", conclusion, TODAY), older), 1, conclusion)
 
     def test_switched_off_or_never_ran(self):
         self.assertEqual(self.check(created_at=TODAY - timedelta(1)), 0)

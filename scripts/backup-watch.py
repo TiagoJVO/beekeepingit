@@ -41,8 +41,10 @@ KEY_DAYS = 30
 BASE_LIMIT = timedelta(hours=26)  # a base backup every night
 WAL_LIMIT = timedelta(minutes=60)  # the WAL is archived about every 10 minutes
 RESTORE_GRACE = timedelta(hours=4)
+# The folder names the chart allows. Only those go into the log.
+SCHEMA = Path(__file__).resolve().parent.parent / "infra/helm/beekeepingit/values.schema.json"
+FOLDER = json.loads(SCHEMA.read_text(encoding="utf-8"))["$defs"]["backupFolder"]["pattern"]
 RUNBOOK = "docs/operations/backups.md#when-the-watch-reports-a-problem"
-EPOCH = datetime.min.replace(tzinfo=timezone.utc)
 
 
 # --- the store ---
@@ -194,26 +196,38 @@ def yaml(text):
     return json.loads(done.stdout)
 
 
-def resumed(env, name, gh, now):
-    """When the cluster last came back from a pause, or None. An `up` of a running cluster is not
-    that. The end of the first run after the pause that worked."""
-    after = []  # the runs since the pause, newest first
+def paused(pauses, since):
+    """For how long of the time after `since` the cluster was paused."""
+    return sum((max(to - max(start, since), timedelta()) for start, to in pauses), timedelta())
+
+
+def cluster_pauses(env, name, gh, oldest, now):
+    """The pauses that ended, the latest first, as [from, to], as far back as they can matter. A
+    pause ends with the first run after it that worked. An `up` of a running cluster ends none."""
+    found, after = [], []  # after: the runs since the next pause down, the latest first
     for off, conclusion, ended in maintenance.cluster_runs(env, name, gh):
-        if off:
-            worked = [t for t, result in reversed(after) if result == "success"]
-            return worked[0] if worked else (after[0][0] if after else None)
-        after.append((when(ended), conclusion))
-        # A resume older than this gives no grace any more.
-        if now - after[-1][0] > timedelta(days=3):
-            return None
-    return None
+        ended = when(ended)
+        if off and after:
+            worked = [t for t, result in after if result == "success"]
+            found.append([ended, worked[-1] if worked else after[0][0]])
+            after = []
+        elif off and found:
+            found[-1][0] = ended  # an earlier run of the same pause
+        elif not off:
+            after.append((ended, conclusion))
+            # Nothing before a run that worked matters when it is older than every file and grace,
+            # or the cluster has since run long enough for anything to be due.
+            if conclusion == "success" and (ended <= min(oldest, now - RESTORE_GRACE)
+                                            or now - ended - paused(found, ended) >= BASE_LIMIT):
+                break
+    return found
 
 
 # --- the rules ---
 
 
 def moment(at):
-    return f"{at:%Y-%m-%d %H:%M:%S} UTC"
+    return f"{at.astimezone(timezone.utc):%Y-%m-%d %H:%M:%S} UTC"
 
 
 def key_date_problems(name, env, today):
@@ -257,7 +271,9 @@ def check(name, values, since, env, gh, now, fetch=http_get, wait=time.sleep, lo
             under = f"{name}/{database}/"
             others = sorted({f[len(under):-1] for f in store.listing(under, "/")[1]} - wanted)
             if others:
-                log(f"{name} {database}: other folders: {', '.join(others)}")
+                shown = [f for f in others if re.fullmatch(FOLDER, f)]
+                more = [f"and {len(others) - len(shown)} more"] if len(shown) < len(others) else []
+                log(f"{name} {database}: other folders: {', '.join(shown + more)}")
             newest[database] = newest_files(store, name, database, folder)
             found = [x for x in newest[database] if x]
             if not found and restore:
@@ -283,23 +299,32 @@ def check(name, values, since, env, gh, now, fetch=http_get, wait=time.sleep, lo
     if maintenance.cluster_state(env, name, gh) == "paused":
         log(f"{name}: paused, the times are not checked")
     elif enabled and listed:
-        start = max(since, resumed(env, name, gh, now) or EPOCH)
+        times = [found[1] for files in newest.values() for found in files if found]
+        pauses = cluster_pauses(env, name, gh, min([since, *times]), now)
+        start = max(since, pauses[0][1] if pauses else since)
         for database, (base, wal) in newest.items():
             for found, what, none, limit in (
                     (base, "finished base backup", "no finished base backup", BASE_LIMIT),
                     (wal, "WAL file", "no WAL file", WAL_LIMIT)):
                 grace = RESTORE_GRACE if restore else limit
-                due = max(start + grace, found[1] + limit if found else EPOCH)
-                if now < start + grace:
-                    log(f"{name} {database}: {what}: grace until {moment(start + grace)}")
-                if now < due:
+                # A base backup is nightly, so a pause moves its time by as long as it lasted: were
+                # it counted anew, a cluster paused every day would never be late. The WAL gets its
+                # whole time again.
+                nightly = limit == BASE_LIMIT
+                expected = since if nightly else start
+                ends = expected + grace + (paused(pauses, since) if nightly else timedelta())
+                if now < ends:
+                    log(f"{name} {database}: {what}: grace until {moment(ends)}")
+                    continue
+                if found and now < found[1] + limit + (paused(pauses, found[1]) if nightly
+                                                       else timedelta()):
                     continue
                 if found:
                     problems.append(f"- `{database}`: the newest {what} in folder `{folder}` is "
                                     f"from {moment(found[1])}")
                 else:
                     problems.append(f"- `{database}`: {none} in folder `{folder}`, "
-                                    f"expected since {moment(start)}")
+                                    f"expected since {moment(expected)}")
     return "\n".join(problems)
 
 
@@ -332,12 +357,12 @@ def look(gitops, env, gh, now, fetch=http_get, wait=time.sleep, read=released):
 def report(env, today, gh):
     try:
         problems = json.loads(env.get("PROBLEMS", ""))
-        complete = all(isinstance(problems[name], str) for name in ENVIRONMENTS)
-    except (ValueError, KeyError, TypeError):
-        complete = False
-    complete = complete and env.get("LOOK_RESULT") == "success"
+        checked = [name for name in ENVIRONMENTS if isinstance(problems.get(name), str)]
+    except (ValueError, AttributeError):
+        checked = []
+    complete = len(checked) == len(ENVIRONMENTS) and env.get("LOOK_RESULT") == "success"
     issues, status = maintenance.our_issues(env, gh), 0
-    for name in ENVIRONMENTS if complete else ():
+    for name in checked:
         status |= maintenance.condition(env, today, gh, issues, f"backup-{name}",
                                         f"The {name} database backups need attention",
                                         problems[name], RUNBOOK)

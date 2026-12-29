@@ -133,7 +133,11 @@ case "$1 $2" in
     done ;;
   "secret list")
     cut -d= -f1 "$FAKE/gh-$env_name" 2>/dev/null || true ;;
-  "secret set") printf '%s=%s\n' "$3" "$(cat)" >>"$FAKE/gh-$env_name" ;;
+  "secret delete")
+    sed -i "/^$3=/d" "$FAKE/gh-$env_name" ;;
+  "secret set")
+    [ "$3" != "${FAIL_SECRET_SET:-}" ] || { echo "gh: HTTP 500" >&2; exit 1; }
+    printf '%s=%s\n' "$3" "$(cat)" >>"$FAKE/gh-$env_name" ;;
   *) echo "unexpected: gh $*" >&2; exit 1 ;;
 esac
 STUB
@@ -384,6 +388,14 @@ echo "BACKUP_ACCESS_KEY=old" >"${FAKE}/gh-staging-gate"
 echo "STAGING_WATCH_ACCESS_KEY=old" >"${FAKE}/gh-backup-watch"
 setup ok staging
 [ "$(grep -c "api-key create" "${FAKE}/log")" = 2 ] || fail "expected two new keys"
+
+scenario "a secret that cannot be stored leaves no pair for the next run to keep"
+echo "BACKUP_SECRET_KEY=old" >"${FAKE}/gh-staging-gate"
+setup fail staging FAIL_SECRET_SET=BACKUP_SECRET_KEY
+called "iam api-key delete SCWBACKUP"
+if grep -q BACKUP_SECRET_KEY "${FAKE}/gh-staging-gate"; then fail "the old secret was left beside the new one"; fi
+setup ok staging
+has "${FAKE}/gh-staging-gate" "BACKUP_SECRET_KEY=${key_secret}"
 
 scenario "a key that can delete is removed and never stored"
 setup fail staging KEY_CAN_DELETE=1

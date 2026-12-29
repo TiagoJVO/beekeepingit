@@ -165,6 +165,8 @@ class Off(Base):
         self.assertEqual(self.check(ON, name="prod", hosts={"appHost": "app.x.example"}), "")
         self.assertIn("absent", self.log())
         self.assertNotEqual(self.check(ON, name="prod", hosts={"appHost": "app.test"}), "")
+        mixed = {"appHost": "app.test", "authHost": "auth.x.example"}
+        self.assertNotEqual(self.check(ON, name="prod", hosts=mixed), "")
 
     def test_on_or_restoring_without_a_watch_key_is_a_fault(self):
         restoring = {**RESTORE, "enabled": False}
@@ -222,6 +224,41 @@ class Listing(Base):
         self.store.put("staging/app/1/wals/0000000100000009/z.gz", NOW - MINUTE)
         self.assertNotIn("`app`", self.check())
         self.assertTrue(any("continuation-token" in query for _, query, *_ in self.store.asked))
+
+    def test_a_status_other_than_200_fails_whatever_the_body(self):
+        self.store.healthy()
+
+        def fetch(url, headers, read=True):
+            return 500, self.store(url, headers)[1]
+
+        problem = w.check("staging", {"global": {"backups": ON}}, LONG_AGO, ENV, self.github, NOW,
+                          fetch, lambda seconds: None, lambda line: None)
+        self.assertIn("listing the bucket failed (HTTP 500)", problem)
+
+    def test_the_newest_is_by_time_not_by_name(self):
+        self.store.healthy(base=NOW - 40 * HOUR, wal=NOW - 3 * HOUR)
+        for database in ("app", "authentik"):
+            under = f"staging/{database}/1"
+            self.store.put(f"{under}/wals/0000000000000000/a.gz", NOW - MINUTE)
+            self.store.put(f"{under}/base/20000101T000000/backup.info", NOW - HOUR)
+            self.store.put(f"{under}/base/20000101T000000/data.tar", NOW - HOUR)
+        self.assertEqual(self.check(), "")
+
+    def test_the_read_is_tried_on_the_restored_folder_while_the_new_one_is_empty(self):
+        self.store.healthy("1")
+        self.store.read_status = 200
+        self.assertIn("not refused a read", self.check(RESTORE, since=NOW - HOUR))
+        reads = [path for path, query, *_ in self.store.asked if "list-type" not in query]
+        self.assertIn("/1/", reads[0])
+
+    def test_only_folder_names_are_printed_from_the_bucket(self):
+        self.store.healthy()
+        for folder in ("old-7", "Not_A_Folder", "x" * 40):
+            self.store.put(f"staging/app/{folder}/file", NOW)
+        self.check()
+        self.assertIn("other folders: old-7, and 2 more", self.log())
+        self.assertNotIn("Not_A_Folder", self.log())
+        self.assertNotIn("x" * 40, self.log())
 
     def test_other_folders_are_named_in_the_log_and_not_in_the_issue(self):
         self.store.healthy("2")
@@ -330,12 +367,50 @@ class Times(Base):
     def test_no_time_rules_while_backups_are_off(self):
         self.assertEqual(self.check({**RESTORE, "enabled": False}), "")
 
-    def test_an_up_after_a_pause_gives_grace(self):
+    def test_an_up_after_a_pause_gives_the_wal_an_hour(self):
         for pause, resume in (("scale-down", "scale-up"), ("down", "up")):
             self.github.runs = [(resume, "success", NOW - HOUR + SECOND),
                                 (pause, "success", NOW - 50 * HOUR)]
-            self.assertEqual(self.check(), "", resume)
+            self.assertEqual(self.check(since=NOW - 60 * HOUR), "", resume)
             self.assertIn("grace until", self.log())
+
+    def test_a_pause_moves_the_base_backup_deadline_by_its_length(self):
+        # 10 hours paused since the backup: due 36 hours after it.
+        self.github.runs = [("scale-up", "success", NOW - 5 * HOUR),
+                            ("scale-down", "success", NOW - 15 * HOUR)]
+        self.store.healthy(base=NOW - 36 * HOUR + SECOND)
+        self.assertEqual(self.check(), "")
+        self.store = Store()
+        self.store.healthy(base=NOW - 36 * HOUR)
+        self.assertIn("base backup", self.check())
+        # Only the part of a pause after the backup counts.
+        self.github.runs = [("scale-up", "success", NOW - 30 * HOUR),
+                            ("scale-down", "success", NOW - 90 * HOUR)]
+        self.store = Store()
+        self.store.healthy(base=NOW - 31 * HOUR)
+        self.assertIn("base backup", self.check())
+
+    def test_a_cluster_resumed_every_day_is_still_reported(self):
+        # Up 9 hours a day. The last backup is three nights old.
+        self.github.runs = [("scale-up", "success", NOW - 3 * HOUR)]
+        for day in range(1, 6):
+            self.github.runs += [("scale-down", "success", NOW - timedelta(day) + 6 * HOUR),
+                                 ("scale-up", "success", NOW - timedelta(day) - 3 * HOUR)]
+        self.store.healthy(base=NOW - timedelta(3) - 2 * HOUR)
+        self.assertIn("base backup", self.check())
+        self.store = Store()
+        self.store.healthy(base=NOW - timedelta(1))
+        self.assertEqual(self.check(), "")
+        # Nor does it hide that there never was one.
+        self.store = Store()
+        self.assertIn("no finished base backup", self.check(since=NOW - timedelta(4)))
+
+    def test_two_pauses_in_a_row_are_one(self):
+        self.github.runs = [("scale-up", "success", NOW - 2 * HOUR),
+                            ("down", "success", NOW - 12 * HOUR),
+                            ("scale-down", "success", NOW - 22 * HOUR)]
+        self.store.healthy(base=NOW - 46 * HOUR + SECOND)
+        self.assertEqual(self.check(), "")
 
     def test_an_up_on_a_running_cluster_gives_no_grace(self):
         for runs in ([("up", "success", NOW - MINUTE)],
@@ -348,14 +423,28 @@ class Times(Base):
         self.github.runs = [("up", "success", NOW - MINUTE),
                             ("scale-up", "success", NOW - 2 * HOUR),
                             ("scale-down", "success", NOW - 50 * HOUR)]
-        problem = self.check()
-        self.assertIn("no WAL file", problem)
-        self.assertNotIn("base backup", problem)
+        self.assertIn("no WAL file", self.check())
         # A resume that failed first: the one that worked counts.
         self.github.runs = [("scale-up", "success", NOW - 30 * MINUTE),
                             ("scale-up", "failure", NOW - 3 * HOUR),
                             ("scale-down", "success", NOW - 50 * HOUR)]
+        self.assertNotIn("WAL", self.check())
+
+    def test_a_resume_that_only_failed_counts_from_its_last_try(self):
+        self.github.runs = [("scale-up", "failure", NOW - 30 * MINUTE),
+                            ("scale-up", "failure", NOW - 3 * HOUR),
+                            ("scale-down", "success", NOW - 50 * HOUR)]
+        self.assertNotIn("WAL", self.check())
+
+    def test_a_resume_older_than_the_newest_base_backup_is_still_seen(self):
+        self.github.runs = [("scale-up", "success", NOW - 30 * MINUTE),
+                            ("scale-down", "success", NOW - 50 * HOUR)]
+        self.store.healthy(base=NOW - 10 * MINUTE, wal=NOW - 51 * HOUR)
         self.assertEqual(self.check(), "")
+
+    def test_times_are_shown_in_utc(self):
+        summer = datetime(2026, 12, 10, 12, 30, tzinfo=timezone(HOUR))
+        self.assertEqual(w.moment(summer), "2026-12-10 11:30:00 UTC")
 
     def test_old_runs_are_not_read(self):
         self.github.runs = [("up", "success", NOW - timedelta(days)) for days in range(1, 60)]
@@ -483,14 +572,21 @@ class Report(Base):
     def test_a_missing_or_incomplete_answer_leaves_the_issues_as_they_are(self):
         self.report({"staging": "- bad", "prod": ""})
         for problems, result in (("", "success"), ("{}", "success"), ("nonsense", "success"),
-                                 ({"staging": ""}, "success"),
-                                 ({"staging": None, "prod": ""}, "success"),
-                                 ({"staging": "", "prod": ""}, "failure")):
+                                 ({"staging": None}, "success"), ("[1]", "failure")):
             self.assertEqual(self.report(problems, result), 1, (problems, result))
             self.assertEqual(self.titles(), ["The staging database backups need attention",
                                              "The backup watch is broken"])
         self.report({"staging": "- bad", "prod": ""})
         self.assertEqual(self.titles(), ["The staging database backups need attention"])
+
+    def test_an_environment_that_was_checked_is_reported_when_the_other_was_not(self):
+        self.assertEqual(self.report({"staging": "- bad"}, "failure"), 1)
+        self.assertEqual(self.titles(), ["The staging database backups need attention",
+                                         "The backup watch is broken"])
+        self.report({"prod": "- bad"}, "failure")
+        self.assertEqual(len(self.titles()), 3)  # staging left as it is
+        self.report({"staging": "", "prod": ""}, "failure")
+        self.assertEqual(self.titles(), ["The backup watch is broken"])
 
     def test_the_runbook_heading_exists(self):
         text = (ROOT / "docs" / "operations" / "backups.md").read_text(encoding="utf-8")

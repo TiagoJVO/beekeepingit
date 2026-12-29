@@ -205,8 +205,14 @@ answers() {
   done
 }
 
-# store_key <environment> <secret name's start> <variable of the end date>
+# store_key <environment> <secret name's start> <variable of the end date> <the secrets there now>
 store_key() {
+  local one
+  # Both go before either is written: a run that stops halfway must not leave the halves of two
+  # keys, which the next run would keep.
+  for one in "${2}ACCESS_KEY" "${2}SECRET_KEY"; do
+    if grep -qx "$one" <<<"$4"; then gh secret delete "$one" --env "$1" --repo "$repo"; fi
+  done
   # The date first: a secret stored without it would be kept by the next run.
   gh variable set "$3" --env "$watch_env" --repo "$repo" --body "$key_ends"
   printf %s "$S3_ACCESS" | gh secret set "${2}ACCESS_KEY" --env "$1" --repo "$repo"
@@ -237,7 +243,7 @@ else
     exit 1
   fi
   echo "the new key can write and cannot delete"
-  store_key "$gate" BACKUP_ "${upper}_CLUSTER_KEY_EXPIRES"
+  store_key "$gate" BACKUP_ "${upper}_CLUSTER_KEY_EXPIRES" "$gate_secrets"
 fi
 
 # The watch's: it must list, and must neither read nor write.
@@ -265,7 +271,7 @@ else
     exit 1
   fi
   echo "the watch key can list and can neither read nor write"
-  store_key "$watch_env" "${upper}_WATCH_" "${upper}_WATCH_KEY_EXPIRES"
+  store_key "$watch_env" "${upper}_WATCH_" "${upper}_WATCH_KEY_EXPIRES" "$watch_secrets"
 fi
 
 cat <<EOF

@@ -221,7 +221,7 @@ the issue.
 ## The backup watch does not run
 
 [`backup-watch.yml`](../../.github/workflows/backup-watch.yml) completed no scheduled run since
-yesterday, or is switched off. Until it runs, late backups go unnoticed. Enable it in the Actions tab
+yesterday (a cancelled one, or one that never started, does not count), or is switched off. Until it runs, late backups go unnoticed. Enable it in the Actions tab
 if it is off, and run it by hand to see whether it passes. A run by hand does not close the issue:
 only a scheduled one does.
 

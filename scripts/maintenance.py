@@ -206,7 +206,7 @@ def probe(host, today, fetch=https_get, wait=time.sleep):
 def weekly_problem(gh, repo, workflow, today, limit=WEEKLY_DAYS, only_schedule=False):
     """What is wrong with a weekly check, "" when nothing is, None while its last run goes on.
     With `only_schedule`, only that the schedule runs is asked: a completed scheduled run within
-    `limit` days, whatever its conclusion.
+    `limit` days that did its work, failed or not.
     The words hold dates and no ages, so that they are the same from one day to the next."""
     path = f"repos/{repo}/actions/workflows/{workflow}"
     found = gh("GET", path)
@@ -217,7 +217,9 @@ def weekly_problem(gh, repo, workflow, today, limit=WEEKLY_DAYS, only_schedule=F
     # that has not ended.
     events = ("schedule",) if only_schedule else ("schedule", "workflow_dispatch")
     runs = [r for r in gh("GET", f"{path}/runs?branch=main&per_page=100")["workflow_runs"]
-            if r["event"] in events and (r["status"] == "completed" or not only_schedule)]
+            if r["event"] in events and (not only_schedule or (
+                r["status"] == "completed"
+                and r["conclusion"] not in ("startup_failure", "cancelled")))]
     last = max(runs, key=lambda r: r["run_started_at"], default=None)
     since = date.fromisoformat((last["run_started_at"] if last else found["created_at"])[:10])
     if (today - since).days > limit:

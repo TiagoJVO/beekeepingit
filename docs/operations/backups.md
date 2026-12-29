@@ -55,6 +55,17 @@ Nothing in the database catches a reused folder, and reusing one can spoil what 
 1. With your own Scaleway key (`scw init`; a user's key, not an application's) and `gh` signed in:
    `mise exec -- infra/cluster/scw-backup-setup.sh <env>`. It makes the bucket and its policy, the
    cluster's key, which cannot delete, and the key of [the watch](#the-watch), which can only list.
+
+   If it stops because your own key is refused on the bucket, the bucket's policy no longer names
+   you. The owner of the Scaleway organization can still remove the policy (not tried). Remove it,
+   with the project's id in `<project id>`, and run the script again at once:
+
+   ```bash
+   printf 'user = "%s@%s:%s"\n' "$(scw config get access-key)" <project id> "$(scw config get secret-key)" |
+     curl -sS -K - --aws-sigv4 aws:amz:fr-par:s3 -X DELETE \
+       "https://s3.fr-par.scw.cloud/beekeepingit-backups-<env>?policy="
+   ```
+
 2. Run `cluster-ops` `up`. With the key set, it installs the plugin and writes the cluster's Secret.
 3. Make both database volumes at least 10Gi in gitops (`postgres.storageSize` and
    `postgres.authentikDatabase.storageSize` under `spec.values`) and wait for Flux. A volume cannot
@@ -92,10 +103,12 @@ cluster, every hour. For an environment with backups on, or restoring, it opens 
 started 6 to 11 hours after their time. So a failing backup can go unnoticed for hours, longer than
 the 1 hour of data we aim to lose at most. Run it by hand in the Actions tab when it matters.
 
-The times are not checked while the cluster is paused. They count from the later of two moments:
-when gitops got today's `backups` value, and when the cluster last came back from a pause. So there
-is nothing to report in the first hour (WAL) and day (base backup) after either, and in the first 4
-hours of a restore. The run summary says until when, and names any other folders in the bucket.
+The times are not checked while the cluster is paused. Both count from when gitops got today's
+`backups` value, so there is nothing to report in the first hour (WAL) and day (base backup) after
+it, and in the first 4 hours of a restore. After a pause the WAL gets its 60 minutes again. A base
+backup gets as much more time as the pause lasted, and CloudNativePG takes a night it missed right
+after the resume. The run summary says until when a grace lasts, and names any other folders in the
+bucket.
 
 `maintenance.yml` opens an issue when the watch [stops running](maintenance.md#the-backup-watch-does-not-run).
 
@@ -138,7 +151,9 @@ versions stay as long again, so the files are gone after 14 days (staging) or 28
 
 There are two, and both end 400 days after they are made. The watch warns 30 days before.
 
-The cluster's key, in this order, or the database is left with a key that no longer works:
+The cluster's key, in this order, or the database is left with a key that no longer works. The
+watch's issue about this key closes after step 1, while the cluster still has the old one: go on to
+step 2.
 
 1. Delete one of the two secrets (`gh secret delete BACKUP_ACCESS_KEY --env <env>-gate`;
    `production-gate` for prod), then run the setup script again. It makes a new key.
@@ -244,16 +259,21 @@ export RCLONE_S3_NO_CHECK_BUCKET=true
 export RCLONE_S3_ACCESS_KEY_ID="$(scw config get access-key)@$project"
 export RCLONE_S3_SECRET_ACCESS_KEY="$(scw config get secret-key)"
 export RCLONE_CONFIG_OLD_VERSION_AT=<time> # just before the leak, in UTC: 2026-01-02T03:04:05Z
+checked=0
 for database in app authentik; do
   path="beekeepingit-backups-$env/$env/$database"
-  rclone copy -v "OLD:$path/$from" "NEW:$path/$from-clean"
+  rclone copy -v "OLD:$path/$from" "NEW:$path/$from-clean" || break
+  rclone check "OLD:$path/$from" "NEW:$path/$from-clean" || break
+  checked=$((checked + 1))
 done
 unset RCLONE_S3_ACCESS_KEY_ID RCLONE_S3_SECRET_ACCESS_KEY
+[ "$checked" = 2 ] && echo "both copies are good" || echo "stop: a copy failed"
 ```
 
-Then [restore](#restore) with `from: "<folder>-clean"` and another new `folder`. Choose a `targetTime`
-at least **10 minutes before** the time you gave rclone: the WAL up to it must be in the copy. The
-copy expires after 7 or 14 days like any other file. Not tried against Scaleway.
+Go on only when it says that both copies are good. Then [restore](#restore) with
+`from: "<folder>-clean"` and another new `folder`. Choose a `targetTime` at least **10 minutes
+before** the time you gave rclone: the WAL up to it must be in the copy. The copy expires after 7 or
+14 days like any other file. Not tried against Scaleway.
 
 ## Replace the cluster's passwords
 
