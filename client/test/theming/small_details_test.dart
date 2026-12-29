@@ -1,13 +1,32 @@
+import 'package:beekeepingit_client/app.dart';
+import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/widgets/field_action_button.dart';
+import 'package:beekeepingit_client/features/auth/login_screen.dart';
 import 'package:beekeepingit_client/theming/app_theme.dart';
 import 'package:beekeepingit_client/theming/brand_dimens.dart';
 import 'package:beekeepingit_client/theming/brand_tokens.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// #1088 (FR-UX-1, D-18): the small measures of the brand guide.
 void main() {
+  // Flutter's own default has no colour, and then the browser's is removed.
+  testWidgets('a screen without a header keeps the plum status bar', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [isAuthenticatedProvider.overrideWithValue(false)],
+        child: const BeekeepingitApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(SystemChrome.latestStyle?.statusBarColor, BrandTokens.plum700);
+  });
+
   for (final (name, theme, header) in [
     ('light', AppTheme.light(), BrandTokens.plum700),
     ('dark', AppTheme.dark(), BrandTokens.plum800),

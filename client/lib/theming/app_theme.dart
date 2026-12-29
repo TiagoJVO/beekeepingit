@@ -127,6 +127,13 @@ abstract final class AppTheme {
     inversePrimary: BrandTokens.gold,
   );
 
+  /// Light marks on a status bar of [color].
+  static SystemUiOverlayStyle statusBar(Color color) => SystemUiOverlayStyle(
+    statusBarColor: color,
+    statusBarIconBrightness: Brightness.light,
+    statusBarBrightness: Brightness.dark,
+  );
+
   static ThemeData light() => _themeFrom(lightScheme);
   static ThemeData dark() => _themeFrom(darkScheme);
 
@@ -234,11 +241,7 @@ abstract final class AppTheme {
         surfaceTintColor: Colors.transparent,
         // Material 3 would ask for a transparent status bar, which the browser
         // cannot draw: the installed app takes the header's colour.
-        systemOverlayStyle: SystemUiOverlayStyle(
-          statusBarColor: headerBackground,
-          statusBarIconBrightness: Brightness.light,
-          statusBarBrightness: Brightness.dark,
-        ),
+        systemOverlayStyle: statusBar(headerBackground),
         backgroundColor: headerBackground,
         foregroundColor: headerForeground,
         // The header title uses Playfair (titleLarge) on the plum header, so
