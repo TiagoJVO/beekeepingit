@@ -291,7 +291,7 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
             final journey = await journeysRepo.getById(existing.journeyId!);
             if (!mounted) return;
             _originalJourneyName = journey?.name;
-          } on Exception catch (e, st) {
+          } catch (e, st) {
             appLog(
               'journey name lookup failed',
               name: 'activities',
@@ -783,8 +783,19 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
     final journeyIdToSave = _effectiveJourneyId();
     Journey? targetJourney;
     if (journeyIdToSave != null) {
-      final journeysRepo = await ref.read(journeysRepositoryProvider.future);
-      targetJourney = await journeysRepo.getById(journeyIdToSave);
+      try {
+        final journeysRepo = await ref.read(journeysRepositoryProvider.future);
+        targetJourney = await journeysRepo.getById(journeyIdToSave);
+      } catch (e, st) {
+        appLog(
+          'journey read before save failed',
+          name: 'activities',
+          error: e,
+          stackTrace: st,
+        );
+        if (mounted) showAppToast(messenger, l10n.activitySaveError);
+        return;
+      }
       if (!mounted) return;
       if (targetJourney != null && !targetJourney.isOpen) {
         final confirmed = await showDialog<bool>(

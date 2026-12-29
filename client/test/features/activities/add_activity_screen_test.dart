@@ -203,6 +203,9 @@ class _FakeJourneysRepository extends JourneysRepository {
   final bool throwOnAddApiaryToPlan;
   final Map<String, Journey> journeysById;
 
+  /// Thrown by [getById] when set.
+  Object? getByIdFailure;
+
   final List<_CreatedJourney> created = [];
 
   /// Records [addApiaryToPlan] calls (#440, D-31) so the plan-growth-on-save
@@ -230,7 +233,10 @@ class _FakeJourneysRepository extends JourneysRepository {
   }
 
   @override
-  Future<Journey?> getById(String id) async => journeysById[id];
+  Future<Journey?> getById(String id) async {
+    if (getByIdFailure case final failure?) throw failure;
+    return journeysById[id];
+  }
 
   @override
   Future<String> create({
@@ -2827,6 +2833,44 @@ void main() {
         attributes: {'honey_supers': 5},
         journeyId: 'j1',
       );
+
+      testWidgets('an Error looking up the journey name does not block the '
+          'form (#1077)', (tester) async {
+        final journeysRepo = _FakeJourneysRepository(matches: [openJourney])
+          ..getByIdFailure = StateError('boom');
+        await goToEditForm(
+          tester,
+          _FakeActivitiesRepository(existing: existingHarvestWithJourney),
+          journeysRepo: journeysRepo,
+        );
+
+        expect(find.byKey(const Key('activity-save-button')), findsOneWidget);
+        expect(find.byKey(const Key('load-error-retry')), findsNothing);
+      });
+
+      testWidgets('a journey that cannot be read at save shows the save error '
+          'and writes nothing (#1077)', (tester) async {
+        tester.view.physicalSize = const Size(1200, 2400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final journeysRepo = _FakeJourneysRepository(matches: [openJourney]);
+        final repo = _FakeActivitiesRepository(
+          existing: existingHarvestWithJourney,
+        );
+        await goToEditForm(tester, repo, journeysRepo: journeysRepo);
+
+        journeysRepo.getByIdFailure = Exception('boom');
+        await tester.tap(find.byKey(const Key('activity-save-button')));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(
+          find.textContaining('Could not save the activity'),
+          findsOneWidget,
+        );
+        expect(repo.updated, isEmpty);
+      });
 
       testWidgets(
         'renders the stored journey — NOT an auto-match — even when a '
