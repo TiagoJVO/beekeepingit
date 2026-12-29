@@ -438,18 +438,18 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                     const Divider(),
                     const SizedBox(height: 16),
                     SecondaryActionButton(
+                      key: const Key('account-licences-button'),
+                      label: l10n.accountLicencesButton,
+                      onPressed: () => context.go('/account/licences'),
+                    ),
+                    const SizedBox(height: 16),
+                    SecondaryActionButton(
                       key: const Key('account-logout-button'),
                       label: l10n.logout,
                       icon: Icons.logout,
                       destructive: true,
                       onPressed: () =>
                           ref.read(authControllerProvider.notifier).logout(),
-                    ),
-                    const SizedBox(height: 16),
-                    SecondaryActionButton(
-                      key: const Key('account-licences-button'),
-                      label: l10n.accountLicencesButton,
-                      onPressed: () => context.go('/account/licences'),
                     ),
                   ],
                 ),

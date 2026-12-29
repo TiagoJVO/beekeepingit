@@ -82,23 +82,20 @@ class LoginScreen extends ConsumerWidget {
                     data: _onHeroTheme(),
                     child: Column(
                       children: [
-                        Semantics(
-                          liveRegion: leaving == Leaving.signIn,
-                          child: PrimaryActionButton(
-                            key: const Key('login-button'),
-                            label: l10n.loginButton,
-                            semanticsLabel: busyLabel(
-                              Leaving.signIn,
-                              l10n.loginButton,
-                            ),
-                            icon: Icons.login,
-                            busy: leaving == Leaving.signIn,
-                            onPressed: leaving != null
-                                ? null
-                                : () => ref
-                                      .read(authControllerProvider.notifier)
-                                      .login(),
+                        PrimaryActionButton(
+                          key: const Key('login-button'),
+                          label: l10n.loginButton,
+                          semanticsLabel: busyLabel(
+                            Leaving.signIn,
+                            l10n.loginButton,
                           ),
+                          icon: Icons.login,
+                          busy: leaving == Leaving.signIn,
+                          onPressed: leaving != null
+                              ? null
+                              : () => ref
+                                    .read(authControllerProvider.notifier)
+                                    .login(),
                         ),
                         const SizedBox(height: 12),
                         // Federated sign-in (#363, FR-ONB-1). Starts the SAME OIDC
@@ -112,23 +109,20 @@ class LoginScreen extends ConsumerWidget {
                         // If this deployment has no Google source configured, the
                         // provider ignores the hint and the user simply lands on the
                         // normal login page — never a dead end.
-                        Semantics(
-                          liveRegion: leaving == Leaving.googleSignIn,
-                          child: SecondaryActionButton(
-                            key: const Key('login-google-button'),
-                            label: l10n.loginWithGoogleButton,
-                            semanticsLabel: busyLabel(
-                              Leaving.googleSignIn,
-                              l10n.loginWithGoogleButton,
-                            ),
-                            icon: BrandIcons.account,
-                            busy: leaving == Leaving.googleSignIn,
-                            onPressed: leaving != null
-                                ? null
-                                : () => ref
-                                      .read(authControllerProvider.notifier)
-                                      .login(idpHint: kIdpHintGoogle),
+                        SecondaryActionButton(
+                          key: const Key('login-google-button'),
+                          label: l10n.loginWithGoogleButton,
+                          semanticsLabel: busyLabel(
+                            Leaving.googleSignIn,
+                            l10n.loginWithGoogleButton,
                           ),
+                          icon: BrandIcons.account,
+                          busy: leaving == Leaving.googleSignIn,
+                          onPressed: leaving != null
+                              ? null
+                              : () => ref
+                                    .read(authControllerProvider.notifier)
+                                    .login(idpHint: kIdpHintGoogle),
                         ),
                         // The second entry point the prototype specifies ("Criar
                         // conta") — #647, FR-ONB-1/FR-UX-1. It replaces the copy
@@ -148,23 +142,20 @@ class LoginScreen extends ConsumerWidget {
                         // entry point: no action beats one that dead-ends.
                         if (ref.watch(registrationUrlProvider).isNotEmpty) ...[
                           const SizedBox(height: 12),
-                          Semantics(
-                            liveRegion: leaving == Leaving.createAccount,
-                            child: SecondaryActionButton(
-                              key: const Key('login-create-account-button'),
-                              label: l10n.loginCreateAccountButton,
-                              semanticsLabel: busyLabel(
-                                Leaving.createAccount,
-                                l10n.loginCreateAccountButton,
-                              ),
-                              icon: Icons.person_add_alt,
-                              busy: leaving == Leaving.createAccount,
-                              onPressed: leaving != null
-                                  ? null
-                                  : () => ref
-                                        .read(authControllerProvider.notifier)
-                                        .register(),
+                          SecondaryActionButton(
+                            key: const Key('login-create-account-button'),
+                            label: l10n.loginCreateAccountButton,
+                            semanticsLabel: busyLabel(
+                              Leaving.createAccount,
+                              l10n.loginCreateAccountButton,
                             ),
+                            icon: Icons.person_add_alt,
+                            busy: leaving == Leaving.createAccount,
+                            onPressed: leaving != null
+                                ? null
+                                : () => ref
+                                      .read(authControllerProvider.notifier)
+                                      .register(),
                           ),
                         ],
                       ],

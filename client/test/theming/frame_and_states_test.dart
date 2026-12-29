@@ -30,6 +30,14 @@ Color _fillBehind(WidgetTester tester, Finder finder) => tester
     )
     .color!;
 
+Future<void> _pressBySemantics(WidgetTester tester, String label) async {
+  // Exact: the text beside the button is not part of its name.
+  final button = find.semantics.byLabel(label);
+  expect(button, findsOne);
+  tester.semantics.tap(button);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   final themes = {'light': AppTheme.light(), 'dark': AppTheme.dark()};
 
@@ -273,6 +281,44 @@ void main() {
       ),
     );
     expect(find.text('Add'), findsOneWidget);
+  });
+
+  // Otherwise the texts around a button become its name, and a screen reader
+  // cannot press it.
+  testWidgets('a button is a screen-reader node of its own, and can be '
+      'pressed', (tester) async {
+    final handle = tester.ensureSemantics();
+    var pressed = 0;
+    await _pump(
+      tester,
+      AppTheme.light(),
+      Card(
+        child: Column(
+          children: [
+            const Text('PT-111'),
+            PrimaryActionButton(label: 'Save', onPressed: () => pressed++),
+          ],
+        ),
+      ),
+    );
+    await _pressBySemantics(tester, 'Save');
+    expect(pressed, 1);
+
+    await _pump(
+      tester,
+      AppTheme.light(),
+      Card(
+        child: Column(
+          children: [
+            const Text('PT-111'),
+            SecondaryActionButton(label: 'Record', onPressed: () => pressed++),
+          ],
+        ),
+      ),
+    );
+    await _pressBySemantics(tester, 'Record');
+    expect(pressed, 2);
+    handle.dispose();
   });
 
   test('only the two button styles of the brand are used', () {

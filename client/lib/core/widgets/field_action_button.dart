@@ -146,9 +146,15 @@ class _PrimaryActionButtonState extends State<PrimaryActionButton> {
             label: child,
           );
 
+    // A node of its own: in a card, the texts around it would become its name.
+    // `onTap` stands for the button's own, which is excluded with its text.
     return Semantics(
+      container: true,
       button: true,
       enabled: onPressed != null,
+      onTap: onPressed,
+      // A name given for while it works is announced.
+      liveRegion: widget.busy && widget.semanticsLabel != null,
       label: widget.semanticsLabel ?? widget.label,
       child: ExcludeSemantics(child: button),
     );
@@ -247,9 +253,15 @@ class _SecondaryActionButtonState extends State<SecondaryActionButton> {
             label: child,
           );
 
+    // A node of its own: in a card, the texts around it would become its name.
+    // `onTap` stands for the button's own, which is excluded with its text.
     return Semantics(
+      container: true,
       button: true,
       enabled: onPressed != null,
+      onTap: onPressed,
+      // A name given for while it works is announced.
+      liveRegion: widget.busy && widget.semanticsLabel != null,
       label: widget.semanticsLabel ?? widget.label,
       child: ExcludeSemantics(child: button),
     );
