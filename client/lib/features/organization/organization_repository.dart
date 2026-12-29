@@ -163,8 +163,12 @@ bool isNoOrganization(ApiException e) =>
 /// [ApiNetworkException] (never on the 404 "no org yet" [ApiException] —
 /// that is a real, resolved answer, not a network failure).
 class OrganizationRepository {
-  OrganizationRepository(this._api, {LocalPrefs? prefs, this._subject})
-    : _prefs = prefs ?? createLocalPrefs();
+  OrganizationRepository(
+    this._api, {
+    LocalPrefs? prefs,
+    this._subject,
+    this._stillStored,
+  }) : _prefs = prefs ?? createLocalPrefs();
 
   final ApiClient _api;
   final LocalPrefs _prefs;
@@ -172,13 +176,23 @@ class OrganizationRepository {
   /// The signed-in OIDC subject, who the cache is written and read for (#1124).
   final String? Function()? _subject;
 
-  void _cache(Object? body, String? subject) => writeCache(
-    _prefs,
-    kOrganizationCacheKey,
-    kOrganizationCacheOwnerKey,
-    jsonEncode(body),
-    subject,
-  );
+  /// Whether that subject's session is still the stored one. Every tab shares
+  /// the cache, so a late answer must not touch it for anybody else.
+  final bool Function(String? subject)? _stillStored;
+
+  bool _mayTouchCache(String? subject) => _stillStored?.call(subject) ?? true;
+
+  void _cache(Object? body, String? subject) {
+    if (!_mayTouchCache(subject)) return;
+    writeCache(
+      _prefs,
+      kOrganizationCacheKey,
+      kOrganizationCacheOwnerKey,
+      jsonEncode(body),
+      subject,
+    );
+  }
+
   static const _uuid = Uuid();
 
   /// Fetches the caller's own organization, or throws [ApiException] (404)
@@ -195,7 +209,10 @@ class OrganizationRepository {
       _cache(resp.body, subject);
       return org;
     } on ApiException catch (e) {
-      if (isNoOrganization(e)) _prefs.remove(kOrganizationCacheKey);
+      if (isNoOrganization(e) && _mayTouchCache(subject)) {
+        _prefs.remove(kOrganizationCacheKey);
+        _prefs.remove(kOrganizationCacheOwnerKey);
+      }
       rethrow;
     } on ApiNetworkException {
       final cached = _prefs.read(kOrganizationCacheKey);
@@ -302,6 +319,8 @@ final organizationRepositoryProvider = Provider<OrganizationRepository>((ref) {
     ref.watch(apiClientProvider),
     prefs: ref.watch(localPrefsProvider),
     subject: () => oidcSubject(ref.read(authControllerProvider).value?.idToken),
+    stillStored: (subject) =>
+        ref.read(authControllerProvider.notifier).isStoredFor(subject),
   );
 });
 

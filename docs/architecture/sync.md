@@ -228,6 +228,8 @@ PowerSync types directly.
   user's identity and org id. Each of those two caches records the subject it was fetched for
   (#1124): it is never served to anybody else, so a sign-in whose first requests fail shows nothing
   of the person before, and what was already fetched for the person signing in survives the purge.
+  A late answer changes a cache only while the stored session is still of who asked, and a cache of
+  somebody else than the store's subject says nothing about which organization the store is for.
   The **same**
   subject returning (token expiry, browser restart) never purges, which is what keeps unsynced
   offline work alive for the person who wrote it (FR-OF-1). Unproven ownership — no marker, a

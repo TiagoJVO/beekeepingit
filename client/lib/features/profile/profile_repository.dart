@@ -81,8 +81,12 @@ class Profile {
 /// bouncing them to `/profile`; a genuine server response (200 or an
 /// [ApiException]) always wins over the cache.
 class ProfileRepository {
-  ProfileRepository(this._api, {LocalPrefs? prefs, this._subject})
-    : _prefs = prefs ?? createLocalPrefs();
+  ProfileRepository(
+    this._api, {
+    LocalPrefs? prefs,
+    this._subject,
+    this._stillStored,
+  }) : _prefs = prefs ?? createLocalPrefs();
 
   final ApiClient _api;
   final LocalPrefs _prefs;
@@ -90,13 +94,22 @@ class ProfileRepository {
   /// The signed-in OIDC subject, who the cache is written and read for (#1124).
   final String? Function()? _subject;
 
-  void _cache(Object? body, String? subject) => writeCache(
-    _prefs,
-    kProfileCacheKey,
-    kProfileCacheOwnerKey,
-    jsonEncode(body),
-    subject,
-  );
+  /// Whether that subject's session is still the stored one. Every tab shares
+  /// the cache, so a late answer must not touch it for anybody else.
+  final bool Function(String? subject)? _stillStored;
+
+  bool _mayTouchCache(String? subject) => _stillStored?.call(subject) ?? true;
+
+  void _cache(Object? body, String? subject) {
+    if (!_mayTouchCache(subject)) return;
+    writeCache(
+      _prefs,
+      kProfileCacheKey,
+      kProfileCacheOwnerKey,
+      jsonEncode(body),
+      subject,
+    );
+  }
 
   Future<Profile> fetch() async {
     final subject = _subject?.call();
@@ -133,6 +146,8 @@ final profileRepositoryProvider = Provider<ProfileRepository>((ref) {
     ref.watch(apiClientProvider),
     prefs: ref.watch(localPrefsProvider),
     subject: () => oidcSubject(ref.read(authControllerProvider).value?.idToken),
+    stillStored: (subject) =>
+        ref.read(authControllerProvider.notifier).isStoredFor(subject),
   );
 });
 

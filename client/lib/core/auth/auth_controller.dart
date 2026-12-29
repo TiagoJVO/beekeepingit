@@ -1131,6 +1131,14 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     return owner != null && owner != subject;
   }
 
+  /// Whether shared storage still holds a session of [subject]: false after a
+  /// sign-out, or once another tab signed somebody else in (#1124).
+  bool isStoredFor(String? subject) {
+    final platform = _platform;
+    return platform == null ||
+        oidcSubject(platform.readLocal(_kIdToken)) == subject;
+  }
+
   /// Completes the redirect callback: reconstructs the [Flow] with the persisted
   /// verifier + `state`, lets `openid_client` validate the `state` (CSRF) and
   /// perform the PKCE code→token exchange, then persists the resulting session.
