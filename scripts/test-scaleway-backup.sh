@@ -235,8 +235,28 @@ case "$*" in
   *" get helmrelease beekeepingit -o jsonpath="*restore*) printf %s "${RELEASE_VALUES:-}" ;;
   *" get clusters.postgresql.cnpg.io "*conditions*) printf %s "${READY:-True}" ;;
   *" get clusters.postgresql.cnpg.io "*externalClusters*) printf %s "${RESTORE_FROM-1}" ;;
-  *" get clusters.postgresql.cnpg.io "*creationTimestamp*) printf %s 2026-01-02T03:00:00Z ;;
-  *" exec -i "*" psql "*) echo "-- $*" >>"$FAKE/sql"; cat >>"$FAKE/sql" ;;
+  *" get clusters.postgresql.cnpg.io "*creationTimestamp*) printf %s "${CREATED:-2026-01-02T03:30:00Z}" ;;
+  *" get clusters.postgresql.cnpg.io "*recoveryTarget*) printf %s 2026-01-02T03:04:05Z ;;
+  *" get pods -l app.kubernetes.io/part-of=beekeepingit,"*) printf %s "${APP_PODS:-}" ;;
+  *" scale deployment -l app.kubernetes.io/part-of=beekeepingit,"* | *" delete deployment -l app.kubernetes.io/part-of=beekeepingit,"*) ;;
+  *" exec beekeepingit-postgres-1 -c postgres -- rm -rf "*) [ -z "${RM_FAILS:-}" ] ;;
+  *" exec beekeepingit-postgres-1 -c postgres -- sh -c "*) ;;
+  *" exec -i beekeepingit-postgres-1 -c postgres -- sh -c "*) cat >/dev/null ;;
+  *" exec -i "*" psql "*)
+    input="$(cat)"
+    echo "-- $*" >>"$FAKE/sql"
+    printf '%s\n' "$input" >>"$FAKE/sql"
+    if [ -n "${PSQL_FAIL:-}" ] && grep -qF -- "$PSQL_FAIL" <<<"$* $input"; then
+      echo "psql: error: it does not answer" >&2
+      exit 2
+    fi
+    case "$*" in
+      *to_regclass*) echo "${HAS_TABLE-t}" ;;
+      *pg_ls_archive_statusdir*) echo "${WAITING_WAL-0}" ;;
+      *last_archived_wal*) echo "${LAST_WAL-000000010000000000000005}" ;;
+    esac
+    # `save` names each file before the rows that go into it.
+    sed -n 's/^\\echo \(beekeepingit-save .*\)/\1/p' <<<"$input" ;;
   *" get clusters.postgresql.cnpg.io beekeepingit-postgres --ignore-not-found -o name")
     [ ! -e "$FAKE/database" ] || echo cluster.postgresql.cnpg.io/beekeepingit-postgres ;;
   *" get clusters.postgresql.cnpg.io beekeepingit-postgres -o jsonpath="*) printf %s "${SERVER_NAME:-}" ;;
@@ -259,6 +279,14 @@ case "$*" in
   *" get secret beekeepingit-authentik-"*"-o jsonpath="*) ;;
   *" get helmrelease beekeepingit "*) ;;
   *" exec deploy/authentik-worker "*BKI_BLUEPRINT*) echo "BKI_BLUEPRINT=successful" ;;
+  # replace-certificates.sh, `site`: one site certificate, its issuer and its Secret.
+  *" get certificate beekeepingit-gateway-tls -o jsonpath="*issuerRef*) printf %s letsencrypt-prod ;;
+  *" get certificate beekeepingit-gateway-tls -o jsonpath="*dnsNames*) printf %s site.test ;;
+  *" get certificate beekeepingit-gateway-tls -o jsonpath="*secretName*) printf %s site-tls ;;
+  "get clusterissuer letsencrypt-prod -o jsonpath="*privateKeySecretRef*) printf %s account-key ;;
+  "get clusterissuer letsencrypt-prod -o jsonpath="*) printf %s https://acme.test/x ;;
+  *" get secret site-tls -o jsonpath={.data.tls\\.crt}") base64 <"$FAKE/tls.crt" | tr -d '\n' ;;
+  *" get secret site-tls -o jsonpath={.data.tls\\.key}") base64 <"$FAKE/tls.key" | tr -d '\n' ;;
   *) echo "unexpected: kubectl $*" >&2; exit 1 ;;
 esac
 STUB
@@ -317,6 +345,7 @@ run() {
 called() { grep -qF -- "$1" "${FAKE}/log" || fail "expected a call with '$1'"; }
 not_called() { if grep -qF -- "$1" "${FAKE}/log"; then fail "unexpected call with '$1'"; fi; }
 says() { grep -qiF -- "$1" "${FAKE}/out" || fail "output does not mention '$1'"; }
+not_said() { if grep -qiF -- "$1" "${FAKE}/out"; then fail "output mentions '$1'"; fi; }
 has() { grep -qF -- "$2" "$1" 2>/dev/null || fail "$(basename "$1") does not hold '$2'"; }
 
 # --- the setup script -------------------------------------------------------
@@ -857,23 +886,137 @@ backup_of app 2 "2026-01-02 03:05:00+00:00"
 switch fail SERVER_NAME=2 AUTHENTIK_SERVER_NAME=2 -- staging restored
 says "authentik"
 
-scenario "save keeps the rows of the organizations in the owner's home"
-switch ok -- staging save "$at"
-has "${FAKE}/sql" "organizations.memberships"
-[ -n "$(find "${tmp}/home/beekeepingit-restore" -name organizations-memberships.csv)" ] || fail "nothing was saved"
-rm -rf "${tmp}/home/beekeepingit-restore"
+closed=(RESTORE_FROM=1)
+saved_in="${tmp}/home/beekeepingit-restore"
+saved_file() { [ -n "$(find "$saved_in" -name "$1" 2>/dev/null)" ]; }
+save() { # save <want> [VAR=value ...] [-- arguments]
+  local want="$1" vars=()
+  shift
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do
+    vars+=("$1")
+    shift
+  done
+  [ $# -eq 0 ] || shift
+  rm -rf "$saved_in"
+  switch "$want" "${vars[@]}" -- staging save "$@"
+}
 
+scenario "save keeps everything, in one snapshot of each database"
+save ok
+for file in identity-users organizations-organizations organizations-memberships organizations-invitations \
+  organizations-audit identity-audit authentik-events; do
+  saved_file "$file.csv" || fail "$file.csv was not saved"
+done
+has "${FAKE}/sql" "REPEATABLE READ"
+if grep -q "recorded_at >=\|created >=" "${FAKE}/sql"; then fail "only a part of the history was saved"; fi
+
+for broken in PSQL_FAIL=organizations.audit_log PSQL_FAIL=authentik-db-1 PSQL_FAIL=identity.users HAS_TABLE= HAS_TABLE=maybe; do
+  scenario "save does not say it saved when psql fails: $broken"
+  save fail "$broken"
+  not_said "saved in:"
+  if saved_file '*.csv'; then fail "a part was left as if it were saved"; fi
+done
+
+scenario "save can leave out a database that is dead, and says so"
+save ok PSQL_FAIL=authentik-db-1 -- without-authentik
+says "NOT saved: authentik"
+saved_file organizations-memberships.csv || fail "the app's rows were not saved"
+save ok PSQL_FAIL=beekeepingit-postgres-1 -- without-app
+says "NOT saved: app"
+saved_file authentik-events.csv || fail "Authentik's events were not saved"
+save fail -- without-everything
+
+scenario "save refuses while the services run"
+save fail APP_PODS=pod/identity-x
+says "stop"
+[ ! -e "${FAKE}/sql" ] || fail "a database was read"
+
+scenario "stop takes the services and PowerSync away"
+switch ok -- staging stop
+called "deployment -l app.kubernetes.io/part-of=beekeepingit,app.kubernetes.io/name notin (pwa,admin,mailpit)"
+
+scenario "stop needs the release suspended"
+switch fail SUSPENDED= -- staging stop
+not_called "deployment -l"
+
+scenario "stop waits until the pods are gone"
+switch fail APP_PODS=pod/sync-x BK_BACKUP_WAIT_SECONDS=1 -- staging stop
+
+# A folder as `save` leaves it.
+saved() {
+  mkdir -p "${FAKE}/saved"
+  local file
+  for file in identity-users organizations-organizations organizations-memberships organizations-invitations; do
+    echo id,name >"${FAKE}/saved/$file.csv"
+  done
+}
 organization=01890000-0000-7000-8000-000000000001
-scenario "differences and bring-back need what save wrote"
-switch fail -- staging differences "${tmp}/nowhere"
-switch fail -- staging bring-back "${tmp}/nowhere" "$organization"
+scenario "differences, bring-back and close-invitations need what save wrote"
+switch fail "${closed[@]}" -- staging differences "${tmp}/nowhere"
+switch fail "${closed[@]}" -- staging bring-back "${tmp}/nowhere" "$organization"
+switch fail "${closed[@]}" -- staging close-invitations "${tmp}/nowhere"
 
 scenario "bring-back takes only organization ids, and at least one"
-mkdir -p "${FAKE}/saved"
-touch "${FAKE}"/saved/{identity-users,organizations-organizations,organizations-memberships}.csv
-switch fail -- staging bring-back "${FAKE}/saved"
-switch fail -- staging bring-back "${FAKE}/saved" "x'; DROP TABLE identity.users; --"
+saved
+switch fail "${closed[@]}" -- staging bring-back "${FAKE}/saved"
+switch fail "${closed[@]}" -- staging bring-back "${FAKE}/saved" "x'; DROP TABLE identity.users; --"
 [ ! -e "${FAKE}/sql" ] || fail "SQL was run"
+
+scenario "a column name that is not one is not put into SQL"
+saved
+echo 'id,"x) from pg_user; --"' >"${FAKE}/saved/organizations-organizations.csv"
+switch fail "${closed[@]}" -- staging bring-back "${FAKE}/saved" "$organization"
+says "column"
+[ ! -e "${FAKE}/sql" ] || fail "SQL was run"
+
+for open in RESTORE_FROM= APP_PODS=pod/organizations-x; do
+  scenario "nothing is written back into an open environment: $open"
+  saved
+  switch fail "${closed[@]}" "$open" -- staging bring-back "${FAKE}/saved" "$organization"
+  switch fail "${closed[@]}" "$open" -- staging close-invitations "${FAKE}/saved"
+  switch fail "${closed[@]}" "$open" -- staging close-invitations all
+  [ ! -e "${FAKE}/sql" ] || fail "SQL was run"
+done
+
+scenario "close-invitations all needs nothing saved"
+switch ok "${closed[@]}" -- staging close-invitations all
+has "${FAKE}/sql" "status = 'revoked'"
+
+scenario "only the files a command reads go into the pod, and a failed removal is loud"
+saved
+echo id >"${FAKE}/saved/authentik-events.csv"
+echo id >"${FAKE}/saved/apiaries-audit.csv"
+switch ok "${closed[@]}" RM_FAILS=1 -- staging bring-back "${FAKE}/saved" "$organization"
+called "organizations-memberships.csv"
+not_called "authentik-events.csv"
+not_called "apiaries-audit.csv"
+says "personal data"
+
+scenario "restored refuses a database that was made before the time restored to"
+new_backups
+switch fail SERVER_NAME=2 AUTHENTIK_SERVER_NAME=2 CREATED=2026-01-02T03:00:00Z -- staging restored
+says "nothing was restored"
+
+live=(SERVER_NAME=1 AUTHENTIK_SERVER_NAME=1)
+scenario "restore-check asks the running databases what they have archived"
+both
+restore_check ok "${live[@]}"
+not_said "not checked"
+
+scenario "restore-check refuses while WAL waits to be archived"
+both
+restore_check fail "${live[@]}" WAITING_WAL=3
+says "archived"
+
+scenario "restore-check refuses when the store lacks the last archived WAL"
+both
+restore_check fail "${live[@]}" LAST_WAL=000000010000000000000009
+says "000000010000000000000009"
+
+scenario "restore-check says when a database could not be asked"
+both
+restore_check ok "${live[@]}" PSQL_FAIL=pg_ls_archive_statusdir
+says "not checked"
 
 for override in BK_BACKUP_NAMESPACE=x BK_BACKUP_ENDPOINT=http://x BK_BACKUP_BUCKET=x BK_BACKUP_ENV_PATH=x \
   BK_BACKUP_NO_FLUX=1 BK_BACKUP_WAL_MARGIN_SECONDS=1; do
@@ -927,6 +1070,20 @@ scenario "the store's address is not overridden outside k3d"
 run fail where.sh BK_BACKUP_OVERRIDE=1 "${elsewhere[@]}"
 says "k3d"
 not_called "s3 "
+
+# --- certificates --------------------------------------------------------------
+scenario "a key that does not come through whole changes nothing and replaces nothing kept"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=site.test -keyout "${FAKE}/good.key" -out "${FAKE}/tls.crt" 2>/dev/null
+: >"${FAKE}/tls.key"
+kept="${FAKE}/kept/$(openssl x509 -noout -serial -in "${FAKE}/tls.crt" | cut -d= -f2)"
+mkdir -p "$kept"
+cp "${FAKE}/good.key" "$kept/tls.key"
+cp "${FAKE}/tls.crt" "$kept/tls.crt"
+run fail replace-certificates.sh BK_PYTHON=true BK_CERTIFICATE_DIR="${FAKE}/kept" -- drill site
+says "do not match"
+not_called "delete secret"
+not_called "patch certificate"
+cmp -s "${FAKE}/good.key" "$kept/tls.key" || fail "the good key was overwritten"
 
 if [ "${failures}" -gt 0 ]; then
   printf '✗ [scaleway-backup-test] %s checks failed (%s cases)\n' "${failures}" "${cases}" >&2

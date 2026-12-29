@@ -9,11 +9,13 @@
 #   first-backup                                AFTER it: takes a base backup of each and waits
 # Restoring
 #   restore-check <new folder> <from> <time>    reads only: can the restore work?
-#   save <time>                                 keeps what the restore loses, before the databases go
+#   stop                                        takes the services and PowerSync away
+#   save [without-app|without-authentik]        keeps what the restore loses, before the databases go
 #   gone                                        is the release suspended and nothing left?
 #   resume <new folder> <from> <time>           resumes the release, when it says what was checked
 #   restored                                    are both databases back?
 #   differences <saved folder>                  reads only: who is in another organization now
+#   close-invitations <saved folder>|all        invitations that are not open any more are closed again
 #   bring-back <saved folder> <organization>... writes those organizations and their members back
 set -euo pipefail
 
@@ -184,7 +186,16 @@ psql_on() {
 app_sql() { psql_on "$cluster" "$@"; }
 authentik_sql() { psql_on authentik-db "$@"; }
 # has_table <psql function> <table>
-has_table() { [ "$("$1" -tAc "SELECT to_regclass('$2') IS NOT NULL" </dev/null)" = t ]; }
+# Stops when the database cannot be asked: that is never "no such table".
+has_table() {
+  local answer
+  answer="$("$1" -tAc "SELECT to_regclass('$2') IS NOT NULL" </dev/null)" || die "could not ask whether there is a table $2"
+  case "$answer" in
+    t) return 0 ;;
+    f) return 1 ;;
+    *) die "could not ask whether there is a table $2 (answer '$answer')" ;;
+  esac
+}
 
 restore_args() { # <new folder> <from> <time>
   a_folder "$1"
@@ -193,12 +204,30 @@ restore_args() { # <new folder> <from> <time>
   [ "$1" != "$2" ] || die "the new folder and the one to restore from must differ"
 }
 
+# last_archived <cluster> <folder>: the last WAL segment a running database that writes into the folder
+# says it archived, or nothing when that cannot be asked. Stops while WAL waits to be archived: the
+# store would hold less than the database has.
+last_archived() {
+  local on waiting last
+  on="$(folder_of "$1" 2>/dev/null)" && [ "$on" = "$2" ] || return 0
+  waiting="$(psql_on "$1" -tAc "SELECT count(*) FROM pg_ls_archive_statusdir() WHERE name LIKE '%.ready' AND modification < now() - interval '2 minutes'" </dev/null 2>/dev/null)" || return 0
+  last="$(psql_on "$1" -tAc 'SELECT last_archived_wal FROM pg_stat_archiver' </dev/null 2>/dev/null)" || return 0
+  [ "$waiting" = 0 ] || die "$1 has $waiting WAL files that were not archived for over 2 minutes: fix the archive first"
+  [[ ! "$last" =~ ^[0-9A-F]{24} ]] || echo "${last:0:24}"
+}
+
 restore_check() {
   local new="$1" from="$2" target="$3" problem
   restore_args "$new" "$from" "$target"
   use_the_clusters_key
   unused "$new"
-  problem="$(restore_problem "$from" "$target")" || die "cannot tell whether the restore can work"
+  local one last=()
+  for one in "${databases[@]}"; do
+    last+=("$(last_archived "$one" "$from")") || exit 1
+    [ -n "${last[-1]}" ] ||
+      echo "not checked: what $one has archived (it does not answer, or does not write into folder '$from')"
+  done
+  problem="$(restore_problem "$from" "$target" "${last[@]}")" || die "cannot tell whether the restore can work"
   [ -z "$problem" ] || die "$problem"
   echo "ok: both databases can be restored from folder '$from' to $target, into the unused folder '$new'"
 }
@@ -207,12 +236,35 @@ release_field() {
   kubectl -n flux-system get helmrelease beekeepingit -o "jsonpath=$1"
 }
 
+release_suspended() {
+  local suspended
+  [ -z "$no_flux" ] || return 0
+  suspended="$(release_field '{.spec.suspend}')" || die "cannot read the release"
+  [ "$suspended" = true ] || die "the release is not suspended: flux suspend hr beekeepingit -n flux-system"
+}
+
+# What the chart itself takes away while `restore` is set: the services, sync among them, and
+# PowerSync. Their Jobs write too, so their pods count.
+writers='app.kubernetes.io/part-of=beekeepingit,app.kubernetes.io/name notin (pwa,admin,mailpit)'
+writer_pods='app.kubernetes.io/part-of=beekeepingit,app.kubernetes.io/name notin (pwa,admin,mailpit,postgres,authentik-db)'
+writing() { k get pods -l "$writer_pods" -o name; }
+nothing_writes() { local pods; pods="$(writing)" && [ -z "$pods" ]; }
+refuse_while_services_run() {
+  local pods
+  pods="$(writing)" || die "cannot list the pods"
+  [ -z "$pods" ] || die "the services still run, so what they take now would be lost. Run \`stop\` first (${pods//$'\n'/ })"
+}
+
+stop() {
+  release_suspended
+  k scale deployment -l "$writers" --replicas=0
+  poll nothing_writes || die "pods are still there: $(writing)"
+  echo "ok: the services and PowerSync have no pods. Removing \`restore\` from gitops gives them back"
+}
+
 gone() {
-  local suspended left
-  if [ -z "$no_flux" ]; then
-    suspended="$(release_field '{.spec.suspend}')" || die "cannot read the release"
-    [ "$suspended" = true ] || die "the release is not suspended: flux suspend hr beekeepingit -n flux-system"
-  fi
+  local left
+  release_suspended
   left="$(k get clusters.postgresql.cnpg.io "${databases[@]}" --ignore-not-found -o name)" ||
     die "cannot list the databases"
   [ -z "$left" ] || die "still there: $left"
@@ -237,7 +289,7 @@ resume() {
 cluster_field() { k get clusters.postgresql.cnpg.io "$1" -o "jsonpath=$2"; }
 
 restored() {
-  local one path on ready from backup list started
+  local one path on ready from backup list started made target
   use_the_clusters_key
   for one in "${databases[@]}"; do
     path=app
@@ -246,6 +298,11 @@ restored() {
     [ "$ready" = True ] || die "$one is not ready"
     from="$(cluster_field "$one" '{.spec.externalClusters[*].plugin.parameters.serverName}')"
     [ -n "$from" ] || die "$one has no restore set any more: the services and sign-in may be open"
+    # A database that was there all along keeps its data when the release gets `restore`.
+    made="$(cluster_field "$one" '{.metadata.creationTimestamp}')"
+    target="$(cluster_field "$one" '{.spec.bootstrap.recovery.recoveryTarget.targetTime}')"
+    [ -n "$target" ] && [ "$(date -u -d "$made" +%s)" -gt "$(date -u -d "$target" +%s)" ] ||
+      die "$one was made at $made, not after the time to restore to ($target): nothing was restored into it"
     on="$(folder_of "$one")"
     [ -n "$on" ] || die "$one has no backups on"
     list="$(stored_list "$backup_env_path/$path/$on/")" || die "cannot list the backups"
@@ -278,28 +335,56 @@ restored() {
   echo "minutes since the restore started: $((($(date -u +%s) - $(date -u -d "$started" +%s)) / 60))"
 }
 
-# What bring-back reads: the rows as they were before the databases were deleted.
-saved_tables=(identity.users organizations.organizations organizations.memberships)
+# What bring-back and close-invitations read: the rows as they were before the databases were deleted.
+saved_tables=(identity.users organizations.organizations organizations.memberships organizations.invitations)
 
-# Personal data: the owner's files only.
+# snapshot <psql function> <folder> <file>=<query>...: the rows of every query, from one moment, each in
+# its file.
+snapshot() {
+  local run="$1" dir="$2" mark one
+  shift 2
+  mark="beekeepingit-save $(openssl rand -hex 16)"
+  {
+    echo 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;'
+    for one in "$@"; do
+      printf '\\echo %s %s\n' "$mark" "${one%%=*}"
+      printf 'COPY (%s) TO STDOUT WITH (FORMAT csv, HEADER);\n' "${one#*=}"
+    done
+    echo 'COMMIT;'
+  } | "$run" >"$dir/all" || die "could not read the database: nothing was saved"
+  awk -v mark="$mark " -v dir="$dir" 'index($0, mark) == 1 { out = dir "/" substr($0, length(mark) + 1); printf "" >out; next }
+    { print >out }' "$dir/all"
+  rm "$dir/all"
+}
+
+# Personal data: the owner's files only. All of the history, not from a time on: a second try may go
+# further back.
 save() {
-  local since="$1" dir table schema
-  a_time "$since"
+  local leave="${1:-}" dir table schema files=()
+  case "$leave" in "" | without-app | without-authentik) ;; *) usage ;; esac
+  refuse_while_services_run
   umask 077
   dir="$HOME/beekeepingit-restore/$env_name-$(date -u +%Y%m%dT%H%M%SZ)"
-  mkdir -p "$dir"
-  for table in "${saved_tables[@]}"; do
-    app_sql -c "COPY (SELECT * FROM $table) TO STDOUT WITH (FORMAT csv, HEADER)" </dev/null >"$dir/${table/./-}.csv"
-  done
-  for schema in identity organizations apiaries activities journeys todos; do
-    has_table app_sql "$schema.audit_log" || continue
-    app_sql -c "COPY (SELECT * FROM $schema.audit_log WHERE recorded_at >= '$since') TO STDOUT WITH (FORMAT csv, HEADER)" \
-      </dev/null >"$dir/$schema-audit.csv"
-  done
-  if has_table authentik_sql authentik_events_event; then
-    authentik_sql -c "COPY (SELECT * FROM authentik_events_event WHERE created >= '$since') TO STDOUT WITH (FORMAT csv, HEADER)" \
-      </dev/null >"$dir/authentik-events.csv"
+  mkdir -p "$dir.part"
+  # shellcheck disable=SC2064 # the folder of this run
+  trap "rm -rf '$dir.part'" EXIT
+
+  if [ "$leave" != without-app ]; then
+    for table in "${saved_tables[@]}"; do
+      files+=("${table/./-}.csv=SELECT * FROM $table")
+    done
+    for schema in identity organizations apiaries activities journeys todos; do
+      if has_table app_sql "$schema.audit_log"; then files+=("$schema-audit.csv=SELECT * FROM $schema.audit_log"); fi
+    done
+    snapshot app_sql "$dir.part" "${files[@]}"
   fi
+  if [ "$leave" != without-authentik ]; then
+    has_table authentik_sql authentik_events_event || die "Authentik's database has no table of events: nothing was saved"
+    snapshot authentik_sql "$dir.part" "authentik-events.csv=SELECT * FROM authentik_events_event"
+  fi
+
+  mv "$dir.part" "$dir"
+  [ -z "$leave" ] || echo "NOT saved: ${leave#without-}. What that database loses cannot be looked at later."
   echo "saved in: $dir"
   echo "it holds personal data: keep it on this machine only, and delete it when the restore is done"
 }
@@ -311,56 +396,152 @@ saved_folder() {
   done
 }
 
-# The saved files go into the database pod and are read with \copy, never typed into psql: a name
-# chosen by a user must not become a command.
-pod_dir=/dev/shm/beekeepingit-restore
-remove_from_pod() { k exec "$cluster-1" -c postgres -- rm -rf "$pod_dir"; }
-to_pod() {
-  local file name
-  trap remove_from_pod EXIT
-  k exec "$cluster-1" -c postgres -- sh -c "umask 077; rm -rf $pod_dir; mkdir $pod_dir"
-  for file in "$1"/*.csv; do
-    name="${file##*/}"
-    [[ "$name" =~ ^[a-z-]+\.csv$ ]] || continue
-    k exec -i "$cluster-1" -c postgres -- sh -c "umask 077; cat >$pod_dir/$name" <"$file"
+# A column name from a file goes into SQL only when it can be nothing else.
+checked_columns() { # <folder> <file>...
+  local dir="$1" file
+  shift
+  for file in "$@"; do
+    [[ "$(head -n 1 "$dir/$file" | tr -d '\r')" =~ ^[a-z_][a-z0-9_]*(,[a-z_][a-z0-9_]*)*$ ]] ||
+      die "$file: the first line has a column name that is not one"
   done
 }
 
-# load <temp table> <its real table> <file>: psql text.
-load() {
-  printf 'CREATE TEMP TABLE %s (LIKE %s) ON COMMIT DROP;\n' "$1" "$2"
-  printf "\\\\copy %s FROM '%s/%s' WITH (FORMAT csv, HEADER match)\n" "$1" "$pod_dir" "$3"
+# Writing back is for the closed environment only: after it opens, admins change things, and this
+# would undo them.
+refuse_while_open() {
+  local from
+  from="$(cluster_field "$cluster" '{.spec.externalClusters[*].plugin.parameters.serverName}')" || die "there is no $cluster"
+  [ -n "$from" ] || die "$cluster has no restore set, so the environment is open: nothing is written back into it"
+  refuse_while_services_run
 }
-load_saved() {
-  load saved_users identity.users identity-users.csv
-  load saved_organizations organizations.organizations organizations-organizations.csv
-  load saved_memberships organizations.memberships organizations-memberships.csv
+
+# The saved files go into the database pod and are read with \copy, never typed into psql: a name
+# chosen by a user must not become a command.
+pod_dir=/dev/shm/beekeepingit-restore
+remove_from_pod() {
+  k exec "$cluster-1" -c postgres -- rm -rf "$pod_dir" ||
+    echo "WARNING: personal data is left in the pod. Remove it: kubectl -n $namespace exec $cluster-1 -c postgres -- rm -rf $pod_dir" >&2
+}
+to_pod() { # <folder> <file>...: these files only
+  local dir="$1" name
+  shift
+  trap remove_from_pod EXIT
+  k exec "$cluster-1" -c postgres -- sh -c "umask 077; rm -rf $pod_dir; mkdir $pod_dir"
+  for name in "$@"; do
+    k exec -i "$cluster-1" -c postgres -- sh -c "umask 077; cat >$pod_dir/$name" <"$dir/$name"
+  done
+}
+
+# A migration since the time restored to leaves a saved file with columns this database lacks. So a
+# file is read as text, and the columns both have are copied into a table shaped like the real one.
+take_function() {
+  cat <<'SQL'
+CREATE FUNCTION pg_temp.take(raw regclass, typed regclass) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE cols text; vals text; dropped text;
+BEGIN
+  SELECT string_agg(quote_ident(t.attname), ', ' ORDER BY t.attnum),
+    string_agg(format('%I::%s', t.attname, format_type(t.atttypid, t.atttypmod)), ', ' ORDER BY t.attnum)
+  INTO cols, vals
+  FROM pg_attribute t JOIN pg_attribute r ON r.attrelid = raw AND r.attname = t.attname AND r.attnum > 0
+  WHERE t.attrelid = typed AND t.attnum > 0 AND NOT t.attisdropped;
+  SELECT string_agg(r.attname, ', ') INTO dropped FROM pg_attribute r
+  WHERE r.attrelid = raw AND r.attnum > 0 AND NOT EXISTS (SELECT 1 FROM pg_attribute t
+    WHERE t.attrelid = typed AND t.attname = r.attname AND NOT t.attisdropped);
+  IF dropped IS NOT NULL THEN
+    RAISE WARNING 'columns that are not in this database, left out of %: %', typed, dropped;
+  END IF;
+  EXECUTE format('INSERT INTO %s (%s) SELECT %s FROM %s', typed, cols, vals, raw);
+END $$;
+SQL
+}
+# load <folder> <temp table> <its real table> <file>: psql text. The columns were checked before.
+load() {
+  local header
+  header="$(head -n 1 "$1/$4" | tr -d '\r')"
+  printf 'CREATE TEMP TABLE raw_%s ("%s" text) ON COMMIT DROP;\n' "$2" "${header//,/\" text, \"}"
+  printf "\\\\copy raw_%s FROM '%s/%s' WITH (FORMAT csv, HEADER match)\n" "$2" "$pod_dir" "$4"
+  printf 'CREATE TEMP TABLE %s (LIKE %s INCLUDING DEFAULTS) ON COMMIT DROP;\n' "$2" "$3"
+  printf "DO \$do\$ BEGIN PERFORM pg_temp.take('raw_%s', '%s'); END \$do\$;\n" "$2" "$2"
+}
+compared_files=(identity-users.csv organizations-organizations.csv organizations-memberships.csv)
+load_compared() { # <folder>
+  take_function
+  load "$1" saved_users identity.users identity-users.csv
+  load "$1" saved_organizations organizations.organizations organizations-organizations.csv
+  load "$1" saved_memberships organizations.memberships organizations-memberships.csv
 }
 
 differences() {
   saved_folder "$1"
-  to_pod "$1"
+  checked_columns "$1" "${compared_files[@]}"
+  to_pod "$1" "${compared_files[@]}"
   {
     echo 'BEGIN;'
-    load_saved
+    load_compared "$1"
     cat <<'SQL'
 \echo 'Organizations that are not in the restored database:'
 SELECT s.id, s.name, s.created_at FROM saved_organizations s
 WHERE NOT EXISTS (SELECT 1 FROM organizations.organizations o WHERE o.id = s.id) ORDER BY s.created_at;
-\echo 'Accounts whose active organization is not the one it was:'
-WITH before AS (SELECT user_id, organization_id FROM saved_memberships WHERE status = 'active'),
-now AS (SELECT user_id, organization_id FROM organizations.memberships WHERE status = 'active')
+\echo 'Members who are not as they were when `save` ran (restored: what this database says; saved: then):'
 SELECT coalesce(s.email, u.email) AS email, coalesce(s.oidc_sub, u.oidc_sub) AS oidc_sub,
-  before.organization_id AS was_in, was.name AS was_in_name,
-  now.organization_id AS is_in, i.name AS is_in_name
-FROM before FULL JOIN now USING (user_id)
+  organization_id, coalesce(so.name, o.name) AS organization,
+  coalesce(r.role || ' ' || r.status, 'no row') AS restored, coalesce(m.role || ' ' || m.status, 'no row') AS saved
+FROM organizations.memberships r FULL JOIN saved_memberships m USING (organization_id, user_id)
 LEFT JOIN saved_users s ON s.id = user_id
 LEFT JOIN identity.users u ON u.id = user_id
-LEFT JOIN saved_organizations was ON was.id = before.organization_id
-LEFT JOIN organizations.organizations i ON i.id = now.organization_id
-WHERE before.organization_id IS DISTINCT FROM now.organization_id
-ORDER BY was_in_name, email;
+LEFT JOIN saved_organizations so ON so.id = organization_id
+LEFT JOIN organizations.organizations o ON o.id = organization_id
+WHERE (r.role, r.status) IS DISTINCT FROM (m.role, m.status)
+ORDER BY organization, email;
 ROLLBACK;
+SQL
+  } | app_sql
+}
+
+# The service accepts any pending invitation at the next sign-in, so one that was revoked or used since
+# the time restored to would let its person (back) in. This only takes access away. `all`: with nothing
+# saved, every pending one is revoked. The history is as the service's own revoke leaves it, with
+# nobody as the actor.
+close_invitations() {
+  local from="$1"
+  [ -n "$from" ] || usage
+  if [ "$from" != all ]; then
+    saved_folder "$from"
+    checked_columns "$from" organizations-invitations.csv
+  fi
+  refuse_while_open
+  [ "$from" = all ] || to_pod "$from" organizations-invitations.csv
+  {
+    echo 'BEGIN;'
+    echo 'CREATE TEMP TABLE closed (id uuid, organization_id uuid, email text, status text) ON COMMIT DROP;'
+    if [ "$from" = all ]; then
+      cat <<'SQL'
+WITH c AS (
+  UPDATE organizations.invitations SET status = 'revoked', updated_at = now() WHERE status = 'pending'
+  RETURNING id, organization_id, email, status)
+INSERT INTO closed SELECT * FROM c;
+SQL
+    else
+      take_function
+      load "$from" saved_invitations organizations.invitations organizations-invitations.csv
+      cat <<'SQL'
+WITH c AS (
+  UPDATE organizations.invitations i SET status = s.status, updated_at = s.updated_at
+  FROM saved_invitations s WHERE s.id = i.id AND i.status = 'pending' AND s.status <> 'pending'
+  RETURNING i.id, i.organization_id, i.email, i.status)
+INSERT INTO closed SELECT * FROM c;
+SQL
+    fi
+    cat <<'SQL'
+INSERT INTO organizations.audit_log
+  (id, organization_id, entity_type, entity_id, change_type, occurred_at, changed_fields, change)
+SELECT gen_random_uuid(), organization_id, 'invitation', id, 'update', now(), ARRAY['status'],
+  jsonb_build_object('status', jsonb_build_object('from', 'pending', 'to', status))
+FROM closed;
+\echo 'Invitations closed:'
+SELECT c.email, o.name AS organization, c.status FROM closed c
+LEFT JOIN organizations.organizations o ON o.id = c.organization_id ORDER BY o.name, c.email;
+COMMIT;
 SQL
   } | app_sql
 }
@@ -379,10 +560,16 @@ bring_back() {
     ids="$ids${ids:+,}$id"
   done
   saved_folder "$dir"
-  to_pod "$dir"
+  local files=("${compared_files[@]}")
+  for schema in identity organizations; do
+    [ ! -f "$dir/$schema-audit.csv" ] || files+=("$schema-audit.csv")
+  done
+  checked_columns "$dir" "${files[@]}"
+  refuse_while_open
+  to_pod "$dir" "${files[@]}"
   {
     echo 'BEGIN;'
-    load_saved
+    load_compared "$dir"
     printf "CREATE TEMP TABLE named ON COMMIT DROP AS SELECT unnest('{%s}'::uuid[]) AS id;\n" "$ids"
     cat <<'SQL'
 DO $$
@@ -436,7 +623,7 @@ INSERT INTO changed SELECT 'membership', id FROM written;
 SQL
     for schema in identity organizations; do
       [ -f "$dir/$schema-audit.csv" ] || continue
-      load "saved_${schema}_audit" "$schema.audit_log" "$schema-audit.csv"
+      load "$dir" "saved_${schema}_audit" "$schema.audit_log" "$schema-audit.csv"
       printf 'INSERT INTO %s.audit_log SELECT * FROM saved_%s_audit a WHERE a.entity_id IN (SELECT id FROM changed) ON CONFLICT (id) DO NOTHING;\n' \
         "$schema" "$schema"
     done
@@ -458,11 +645,13 @@ case "$action" in
   check) check ;;
   first-backup) first_backup ;;
   restore-check) restore_check "${3:-}" "${4:-}" "${5:-}" ;;
+  stop) stop ;;
   save) save "${3:-}" ;;
   gone) gone ;;
   resume) resume "${3:-}" "${4:-}" "${5:-}" ;;
   restored) restored ;;
   differences) differences "${3:-}" ;;
+  close-invitations) close_invitations "${3:-}" ;;
   bring-back) bring_back "${3:-}" "${@:4}" ;;
   *) usage ;;
 esac

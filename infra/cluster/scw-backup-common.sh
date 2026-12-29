@@ -127,16 +127,19 @@ finished_backup() {
   rm -f "$S3_ANSWER"
 }
 
-# restore_problem <from> <targetTime>: why a restore of both databases from the folder <from> to that
-# time cannot work, or nothing. It needs no cluster. Fails when the store does not say.
+# restore_problem <from> <targetTime> [<app's last WAL> <Authentik's last WAL>]: why a restore of both
+# databases from the folder <from> to that time cannot work, or nothing. It needs no cluster. The last
+# WAL each running database says it archived, where known, has to be there too: the time a file was
+# stored says nothing about the time of what it holds. Fails when the store does not say.
 restore_problem() {
-  local from="$1" target="$2" at need path prefix list begin next n name stored newest
+  local from="$1" target="$2" last=("${@:3}") i=-1 at need path prefix list begin next n name stored newest
   if ! at="$(date -u -d "$target" +%s 2>/dev/null)" || [ -z "$target" ]; then
     echo "'$target' is not a time to restore to"
     return 0
   fi
   need="$(date -u -d "@$((at + restore_margin))" +%Y-%m-%dT%H:%M:%S)"
   for path in "${backup_paths[@]}"; do
+    i=$((i + 1))
     prefix="$backup_env_path/$path/$from"
     list="$(stored_list "$prefix/")" || return 1
     begin="$(finished_backup "$list" "$prefix" "$at")" || return 1
@@ -156,6 +159,11 @@ restore_problem() {
       LC_ALL=C sort -k1.9)
     if [[ "${newest:0:19}" < "$need" ]]; then
       echo "the WAL of the $path database in folder '$from' reaches, without a gap, only ${newest:-nothing}; it has to reach ${need}Z, 10 minutes after $target"
+      return 0
+    fi
+    name="${last[$i]:-}"
+    if [ -n "$name" ] && [ $((16#${name:8:8} * 256 + 16#${name:16:8})) -ge "$next" ]; then
+      echo "the $path database says it archived the WAL $name, which the store does not have in one unbroken run from the backup on"
       return 0
     fi
   done

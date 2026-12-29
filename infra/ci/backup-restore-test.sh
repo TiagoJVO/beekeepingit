@@ -271,7 +271,7 @@ refused() {
 watch_sees() {
   local found of path latest wal seen
   found="$(BACKUP_ACCESS_KEY=drill BACKUP_SECRET_KEY="$store_password" \
-    python3 scripts/backup-watch.py newest "$store_url" "$bucket" dev "$1")"
+    python3 -B scripts/backup-watch.py newest "$store_url" "$bucket" dev "$1")"
   echo "the watch reads: $found"
   for of in "${clusters[@]}"; do
     path=app
@@ -346,6 +346,11 @@ user_row() { # <id> <name>
 organization_row() { # <id> <name>
   echo "INSERT INTO organizations.organizations (id, name) VALUES ('$(id "$1")', '$2');"
 }
+invitation_row() { # <id> <name>: to organization A, by alice
+  echo "INSERT INTO organizations.invitations (id, organization_id, email, invited_by)
+    VALUES ('$(id "$1")', '$(id b1)', '$2@example.test', '$(id a1)');"
+}
+invitations() { sql "SELECT string_agg(split_part(email, '@', 1) || ' ' || status, ',' ORDER BY email) FROM organizations.invitations"; }
 member_row() { # <id> <organization> <person> <role> <status>
   echo "INSERT INTO organizations.memberships (id, organization_id, user_id, role, status)
     VALUES ('$(id "$1")', '$(id "$2")', '$(id "$3")', '$4', '$5');"
@@ -511,8 +516,8 @@ for of in "${clusters[@]}"; do
 done
 assert_only_authentik
 
-step "4b. Replace the certificates of the databases, the operator and the backup plugin"
-for part in databases operator plugin; do
+step "4b. Replace the certificates of the databases, the operator, cert-manager and the plugin"
+for part in databases operator cert-manager plugin; do
   infra/cluster/replace-certificates.sh "$ns" "$part" 2>&1 | tee "$saved_home/certificates"
   if grep -q '^warning' "$saved_home/certificates"; then fail "$part: the certificates did not work before"; fi
 done
@@ -646,16 +651,24 @@ sql_on "$ak" "CREATE TABLE authentik_core_user (attributes jsonb NOT NULL);
 # Organization A at the time restored to: alice (admin), bob, carol (removed), dave and erin.
 sql "$(organization_row b1 A)
   $(user_row a1 alice) $(user_row a2 bob) $(user_row a3 carol) $(user_row a4 dave) $(user_row a5 erin)
-  $(member_row c1 b1 a1 admin active) $(member_row c2 b1 a2 user active) $(member_row c3 b1 a3 user removed)
-  $(member_row c4 b1 a4 user active) $(member_row c5 b1 a5 user active)"
+  $(member_row c1 b1 a1 admin active) $(member_row c2 b1 a2 admin active) $(member_row c3 b1 a3 user removed)
+  $(member_row c4 b1 a4 user active) $(member_row c5 b1 a5 user active)
+  $(invitation_row d1 heidi) $(invitation_row d2 ivan) $(invitation_row d3 judy)"
 sql_both "INSERT INTO public.drill_marker (note) VALUES ('on-again')"
 sleep 3
 target="$(now_utc)"
 sleep 3
 sql_both "INSERT INTO public.drill_marker (note) VALUES ('late')"
-# Since then: carol is back, erin is removed, frank made organization B and dave moved to it, and
-# gina made organization C, which the owner will not name.
-sql "UPDATE organizations.memberships SET status = 'active', updated_at = now() WHERE id = '$(id c3)';
+# Since then: carol is back, erin is removed, bob is an admin no more, frank made organization B and
+# dave moved to it, gina made organization C, which the owner will not name, heidi's invitation was
+# revoked, ivan used his, and a migration added columns.
+sql "ALTER TABLE identity.users ADD COLUMN drill_added text NOT NULL DEFAULT 'new';
+  ALTER TABLE organizations.memberships ADD COLUMN drill_added text;
+  ALTER TABLE organizations.invitations ADD COLUMN drill_added text;
+  UPDATE organizations.memberships SET role = 'user', updated_at = now() WHERE id = '$(id c2)';
+  UPDATE organizations.invitations SET status = 'revoked', updated_at = now() WHERE id = '$(id d1)';
+  UPDATE organizations.invitations SET status = 'accepted', updated_at = now() WHERE id = '$(id d2)';
+  UPDATE organizations.memberships SET status = 'active', updated_at = now() WHERE id = '$(id c3)';
   $(audit_row organizations b1 membership c3 update)
   UPDATE organizations.memberships SET status = 'removed', updated_at = now() WHERE id IN ('$(id c4)', '$(id c5)');
   $(audit_row organizations b1 membership c4 update)
@@ -678,8 +691,31 @@ switch restore-check 5 4 "$target"
 refused "no finished base backup" restore-check 5 4 2020-01-01T00:00:00Z
 refused "without a gap" restore-check 5 4 2099-01-01T00:00:00Z
 refused "already used" restore-check 3 4 "$target"
+checked="$(switch restore-check 5 4 "$target")"
+if grep -q "not checked" <<<"$checked"; then fail "restore-check did not ask the databases"; fi
 refused "still there" gone
-switch save "$target"
+
+# Stand-ins for the services, which this cluster does not run: `stop` takes them away first.
+for name in identity powersync; do
+  k -n "$ns" apply -f - >/dev/null <<YAML
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: $name
+  labels: { app.kubernetes.io/part-of: beekeepingit, app.kubernetes.io/name: $name }
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: $name } }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/part-of: beekeepingit, app.kubernetes.io/name: $name }
+    spec:
+      containers: [{ name: pause, image: "rancher/mirrored-pause:3.6" }]
+YAML
+  k -n "$ns" rollout status "deployment/$name" --timeout=300s
+done
+refused "stop" save
+switch stop
+switch save
 saved="$(echo "$saved_home"/beekeepingit-restore/*)"
 
 watch_sees 4
@@ -714,14 +750,21 @@ switch restored
 
 step "10b. Bring back the organizations made since the time restored to"
 [ "$(active_members)" = "alice@A,bob@A,dave@A,erin@A" ] || fail "unexpected members after the restore: $(active_members)"
-differences="$(switch differences "$saved")"
+differences="$(switch differences "$saved" 2>&1)"
 echo "$differences"
-for name in carol dave erin frank gina; do
-  grep -q "$name@example.test" <<<"$differences" || fail "differences does not list $name"
-done
-for name in alice bob; do
-  if grep -q "$name@example.test" <<<"$differences"; then fail "differences lists $name, who did not change"; fi
-done
+grep -q "left out of saved_users: drill_added" <<<"$differences" || fail "the added column was not reported"
+# Each as "what the restored database says | what was saved".
+expect_difference() {
+  grep -qE "$1@example.test .*\| $2 +\| $3 *$" <<<"$differences" || fail "differences: $1 is not '$2' then '$3'"
+}
+expect_difference bob "admin active" "user active"
+expect_difference carol "user removed" "user active"
+expect_difference erin "user active" "user removed"
+expect_difference frank "no row" "admin active"
+expect_difference gina "no row" "admin active"
+expect_difference dave "user active" "user removed"
+expect_difference dave "no row" "user active"
+if grep -q "alice@example.test" <<<"$differences"; then fail "differences lists alice, who did not change"; fi
 before="$(rows)"
 refused "nothing was changed" bring-back "$saved" "$(id b2)" "$(id ff)"
 [ "$(rows)" = "$before" ] || fail "a refused bring-back changed rows"
@@ -740,12 +783,22 @@ audited="$(sql "SELECT string_agg(right(entity_id::text, 2), ',' ORDER BY entity
 before="$(rows)"
 switch bring-back "$saved" "$(id b2)" "$(id b1)"
 [ "$(rows)" = "$before" ] || fail "a second bring-back changed rows"
+[ "$(invitations)" = "heidi pending,ivan pending,judy pending" ] || fail "unexpected invitations: $(invitations)"
+switch close-invitations "$saved"
+[ "$(invitations)" = "heidi revoked,ivan accepted,judy pending" ] || fail "unexpected invitations: $(invitations)"
+[ "$(sql "SELECT count(*) FROM organizations.audit_log WHERE entity_type = 'invitation' AND change->'status'->>'from' = 'pending'")" = 2 ] ||
+  fail "the closed invitations have no history"
+# As after a lost cluster, with nothing saved.
+switch close-invitations all
+[ "$(invitations)" = "heidi revoked,ivan accepted,judy revoked" ] || fail "unexpected invitations: $(invitations)"
 
 step "11. Turn Authentik's own database off and on again: Helm does not delete it"
 # Backups off first, so that the database that stays behind needs nothing of the release.
 install --set-string global.backups.folder=5
 retry 600 sidecars absent || fail "a database kept the backup sidecar"
 refused "no restore set" restored
+refused "nothing is written back" bring-back "$saved" "$(id b2)"
+refused "nothing is written back" close-invitations all
 wait_ready
 install --set-string global.backups.folder=5 --set global.authentikCnpgCluster=false
 k -n "$ns" get cluster.postgresql.cnpg.io "$ak" -o name >/dev/null || fail "Helm deleted $ak"

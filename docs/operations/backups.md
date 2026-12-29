@@ -270,7 +270,8 @@ unset RCLONE_S3_ACCESS_KEY_ID RCLONE_S3_SECRET_ACCESS_KEY
 
 Go on only when it says that both copies are good. Then [restore](#restore) with
 `from: "<folder>-clean"` and another new `folder`. Choose a `targetTime` at least **10 minutes
-before** the time you gave rclone: the WAL up to it must be in the copy. The copy expires after 7 or
+before** the time you gave rclone, and before the leak: the WAL up to it must be in the copy. The
+copied files carry today's date, so `restore-check` cannot see this. The copy expires after 7 or
 14 days like any other file. The drill runs these commands against a store of its own on every
 run; they are not tried against Scaleway.
 
@@ -432,21 +433,24 @@ and can reach it, can copy the whole database. After [the passwords](#replace-th
 One that stops half-way can be run again.
 
 ```bash
-sudo apt install certbot # once, on your machine
+sudo apt install python3-acme # once, on your machine
 replace=infra/cluster/replace-certificates.sh
-mise exec -- $replace <ns> databases # no restart
-mise exec -- $replace <ns> operator  # nothing can change a database for a moment
-mise exec -- $replace <ns> plugin    # only after databases
-mise exec -- $replace <ns> site      # new ACME account, new certificate, revokes the old one
+mise exec -- $replace <ns> databases    # no restart
+mise exec -- $replace <ns> operator     # nothing can change a database for a moment
+mise exec -- $replace <ns> cert-manager # before the next two
+mise exec -- $replace <ns> plugin       # only after databases; says so where there is none
+mise exec -- $replace <ns> site         # new ACME account and certificate, revokes the old one
 ```
 
 Then take a backup: `mise exec -- infra/cluster/scw-backup-switch.sh <env> first-backup` (where
 backups are on).
 
-Run `site` once per environment. Let's Encrypt gives 5 certificates for the same names in 7 days, and
-revoking does not give one back. The old certificate and its key stay in
-`~/beekeepingit-old-certificate-<ns>` until the revocation worked. It shows in the list at the
-address printed at the end within 24 hours, and not every browser looks there.
+`site` deactivates the old ACME account before it makes a new one. Run it once per environment: Let's
+Encrypt gives 5 certificates for the same names in 7 days, and revoking does not give one back. A
+certificate that was not revoked yet stays, with its key, in `~/beekeepingit-old-certificate-<ns>/`:
+run `site` again. Within a day of a run that renewed, it does not renew once more, and says which
+file to remove to do so. A revocation shows within 24 hours in the list at the address printed at the
+end, and not every browser looks there.
 
 ## Restore
 
@@ -480,24 +484,33 @@ mise exec -- infra/cluster/scw-backup-switch.sh <env> restore-check <new folder>
 ```
 
 It only reads. Go on only if it says `ok`. Otherwise do not delete the databases: choose another
-time. With a lost cluster, `cluster-ops` `up` makes the same check of the time and folder in gitops,
+time, or fix the archive where it says that WAL waits. `not checked` means that a database could not
+be asked what it had archived, so look at the time of its last WAL yourself. With a lost cluster, `cluster-ops` `up` makes the same check of the time and folder in gitops,
 and stops.
 
 ### Save what happened since
 
-Only if the databases still answer, and **right before deleting them** (step 3 of
-[the cluster that is still there](#if-the-cluster-is-still-there)):
+**Right before deleting the databases** (steps 3 and 4 of
+[the cluster that is still there](#if-the-cluster-is-still-there)). `stop` takes the services and
+PowerSync away first, so that devices keep their work instead of sending it to a database that is
+about to go:
 
 ```bash
-mise exec -- infra/cluster/scw-backup-switch.sh <env> save <targetTime>
+mise exec -- infra/cluster/scw-backup-switch.sh <env> stop
+mise exec -- infra/cluster/scw-backup-switch.sh <env> save
 ```
 
-It keeps, in `~/beekeepingit-restore/`, all accounts, organizations and memberships, the app's audit
-rows since `targetTime` and Authentik's events since then. It prints the folder: the `<saved folder>`
-below. They hold personal data: keep them only there, on the owner's own machine, never in the
-repository, an issue or a chat, and **delete them once the redoing is done**. What was damaged is in
-them too. Do not replay them: only
-[organizations](#organizations-made-since-the-time-restored-to) are written back, by name.
+`save` keeps, in `~/beekeepingit-restore/`, all accounts, organizations, memberships, invitations and
+history of the app, and Authentik's events. It prints the folder: the `<saved folder>` below. It saves
+everything or fails. Only where one database is really dead, save the other with
+`save without-authentik` or `save without-app`. The files hold personal data: keep them only there,
+on the owner's own machine, never in the repository, an issue or a chat, and **delete them once the
+redoing is done**. What was damaged is in them too. Do not replay them: only the commands below write
+from them.
+
+To give up after `stop`, before anything is deleted:
+`flux resume hr beekeepingit -n flux-system`, then
+`flux reconcile helmrelease beekeepingit -n flux-system --force`, which starts the services again.
 
 ### The change
 
@@ -525,13 +538,15 @@ public route and the grants and migration Jobs do not run. Both databases are re
 
 1. `restore-check`, as [above](#choose-the-time).
 2. `flux suspend hr beekeepingit -n flux-system`
-3. [Save what happened since](#save-what-happened-since), then delete the databases. **This destroys
-   them**, so be sure of the folder and time:
+3. `mise exec -- infra/cluster/scw-backup-switch.sh <env> stop`
+4. `mise exec -- infra/cluster/scw-backup-switch.sh <env> save`
+   ([about both](#save-what-happened-since))
+5. Delete the databases. **This destroys them**, so be sure of the folder and time:
    `kubectl -n <ns> delete clusters.postgresql.cnpg.io beekeepingit-postgres authentik-db`
-4. `mise exec -- infra/cluster/scw-backup-switch.sh <env> gone` says `ok`.
-5. Merge the change, and have Flux take it in now:
+6. `mise exec -- infra/cluster/scw-backup-switch.sh <env> gone` says `ok`.
+7. Merge the change, and have Flux take it in now:
    `flux reconcile kustomization beekeepingit-<env> -n flux-system --with-source`
-6. `mise exec -- infra/cluster/scw-backup-switch.sh <env> resume <new folder> <from> <targetTime>`.
+8. `mise exec -- infra/cluster/scw-backup-switch.sh <env> resume <new folder> <from> <targetTime>`.
    It resumes only when the release says exactly that. **Never resume by hand:** with old values it
    can create an empty database that is open to devices.
 
@@ -540,8 +555,8 @@ public route and the grants and migration Jobs do not run. Both databases are re
 CloudNativePG **does not try again**: the `Cluster` stays unrecoverable, and changing gitops does not
 restart it. The logs of the recovery Job say why. Correct the change, give it another new `folder`,
 and follow [the cluster that is still there](#if-the-cluster-is-still-there) (both databases, also
-when one of them was restored), also when the restore started from a lost cluster. There is nothing
-new to save then: keep the folder of the first `save`.
+when one of them was restored), also when the restore started from a lost cluster. Skip step 4
+then: there is nothing new to save, so keep the folder of the first `save`.
 
 ### Then, in both cases
 
@@ -553,15 +568,20 @@ new to save then: keep the folder of the first `save`.
    `flux get helmrelease authentik` shows it failed for having waited too long:
    `flux reconcile helmrelease authentik -n flux-system --force`
 3. Check the data: the newest records and accounts you expect are there.
-4. [Bring back the organizations](#organizations-made-since-the-time-restored-to), make accounts and
-   people agree, redo what was undone, and end every session (below).
-5. Remove `restore` from gitops (keep `enabled` and `folder`) and merge. The grants and migration
-   Jobs run, the services and sign-in come back, and devices send what they had kept.
-6. Now that sign-in is open: whoever has no password uses "Forgot password?"; make the links for the
+4. **Close invitations** that were revoked or used since `targetTime`, or signing in accepts them:
+   `mise exec -- infra/cluster/scw-backup-switch.sh <env> close-invitations <saved folder>`. With
+   nothing saved: `close-invitations all`, which revokes every open one.
+5. [Bring back the organizations](#organizations-made-since-the-time-restored-to).
+6. Make accounts and people agree, redo what was undone, and end every session (below).
+7. Remove `restore` from gitops (keep `enabled` and `folder`) and merge. The grants and migration
+   Jobs run, the services and sign-in come back, and devices send what they had kept. `bring-back`
+   and `close-invitations` refuse from now on.
+8. Now that sign-in is open: whoever has no password uses "Forgot password?"; make the links for the
    admin and the operator (step 7 of [After a leak](#after-a-leak)); then
    [redo removed members and lowered roles](#accounts-and-people-after-a-restore) and activate those
    accounts again.
-7. Tell the users which period is lost.
+9. Tell the users which period is lost. With `close-invitations all`, tell the admins to invite
+   again.
 
 ## Organizations made since the time restored to
 
@@ -575,16 +595,18 @@ mise exec -- $switch <env> bring-back <saved folder> <organization id> [<organiz
 mise exec -- $switch <env> differences <saved folder>
 ```
 
-- `differences` only reads. It lists the organizations that are missing, and each account whose
-  organization is not the one it was.
+- `differences` only reads. It lists the organizations that are missing, and each member who is not
+  as when `save` ran: what the restored database says, and what was saved.
 - Name only organizations you know to be real: the missing ones, and existing ones that somebody
   joined or came back to. After a compromise, name nothing that you do not recognise.
 - `bring-back` writes those organizations, their members, the members' accounts in the app and the
-  history of that. Somebody who moved leaves the other organization. A member removed since
-  `targetTime` is not removed again: redo that [in the app](#accounts-and-people-after-a-restore).
-- **Keep out whoever is still listed**: deactivate the account
-  ([how](#accounts-and-people-after-a-restore), step 2) until it is put right in the app. `0` means
-  Authentik has no such account.
+  history of that. Somebody who moved leaves the other organization. A member removed, or a role
+  lowered, since `targetTime` is not changed: redo that
+  [in the app](#accounts-and-people-after-a-restore).
+- A column added by a migration since `targetTime` is left out, and named in the output.
+- **Keep out whoever is still listed with more than was saved**, or in no organization: deactivate
+  the account ([how](#accounts-and-people-after-a-restore), step 2) until it is put right in the app.
+  `0` means Authentik has no such account.
 
 What those organizations recorded, and had synced, since `targetTime` is lost. What a device had not
 sent yet arrives after reopening.
@@ -639,13 +661,9 @@ brings back what was taken away:
 **Removed members and lowered roles** are redone in the app, which has no pods until it is reopened.
 So keep those people out until then:
 
-1. Find them: the rows of `organizations-audit.csv` with `entity_type` `membership` say what changed,
-   and their `entity_id` is the membership:
-
-   ```bash
-   kubectl -n <ns> exec beekeepingit-postgres-1 -c postgres -- psql -U postgres -d beekeepingit -c \
-     "SELECT u.email, u.oidc_sub, m.organization_id, m.role, m.status FROM organizations.memberships m JOIN identity.users u ON u.id = m.user_id WHERE m.id IN ('<entity_id>')"
-   ```
+1. Find them with `differences`
+   ([above](#organizations-made-since-the-time-restored-to)): where `restored` says more than
+   `saved`.
 
 2. Before reopening, deactivate each account:
    `kubectl -n <ns> exec deploy/authentik-worker -- ak shell -c "from authentik.core.models import User; print(User.objects.filter(attributes__upn='<oidc_sub>').update(is_active=False))"`.
@@ -670,11 +688,11 @@ Then, still before reopening:
 ## Rehearsal
 
 `backup-drill.yml` runs every week on a throwaway cluster, with or without a switched-on
-environment. It backs up and restores both databases, replaces their certificates, runs the restore
-commands, has the watch read its store, gets overwritten files back with
-[the commands above](#get-back-overwritten-files), and replaces and revokes a site's certificate
-against a test ACME server. Its run summary
-gives two numbers, for idle and tiny databases:
+environment. It backs up and restores both databases; replaces the certificates of the databases, the
+operator, cert-manager and the backup plugin; runs the restore commands except `resume`, with
+stand-ins for the services; has the watch list its store; gets overwritten files back with
+[the commands above](#get-back-overwritten-files); and replaces and revokes a site's certificate
+against a test ACME server. Its run summary gives two numbers, for idle and tiny databases:
 
 - **how old the newest stored data is:** the time from a commit until the store has its WAL;
 - **how long a restore takes:** from deleting the databases until the data is back.
