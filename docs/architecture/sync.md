@@ -225,7 +225,10 @@ PowerSync types directly.
   (`kPerUserPrefsKeys` — the same list logout uses). The second half matters because
   `bk.profile`/`bk.organization` are read as last-known-good whenever a post-login fetch fails or
   the device is offline (#390), so a store-only purge would still hand the next user the previous
-  user's identity and org id. The **same**
+  user's identity and org id. Each of those two caches records the subject it was fetched for
+  (#1124): it is never served to anybody else, so a sign-in whose first requests fail shows nothing
+  of the person before, and what was already fetched for the person signing in survives the purge.
+  The **same**
   subject returning (token expiry, browser restart) never purges, which is what keeps unsynced
   offline work alive for the person who wrote it (FR-OF-1). Unproven ownership — no marker, a
   corrupt one, or a signed-in session whose `sub` cannot be read — **fails closed** and purges; a
@@ -514,9 +517,11 @@ more if the answer was cached, so a service that still remembers the old organiz
 refuse, or accept, on stale data. The sync service resolves without a cache. The coordinator sends
 the organization it resolved, not the received text, to each validate and apply call, and relays
 an owner's `409` only with that code. Ownership lookups between services send the caller's resolved
-organization the same way; a `409` there counts as unavailable. An upload with the header therefore
-needs `identity` and `organizations` to be up: a failure is a `500` and the change stays queued. A
-request without the header is served as before.
+organization the same way; a `409` there counts as unavailable.
+
+Because the sync service caches nothing, **every** upload and sync token request needs `identity`
+and `organizations` to be up, with or without the header: a failure is a `500` and the change stays
+queued. Without the header the organization is not compared.
 
 **Refusals of a push for several services (#1014).** The coordinator numbers each service's part
 from zero, so it renames the `ops[i]` of a `422` to the index in the client's batch. No client
