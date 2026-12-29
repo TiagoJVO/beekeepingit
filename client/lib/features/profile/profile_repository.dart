@@ -7,6 +7,8 @@ import '../../core/api/api_client.dart';
 import '../../core/auth/auth_controller.dart';
 import '../../core/l10n/supported_locales.dart';
 import '../../core/storage/local_prefs.dart';
+import '../../core/sync/local_store_owner.dart' show oidcSubject;
+import '../../core/sync/powersync_service.dart' show localPrefsProvider;
 
 /// The authenticated caller's own profile
 /// (contracts/openapi/identity.openapi.yaml's Profile schema, FR-ONB-1).
@@ -79,23 +81,38 @@ class Profile {
 /// bouncing them to `/profile`; a genuine server response (200 or an
 /// [ApiException]) always wins over the cache.
 class ProfileRepository {
-  ProfileRepository(this._api, {LocalPrefs? prefs})
+  ProfileRepository(this._api, {LocalPrefs? prefs, this._subject})
     : _prefs = prefs ?? createLocalPrefs();
 
   final ApiClient _api;
   final LocalPrefs _prefs;
 
+  /// The signed-in OIDC subject, who the cache is written and read for (#1124).
+  final String? Function()? _subject;
+
+  void _cache(Object? body, String? subject) => writeCache(
+    _prefs,
+    kProfileCacheKey,
+    kProfileCacheOwnerKey,
+    jsonEncode(body),
+    subject,
+  );
+
   Future<Profile> fetch() async {
+    final subject = _subject?.call();
     try {
       final json = await _api.getJson('/profile');
-      _prefs.write(kProfileCacheKey, jsonEncode(json));
+      _cache(json, subject);
       return Profile.fromJson(json);
     } on ApiNetworkException {
       final cached = _prefs.read(kProfileCacheKey);
       // No cache (never fetched successfully before, or already cleared by
       // logout) → nothing to fall back to; the network failure is the real,
       // actionable answer, so rethrow rather than fabricating a profile.
-      if (cached == null) rethrow;
+      if (cached == null ||
+          !isCacheFor(_prefs, kProfileCacheOwnerKey, _subject?.call())) {
+        rethrow;
+      }
       return Profile.fromJson(jsonDecode(cached) as Map<String, dynamic>);
     }
   }
@@ -112,7 +129,11 @@ class ProfileRepository {
 }
 
 final profileRepositoryProvider = Provider<ProfileRepository>((ref) {
-  return ProfileRepository(ref.watch(apiClientProvider));
+  return ProfileRepository(
+    ref.watch(apiClientProvider),
+    prefs: ref.watch(localPrefsProvider),
+    subject: () => oidcSubject(ref.read(authControllerProvider).value?.idToken),
+  );
 });
 
 /// The caller's profile, fetched (and lazily created server-side) on first

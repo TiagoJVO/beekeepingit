@@ -5,7 +5,6 @@ import 'package:meta/meta.dart';
 import 'package:powersync/powersync.dart';
 
 import '../../features/organization/organization_repository.dart';
-import '../../features/profile/profile_repository.dart';
 import '../../features/settings/sync_settings_repository.dart';
 import '../auth/auth_controller.dart';
 import '../diagnostics/log.dart';
@@ -279,7 +278,6 @@ Future<PowerSyncDatabase> _openOwnedDatabase(
   required bool Function() disposed,
   required bool Function() stillCurrent,
   required Future<void> Function(PowerSyncDatabase) wipe,
-  required void Function() cacheAgain,
 }) async {
   final db = await _openDatabase();
   // The session may have ended during the open, and the store on this disk may
@@ -303,20 +301,21 @@ Future<PowerSyncDatabase> _openOwnedDatabase(
     owner: owner,
     prefs: prefs,
     purge: () async {
+      // The `localStorage` caches are as much the previous user's as the rows:
+      // `bk.profile`/`bk.organization` are read as last-known-good whenever a
+      // post-login fetch fails, so leaving them would hand user B user A's
+      // identity and org id (see `kPerUserPrefsKeys`). Cleared first, before
+      // anything can read them; what was already fetched for this user stays.
+      clearPerUserPrefs(
+        prefs,
+        keepCachesOf: owner is KnownOwner ? owner.subject : null,
+      );
       // The wipe goes through [PowerSyncLocalStore] rather than
       // `db.disconnectAndClear()` directly, so it uses the same NFR-ARC-2 seam
       // (#55) the other two purge sites do.
       await PowerSyncLocalStore(db).clear();
       // Empty now, so filled for no organization.
       prefs.remove(kLocalStoreOrgKey);
-      if (!stillCurrent()) return;
-      // ...and the sibling `localStorage` caches, which are just as much the
-      // previous user's: `bk.profile`/`bk.organization` are read as
-      // last-known-good whenever a post-login fetch fails or the device is
-      // offline, so leaving them would hand user B user A's identity and org
-      // id one storage layer over (see `kPerUserPrefsKeys`).
-      clearPerUserPrefs(prefs);
-      cacheAgain();
     },
     guard: _teardownGuard,
     closeDb: db.close,
@@ -351,20 +350,6 @@ Future<void> _closeOnceOpen(Future<PowerSyncDatabase> opening) async {
       'closing an abandoned store failed',
       name: 'sync',
       level: LogLevel.error,
-      error: e,
-      stackTrace: st,
-    );
-  }
-}
-
-/// Runs a fetch for the cache it writes; offline, there is nothing to keep.
-Future<void> _cached(Future<Object?> Function() fetch) async {
-  try {
-    await fetch();
-  } on Exception catch (e, st) {
-    appLog(
-      'caching again after a purge failed',
-      name: 'sync',
       error: e,
       stackTrace: st,
     );
@@ -447,17 +432,6 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
     disposed: () => disposed,
     stillCurrent: stillCurrent,
     wipe: ref.read(storeWipeProvider),
-    // The purge can clear what the server had already answered the current
-    // user, whose next offline start needs it (#1124): ask again.
-    cacheAgain: () {
-      if (!ref.mounted) return;
-      if (ref.read(organizationProvider.exists)) {
-        unawaited(_cached(ref.read(organizationRepositoryProvider).fetchMine));
-      }
-      if (ref.read(profileProvider.exists)) {
-        unawaited(_cached(ref.read(profileRepositoryProvider).fetch));
-      }
-    },
   );
   final db = await pending;
   // Never hand out a store whose owner was not checked.

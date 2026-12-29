@@ -1003,10 +1003,11 @@ void main() {
           return json(200, {'results': <Object>[]});
         });
 
-    /// A signed-in app that asks [client] for the organization and profile.
-    ProviderContainer online(http.Client client) {
+    /// A signed-in app that asks [client] for the organization and profile. A
+    /// failed request is retried only when [retries].
+    ProviderContainer online(http.Client client, {bool retries = false}) {
       final container = ProviderContainer(
-        retry: (_, _) => null,
+        retry: retries ? null : (_, _) => null,
         overrides: [
           authControllerProvider.overrideWith(
             () => _SwitchableAuthController(_sessionOf('a'), token: 'token'),
@@ -1015,18 +1016,6 @@ void main() {
           hasOrganizationProvider.overrideWithValue(false),
           apiClientProvider.overrideWith(
             (ref) => ApiClient(ref, httpClient: client),
-          ),
-          organizationRepositoryProvider.overrideWith(
-            (ref) => OrganizationRepository(
-              ref.watch(apiClientProvider),
-              prefs: device.prefs,
-            ),
-          ),
-          profileRepositoryProvider.overrideWith(
-            (ref) => ProfileRepository(
-              ref.watch(apiClientProvider),
-              prefs: device.prefs,
-            ),
           ),
           authPlatformProvider.overrideWithValue(
             FakeAuthPlatform(initialUri: Uri.parse('https://app.example/')),
@@ -1102,7 +1091,11 @@ void main() {
         'created_at': '2026-01-01T00:00:00.000Z',
         'updated_at': '2026-01-01T00:00:00.000Z',
       });
-      device.prefs.values[kProfileCacheKey] = jsonEncode({'id': 'them'});
+      device.prefs.values[kProfileCacheKey] = jsonEncode({
+        'id': 'them',
+        'created_at': '2026-01-01T00:00:00.000Z',
+        'updated_at': '2026-01-01T00:00:00.000Z',
+      });
     }
 
     test('the purge for another user keeps what the server already answered '
@@ -1123,21 +1116,93 @@ void main() {
       expect(device.prefs.values[kProfileCacheKey], contains('current-user'));
     });
 
-    test('the purge for another user keeps nothing of theirs while offline (#1124)', () async {
-      final client = MockClient(
-        (request) async => throw http.ClientException('offline'),
-      );
+    /// [client]'s requests, failing while [down] says so.
+    MockClient unreliable(bool Function() down) {
+      final up = server(() => 'org-a', []);
+      return MockClient((request) async {
+        if (down()) throw http.ClientException('offline');
+        final sent = http.Request(request.method, request.url)
+          ..headers.addAll(request.headers)
+          ..body = request.body;
+        return http.Response.fromStream(await up.send(sent));
+      });
+    }
+
+    /// Every organization and profile id the app showed, in order.
+    (List<String>, List<String>) shown(ProviderContainer container) {
+      final organizations = <String>[];
+      final profiles = <String>[];
+      container.listen(organizationProvider, (_, next) {
+        if (next.value case final value?) organizations.add(value.id);
+      });
+      container.listen(profileProvider, (_, next) {
+        if (next.value case final value?) profiles.add(value.id);
+      });
+      container.listen(membershipLossPurgeProvider, (_, _) {});
+      return (organizations, profiles);
+    }
+
+    test('a network blip at sign-in shows nothing of the person before, and '
+        'the current one once back online (#1124)', () async {
+      var down = true;
       await filledByOrgA();
       leftByAnother();
-      final container = online(client);
-      container.listen(organizationProvider, (_, _) {});
-      await container.read(organizationProvider.future);
+      final container = online(unreliable(() => down), retries: true);
+      final (organizations, profiles) = shown(container);
+      await _quiet();
+
+      await open(container);
+      down = false;
+      await _until(() => organizations.isNotEmpty && profiles.isNotEmpty);
+      await _quiet();
+
+      expect(organizations.toSet(), {'org-a'});
+      expect(profiles.toSet(), {'current-user'});
+      expect(cachedOrganizationId(device.prefs), 'org-a');
+      expect(device.prefs.values[kProfileCacheKey], contains('current-user'));
+      expect(marker(), 'org-a');
+    });
+
+    test('the purge for another user keeps nothing of theirs while offline '
+        '(#1124)', () async {
+      await filledByOrgA();
+      leftByAnother();
+      final container = online(unreliable(() => true));
+      final (organizations, profiles) = shown(container);
+      await _quiet();
 
       await open(container);
       await _quiet();
 
+      expect(organizations, isEmpty);
+      expect(profiles, isEmpty);
+      expect(container.read(organizationProvider).value, isNull);
+      expect(container.read(profileProvider).value, isNull);
       expect(device.prefs.values[kOrganizationCacheKey], isNull);
       expect(device.prefs.values[kProfileCacheKey], isNull);
+    });
+
+    test('answers already there survive the purge with the network lost '
+        '(#1124)', () async {
+      var down = false;
+      await filledByOrgA();
+      leftByAnother();
+      final container = online(unreliable(() => down));
+      shown(container);
+      await container.read(organizationProvider.future);
+      await container.read(profileProvider.future);
+      down = true;
+
+      await open(container);
+      await _quiet();
+
+      expect(cachedOrganizationId(device.prefs), 'org-a');
+      expect(device.prefs.values[kProfileCacheKey], contains('current-user'));
+      // What the next offline start reads.
+      expect(
+        (await container.read(organizationRepositoryProvider).fetchMine()).id,
+        'org-a',
+      );
     });
 
     test('signing out finishes while the wipe keeps failing', () async {

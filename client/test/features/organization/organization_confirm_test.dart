@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:beekeepingit_client/core/api/api_client.dart';
+import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,6 +42,50 @@ class _Clock implements Stopwatch {
 class _Controller extends OrganizationController {
   @override
   Future<Organization?> build() async => _organization('org-a');
+}
+
+class _SignedIn extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void set(bool value) => state = value;
+}
+
+final _signedIn = NotifierProvider<_SignedIn, bool>(_SignedIn.new);
+
+/// A request of the first person is out while another one signs in; [ask] sends
+/// it and [late] answers it. Returns what the second person sees.
+Future<AsyncValue<Organization?>> _answeredAfterAChangeOfPerson(
+  Future<void> Function(OrganizationController) ask,
+  void Function(Completer<Organization>) late,
+) async {
+  var next = () async => _organization('org-first');
+  final repository = _Repository()..answer = (() => next());
+  final container = ProviderContainer(
+    overrides: [
+      isAuthenticatedProvider.overrideWith((ref) => ref.watch(_signedIn)),
+      organizationRepositoryProvider.overrideWithValue(repository),
+    ],
+  );
+  addTearDown(container.dispose);
+  container.listen(organizationProvider, (_, _) {});
+  await container.read(organizationProvider.future);
+
+  final pending = Completer<Organization>();
+  next = () => pending.future;
+  final asked = ask(container.read(organizationProvider.notifier));
+
+  container.read(_signedIn.notifier).set(false);
+  await pumpEventQueue();
+  next = () async => _organization('org-second');
+  container.read(_signedIn.notifier).set(true);
+  await pumpEventQueue();
+  expect(container.read(organizationProvider).value?.id, 'org-second');
+
+  late(pending);
+  await asked;
+  await pumpEventQueue();
+  return container.read(organizationProvider);
 }
 
 Organization _organization(String id, {bool fromCache = false}) => Organization(
@@ -110,6 +157,33 @@ void main() {
       expect(current(), 'org-a');
       expect(container.read(organizationProvider).hasError, isFalse);
     });
+  }
+
+  for (final (what, ask)
+      in <(String, Future<void> Function(OrganizationController))>[
+        ('confirm', (c) => c.confirm()),
+        ('refresh', (c) => c.refresh()),
+      ]) {
+    for (final (answer, late)
+        in <(String, void Function(Completer<Organization>))>[
+          (
+            '"no organization"',
+            (c) => c.completeError(
+              const ApiException(
+                statusCode: 404,
+                code: 'resource.not_found',
+                detail: 'Not found',
+              ),
+            ),
+          ),
+          ('organization', (c) => c.complete(_organization('org-first'))),
+        ]) {
+      test('a late $answer of $what is not given to the next person', () async {
+        final seen = await _answeredAfterAChangeOfPerson(ask, late);
+
+        expect(seen.value?.id, 'org-second');
+      });
+    }
   }
 
   test('asks at most once a minute', () async {

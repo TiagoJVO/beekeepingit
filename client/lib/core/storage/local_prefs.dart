@@ -33,6 +33,11 @@ const kProfileCacheKey = 'bk.profile';
 /// (`OrganizationRepository.fetchMine()`) — see [kProfileCacheKey].
 const kOrganizationCacheKey = 'bk.organization';
 
+/// The OIDC subject each snapshot above was fetched for (#1124): on a shared
+/// device it is never served to anybody else, see [isCacheFor].
+const kProfileCacheOwnerKey = 'bk.profile_owner';
+const kOrganizationCacheOwnerKey = 'bk.organization_owner';
+
 /// Settings key (FR-ST-1, #81) for the "auto-sync" preference —
 /// `features/settings/sync_settings_repository.dart` reads/writes it, and
 /// `core/sync/powersync_service.dart` honors it (EPIC-06's sync layer).
@@ -115,7 +120,9 @@ const kLocalStoreOrgKey = 'bk.local_store_org';
 /// afterwards, and every other caller wants it gone.
 const kPerUserPrefsKeys = <String>[
   kProfileCacheKey,
+  kProfileCacheOwnerKey,
   kOrganizationCacheKey,
+  kOrganizationCacheOwnerKey,
   kAutoSyncEnabledKey,
   kNotificationsEnabledKey,
   kNotificationPreferencesKey,
@@ -123,12 +130,54 @@ const kPerUserPrefsKeys = <String>[
   kLocalStoreSubjectKey,
 ];
 
+/// Caches [value] under [key] as fetched for [subject].
+void writeCache(
+  LocalPrefs prefs,
+  String key,
+  String ownerKey,
+  String value,
+  String? subject,
+) {
+  prefs.remove(ownerKey);
+  prefs.write(key, value);
+  if (subject != null) prefs.write(ownerKey, subject);
+}
+
+/// Whether the snapshot owned as [ownerKey] may be served to [subject]: not
+/// when it is known to be another person's. One cached before owners were
+/// recorded is taken to be of whoever the local store is.
+bool isCacheFor(LocalPrefs prefs, String ownerKey, String? subject) {
+  final owner = prefs.read(ownerKey) ?? prefs.read(kLocalStoreSubjectKey);
+  return subject == null || owner == null || owner == subject;
+}
+
 /// Removes every [kPerUserPrefsKeys] entry, best-effort per key: one key whose
 /// removal is refused by the storage backend (blocked site data, a partitioned
 /// third-party context) must not stop the rest from being cleared, because a
 /// partial forget is strictly better than none.
-void clearPerUserPrefs(LocalPrefs prefs) {
+///
+/// The snapshots already fetched for [keepCachesOf], the person signing in,
+/// stay (#1124): their next offline start needs them.
+void clearPerUserPrefs(LocalPrefs prefs, {String? keepCachesOf}) {
+  const owned = {
+    kProfileCacheKey: kProfileCacheOwnerKey,
+    kProfileCacheOwnerKey: kProfileCacheOwnerKey,
+    kOrganizationCacheKey: kOrganizationCacheOwnerKey,
+    kOrganizationCacheOwnerKey: kOrganizationCacheOwnerKey,
+  };
+  // Read before anything is removed, the owners among it.
+  final kept = <String>{};
+  if (keepCachesOf != null) {
+    for (final MapEntry(:key, value: ownerKey) in owned.entries) {
+      try {
+        if (prefs.read(ownerKey) == keepCachesOf) kept.add(key);
+      } on Object catch (e) {
+        if (e is Error) rethrow; // unreadable: not known to be theirs
+      }
+    }
+  }
   for (final key in kPerUserPrefsKeys) {
+    if (kept.contains(key)) continue;
     try {
       prefs.remove(key);
     } on Object catch (e) {
