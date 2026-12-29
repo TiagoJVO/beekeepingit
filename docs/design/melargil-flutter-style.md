@@ -19,7 +19,7 @@
 | `brand_icons.dart`   | One icon for each meaning (`docs/brand/icons.md`). A screen names the meaning, never the glyph.                                                                                  |
 
 Field-action buttons live in `core/widgets/field_action_button.dart`
-(`PrimaryActionButton` = honey 60px; `SecondaryActionButton` = outlined plum 56px,
+(`PrimaryActionButton` = honey 56px; `SecondaryActionButton` = outlined plum 56px,
 `destructive:` for delete/logout). Tap-target floor: `core/widgets/tap_target.dart`.
 Inline field errors: `core/widgets/field_error.dart`. Every form is an `AnnouncedForm` whose
 fields keep the SDK's own error text (no `errorBuilder:`), so the message stays on the field and
@@ -39,7 +39,7 @@ screen.
   sheet too), hero `20`, tile `12`, badge `8`, chips = pills. (`BrandDimens.radius*` / `border*`.) The brand
   mark's `28` sits outside that range on purpose — it is an app-icon tile, not a
   card.
-- **Heights:** primary button `60`, secondary `56`, input `58`, search `52`,
+- **Heights:** buttons `56` (`D-18`), input `58`, search `52`,
   chip `44` (small `40`). Never below the 44px gloves-friendly floor.
 - **Header:** it keeps its colour while the page scrolls under it, and gives that colour to
   the installed app's status bar (`appBarTheme.systemOverlayStyle`).
@@ -265,12 +265,14 @@ screen.
   imagery. In dark mode plum is the ground, so `primary` is honey there
   (8.70:1 on plum 950) and the secondary button's label is cream (`#627`).
 - **One selection colour, `colorScheme.secondary`, never honey** — a selected chip,
-  view-toggle segment or `SegmentedButton`, a picked date, a switched-on `Switch` and the radio
-  or checkbox of an `OptionRow`: plum 700 with white on light, `trailingMuted` with plum 950 on it on dark.
-  Honey marks the one action to take, so it can't also mark every "this one is selected". The
-  exceptions are the bottom bar and the side rail, the same navigation on the same plum ground,
-  whose selected tab is honey, and a selected map pin, which stays plum 600 so that it differs
-  from a honey one.
+  view-toggle segment or `SegmentedButton`, a picked date and a switched-on `Switch`: plum 700
+  with white on light, `trailingMuted` with plum 950 on it on dark. Honey marks the one action to
+  take, so it can't also mark every "this one is selected". The exceptions:
+  - the bottom bar and the side rail, the same navigation on the same plum ground, whose selected
+    tab is honey;
+  - a selected map pin, which stays plum 600 so that it differs from a honey one;
+  - the bare radio or checkbox icon of a picker row, which takes `colorScheme.tertiary`. It has no
+    ground to fill, and plum beside the grey of the other rows reads as disabled (`#381`).
 - **Two button styles** — `PrimaryActionButton` (or the FAB) and `SecondaryActionButton`
   (`fullWidth: false` inside a row or a dialog). No bare or tonal `FilledButton`. A `TextButton`
   is for a dialog's actions, a link inside a sentence or banner, and a small action that belongs to

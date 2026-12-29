@@ -169,7 +169,7 @@ class OptionRow extends StatelessWidget {
                   ? Icons.radio_button_checked
                   : Icons.radio_button_unchecked,
               color: isSelected
-                  ? theme.colorScheme.secondary
+                  ? theme.colorScheme.tertiary
                   : theme.colorScheme.onSurfaceVariant,
             ),
           ],
@@ -191,7 +191,7 @@ class OptionRow extends StatelessWidget {
             Icon(
               isSelected ? Icons.check_box : Icons.check_box_outline_blank,
               color: isSelected
-                  ? theme.colorScheme.secondary
+                  ? theme.colorScheme.tertiary
                   : theme.colorScheme.onSurfaceVariant,
             ),
           ],

@@ -290,7 +290,7 @@ abstract final class AppTheme {
         focusedErrorBorder: _fieldBorder(scheme.error, width: 1.5),
         hintStyle: TextStyle(color: scheme.onSurfaceVariant),
       ),
-      // The primary action's shape — 60px tall at the 16px button radius,
+      // The primary action's shape — 56px tall at the 16px button radius,
       // Archivo 700/18. Only shape/size/typography: the honey fill is pinned
       // by `PrimaryActionButton` itself.
       filledButtonTheme: FilledButtonThemeData(

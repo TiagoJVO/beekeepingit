@@ -117,7 +117,7 @@ StatefulShellRoute (AppShell, 5-tab bottom nav below BrandDimens.breakpointExpan
   │                        post-onboarding redirect target. Summary of what needs attention:
   │                        tasks overdue/due-soon, open journeys, apiaries not visited in
   │                        `apiaryVisitRecencyDays` (30). One of three exhaustive states —
-  │                        firstRun (one EmptyState + one 60px action → /apiaries/new),
+  │                        firstRun (one EmptyState + one 56px action → /apiaries/new),
   │                        allClear, needsAttention. Rows tap to the record; "view all" taps
   │                        to the filtered list. Reads NO clock: every badge rides on the
   │                        summary's single `now`. No FAB, no own Scaffold)

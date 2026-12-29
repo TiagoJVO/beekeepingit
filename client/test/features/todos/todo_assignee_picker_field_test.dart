@@ -170,19 +170,22 @@ void main() {
       expect(changes, [null]);
     });
 
-    testWidgets('the selected row icon uses the selection colour, not the '
-        'muted one that reads as disabled (#381, #1081)', (tester) async {
-      await tester.pumpWidget(_Harness(initial: 'm1', onChanged: (_) {}));
-      await tester.pumpAndSettle();
+    testWidgets(
+      'the selected row icon uses the accent (tertiary) color, not the '
+      'muted secondary color that reads as disabled (#381)',
+      (tester) async {
+        await tester.pumpWidget(_Harness(initial: 'm1', onChanged: (_) {}));
+        await tester.pumpAndSettle();
 
-      final scheme = AppTheme.light().colorScheme;
-      final selectedIcon = _trailingIcon(
-        tester,
-        const Key('todo-assignee-option-m1'),
-      );
-      expect(selectedIcon.color, scheme.secondary);
-      expect(selectedIcon.color, isNot(scheme.onSurfaceVariant));
-    });
+        final scheme = AppTheme.light().colorScheme;
+        final selectedIcon = _trailingIcon(
+          tester,
+          const Key('todo-assignee-option-m1'),
+        );
+        expect(selectedIcon.color, scheme.tertiary);
+        expect(selectedIcon.color, isNot(scheme.secondary));
+      },
+    );
 
     testWidgets(
       'an empty roster (offline / org not loaded yet) still shows the '

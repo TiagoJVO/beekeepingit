@@ -184,7 +184,7 @@ class _JourneyQuickCreateSheetState
           24 + MediaQuery.of(context).viewInsets.bottom,
         ),
         // The fields scroll, the action row stays pinned: with the
-        // gloves-friendly control heights (58px fields, 60px primary button —
+        // gloves-friendly control heights (58px fields, 56px primary button —
         // BrandDimens) this sheet's natural height exceeds a small phone's
         // viewport, and a single scroll view around EVERYTHING would push
         // Save/Cancel below the fold where a user in the field can't reach

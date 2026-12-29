@@ -302,24 +302,27 @@ void main() {
       },
     );
 
-    testWidgets('a selected apiary checkbox uses the selection colour, not the '
-        'muted one that reads as disabled (#381, #1081)', (tester) async {
-      final repo = _FakeJourneysRepository();
-      await _openNewJourneyForm(tester, repo: repo);
+    testWidgets(
+      'a selected apiary checkbox uses the accent (tertiary) color, not the '
+      'muted secondary color that reads as disabled (#381)',
+      (tester) async {
+        final repo = _FakeJourneysRepository();
+        await _openNewJourneyForm(tester, repo: repo);
 
-      await tester.tap(find.byKey(const Key('journey-apiary-option-a1')));
-      await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('journey-apiary-option-a1')));
+        await tester.pumpAndSettle();
 
-      final scheme = AppTheme.light().colorScheme;
-      final icon = tester.widget<Icon>(
-        find.descendant(
-          of: find.byKey(const Key('journey-apiary-option-a1')),
-          matching: find.byIcon(Icons.check_box),
-        ),
-      );
-      expect(icon.color, scheme.secondary);
-      expect(icon.color, isNot(scheme.onSurfaceVariant));
-    });
+        final scheme = AppTheme.light().colorScheme;
+        final icon = tester.widget<Icon>(
+          find.descendant(
+            of: find.byKey(const Key('journey-apiary-option-a1')),
+            matching: find.byIcon(Icons.check_box),
+          ),
+        );
+        expect(icon.color, scheme.tertiary);
+        expect(icon.color, isNot(scheme.secondary));
+      },
+    );
 
     testWidgets(
       'a valid create calls create() with the name/type/selected apiaries',

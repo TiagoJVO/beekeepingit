@@ -311,7 +311,7 @@ class _NoJourneyTile extends StatelessWidget {
           rowKey: const Key('journey-picker-none-option'),
           icon: selected ? Icons.radio_button_checked : Icons.radio_button_off,
           iconColor: selected
-              ? theme.colorScheme.secondary
+              ? theme.colorScheme.tertiary
               : theme.colorScheme.onSurfaceVariant,
           title: l10n.journeyPickerNoneOption,
           onTap: onTap,
@@ -430,7 +430,7 @@ class _JourneyTile extends StatelessWidget {
           rowKey: Key('journey-picker-option-${journey.id}'),
           icon: selected ? Icons.radio_button_checked : Icons.radio_button_off,
           iconColor: selected
-              ? theme.colorScheme.secondary
+              ? theme.colorScheme.tertiary
               : theme.colorScheme.onSurfaceVariant,
           title: journey.name,
           trailing: badgeText == null ? null : _PickerBadge(text: badgeText),
@@ -454,9 +454,9 @@ class _PickerBadge extends StatelessWidget {
     final theme = Theme.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
+      decoration: badgeDecoration(
+        context,
+        theme.colorScheme.surfaceContainerHighest,
       ),
       child: Text(
         text,

@@ -163,8 +163,8 @@ class _PrimaryActionButtonState extends State<PrimaryActionButton> {
 
 /// A secondary or destructive field action (delete, logout, revoke, sync
 /// now, change password) — outlined, full width,
-/// [BrandDimens.heightSecondaryButton] tall, a little under
-/// [PrimaryActionButton] so that the two read as one family.
+/// [BrandDimens.heightSecondaryButton] tall, as [PrimaryActionButton], so that
+/// the two read as one family.
 ///
 /// Self-guarding against multi-click the same way as [PrimaryActionButton]
 /// — see its class doc for why disabling and the busy spinner are kept

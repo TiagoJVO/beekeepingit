@@ -80,7 +80,7 @@ void main() {
         expect(contrastRatio(fill, card), greaterThanOrEqualTo(3));
       });
 
-      testWidgets('selected option rows use the selection colour', (
+      testWidgets('a selected row icon is the accent, and is seen (#381)', (
         tester,
       ) async {
         await _pump(
@@ -102,7 +102,8 @@ void main() {
           ),
         );
         for (final icon in tester.widgetList<Icon>(find.byType(Icon))) {
-          expect(icon.color, scheme.secondary);
+          expect(icon.color, scheme.tertiary);
+          expect(contrastRatio(icon.color!, card), greaterThanOrEqualTo(3));
         }
       });
 

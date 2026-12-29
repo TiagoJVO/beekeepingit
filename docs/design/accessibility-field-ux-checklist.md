@@ -15,7 +15,7 @@ fail CI, not wait for a human pass.
 
 - [ ] **Tap targets ≥ 44x44** for every interactive element (buttons, toggle segments, icon
       buttons, list-row actions). WCAG 2.2's own SC 2.5.8 minimum is 24x24 — this app targets
-      44x44, and 60px tall for the one primary action per screen (save/sign-in/submit), for
+      44x44, and 56px tall for the one primary action per screen (save/sign-in/submit), for
       gloved field use. Use the shared `kMinTapTarget` constant
       (`client/lib/core/widgets/tap_target.dart`) and `PrimaryActionButton`/
       `SecondaryActionButton` (`client/lib/core/widgets/field_action_button.dart`) rather than
@@ -87,7 +87,7 @@ are recorded.
 
 - [ ] **One clear primary action per screen**, visually distinct (the app's honey/amber accent
       is reserved for it — see `docs/design/prototype.md`'s "Honey is the only primary action"
-      rule) and full-width/60px tall via `PrimaryActionButton`.
+      rule) and full-width/56px tall via `PrimaryActionButton`.
 - [ ] **That primary action is pinned, never scrolled to** — on a full-screen form it (and any
       destructive action beside it) sits in a bar OUTSIDE the scroll view, so it is in the same
       place at every scroll offset, viewport height and text scale. A bounded inner scrollable
