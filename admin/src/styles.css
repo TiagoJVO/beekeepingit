@@ -56,6 +56,7 @@
   --focus: var(--plum-700);
   --header: var(--plum-700);
   --on-header: var(--paper);
+  --brand-ground: var(--plum-700);
   --header-border: var(--trailing-muted);
   --banner: var(--danger);
   --on-banner: var(--paper);
@@ -167,9 +168,30 @@ p {
   border-radius: 16px;
 }
 
+/* A screen of one card under the logo, on the ground the app signs in on. */
+.brand-page {
+  flex-direction: column;
+  gap: 1.5rem;
+  background: var(--brand-ground);
+}
+
 /* A card alone on its screen stays narrow; cards in a column fill it, so that they line up. */
-.page > .card {
+.brand-page > .card {
   max-width: 30rem;
+}
+
+/* 12rem is just over the logo's smallest size, 190px (docs/brand/README.md). */
+.product-logo {
+  display: block;
+  width: 12rem;
+  height: auto;
+}
+
+.icon {
+  flex-shrink: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: currentColor;
 }
 
 /* Gloves-friendly 44px min tap targets (D-18); primary action taller. */
@@ -224,6 +246,13 @@ p {
   padding: 0.75rem 1.5rem;
   background: var(--header);
   color: var(--on-header);
+}
+
+.topbar-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-weight: 600;
 }
 
 .topbar .btn-secondary {
@@ -408,6 +437,48 @@ code {
 .data-table code {
   font-size: 0.85rem;
   word-break: break-all;
+}
+
+/* On a phone the roster's rows become blocks (#1087): name, then role and status, then the
+   actions. Its table roles are stated in the markup, because this display drops the implicit ones. */
+@media (max-width: 39.99rem) {
+  .roster,
+  .roster tbody {
+    display: block;
+  }
+
+  .roster thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+
+  .roster tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--card-border);
+  }
+
+  .roster tbody td {
+    padding: 0;
+    border: 0;
+  }
+
+  .roster tbody td:first-child,
+  .roster tbody td:last-child {
+    flex-basis: 100%;
+  }
+
+  /* A separator that is seen and not read out. */
+  .roster tbody td:nth-child(2)::after {
+    content: "·" / "";
+    margin-left: 0.5rem;
+  }
 }
 
 /* Modal confirmation: a centered card over a dimming backdrop. */

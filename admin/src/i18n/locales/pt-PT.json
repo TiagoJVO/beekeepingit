@@ -1,6 +1,8 @@
 {
   "app": {
     "title": "Administração BeekeepingIT",
+    "area": "Administração",
+    "logoAlt": "BeekeepingIT by Melargil",
     "signOut": "Terminar sessão",
     "manageAccount": "Gerir conta",
     "unnamedAccount": "conta sem nome"

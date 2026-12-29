@@ -109,6 +109,7 @@ describe.each(Object.entries(themes))("contrast, %s theme (WCAG 2.2 AA)", (_name
     ["--error", "--card"],
     ["--on-error", "--error"],
     ["--on-header", "--header"],
+    ["--on-header", "--brand-ground"],
     ["--on-banner", "--banner"],
     ["--banner-button-text", "--banner-button"],
     ["--on-primary", "--primary"],
@@ -151,6 +152,8 @@ describe("the rules that use the roles (#1087)", () => {
     // The same colour as the text there, checked above.
     [".topbar", "--focus", "var(--on-header)"],
     [".operator-banner", "--focus", "var(--on-banner)"],
+    [".brand-page", "background", "var(--brand-ground)"],
+    [".product-logo", "width", "12rem"],
     [".btn:disabled", "background", "var(--disabled)"],
     [".btn:disabled", "color", "var(--disabled-text)"],
     [".btn:disabled", "cursor", "not-allowed"],
