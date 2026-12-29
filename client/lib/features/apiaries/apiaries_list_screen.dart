@@ -311,7 +311,7 @@ class _ApiariesListScreenState extends ConsumerState<ApiariesListScreen>
                   ),
           ),
         ),
-        if (view == ApiariesView.list)
+        if (view == ApiariesView.list && !isLargeText(context))
           _LocationFallbackBanner(location: location),
         Expanded(
           child: IndexedStack(
@@ -369,11 +369,22 @@ class _ApiariesListScreenState extends ConsumerState<ApiariesListScreen>
                             BrandDimens.scrollBottomInset -
                                 BrandDimens.fabBandOf(context),
                           ),
-                          itemCount: vm.ordered.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: BrandDimens.gapCard),
+                          // The first is the location banner: enlarged, it
+                          // would leave the list no height if it stayed above.
+                          itemCount: vm.ordered.length + 1,
+                          separatorBuilder: (_, i) => SizedBox(
+                            height: i == 0 ? 0 : BrandDimens.gapCard,
+                          ),
                           itemBuilder: (context, i) {
-                            final apiary = vm.ordered[i];
+                            if (i == 0) {
+                              return isLargeText(context)
+                                  ? _LocationFallbackBanner(
+                                      location: location,
+                                      sideMargin: 0,
+                                    )
+                                  : const SizedBox.shrink();
+                            }
+                            final apiary = vm.ordered[i - 1];
                             final distanceText = _distanceSubtitle(
                               context,
                               l10n,
@@ -560,9 +571,10 @@ class _ToggleSegment extends StatelessWidget {
 /// a retry action. Silent while location is loading or available — the
 /// banner is only about the fallback case.
 class _LocationFallbackBanner extends ConsumerWidget {
-  const _LocationFallbackBanner({required this.location});
+  const _LocationFallbackBanner({required this.location, this.sideMargin = 16});
 
   final AsyncValue<DeviceLocation> location;
+  final double sideMargin;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -608,7 +620,7 @@ class _LocationFallbackBanner extends ConsumerWidget {
     return Container(
       key: const Key('apiaries-location-fallback-banner'),
       width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      margin: EdgeInsets.fromLTRB(sideMargin, 4, sideMargin, 4),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,

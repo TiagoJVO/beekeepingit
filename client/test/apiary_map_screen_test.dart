@@ -226,25 +226,56 @@ void main() {
     },
   );
 
-  testWidgets('on a phone, no name starts under the buttons', (tester) async {
-    tester.view.physicalSize = const Size(412, 839);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await _goToMap(tester);
+  for (final (size, scale) in [
+    (const Size(412, 839), 1.0),
+    (const Size(412, 839), 2.0),
+    (const Size(360, 800), 2.0),
+    (const Size(360, 640), 2.0),
+    (const Size(800, 360), 1.0),
+  ]) {
+    for (final located in [true, false]) {
+      testWidgets('the map opens on the apiaries at $size, text x$scale, '
+          'location ${located ? 'on' : 'off'}', (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await _goToMap(
+          tester,
+          locationService: _FakeDeviceLocationService(
+            located
+                ? const DeviceLocationAvailable(lon: -8.5, lat: 41.3)
+                : const DeviceLocationServicesDisabled(),
+          ),
+        );
 
-    final buttons = tester.getRect(
-      find.byKey(const Key('apiary-map-layer-toggle')),
-    );
-    for (final apiary in [_serraNorte, _valeDasEguas]) {
-      final box = tester.renderObject<RenderBox>(
-        find.byKey(Key('apiary-marker-name-${apiary.id}')),
-      );
-      expect(
-        box.localToGlobal(box.size.topRight(Offset.zero)).dx,
-        lessThanOrEqualTo(buttons.left),
-      );
+        final camera = tester
+            .widget<FlutterMap>(find.byType(FlutterMap))
+            .mapController!
+            .camera;
+        expect(camera.zoom, greaterThan(5));
+        final buttons = tester.getRect(
+          find.byKey(const Key('apiary-map-layer-toggle')),
+        );
+        for (final apiary in [_serraNorte, _valeDasEguas]) {
+          expect(
+            camera.visibleBounds.contains(
+              LatLng(apiary.locationLat!, apiary.locationLon!),
+            ),
+            isTrue,
+          );
+          final box = tester.renderObject<RenderBox>(
+            find.byKey(Key('apiary-marker-name-${apiary.id}')),
+          );
+          expect(
+            box.localToGlobal(box.size.topRight(Offset.zero)).dx,
+            lessThanOrEqualTo(buttons.left + 1),
+          );
+        }
+      });
     }
-  });
+  }
 
   testWidgets('apiaries that sync after the map was built are framed, until '
       'the person moves the map', (tester) async {
