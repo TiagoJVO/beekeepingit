@@ -12,11 +12,16 @@ import 'package:powersync/powersync.dart';
 /// An upload names the organization the local store belongs to, so the server
 /// can refuse changes made for another one (#1124, FR-TEN-2, FR-OF-1), on a
 /// real [PowerSyncDatabase] that never connects.
+const _apiaryId = '22222222-2222-4222-8222-222222222222';
+const _activityId = '33333333-3333-4333-8333-333333333333';
+
 void main() {
   late Directory dir;
   late PowerSyncDatabase db;
   late List<http.Request> requests;
   late http.Response answer;
+  // Taken first, one by request; then [answer].
+  late List<http.Response> answers;
   late int mismatches;
   String? organization;
   Object? storeError;
@@ -31,7 +36,7 @@ void main() {
     },
     client: MockClient((request) async {
       requests.add(request);
-      return answer;
+      return answers.isEmpty ? answer : answers.removeAt(0);
     }),
   );
 
@@ -44,6 +49,7 @@ void main() {
     );
     await db.initialize();
     requests = [];
+    answers = [];
     answer = http.Response('{"results":[]}', 200);
     mismatches = 0;
     organization = 'org-a';
@@ -132,6 +138,77 @@ void main() {
 
     expect(requests, isEmpty);
     expect(mismatches, 1);
+  });
+
+  group('an upload that spans services, sent in rounds', () {
+    setUp(() async {
+      var queuedTx = await db.getNextCrudTransaction();
+      while (queuedTx != null) {
+        await queuedTx.complete();
+        queuedTx = await db.getNextCrudTransaction();
+      }
+      await db.writeTransaction((tx) async {
+        await tx.execute(
+          'INSERT INTO $apiariesTable (id, name, location_lon, location_lat, '
+          'updated_at) VALUES (?, ?, ?, ?, ?)',
+          [_apiaryId, 'Serra', -8.6, 41.1, '2026-07-14T09:00:00.000Z'],
+        );
+        await tx.execute(
+          'INSERT INTO $activitiesTable (id, apiary_id, type, occurred_at, '
+          'updated_at) VALUES (?, ?, ?, ?, ?)',
+          [
+            _activityId,
+            _apiaryId,
+            'generic',
+            '2026-07-14',
+            '2026-07-14T09:00:00.000Z',
+          ],
+        );
+      });
+    });
+
+    http.Response refusedActivity() => http.Response(
+      jsonEncode({
+        'code': 'validation.failed',
+        'errors': [
+          {'field': 'ops[1].data.type', 'code': 'invalid'},
+        ],
+      }),
+      422,
+    );
+
+    test('every round names the organization', () async {
+      answers = [refusedActivity(), http.Response('{"results":[]}', 200)];
+
+      await connector().uploadData(db);
+
+      expect(
+        [for (final r in requests) r.headers['X-Expected-Organization']],
+        ['org-a', 'org-a'],
+      );
+      expect(await queued(), 0);
+      expect(await refused(), 1);
+    });
+
+    test(
+      'a 409 in a later round writes nothing and keeps everything',
+      () async {
+        answers = [
+          refusedActivity(),
+          http.Response('{"code":"organization.mismatch"}', 409),
+        ];
+
+        await expectLater(
+          connector().uploadData(db),
+          throwsA(isA<http.ClientException>()),
+        );
+
+        expect(requests, hasLength(2));
+        expect(await queued(), 2);
+        expect(await refused(), 0);
+        expect(mismatches, 1);
+      },
+    );
   });
 
   group('the sync token', () {
