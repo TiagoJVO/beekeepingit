@@ -342,8 +342,10 @@ for mail in "${email_dir}"/*.html; do
 done
 
 for txt in "${email_dir}"/*.txt; do
-  grep -qF '{% autoescape off %}' "${txt}" && grep -qF '{% endautoescape %}' "${txt}" || fail \
-    "$(basename "${txt}") needs {% autoescape off %}: escaped, the link breaks at its first \`&\`."
+  for tag in '{% autoescape off %}' '{% endautoescape %}'; do
+    grep -qF "${tag}" "${txt}" || fail \
+      "$(basename "${txt}") needs {% autoescape off %}: escaped, the link breaks at its first \`&\`."
+  done
 done
 pt_test='LANGUAGE_CODE|slice:":2" == "pt"'
 for name in account_confirmation password_reset; do
@@ -385,8 +387,9 @@ button='<td bgcolor="#FCAE1A" style="border-radius:10px;mso-padding-alt:14px 28p
 for mail in "${email_dir}/account_confirmation.html" "${email_dir}/password_reset.html" \
   "${email_dir}/source_linked.html" "${go_mail}"; do
   headings="$(grep -oE '<h1[^>]*>' "${mail}" || true)"
-  [ -n "${headings}" ] && [ -z "$(grep -vxF "${h1}" <<<"${headings}")" ] || fail \
-    "$(basename "${mail}"): every <h1> must be ${h1}"
+  if [ -z "${headings}" ] || grep -qvxF "${h1}" <<<"${headings}"; then
+    fail "$(basename "${mail}"): every <h1> must be ${h1}"
+  fi
   [ "${mail##*/}" = source_linked.html ] && continue
   buttons="$(grep -oE '<td bgcolor="#FCAE1A"[^>]*>' "${mail}" || true)"
   [ "${buttons}" = "${button}" ] || fail "$(basename "${mail}"): its button cell must be ${button}"
