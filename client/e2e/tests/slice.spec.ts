@@ -647,15 +647,49 @@ function releasedSyncConfig(namespace: string): string {
 const deployedSyncConfig = (namespace: string) =>
   kubectl(namespace, "get", "configmap", SYNC_CONFIG, "-o", "jsonpath={.data.sync-config\\.yaml}");
 
-/** What a release with another sync config does to PowerSync: new file, then a rolling update. */
-function deploySyncConfig(namespace: string, text: string) {
+/** Puts `text` in the ConfigMap and starts a rolling update, without waiting for it. */
+function startSyncConfig(namespace: string, text: string) {
   kubectl(
     namespace,
     ...["patch", "configmap", SYNC_CONFIG, "--type", "merge"],
     ...["-p", JSON.stringify({ data: { "sync-config.yaml": text } })],
   );
   kubectl(namespace, "rollout", "restart", POWERSYNC);
+}
+
+/** What a release with another sync config does to PowerSync: new file, then a rolling update. */
+function deploySyncConfig(namespace: string, text: string) {
+  startSyncConfig(namespace, text);
   kubectl(namespace, "rollout", "status", POWERSYNC, "--timeout=180s");
+}
+
+// One-off for the first CI run: goes with previous-sync-config.yaml.
+interface PodStatus {
+  name: string;
+  restarts: number;
+  waiting?: string;
+}
+
+// One-off for the first CI run: goes with previous-sync-config.yaml.
+function powersyncPods(namespace: string): PodStatus[] {
+  const list = JSON.parse(
+    kubectl(namespace, "get", "pod", "-l", "app.kubernetes.io/name=powersync", "-o", "json"),
+  ) as {
+    items: Array<{
+      metadata: { name: string };
+      status: {
+        containerStatuses?: Array<{
+          restartCount: number;
+          state: { waiting?: { reason: string } };
+        }>;
+      };
+    }>;
+  };
+  return list.items.map((pod) => ({
+    name: pod.metadata.name,
+    restarts: pod.status.containerStatuses?.[0]?.restartCount ?? 0,
+    waiting: pod.status.containerStatuses?.[0]?.state.waiting?.reason,
+  }));
 }
 
 /** One line per replication slot of PowerSync, on the primary database. */
@@ -716,7 +750,8 @@ test("a sync config change keeps unsent work (#1056, FR-OF-1)", async ({
 }) => {
   const namespace = process.env.E2E_KUBE_NAMESPACE;
   test.skip(!namespace, "E2E_KUBE_NAMESPACE not set — no cluster to change the sync config in");
-  test.setTimeout(600_000);
+  // 720s for the one-off refused config below; 600s without it.
+  test.setTimeout(720_000);
   const ns = namespace!;
   const run = Date.now();
   const names = {
@@ -727,6 +762,8 @@ test("a sync config change keeps unsent work (#1056, FR-OF-1)", async ({
   };
   const released = releasedSyncConfig(ns);
   const other = otherSyncConfig();
+  // An attempt that could not restore leaves another config behind.
+  if (deployedSyncConfig(ns).trim() !== released.trim()) deploySyncConfig(ns, released);
 
   // The `open` device is this test's own page.
   let token = "";
@@ -767,11 +804,13 @@ test("a sync config change keeps unsent work (#1056, FR-OF-1)", async ({
     }).toPass({ timeout: 150_000, intervals: [2_000] });
 
   let away: BrowserContext | undefined;
+  let otherBuckets: string[] | undefined;
   try {
     // ── 1. To the other config ──
     const releasedBuckets = await bucketNames();
     deploySyncConfig(ns, other);
     await servedFrom(releasedBuckets);
+    otherBuckets = await bucketNames();
 
     // ── 2. Two devices sync under it ──
     const beforeId = await createOnServer(names.before);
@@ -785,6 +824,33 @@ test("a sync config change keeps unsent work (#1056, FR-OF-1)", async ({
     const underOther = (await downloadSync(api, token)).rows.find((row) => row.id === beforeId);
     expect(underOther).toBeDefined();
 
+    // ── One-off for the first CI run: goes with previous-sync-config.yaml ──
+    // A config that PowerSync refuses (seen in the 1.32.4 image: Sync config error, exit 1)
+    // must leave the old pod serving.
+    const oldPods = powersyncPods(ns).map((pod) => pod.name);
+    startSyncConfig(
+      ns,
+      `${released.trimEnd()}\nbucket_definitions:\n  by_organization:\n    data:\n` +
+        "      - SELECT * FROM todos.todos\n",
+    );
+    await page.waitForTimeout(60_000);
+    const pods = powersyncPods(ns);
+    console.log("PowerSync pods with a refused config:", JSON.stringify(pods));
+    expect(
+      kubectl(ns, "get", POWERSYNC, "-o", "jsonpath={.status.availableReplicas}"),
+      "available PowerSync pods",
+    ).toBe("1");
+    const crashed = pods.filter(
+      (pod) =>
+        !oldPods.includes(pod.name) && (pod.restarts > 0 || pod.waiting === "CrashLoopBackOff"),
+    );
+    expect(crashed, "new pods that keep failing").not.toEqual([]);
+    await expect(async () => {
+      expect(await bucketNames()).toEqual(otherBuckets);
+    }).toPass({ timeout: 30_000, intervals: [2_000] });
+    deploySyncConfig(ns, other);
+    // ── End of the one-off ──
+
     // ── 3. Each makes an apiary that it cannot send ──
     // `open` keeps its page open through the change. Playwright's setOffline does not reach
     // PowerSync's shared worker, so its uploads are blocked while its download stream may
@@ -795,7 +861,6 @@ test("a sync config change keeps unsent work (#1056, FR-OF-1)", async ({
     await awayPage.close();
 
     // ── 4. Back to the released config ──
-    const otherBuckets = await bucketNames();
     deploySyncConfig(ns, released);
     await expect(apiaryRow(page, names.open)).toBeVisible();
     await servedFrom(otherBuckets);
@@ -822,7 +887,7 @@ test("a sync config change keeps unsent work (#1056, FR-OF-1)", async ({
     // ── 6. Each apiary is applied once, and what PowerSync sends is unchanged ──
     await expect(async () => {
       const { buckets, rows } = await downloadSync(api, token);
-      expect(buckets.filter((name) => otherBuckets.includes(name))).toEqual([]);
+      expect(buckets.filter((name) => otherBuckets?.includes(name))).toEqual([]);
 
       for (const name of [names.open, names.away]) {
         // By id: a row that changed after the copy is in the stream once per change.
@@ -875,14 +940,20 @@ test("a sync config change keeps unsent work (#1056, FR-OF-1)", async ({
     printSyncDiagnostics(ns);
     throw error;
   } finally {
-    await context.setOffline(false).catch(() => {});
-    await away?.close();
     // Leave the cluster as the release made it, for the steps after this one and for a retry.
     try {
       if (deployedSyncConfig(ns).trim() !== released.trim()) deploySyncConfig(ns, released);
     } catch (error) {
       console.log("the released sync config is not restored:", error);
     }
+    // A retry must not start while the other config is still served.
+    if (otherBuckets) {
+      await servedFrom(otherBuckets).catch((error) =>
+        console.log("the other sync config is still served:", error),
+      );
+    }
+    await context.setOffline(false).catch(() => {});
+    await away?.close().catch(() => {});
     for (const id of new Set(made)) {
       await apiJson(api, token, "DELETE", `/apiaries/${id}`).catch(() => {});
     }

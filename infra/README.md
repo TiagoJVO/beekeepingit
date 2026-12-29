@@ -864,8 +864,10 @@ Release it at a quiet time: rows written during the switch can briefly show an o
 
 After the release, check (read only):
 
-- The PowerSync pod is the new one and Ready. Flux does not wait, so a config that PowerSync refuses
-  leaves the release green, the new pod restarting and the old one serving.
+- The PowerSync pod is the new one, Ready and not restarting. Flux does not wait, so a config that
+  PowerSync refuses leaves the release green: the new pod exits and never counts as available
+  (`minReadySeconds`), so the old pod is kept. It serves only while it does not restart: fix or
+  revert at once.
 - Its log has no `Sync config error` and no deprecation warning.
 - `SELECT slot_name, active FROM pg_replication_slots` shows one `powersync_` slot after a few
   minutes. A slot that stays behind keeps WAL until the disk is full.
