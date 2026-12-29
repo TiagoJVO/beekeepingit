@@ -9,8 +9,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/TiagoJVO/beekeepingit/services/shared/devseed"
 )
 
 func (f *journeysFixture) refusedEditRows(t *testing.T) int {
@@ -229,5 +232,60 @@ func TestJourneysRest_CreateWithAnotherOrganizationsIDAnswersAsOwnDeleted(t *tes
 	foreign, deleted := create(otherOrgCaller(), foreignID), create("", deletedID)
 	if foreign.Code != http.StatusConflict || deleted.Code != http.StatusConflict || foreign.Body.String() != deleted.Body.String() {
 		t.Fatalf("foreign = %d %s, own deleted = %d %s, want the same 409", foreign.Code, foreign.Body.String(), deleted.Code, deleted.Body.String())
+	}
+}
+
+// A plan item that loses a race for its id to another organization fails the
+// apply, never "applied" with nothing saved, and the retry is refused (#1014).
+func TestJourneysSync_PlanItemThatLosesARaceForItsIDIsRefusedOnRetry(t *testing.T) {
+	apiaryID := uuid.NewString()
+	f := newJourneysFixture(t, apiaryID)
+	ctx := context.Background()
+	journeyID, own, itemID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	f.assertAccepted(t, journeyPutOp(journeyID, "Org A", "harvest"))
+	if code, body := f.sync(t, otherOrgCaller(), "apply", journeyPutOp(own, "Org B", "harvest")); code != http.StatusOK {
+		t.Fatalf("apply = %d %s", code, body)
+	}
+	item := planItemPutOp(itemID, own, apiaryID)
+
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `INSERT INTO journeys.journey_plan_items (id, organization_id, journey_id, apiary_id)
+		VALUES ($1, $2, $3, $4)`, itemID, devseed.OrganizationID, journeyID, apiaryID); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	type answer struct {
+		code int
+		body string
+	}
+	done := make(chan answer, 1)
+	go func() {
+		code, body := f.sync(t, otherOrgCaller(), "apply", item)
+		done <- answer{code, body}
+	}()
+	// Commit only once the apply waits on the uncommitted id.
+	for start := time.Now(); ; time.Sleep(20 * time.Millisecond) {
+		var waiting int
+		if err := f.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if time.Since(start) > 10*time.Second {
+			t.Fatal("apply never waited for the id")
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-done; got.code != http.StatusInternalServerError {
+		t.Fatalf("apply = %d %s, want 500", got.code, got.body)
+	}
+	if code, body := f.sync(t, otherOrgCaller(), "validate", item); code != http.StatusUnprocessableEntity {
+		t.Fatalf("retried validate = %d %s, want 422", code, body)
 	}
 }
