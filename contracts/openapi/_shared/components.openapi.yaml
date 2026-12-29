@@ -73,7 +73,23 @@ components:
       schema:
         type: string
 
+    ExpectedOrganizationHeader:
+      name: X-Expected-Organization
+      in: header
+      required: false
+      description: >-
+        The organization the caller means. It is only compared with the caller's current
+        organization, never used to choose it (ADR-0002); a different one gets `409`
+        `organization.mismatch`.
+      schema:
+        type: string
+        format: uuid
+
   headers:
+    CacheControlNoStore:
+      description: '`no-store`: the body is an organization''s data and is not to be cached.'
+      schema:
+        type: string
     ETag:
       description: Entity version tag; echo back in `If-Match` to update safely.
       schema:
@@ -270,6 +286,14 @@ components:
             $ref: '#/components/schemas/Problem'
     NotFound:
       description: Resource not found within the caller's organization scope.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    OrganizationMismatch:
+      description: >-
+        `organization.mismatch`: `X-Expected-Organization` is not the caller's current
+        organization. Nothing is returned.
       content:
         application/problem+json:
           schema:

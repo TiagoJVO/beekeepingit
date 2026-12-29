@@ -57,6 +57,36 @@ paths:
         '500':
           $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
 
+  /activities/export:
+    get:
+      operationId: exportActivities
+      summary: Export the organization's activities (FR-IE-1)
+      description: >-
+        Any active member of the organization. Unpaginated, read at one point in time, ordered
+        by `created_at` then `id`. Null values are written as null. No organization or user ids.
+        Live activities only. Who recorded each one is not included (Q-EXPORT-PII).
+      tags: [Activities]
+      parameters:
+        - $ref: './_shared/components.openapi.yaml#/components/parameters/ExpectedOrganizationHeader'
+      responses:
+        '200':
+          description: The whole export, never a part of it.
+          headers:
+            Cache-Control:
+              $ref: './_shared/components.openapi.yaml#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivityExport'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: './_shared/components.openapi.yaml#/components/responses/OrganizationMismatch'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+
   /activities/{activityId}:
     parameters:
       - $ref: '#/components/parameters/ActivityId'
@@ -236,3 +266,40 @@ components:
             (`Varroose`, `Loque americana`, `Loque europeia`, `Nosemose`, `Acariose`,
             `Aethina tumida (pequeno besouro da colmeia)`, `Tropilaelaps spp.` or `Outro`). Replaces the stored ones; omitted means none.
       required: [type, occurred_at]
+
+    ActivityExport:
+      type: object
+      properties:
+        format_version:
+          const: 1
+        activities:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExportedActivity'
+      required: [format_version, activities]
+
+    ExportedActivity:
+      type: object
+      properties:
+        id:
+          $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+        apiary_id:
+          $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+        journey_id:
+          type: [string, "null"]
+          format: uuid
+        type:
+          type: string
+        occurred_at:
+          type: string
+          format: date
+        attributes:
+          type: object
+          description: The stored attributes, unchanged, an honey `lot_batch` included.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required: [id, apiary_id, journey_id, type, occurred_at, attributes, created_at, updated_at]
