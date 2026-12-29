@@ -11,6 +11,7 @@ import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
+import '../../core/widgets/large_text.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../core/widgets/unsaved_changes.dart';
@@ -632,57 +633,69 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
           });
         }
 
+        final attached = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              l10n.journeyAttachmentLabel,
+              style: theme.textTheme.labelMedium,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              key: const Key('activity-journey-attachment-name'),
+              displayName ?? l10n.journeyAttachmentNone,
+              style: theme.textTheme.bodyMedium,
+            ),
+            if (autoSelectedHint)
+              Text(
+                l10n.journeyAttachmentAutoSelectedHint,
+                style: theme.textTheme.bodySmall,
+              ),
+          ],
+        );
+        final actions = [
+          TextButton(
+            key: const Key('activity-journey-change-button'),
+            onPressed: _openJourneyPicker,
+            child: Text(l10n.journeyAttachmentChangeAction),
+          ),
+          if (effectiveId != null)
+            TextButton(
+              key: const Key('activity-journey-remove-button'),
+              onPressed: () {
+                setState(() {
+                  _journeyTouch = _JourneyTouch.deselected;
+                  _manualJourneyId = null;
+                  _manualJourneyNameFallback = null;
+                  _attachGrowsPlan = false;
+                });
+                markUnsavedChanges();
+              },
+              child: Text(l10n.journeyAttachmentRemoveAction),
+            ),
+        ];
         return Container(
+          width: double.infinity,
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             border: Border.all(color: theme.colorScheme.outlineVariant),
             borderRadius: BorderRadius.circular(12),
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
+          // Beside them, enlarged buttons would leave the name no width.
+          child: isLargeText(context)
+              ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      l10n.journeyAttachmentLabel,
-                      style: theme.textTheme.labelMedium,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      key: const Key('activity-journey-attachment-name'),
-                      displayName ?? l10n.journeyAttachmentNone,
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                    if (autoSelectedHint)
-                      Text(
-                        l10n.journeyAttachmentAutoSelectedHint,
-                        style: theme.textTheme.bodySmall,
-                      ),
+                    attached,
+                    Wrap(children: actions),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(child: attached),
+                    ...actions,
                   ],
                 ),
-              ),
-              TextButton(
-                key: const Key('activity-journey-change-button'),
-                onPressed: _openJourneyPicker,
-                child: Text(l10n.journeyAttachmentChangeAction),
-              ),
-              if (effectiveId != null)
-                TextButton(
-                  key: const Key('activity-journey-remove-button'),
-                  onPressed: () {
-                    setState(() {
-                      _journeyTouch = _JourneyTouch.deselected;
-                      _manualJourneyId = null;
-                      _manualJourneyNameFallback = null;
-                      _attachGrowsPlan = false;
-                    });
-                    markUnsavedChanges();
-                  },
-                  child: Text(l10n.journeyAttachmentRemoveAction),
-                ),
-            ],
-          ),
         );
       },
     );

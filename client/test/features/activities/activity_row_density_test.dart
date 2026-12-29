@@ -540,6 +540,14 @@ void main() {
         lessThan(_threeLineHeightBudget),
       );
       _expectEveryLineSingleAndEllipsized(tester, 'a1');
+      // Only the name is cut: what was done is always read.
+      final type = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.text(' · Honey harvest'),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(type.didExceedMaxLines, isFalse);
     });
 
     testWidgets('Portuguese renders the same compact three-line row', (

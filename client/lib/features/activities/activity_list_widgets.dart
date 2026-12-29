@@ -484,7 +484,26 @@ class _ActivityTile extends StatelessWidget {
           // wrapped a long apiary name or lot/batch id mid-word instead.
           //
           // At large text a line holds too little to cut there.
-          title: Text(title, maxLines: lines, overflow: overflow),
+          title: compact && !large && apiaryName != null
+              // Cut in the name, so that the type is always read.
+              ? Row(
+                  children: [
+                    Flexible(
+                      child: Text(apiaryName!, maxLines: 1, overflow: overflow),
+                    ),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth / 2,
+                      ),
+                      child: Text(
+                        ' · $typeLabel',
+                        maxLines: 1,
+                        overflow: overflow,
+                      ),
+                    ),
+                  ],
+                )
+              : Text(title, maxLines: lines, overflow: overflow),
           subtitle: compact
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

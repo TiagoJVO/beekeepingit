@@ -69,10 +69,14 @@ class ScreenTitle extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => FittedBox(
-    fit: BoxFit.scaleDown,
-    alignment: AlignmentDirectional.centerStart,
-    child: Text(text),
+  Widget build(BuildContext context) => Padding(
+    // A long one stops short of the buttons.
+    padding: const EdgeInsetsDirectional.only(end: 8),
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerStart,
+      child: Text(text),
+    ),
   );
 }
 
