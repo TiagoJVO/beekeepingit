@@ -95,9 +95,15 @@ AuthSession _sessionWith(String idToken) => AuthSession(
 
 /// A signed-in [AuthController] whose session a test can change.
 class _SwitchableAuthController extends AuthController {
-  _SwitchableAuthController(this.initial);
+  _SwitchableAuthController(this.initial, {this.token});
 
   final AuthSession? initial;
+
+  /// The access token handed to an upload, when set.
+  final String? token;
+
+  @override
+  Future<String?> accessToken() async => token;
 
   @override
   Future<AuthSession?> build() async => initial;
@@ -135,8 +141,14 @@ class _Organization extends OrganizationController {
   final Organization _initial;
   Organization? _latest;
 
+  /// How many times the server was asked.
+  int builds = 0;
+
   @override
-  Future<Organization?> build() async => _latest ?? _initial;
+  Future<Organization?> build() async {
+    builds++;
+    return _latest ?? _initial;
+  }
 
   void resolveTo(Organization org) => state = AsyncData(_latest = org);
 }
@@ -682,15 +694,16 @@ void main() {
 
     String? marker() => device.prefs.values[kLocalStoreOrgKey];
 
-    ProviderContainer signedIn() {
+    ProviderContainer signedIn({String? token}) {
+      final asks = organization;
       final container = ProviderContainer(
         overrides: [
           authControllerProvider.overrideWith(
-            () => _SwitchableAuthController(_sessionOf('a')),
+            () => _SwitchableAuthController(_sessionOf('a'), token: token),
           ),
           localPrefsProvider.overrideWithValue(device.prefs),
           hasOrganizationProvider.overrideWithValue(false),
-          organizationProvider.overrideWith(() => organization),
+          organizationProvider.overrideWith(() => asks),
           authPlatformProvider.overrideWithValue(
             FakeAuthPlatform(initialUri: Uri.parse('https://app.example/')),
           ),
@@ -800,12 +813,18 @@ void main() {
         beforeWipe = () async {
           if (moves++ == 0) cache('org-c');
         };
-
-        await open(signedIn()).then((_) {}, onError: (_) {});
         final container = signedIn();
-        await open(container);
+        // The marker each time a session was handed out.
+        final handedOut = <String?>[];
+        container.listen(powerSyncProvider, (_, next) {
+          if (next case AsyncData() when !next.isLoading) {
+            handedOut.add(marker());
+          }
+        });
 
-        expect(marker(), 'org-c');
+        await _until(() => handedOut.isNotEmpty);
+
+        expect(handedOut, ['org-c']);
         expect(moves, 2);
       },
     );
@@ -873,6 +892,71 @@ void main() {
       await open(container);
 
       expect(marker(), 'org-a');
+    });
+
+    test('a tab left open for the old organization reopens once and then '
+        'uploads, without wiping again', () async {
+      final pushed = <List<Object?>>[];
+      final client = MockClient((request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        pushed.add([for (final op in body['ops'] as List) (op as Map)['id']]);
+        return http.Response('{"results":[]}', 200);
+      });
+      await http.runWithClient(() async {
+        await filledByOrgA();
+        var wipes = 0;
+        beforeWipe = () async => wipes++;
+        final oldOrganization = organization;
+        final old = signedIn(token: 'token');
+        // As the router does: somebody watches the organization.
+        old.listen(organizationProvider, (_, _) {});
+        final sessions = <PowerSyncSession>[];
+        old.listen(powerSyncProvider, (_, next) {
+          if (next case AsyncData(:final value) when !next.isLoading) {
+            sessions.add(value);
+          }
+        });
+        await _until(() => sessions.isNotEmpty);
+
+        // Another tab is opened after the person moved: it wipes the store.
+        cache('org-b');
+        organization = _Organization(_organization('org-b'));
+        final other = await open(signedIn(token: 'token'));
+        expect(marker(), 'org-b');
+        await other.execute(
+          'INSERT INTO $todosTable (id, title, priority, status, updated_at) '
+          'VALUES (?, ?, ?, ?, ?)',
+          [
+            '22222222-2222-4222-8222-222222222222',
+            'from the new tab',
+            'low',
+            'open',
+            '2026-07-14T09:00:00.000Z',
+          ],
+        );
+        final asked = oldOrganization.builds;
+
+        await expectLater(
+          sessions.first.connector.uploadData(sessions.first.db),
+          throwsA(isA<StoreOrganizationChanged>()),
+        );
+        await expectLater(
+          sessions.first.connector.uploadData(sessions.first.db),
+          throwsA(anything),
+        );
+        expect(pushed, isEmpty);
+
+        await _until(() => sessions.length == 2);
+        await sessions.last.connector.uploadData(sessions.last.db);
+        expect(pushed, [
+          ['22222222-2222-4222-8222-222222222222'],
+        ]);
+        await _quiet();
+        expect(sessions, hasLength(2));
+        expect(oldOrganization.builds, asked + 1);
+        // The only wipe is the other tab's.
+        expect(wipes, 1);
+      }, () => client);
     });
 
     test('signing out finishes while the wipe keeps failing', () async {

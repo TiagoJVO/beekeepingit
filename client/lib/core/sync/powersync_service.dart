@@ -461,6 +461,27 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
     }
   }
   final filledFor = StoreOrganization(prefs);
+  // In a browser every tab uploads through one of them (powersync's shared
+  // sync worker), so a tab left open for the old organization would hold back
+  // what the others queued. It asks again and reopens the store, once; outside
+  // the upload, which the reopening closes the database under.
+  var reopening = false;
+  void checkStore() {
+    try {
+      filledFor.check();
+    } on StoreOrganizationChanged {
+      if (!reopening && ref.mounted) {
+        reopening = true;
+        Timer.run(() {
+          if (!ref.mounted) return;
+          // Through the container: `ref` would report a circular dependency.
+          ref.container.invalidate(organizationProvider);
+          ref.invalidateSelf();
+        });
+      }
+      rethrow;
+    }
+  }
 
   final connector = BeekeepingitConnector(
     // Session-scoped rather than a bare `ref.read` (#675): the connector can
@@ -474,7 +495,7 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
           ref.read(authControllerProvider.notifier).accessToken(),
     ),
     hasMembership: () => hasMembership,
-    checkStore: filledFor.check,
+    checkStore: checkStore,
   );
   final probe = HttpConnectivityProbe();
 

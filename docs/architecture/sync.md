@@ -189,7 +189,10 @@ PowerSync types directly.
   resolution for another organization while the app runs reopens the store, so repositories wait
   for the wiped one. It needs no network, so a cached start finishes a wipe left pending but never
   detects a move by itself; moving back before the wipe cancels it. A wipe that fails or takes too
-  long keeps the person out and is tried again, and the marker moves only after it finished.
+  long keeps the person out and is tried again, and the marker moves only after it finished. The
+  retries are limited: after the last one the person stays out until a reload. A tab left open for
+  the old organization, whose uploads the browser's shared sync worker may be running, asks again
+  and reopens its store once.
   Uploads check the same two ids before sending and before writing the answer, which stops other
   tabs and uploads already out. An upload does not say which organization it was made in, so work
   queued on a device that was offline can still reach the new one (#1124).
