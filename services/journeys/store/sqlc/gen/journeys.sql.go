@@ -536,6 +536,70 @@ func (q *Queries) ListJourneysByOrg(ctx context.Context, arg ListJourneysByOrgPa
 	return items, nil
 }
 
+const listTakenJourneyIDs = `-- name: ListTakenJourneyIDs :many
+SELECT id FROM journeys.journeys WHERE organization_id <> $1 AND id = ANY($2::uuid[])
+`
+
+type ListTakenJourneyIDsParams struct {
+	OrganizationID pgtype.UUID   `json:"organization_id"`
+	Ids            []pgtype.UUID `json:"ids"`
+}
+
+// Which of these ids another organization has a row for, live or deleted, so
+// that a put of one is refused (#1014). Ids only, and no row lock: a caller
+// never locks another organization's rows.
+func (q *Queries) ListTakenJourneyIDs(ctx context.Context, arg ListTakenJourneyIDsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listTakenJourneyIDs, arg.OrganizationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTakenJourneyPlanItemIDs = `-- name: ListTakenJourneyPlanItemIDs :many
+SELECT id FROM journeys.journey_plan_items WHERE organization_id <> $1 AND id = ANY($2::uuid[])
+`
+
+type ListTakenJourneyPlanItemIDsParams struct {
+	OrganizationID pgtype.UUID   `json:"organization_id"`
+	Ids            []pgtype.UUID `json:"ids"`
+}
+
+// Which of these ids another organization has a row for, live or deleted, so
+// that a put of one is refused (#1014). Ids only, and no row lock: a caller
+// never locks another organization's rows.
+func (q *Queries) ListTakenJourneyPlanItemIDs(ctx context.Context, arg ListTakenJourneyPlanItemIDsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listTakenJourneyPlanItemIDs, arg.OrganizationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const softDeleteJourney = `-- name: SoftDeleteJourney :execrows
 UPDATE journeys.journeys
 SET deleted_at = $3, updated_at = $3, recorded_at = now()

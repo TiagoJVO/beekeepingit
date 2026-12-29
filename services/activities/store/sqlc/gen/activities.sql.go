@@ -518,6 +518,38 @@ func (q *Queries) ListExistingActivityIDs(ctx context.Context, arg ListExistingA
 	return items, nil
 }
 
+const listTakenActivityIDs = `-- name: ListTakenActivityIDs :many
+SELECT id FROM activities.activities WHERE organization_id <> $1 AND id = ANY($2::uuid[])
+`
+
+type ListTakenActivityIDsParams struct {
+	OrganizationID pgtype.UUID   `json:"organization_id"`
+	Ids            []pgtype.UUID `json:"ids"`
+}
+
+// Which of these ids another organization has a row for, live or deleted, so
+// that a put of one is refused (#1014). Ids only, and no row lock: a caller
+// never locks another organization's rows.
+func (q *Queries) ListTakenActivityIDs(ctx context.Context, arg ListTakenActivityIDsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listTakenActivityIDs, arg.OrganizationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const softDeleteActivity = `-- name: SoftDeleteActivity :execrows
 UPDATE activities.activities
 SET deleted_at = $3, updated_at = $3, recorded_at = now()

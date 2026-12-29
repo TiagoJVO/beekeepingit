@@ -69,7 +69,8 @@ principle: **a rule belongs here only if mirroring it cannot cost a user a valid
   client by down-sync and be re-uploaded; a frozen client copy would then reject it
   **permanently**, with no server to overrule it. The asymmetry makes mirroring them worse
   than leaving them out.
-- Whether the record being edited still exists (`not_found` / `deleted`, #990) — server state.
+- Whether the record being edited still exists (`not_found` / `deleted`, #990), or a new record's
+  id is used by another organization (`not_found`, #1014) — server state.
 - Whole-request properties (batch/body size caps) — not something a queued edit can fix.
 
 ## Rule vocabulary

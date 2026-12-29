@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/sync/kept_record.dart';
 import '../../core/sync/local_store.dart';
 import '../../core/sync/lww_delete.dart';
 import '../../core/sync/powersync_local_store.dart';
@@ -95,7 +96,10 @@ class Todo {
 /// (services/todos/api/common.go's textOf/dateOf/uuidOf convention), so a
 /// caller passing `null` here has the exact same on-the-wire effect as `''`.
 class TodosRepository {
-  TodosRepository(this._store);
+  TodosRepository(this._store, {this.currentOrganizationId});
+
+  /// The current organization, for reads of what the needs-fix list holds.
+  final String? Function()? currentOrganizationId;
 
   final LocalStoreEngine _store;
   static const _uuid = Uuid();
@@ -188,7 +192,21 @@ class TodosRepository {
       'WHERE id = ?',
       [id],
     );
-    return row == null ? null : _fromRow(row);
+    if (row != null) return _fromRow(row);
+    // A refused create that has left the device (#1014).
+    final held = (await heldCreates(
+      _store.getAll,
+      todoEntityType,
+      organizationId: currentOrganizationId?.call(),
+    ))[id];
+    return held == null
+        ? null
+        : _fromRow({
+            'title': '',
+            'priority': 'medium',
+            'status': 'open',
+            ...keptRow(id, held),
+          });
   }
 
   /// Live single-row watch for one todo by id — mirrors
@@ -219,8 +237,23 @@ class TodosRepository {
     String? dueDate,
     String? assigneeId,
     String? apiaryId,
-  }) {
-    return _store.execute(
+  }) async {
+    if (await saveHeldCreate(
+      _store,
+      entityType: todoEntityType,
+      id: id,
+      values: {
+        'title': title,
+        'description': description ?? '',
+        'due_date': dueDate ?? '',
+        'priority': priority,
+        'assignee_id': assigneeId ?? '',
+        'apiary_id': apiaryId ?? '',
+      },
+    )) {
+      return;
+    }
+    await _store.execute(
       'UPDATE $todosTable SET title = ?, description = ?, due_date = ?, '
       'priority = ?, assignee_id = ?, apiary_id = ?, updated_at = ? '
       'WHERE id = ?',
@@ -332,7 +365,10 @@ class TodosRepository {
 
 final todosRepositoryProvider = FutureProvider<TodosRepository>((ref) async {
   final session = await ref.watch(powerSyncProvider.future);
-  return TodosRepository(PowerSyncLocalStore(session.db));
+  return TodosRepository(
+    PowerSyncLocalStore(session.db),
+    currentOrganizationId: () => ref.read(organizationProvider).value?.id,
+  );
 });
 
 /// Live single todo by id — mirrors [activityByIdProvider]'s family +
