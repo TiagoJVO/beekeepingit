@@ -192,7 +192,7 @@ void main() {
           tester.platformDispatcher.textScaleFactorTestValue = 1;
           await tester.pumpAndSettle();
           expect(
-            sizes.single,
+            sizes.single + 0.01, // Rounding.
             greaterThanOrEqualTo(
               _drawnSize(
                 _expectWhole(
@@ -203,6 +203,29 @@ void main() {
               ),
             ),
           );
+        });
+      }
+    }
+
+    for (final width in [320.0, 360.0, 412.0]) {
+      for (final scale in [1.0, 2.0]) {
+        testWidgets('$locale: bold text at ${width.round()}px, text '
+            '${scale}x', (tester) async {
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              const FakeAccessibilityFeatures(boldText: true);
+          addTearDown(
+            tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+          );
+          await _pump(
+            tester,
+            size: Size(width, 2400),
+            scale: scale,
+            locale: locale,
+          );
+          for (final MapEntry(key: route, value: name) in names.entries) {
+            final drawn = _expectWhole(tester, _label(route, name), name);
+            expect(_drawnSize(drawn), greaterThanOrEqualTo(12), reason: name);
+          }
         });
       }
     }

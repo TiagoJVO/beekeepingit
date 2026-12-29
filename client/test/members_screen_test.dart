@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:beekeepingit_client/core/api/api_client.dart';
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
+import 'package:beekeepingit_client/core/widgets/email_text.dart';
 import 'package:beekeepingit_client/core/widgets/field_error.dart';
 import 'package:beekeepingit_client/features/members/members_repository.dart';
 import 'package:beekeepingit_client/features/members/members_screen.dart';
@@ -279,7 +280,10 @@ void main() {
 
     expect(find.byKey(const Key('member-admin-1')), findsOneWidget);
     expect(find.byKey(const Key('invitation-inv-1')), findsOneWidget);
-    expect(find.text('invitee@example.com'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp('invitee@example.com')),
+      findsOneWidget,
+    );
   });
 
   // #582 (FR-TEN-2, FR-ONB-1, NFR-I18N-1, FR-AX-1, D-18): the members list
@@ -404,30 +408,33 @@ void main() {
         );
 
         expect(find.text('Ana Silva'), findsOneWidget);
-        expect(find.text('invitee@example.com'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel(RegExp('invitee@example.com')),
+          findsOneWidget,
+        );
         expect(find.text('Member · Pending'), findsOneWidget);
       },
     );
 
-    // D-18 / FR-AX-1: both lists carry outside-authored text as their row
-    // title — a display name (up to 200 runes) and an email address (up to
-    // 320 octets). Neither may grow its row without limit, and at 200% text
-    // scale even an ordinary value needs the ellipsis. The two must agree, or
-    // one list wraps while the other truncates on the same screen.
-    testWidgets('both row titles are bounded identically (#582, D-18)', (
-      tester,
-    ) async {
-      await pumpMembers(
-        tester,
-        memberNames: const {uuid: 'Ana Silva'},
-        invitations: [_invitation()],
-      );
+    // D-18 / FR-AX-1: a long address was cut after two lines, and it is the
+    // only thing that says who was invited.
+    testWidgets('a long invited address is shown whole', (tester) async {
+      const email = 'maria.da.conceicao.albuquerque@cooperativa.example.com';
+      tester.view.physicalSize = const Size(320, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpMembers(tester, invitations: [_invitation(email: email)]);
 
-      for (final text in const ['Ana Silva', 'invitee@example.com']) {
-        final widget = tester.widget<Text>(find.text(text));
-        expect(widget.maxLines, 2, reason: '"$text" is unbounded');
-        expect(widget.overflow, TextOverflow.ellipsis, reason: text);
+      expect(find.bySemanticsLabel(RegExp(email)), findsOneWidget);
+      for (final part in tester.renderObjectList<RenderParagraph>(
+        find.descendant(
+          of: find.byType(EmailText),
+          matching: find.byType(RichText),
+        ),
+      )) {
+        expect(part.didExceedMaxLines, isFalse);
       }
+      expect(tester.takeException(), isNull);
     });
   });
 

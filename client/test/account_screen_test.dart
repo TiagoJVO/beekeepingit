@@ -324,7 +324,7 @@ void main() {
     // prototype's account card) and once in the editable field below. The
     // email appears ONCE — the header only — now that the field is gone.
     expect(find.text('Ana'), findsNWidgets(2));
-    expect(find.text('ana@example.com'), findsOneWidget);
+    expect(find.bySemanticsLabel('ana@example.com'), findsOneWidget);
     // Presence/wiring only — not tapped: it opens a real browser tab via a
     // web-only platform call (see core/platform/external_link_platform.dart), matching how
     // widget_test.dart never taps 'login-button' for the same reason.

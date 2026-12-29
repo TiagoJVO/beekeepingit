@@ -13,6 +13,7 @@ import '../../core/platform/external_link_platform.dart';
 import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
+import '../../core/widgets/email_text.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../core/widgets/large_text.dart';
@@ -646,10 +647,8 @@ class _AccountAvatarCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
+                EmailText(
                   profile.email,
-                  maxLines: isLargeText(context) ? null : 1,
-                  overflow: isLargeText(context) ? null : TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFontFamily,
                     fontSize: 14,

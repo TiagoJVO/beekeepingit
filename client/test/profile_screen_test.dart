@@ -256,7 +256,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Ana'), findsOneWidget);
-    expect(find.text('ana@example.com'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('ana@example.com')), findsOneWidget);
   });
 
   testWidgets('the manage-account action links out to the identity provider', (

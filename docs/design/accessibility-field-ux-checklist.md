@@ -71,10 +71,13 @@ fail CI, not wait for a human pass.
       main screen at 200% too.
 - [ ] **Navigation names are never broken inside a word.** The five names of the bottom bar share
       one size, the largest up to 1.3x at which the widest is on one line, because a tab is only
-      72px wide on a 360px phone. So in Portuguese on a narrow phone they hardly grow. This is a
-      limit we accept: a long press on a tab shows its name at the full text size, and a screen
-      reader gets the whole name. The side rail has no such limit and scrolls when it is too
+      72px wide on a 360px phone. So in Portuguese on a narrow phone they hardly grow. They are
+      never under 12px at 320px, bold text included: the space between their letters goes first.
+      A long press on a tab shows its name at the full text size, and a screen reader gets the
+      whole name. The side rail has no such limit and scrolls when it is too
       tall. Verified by `client/test/shell/large_text_test.dart`.
+- [ ] **An email address breaks before its "@" and dots**, not at any letter, and is never cut:
+      use `EmailText` (`client/lib/core/widgets/email_text.dart`).
 - [ ] **Autofocus is purposeful**, not automatic on every screen — only the first empty field on
       a screen whose primary job is data entry (e.g. an empty create form) should autofocus;
       screens revisited with existing data should not steal focus/keyboard on open.

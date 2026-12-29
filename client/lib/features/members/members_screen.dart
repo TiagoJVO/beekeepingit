@@ -11,8 +11,10 @@ import '../../core/sync/retry_load.dart';
 import '../../core/validation/email.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/content_column.dart';
+import '../../core/widgets/email_text.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
+import '../../core/widgets/large_text.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
@@ -515,10 +517,10 @@ class _MemberTile extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     // Clipped (#844, NFR-SEC-1): the four stacked marks a name may keep per
     // letter still reach past the row at 200% text scale, onto its neighbours.
-    return ClipRect(child: _tile(l10n));
+    return ClipRect(child: _tile(context, l10n));
   }
 
-  Widget _tile(AppLocalizations l10n) {
+  Widget _tile(BuildContext context, AppLocalizations l10n) {
     return ListTile(
       // Keyed by the id, titled by the NAME (#582, FR-TEN-2): a widget key
       // is never read aloud or painted, so it stays the stable, unique id
@@ -526,14 +528,12 @@ class _MemberTile extends StatelessWidget {
       key: Key('member-${member.userId}'),
       contentPadding: EdgeInsets.zero,
       // Bounded (#582, D-18): the name is authored outside this app and the
-      // server accepts up to 200 characters, so an unbounded title could grow
-      // the row without limit — and at 200% text scale even an ordinary name
-      // needs the ellipsis. Two lines rather than one so a genuinely long name
-      // stays readable at that scale.
+      // server accepts up to 200 characters. Not at large text, where even an
+      // ordinary name needs more than two lines.
       title: Text(
         memberIdentityLabel(l10n, member.userId, memberNames),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
+        maxLines: isLargeText(context) ? null : 2,
+        overflow: isLargeText(context) ? null : TextOverflow.ellipsis,
       ),
       subtitle: Text(
         '${_roleLabel(l10n, member.role)} · '
@@ -591,14 +591,8 @@ class _InvitationTile extends StatelessWidget {
       // no user account yet, so there is no name to resolve and no id worth
       // showing — the email IS the invitee's identity, and it reads as a
       // person's identifier beside a named member rather than as an internal
-      // code. Bounded exactly like [_MemberTile]'s title (D-18, FR-AX-1) so
-      // the two lists degrade the same way at 200% text scale; an address can
-      // be up to 320 octets and would otherwise grow the row without limit.
-      title: Text(
-        invitation.email,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
+      // code. Never cut, for the same reason (D-18, FR-AX-1).
+      title: EmailText(invitation.email),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,

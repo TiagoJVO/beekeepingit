@@ -17,6 +17,8 @@ export interface Pass {
   colorScheme: "light" | "dark";
   language: Language;
   largeText: boolean;
+  /** Only this screen, when it is not all of them. */
+  only?: string;
 }
 
 const { defaultBrowserType: _, ...pixel7 } = devices["Pixel 7"];
@@ -27,18 +29,32 @@ const smallAndroid: BrowserContextOptions = {
   deviceScaleFactor: 2,
 };
 
-/** Four, so that each phone, theme, language and text size is seen twice without all sixteen. */
+/** The narrowest: its bar has the least room for the names. Sharp, to measure their letters. */
+const narrow: BrowserContextOptions = {
+  ...pixel7,
+  viewport: { width: 320, height: 640 },
+  screen: { width: 320, height: 640 },
+  deviceScaleFactor: 4,
+};
+
+/**
+ * Four, so that each phone, theme, language and text size is seen twice without all sixteen, and
+ * the bottom bar at 320 pixels. The spec changes the language after the last one, so that one is
+ * in English.
+ */
 export const PASSES: Pass[] = [
   ["pixel-7-light-en", pixel7, "light", "en-GB", false] as const,
   ["pixel-7-dark-pt", pixel7, "dark", "pt-PT", false] as const,
   ["360x800-light-pt-large-text", smallAndroid, "light", "pt-PT", true] as const,
+  ["320x640-light-pt-large-text", narrow, "light", "pt-PT", true, "home"] as const,
   ["360x800-dark-en-large-text", smallAndroid, "dark", "en-GB", true] as const,
-].map(([name, device, colorScheme, language, largeText]) => ({
+].map(([name, device, colorScheme, language, largeText, only]) => ({
   name,
   device,
   colorScheme,
   language,
   largeText,
+  only,
 }));
 
 /** The records the walk opens. */
@@ -181,6 +197,61 @@ async function expectBar(page: Page, pass: Pass, name: string) {
   }
 }
 
+/**
+ * How tall the letters of a tab's name are, and how tall they would be at 12 pixels in the same
+ * typeface, in screen pixels. The name is the last thing drawn in the tab, below its icon.
+ */
+async function nameHeights(page: Page, tab: string) {
+  const box = await page.getByRole("tab", { name: tab, exact: true }).boundingBox();
+  if (!box) throw new Error(`${tab} is not on the screen`);
+  // Inside the tab: the row that its edge shares with what is around it is not a letter.
+  const clip = { x: box.x + 2, y: box.y + 2, width: box.width - 4, height: box.height - 4 };
+  const png = (await page.screenshot({ clip })).toString("base64");
+  return page.evaluate(
+    async ({ png, tab }) => {
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d", { willReadFrequently: true })!;
+      /** The height of the lowest run of rows with letters in them. */
+      const lowestRun = () => {
+        const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
+        // How far from the background, the corner, each row gets.
+        const rows = Array.from({ length: height }, (_, y) => {
+          let far = 0;
+          for (let x = 0; x < width; x++) {
+            const at = (y * width + x) * 4;
+            const away = [0, 1, 2].map((c) => Math.abs(data[at + c] - data[c]));
+            far = Math.max(far, ...away);
+          }
+          return far;
+        });
+        // Half, so that the soft edge of a letter does not count.
+        const inked = rows.map((far) => far > Math.max(...rows) / 2);
+        const last = inked.lastIndexOf(true);
+        return last - inked.lastIndexOf(false, last);
+      };
+
+      const bytes = Uint8Array.from(atob(png), (char) => char.charCodeAt(0));
+      const picture = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      canvas.width = picture.width;
+      canvas.height = picture.height;
+      context.drawImage(picture, 0, 0);
+      const drawn = lowestRun();
+
+      const file = await fetch("assets/fonts/Archivo/Archivo-SemiBold.ttf");
+      if (!file.ok) throw new Error(`the typeface: ${file.status}`);
+      const face = await new FontFace("Reference", await file.arrayBuffer()).load();
+      document.fonts.add(face);
+      context.fillStyle = "black";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.fillStyle = "white";
+      context.font = `${12 * devicePixelRatio}px Reference`;
+      context.fillText(tab, 4, canvas.height / 2);
+      return { drawn, atTwelve: lowestRun() };
+    },
+    { png, tab },
+  );
+}
+
 /** Opens and pictures every screen. The page is signed in, on the app. */
 export async function walkApp(page: Page, pass: Pass, records: Records, apiary: string) {
   page.setDefaultTimeout(20_000);
@@ -191,6 +262,7 @@ export async function walkApp(page: Page, pass: Pass, records: Records, apiary: 
   await expect(page.getByRole("button", { name: apiary })).toBeVisible({ timeout: 60_000 });
 
   for (const { name, route, shows, save, noBar } of screens(records)) {
+    if (pass.only && name !== pass.only) continue;
     await open(page, route);
     await expectShows(page, `${pass.name}/${name}`, shows);
     // A redirect would picture another screen under this name.
@@ -202,6 +274,13 @@ export async function walkApp(page: Page, pass: Pass, records: Records, apiary: 
         .toBeInViewport({ ratio: 1, timeout: 5_000 });
     }
     await shoot(page, pass, name);
+    if (name === "home") {
+      // The last name: not the selected one, and with no accent and nothing below the line.
+      const { drawn, atTwelve } = await nameHeights(page, TABS[pass.language][4]);
+      expect
+        .soft(drawn, `${pass.name}: the letters of the bottom bar, in screen pixels`)
+        .toBeGreaterThanOrEqual(atTwelve - 1);
+    }
     if (name === "apiaries") {
       await page.getByRole("button", { name: /^(Map view|Vista de mapa)$/ }).click();
       await page.waitForTimeout(2_000); // The tiles.

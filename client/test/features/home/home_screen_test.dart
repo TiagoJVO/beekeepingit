@@ -422,6 +422,27 @@ void main() {
       expect(title.didExceedMaxLines, isFalse);
     });
 
+    testWidgets('a long todo title and a long apiary name are not cut on a '
+        'phone', (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const title =
+          'Check the queens and replace the oldest frames before the winter';
+      const name = 'The hill apiary above the river, next to the old mill road';
+      await _openHome(
+        tester,
+        todos: [_todo('t1', title: title, dueDate: _isoDate(_daysAgo(19)))],
+        apiaries: [_apiary('a1', name: name)],
+      );
+
+      for (final text in [title, name]) {
+        await tester.ensureVisible(find.text(text));
+        final drawn = tester.renderObject<RenderParagraph>(find.text(text));
+        expect(drawn.didExceedMaxLines, isFalse, reason: text);
+      }
+    });
+
     testWidgets('tapping a journey row opens that journey', (tester) async {
       await _openHome(tester, journeys: [_journey('j1', name: 'Spring round')]);
 
