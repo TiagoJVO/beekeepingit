@@ -65,7 +65,7 @@ open** (§6, §10).
    │      │ reads (offline)            │ crash-surviving, FIFO, one client tx/unit  │
    └──────┼──────────────────────────┼─────────────────────────────────────────────┘
           │ ▲ replicate down          │ ▲ upload up (only when online)
-   slice  │ │ (Sync Rules)            │ │ (uploadData → one server endpoint)
+   slice  │ │ (Sync Streams)          │ │ (uploadData → one server endpoint)
           ▼ │                         ▼ │
    ┌──────────────── cluster ─────────────────────────────────────────────────────┐
    │  PowerSync service ──logical replication──▶ Postgres (publication "powersync") │
@@ -76,7 +76,7 @@ open** (§6, §10).
    └────────┴──────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Down (read path):** PowerSync **Sync Rules** replicate the **org-scoped slice** into the
+- **Down (read path):** PowerSync **Sync Streams** replicate the **org-scoped slice** into the
   device's local SQLite. The client reads/queries locally — offline by default (§3).
 - **Up (write path):** local writes land in SQLite immediately (optimistic) and queue in
   PowerSync's persistent CRUD queue. When online **and the link clears the quality gate
@@ -127,12 +127,17 @@ today.)
   useful offline for gating UI), but are never client-writable (D-4 stub).
 - IdP internals, PowerSync bucket-storage DB, and any other service's private schema.
 
-### 3.4 How the slice is defined & scoped — PowerSync Sync Rules + a short-lived sync token
+### 3.4 How the slice is defined & scoped — PowerSync Sync Streams + a short-lived sync token
 
-The slice is expressed as **PowerSync Sync Rules**: a **parameterized, org-scoped stream** whose
-bucket key is the caller's **active `organization_id`**, so a device only ever receives its org's
+The slice is PowerSync's **sync config**, written as **Sync Streams** (`config.edition: 3`, in
+[the PowerSync chart's values](../../infra/helm/beekeepingit/charts/powersync/values.yaml)): one
+stream, `organization_data`, whose queries all filter on the `organization_id` claim of the sync
+token (`auth.parameter('organization_id')`). So a device only ever receives its organization's
 rows (the on-device projection of the tenancy model, [data-model.md](data-model.md) §5,
-[ADR-0002](../adr/0002-multi-tenancy.md)).
+[ADR-0002](../adr/0002-multi-tenancy.md)). `infra/ci/sync-config/sync-config.test.mjs` checks this
+with PowerSync's own evaluator. Until #1056 the same slice was written as Sync Rules
+(`bucket_definitions`), which PowerSync's next major version removes. Older text and code comments
+say Sync Rules; they mean this config.
 
 PowerSync parameterizes the slice off **JWT claims**, but [auth.md](auth.md) §3.4 **deliberately
 keeps `organization_id` / role out of the long-lived OIDC access token** (membership is
@@ -295,6 +300,39 @@ gone. Its store stays pending, so nothing queued on it, a purge included, runs. 
 Web Locks, or an error from them, opens the store as before. Tabs from before #1067 hold no lock
 and are not seen.
 
+### 3.6 Changing the sync config: what devices see (#1056)
+
+Any change to what PowerSync reads in the config (a query, a column, an option) is a new config.
+The move to Sync Streams was one such change. PowerSync goes on serving the old config while it
+copies every synced table under the new one, then switches all at once. Every device then downloads
+its organization again, once: the whole slice, history included, which matters on a slow or paid
+connection. Rows already on a device stay readable meanwhile, and unsent work is not touched.
+
+The move to Sync Streams changes no value on a device: `timestamps_iso8601: false` keeps the
+timestamp text, which the client sorts by.
+
+| Device                                                                           | At the change                                                                                                                                                                                          |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Online, nothing unsent                                                           | A sync error when the old pod stops, and a new connection a few seconds later, still on the old config. At the switch the stream closes, it connects again and downloads everything in the background. |
+| Offline, with unsent work                                                        | Nothing until it is online. It then sends its work to our `sync` service, which the config does not touch, and only after that applies the new data.                                                   |
+| Unsent work that cannot be sent (no connection, a 5xx, `401`, `403` or `409`)    | Keeps its local data and gets nothing newer until the upload queue empties, as always.                                                                                                                 |
+| A change the server refused (`400`, `422`, or the app's own check before upload) | Already kept in the needs-fix list on the device (§9), which a config change does not touch. The device takes the new data as usual.                                                                   |
+| Older app version                                                                | The same: the stream is subscribed by itself (`auto_subscribe`), so no app release is needed, in either order.                                                                                         |
+| In the middle of an upload                                                       | The upload goes to `sync`, not to PowerSync, and a repeated batch is applied once (§6).                                                                                                                |
+| Token without an organization                                                    | No bucket at all, so no rows (before #1056: an empty bucket).                                                                                                                                          |
+| Rollback of the release                                                          | The old config is a new config again: one more copy and download, and unsent work stays. After PowerSync's next major version, the Sync Rules form cannot come back.                                   |
+| A config that PowerSync refuses                                                  | The new pod exits and never counts as Ready (`minReadySeconds`). The old pod goes on serving only while it does not restart, so fix or revert at once.                                                 |
+
+Two known PowerSync problems touch this: rows written during the switch can briefly show an older
+state ([powersync-service#989](https://github.com/powersync-ja/powersync-service/issues/989)), and
+replication can stop without a failing probe
+([powersync-service#1003](https://github.com/powersync-ja/powersync-service/issues/1003)). What to
+do about both, and the checks after a release, are in
+[infra/README.md](../../infra/README.md#changing-what-devices-download-1056).
+
+`client/e2e/tests/slice.spec.ts` ("a sync config change keeps unsent work") changes the config
+under two devices with unsent work, on the CI cluster.
+
 ---
 
 ## 4. Conflict-resolution policy
@@ -408,8 +446,8 @@ Every syncable owned table MUST:
    the natural **idempotency anchor** for upload ([api-contracts.md](api-contracts.md) §4);
 3. carry **`created_at`, `updated_at`** (`timestamptz`) — `updated_at` is the LWW comparator (§4);
 4. use **soft-delete `deleted_at`** as the tombstone (§4.5);
-5. be included in the Postgres **`powersync` publication** and mapped by a **Sync-Rules stream**
-   into the org bucket (§3.4);
+5. be included in the Postgres **`powersync` publication** and selected by a query of the
+   **sync config**, filtered by organization (§3.4);
 6. keep its **row shape additive-only** — no rename/retype/removal within a major version
    ([api-contracts.md](api-contracts.md) §8), so a slow-updating field client never desyncs.
 
@@ -594,7 +632,7 @@ sequenceDiagram
 
     Note over PS,L: CONVERGENCE (continuous, down path)
     PG-->>PS: logical replication (winners, other devices' writes, conflict-log rows)
-    PS-->>L: Sync Rules stream org slice down
+    PS-->>L: Sync Streams send the org slice down
     L-->>U: local state converges to authoritative server state
 ```
 
@@ -959,8 +997,8 @@ reasoning.
 
 ## 11. Acceptance-criteria traceability (#106)
 
-- [x] Replicated **client slice** defined — org-scoped (user = attribution), via Sync Rules + a
-      short-lived sync token — §3
+- [x] Replicated **client slice** defined — org-scoped (user = attribution), via the sync config
+      (Sync Streams) + a short-lived sync token — §3
 - [x] Conflict-resolution policy documented — server-authoritative **record-level LWW + conflict
       log**; field-level merge noted where needed (deferred) — §4
 - [x] **Sync-publication contract** every service must honor (down + up) — §5
