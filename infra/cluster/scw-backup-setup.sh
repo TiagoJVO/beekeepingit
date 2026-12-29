@@ -9,21 +9,30 @@
 #     bucket of the same name;
 #   - the bucket's expiry: objects go after 7 days (staging) or 14 (prod), and their old versions as
 #     many days later, so that what a leaked key overwrites can still be got back;
-#   - an IAM application whose key may read and write that bucket, and NOT delete, which it tries;
+#   - an IAM application whose key may read and write that bucket, and NOT delete;
+#   - a second one for the watch (backup-watch.yml), whose key may only list the bucket;
+#   - the bucket's policy, which holds each of them to that and keeps everything for you;
 #   - the GitHub environment secrets BACKUP_ACCESS_KEY and BACKUP_SECRET_KEY, from which
-#     cluster-ops `up` makes the cluster's Secret. The key is never shown.
+#     cluster-ops `up` makes the cluster's Secret;
+#   - the GitHub environment `backup-watch`, which only `main` can use, with the watch's secrets and
+#     the date each key ends.
+# Both keys end after 400 days. Each is tried before it is stored, and deleted when it can do more
+# than it should. No key is ever shown.
 #
-# Safe to run again: the expiry and the rights are set again, and no new key is made while both
-# secrets exist. To replace the key: delete one secret, run this again, run cluster-ops `up`, and only
-# then delete the old key in the console.
+# Safe to run again: the expiry, the rights and the policy are set again, and no new key is made
+# while both its secrets exist. To replace a key: delete one of its secrets, run this again, run
+# cluster-ops `up` (the cluster's key), and only then delete the old key in the console.
 #
 # Needs scw, gh, curl, jq and openssl: in WSL, `mise exec -- infra/cluster/scw-backup-setup.sh <env>`.
 # The owner's key is SCW_ACCESS_KEY/SCW_SECRET_KEY, or else the `scw init` profile. infra/cluster/.env
 # is deliberately not read: the key kept there is the cluster's.
 set -euo pipefail
+# Also inside $( ): a call that fails there stops the script.
+shopt -s inherit_errexit
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo=TiagoJVO/beekeepingit
+watch_env=backup-watch
 # The version the commands below were written against (mise.toml).
 scw_needed=2.69.0
 
@@ -36,6 +45,8 @@ case "$env_name" in
     exit 1
     ;;
 esac
+# This makes the real store: never another one.
+unset BK_BACKUP_OVERRIDE
 # shellcheck source=infra/cluster/scw-backup-common.sh
 . "$script_dir/scw-backup-common.sh"
 project="$backup_bucket"
@@ -58,6 +69,14 @@ owner_secret="${SCW_SECRET_KEY:-$(scw config get secret-key)}"
 
 # id_of <name>: the id of the entry of exactly that name in the JSON list on stdin, or nothing.
 id_of() { jq -r --arg name "$1" 'map(select(.name == $name)) | .[0].id // empty'; }
+
+# The bucket policy names you, so your key must be a user's. Looked up first: nothing is made yet.
+owner_user="$(scw iam api-key list -o json |
+  OWNER_KEY="$owner_access" jq -r 'map(select(.access_key == env.OWNER_KEY)) | .[0].user_id // empty')"
+if [ -z "$owner_user" ]; then
+  echo "error: your Scaleway key must be a user's API key, not an application's" >&2
+  exit 1
+fi
 
 # 1. The project and the bucket.
 project_id="$(scw account project list name="$project" -o json | id_of "$project")"
@@ -90,74 +109,168 @@ if [ "$status" != 200 ]; then
 fi
 echo "objects in '$backup_bucket' expire after $days days, their old versions $days days later"
 
-# 3. Who the cluster is, and what it may do there.
-app_id="$(scw iam application list name="$project" -o json | id_of "$project")"
-if [ -z "$app_id" ]; then
-  echo "creating the IAM application '$project'"
-  app_id="$(scw iam application create name="$project" -o json | jq -er .id)"
+# 3. Who the cluster and the watch are, and what each may do in the project.
+
+# application <name> <permission set>...: makes what is missing and sets the rights; prints the id.
+application() {
+  local name="$1" id policy_id rules i=0 set_name
+  shift
+  id="$(scw iam application list name="$name" -o json | id_of "$name")"
+  if [ -z "$id" ]; then
+    echo "creating the IAM application '$name'" >&2
+    id="$(scw iam application create name="$name" -o json | jq -er .id)"
+  fi
+  rules=("rules.0.project-ids.0=$project_id")
+  for set_name in "$@"; do
+    rules+=("rules.0.permission-set-names.$i=$set_name")
+    i=$((i + 1))
+  done
+  policy_id="$(scw iam policy list policy-name="$name" -o json | jq -r --arg name "$name" 'map(select(.name == $name)) | .[0].id // empty')"
+  if [ -z "$policy_id" ]; then
+    scw iam policy create name="$name" application-id="$id" "${rules[@]}" -o json >/dev/null
+  else
+    scw iam rule update "$policy_id" "${rules[@]}" -o json >/dev/null
+  fi
+  echo "$id"
+}
+app_id="$(application "$project" ObjectStorageObjectsRead ObjectStorageObjectsWrite ObjectStorageBucketsRead)"
+watch_app_id="$(application "$project-watch" ObjectStorageObjectsRead)"
+
+# 4. The bucket's policy. IAM cannot narrow a key to less than a whole project's objects, this can.
+# What it does not name is refused.
+jq -n --arg bucket "$backup_bucket" --arg cluster "$app_id" --arg watch "$watch_app_id" --arg owner "$owner_user" '
+  def allow($sid; $who; $actions; $on):
+    {Sid: $sid, Effect: "Allow", Principal: {SCW: $who}, Action: $actions, Resource: $on};
+  [$bucket, $bucket + "/*"] as $all |
+  {Version: "2023-04-17", Id: "database-backups", Statement: [
+    allow("cluster"; "application_id:" + $cluster;
+      ["s3:ListBucket", "s3:ListBucketMultipartUploads", "s3:GetObject", "s3:PutObject",
+       "s3:ListMultipartUploadParts", "s3:AbortMultipartUpload"]; $all),
+    allow("watch"; "application_id:" + $watch; "s3:ListBucket"; $bucket),
+    allow("owner"; "user_id:" + $owner; "s3:*"; $all)]}' >"$work/policy.json"
+status="$(s3_request PUT "$backup_bucket?policy=" "$work/policy.json")"
+if [ "$status" != 200 ] && [ "$status" != 204 ]; then
+  echo "error: could not set the policy of '$backup_bucket' (HTTP $status)" >&2
+  exit 1
 fi
-rules=(
-  "rules.0.project-ids.0=$project_id"
-  rules.0.permission-set-names.0=ObjectStorageObjectsRead
-  rules.0.permission-set-names.1=ObjectStorageObjectsWrite
-  rules.0.permission-set-names.2=ObjectStorageBucketsRead
-)
-policy_id="$(scw iam policy list policy-name="$project" -o json | jq -r --arg name "$project" 'map(select(.name == $name)) | .[0].id // empty')"
-if [ -z "$policy_id" ]; then
-  scw iam policy create name="$project" application-id="$app_id" "${rules[@]}" -o json >/dev/null
-else
-  scw iam rule update "$policy_id" "${rules[@]}" -o json >/dev/null
+echo "the bucket policy is set"
+
+# 5. The GitHub environment of the watch. Its branch rule comes before it holds a key.
+env_api="repos/$repo/environments/$watch_env"
+gh api -X PUT "$env_api" -F 'deployment_branch_policy[protected_branches]=false' \
+  -F 'deployment_branch_policy[custom_branch_policies]=true' >/dev/null
+branches="$(gh api "$env_api/deployment-branch-policies" --jq '.branch_policies[].name')"
+if grep -qvx -e main -e '' <<<"$branches"; then
+  echo "error: the '$watch_env' environment lets branches other than main use it; remove them in the repository settings" >&2
+  exit 1
+fi
+if ! grep -qx main <<<"$branches"; then
+  gh api -X POST "$env_api/deployment-branch-policies" -f name=main -f type=branch >/dev/null
 fi
 
-# 4. The key. Assigned first, so that a `gh` that fails stops here, before a key exists.
-secrets="$(gh secret list --env "$gate" --repo "$repo" --json name --jq '.[].name')"
-if grep -qx BACKUP_ACCESS_KEY <<<"$secrets" && grep -qx BACKUP_SECRET_KEY <<<"$secrets"; then
-  echo "the '$gate' environment already holds a backup key — keeping it"
-  exit 0
-fi
-key="$(scw iam api-key create application-id="$app_id" default-project-id="$project_id" description="database backups of $env_name" -o json)"
-S3_ACCESS="$(jq -er .access_key <<<"$key")"
-S3_SECRET="$(jq -er .secret_key <<<"$key")"
-unset key
+# 6. The keys. Listed first, so that a `gh` that fails stops here, before a key exists.
+gate_secrets="$(gh secret list --env "$gate" --repo "$repo" --json name --jq '.[].name')"
+watch_secrets="$(gh secret list --env "$watch_env" --repo "$repo" --json name --jq '.[].name')"
 
-# A key that could delete, or one that was never tried, is not kept.
-stored=""
+# A key that can do too much, or one that was never tried, is not kept.
+pending=""
 drop_key() {
-  if [ -z "$stored" ]; then
-    scw iam api-key delete "$S3_ACCESS" >/dev/null ||
-      echo "error: could not delete the new API key; delete it in the console (application '$project')" >&2
+  if [ -n "$pending" ]; then
+    scw iam api-key delete "$pending" >/dev/null ||
+      echo "error: could not delete the new API key; delete it in the console (project '$project')" >&2
   fi
   rm -rf "$work"
 }
 trap drop_key EXIT
 
-# Try it: it must write and list, and must not delete. A new policy can take 5 minutes to apply.
-probe="$backup_bucket/probe/$(openssl rand -hex 8)"
+# new_key <application id> <description>: sets S3_ACCESS, S3_SECRET and key_ends.
+new_key() {
+  local key
+  key="$(scw iam api-key create application-id="$1" default-project-id="$project_id" expires-at=+400d description="$2" -o json)"
+  S3_ACCESS="$(jq -er .access_key <<<"$key")"
+  pending="$S3_ACCESS"
+  S3_SECRET="$(jq -er .secret_key <<<"$key")"
+  key_ends="$(jq -er '.expires_at[0:10]' <<<"$key")"
+}
+
+# answers <status> <s3_request arguments>: waits for that status. A new policy can take 5 minutes to
+# apply. Leaves the last status in `status`.
+answers() {
+  local want="$1" attempts=0
+  shift
+  until status="$(s3_request "$@")" && [ "$status" = "$want" ]; do
+    attempts=$((attempts + 1))
+    [ "$attempts" -lt 40 ] || return 1
+    sleep "${BK_BACKUP_POLL_SECONDS:-10}"
+  done
+}
+
+# store_key <environment> <secret name's start> <variable of the end date>
+store_key() {
+  # The date first: a secret stored without it would be kept by the next run.
+  gh variable set "$3" --env "$watch_env" --repo "$repo" --body "$key_ends"
+  printf %s "$S3_ACCESS" | gh secret set "${2}ACCESS_KEY" --env "$1" --repo "$repo"
+  printf %s "$S3_SECRET" | gh secret set "${2}SECRET_KEY" --env "$1" --repo "$repo"
+  pending=""
+}
+
+# has_secrets <list> <secret name's start>
+has_secrets() { grep -qx "${2}ACCESS_KEY" <<<"$1" && grep -qx "${2}SECRET_KEY" <<<"$1"; }
+
+upper="$(tr '[:lower:]' '[:upper:]' <<<"$env_name")"
 echo probe >"$work/probe"
-attempts=0
-until status="$(s3_request PUT "$probe" "$work/probe")" && [ "$status" = 200 ]; do
-  attempts=$((attempts + 1))
-  if [ "$attempts" -ge 40 ]; then
+
+# The cluster's: it must write and list, and must not delete.
+if has_secrets "$gate_secrets" BACKUP_; then
+  echo "the '$gate' environment already holds a backup key — keeping it"
+else
+  new_key "$app_id" "database backups of $env_name"
+  probe="$backup_bucket/probe/$(openssl rand -hex 8)"
+  if ! answers 200 PUT "$probe" "$work/probe"; then
     echo "error: the new key cannot write to '$backup_bucket' (HTTP $status)" >&2
     exit 1
   fi
-  sleep "${BK_BACKUP_POLL_SECONDS:-10}"
-done
-stored_backups probe/ >/dev/null
-status="$(s3_request DELETE "$probe")"
-if [ "$status" != 403 ]; then
-  echo "error: the new key was not refused a delete (HTTP $status) — removing it" >&2
-  exit 1
+  stored_backups probe/ >/dev/null
+  status="$(s3_request DELETE "$probe")"
+  if [ "$status" != 403 ]; then
+    echo "error: the new key was not refused a delete (HTTP $status) — removing it" >&2
+    exit 1
+  fi
+  echo "the new key can write and cannot delete"
+  store_key "$gate" BACKUP_ "${upper}_CLUSTER_KEY_EXPIRES"
 fi
-echo "the new key can write and cannot delete"
 
-printf %s "$S3_ACCESS" | gh secret set BACKUP_ACCESS_KEY --env "$gate" --repo "$repo"
-printf %s "$S3_SECRET" | gh secret set BACKUP_SECRET_KEY --env "$gate" --repo "$repo"
-stored=1
+# The watch's: it must list, and must neither read nor write.
+if has_secrets "$watch_secrets" "${upper}_WATCH_"; then
+  echo "the '$watch_env' environment already holds a watch key of $env_name — keeping it"
+else
+  # Something for it to fail to read, written with your key.
+  probe="$backup_bucket/probe/$(openssl rand -hex 8)"
+  S3_ACCESS="$owner_access@$project_id" S3_SECRET="$owner_secret"
+  if ! answers 200 PUT "$probe" "$work/probe"; then
+    echo "error: your key cannot write to '$backup_bucket' (HTTP $status)" >&2
+    exit 1
+  fi
+  new_key "$watch_app_id" "backup watch of $env_name"
+  if ! answers 200 GET "$backup_bucket?list-type=2&max-keys=1"; then
+    echo "error: the watch key cannot list '$backup_bucket' (HTTP $status)" >&2
+    exit 1
+  fi
+  if ! answers 403 GET "$probe"; then
+    echo "error: the watch key was not refused a read (HTTP $status) — removing it" >&2
+    exit 1
+  fi
+  if ! answers 403 PUT "$probe" "$work/probe"; then
+    echo "error: the watch key was not refused a write (HTTP $status) — removing it" >&2
+    exit 1
+  fi
+  echo "the watch key can list and can neither read nor write"
+  store_key "$watch_env" "${upper}_WATCH_" "${upper}_WATCH_KEY_EXPIRES"
+fi
 
 cat <<EOF
 
-Done. The key is in the '$gate' GitHub environment and nowhere else.
-Next: run cluster-ops \`up\` for $env_name, which installs the plugin and makes the cluster's Secret. Backups stay off until
-gitops turns them on (docs/operations/backups.md).
+Done. The cluster's key is in the '$gate' GitHub environment, the watch's in '$watch_env', and nowhere
+else. Next: run cluster-ops \`up\` for $env_name, which installs the plugin and makes the cluster's
+Secret. Backups stay off until gitops turns them on (docs/operations/backups.md).
 EOF
