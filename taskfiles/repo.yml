@@ -6,7 +6,7 @@ silent: true
 
 tasks:
   lint:
-    desc: "Repo hygiene: format + Markdown + Actions + shell + secrets + deploy URLs + scope mappings + redirect URIs + logout invalidation + authentik branding + app-shell precache + service-worker routes + web image hardening + image rescan report + maintenance issues + Scaleway DNS teardown + database backup scripts + local kube context + production gate + repo map + docs-only filter + lockfile integrity"
+    desc: "Repo hygiene: format + Markdown + Actions + shell + secrets + deploy URLs + scope mappings + redirect URIs + logout invalidation + authentik branding + app-shell precache + service-worker routes + web image hardening + image rescan report + maintenance issues + Scaleway DNS teardown + database backup scripts + local kube context + production gate + repo map + docs-only filter + lockfile integrity + Dependabot directories"
     cmds:
       - task: format-check
       - task: markdown
@@ -36,6 +36,7 @@ tasks:
       - task: repo-map
       - task: docs-only-test
       - task: lockfile-integrity
+      - task: dependabot
 
   lockfile-integrity:
     desc: "Every package in a package-lock.json has an integrity hash, so npm ci can check what it downloads (NFR-SEC-1)"
@@ -49,6 +50,12 @@ tasks:
                 console.error(`[lockfile-integrity] ${file}: ${key} has no integrity`);
                 process.exitCode = 1;
               }'
+
+  dependabot:
+    desc: "Verify every module and Dockerfile is in a directory that dependabot.yml names for its ecosystem (#996, NFR-SEC-1)"
+    cmds:
+      - python3 scripts/test-check-dependabot.py
+      - python3 scripts/check-dependabot.py
 
   docs:
     desc: "All that a documentation-only pull request runs in CI (#1022): format, Markdown, secrets"

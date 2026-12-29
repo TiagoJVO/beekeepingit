@@ -316,9 +316,8 @@ jobs:
               check(int(ceiling) > 0, "no daily ceiling")
           PY
 
-      # The two nginx web pods stay non-root on a read-only root filesystem (#235). Trivy cannot
-      # say so while .trivyignore still carries KSV-0014 and KSV-0118, and k3d may let a non-root
-      # process bind :80 without the sysctl that a stock kubelet needs.
+      # The two nginx web pods stay non-root on a read-only root filesystem (#235), with the sysctl
+      # that a stock kubelet needs for :80: k3d may let a non-root process bind it without.
       - name: helm template (web pods hardened in every environment)
         if: steps.changes.outputs.helm == 'true'
         run: |

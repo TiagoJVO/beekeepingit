@@ -24,15 +24,16 @@ spec:
         app.kubernetes.io/name: mailpit
     spec:
       automountServiceAccountToken: false
-      # Partial hardening only, mirroring charts/powersync's stance: axllent/mailpit
-      # is a third-party image with no in-repo Dockerfile, so
-      # `runAsNonRoot`/`readOnlyRootFilesystem` stay deferred (issue #89's constraint)
-      # rather than risking an unverified silent crash-loop; the parts safe
-      # regardless of the image's internals are applied.
+      # The image sets no user of its own, so any unprivileged one does.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
       containers:
         - name: mailpit
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           securityContext:
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
@@ -46,8 +47,8 @@ spec:
               value: "0.0.0.0:{{ .Values.smtpPort }}"
             - name: MP_UI_BIND_ADDR
               value: "0.0.0.0:{{ .Values.httpPort }}"
-            # In-memory only — captured dev/CI mail is ephemeral by design; a
-            # bounded ring buffer keeps a long-lived dev cluster from growing.
+            # Captured dev/CI mail is ephemeral by design; a bounded ring buffer keeps a
+            # long-lived dev cluster from growing.
             - name: MP_MAX_MESSAGES
               value: {{ .Values.maxMessages | quote }}
           # Mailpit's own health endpoints; without probes a crashed listener
@@ -70,4 +71,12 @@ spec:
             periodSeconds: 5
           resources:
             {{- index .Values.global.resources .Values.resourceTier | toYaml | nindent 12 }}
+          volumeMounts:
+            # Mailpit keeps the captured mail in an SQLite file here.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi
 {{- end }}
