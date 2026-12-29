@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:beekeepingit_client/core/api/api_client.dart';
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
+import 'package:beekeepingit_client/core/config/app_config.dart';
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
+import 'package:beekeepingit_client/core/platform/external_link_platform.dart';
 import 'package:beekeepingit_client/core/storage/local_prefs.dart';
 import 'package:beekeepingit_client/core/widgets/email_text.dart';
 import 'package:beekeepingit_client/core/widgets/field_action_button.dart';
@@ -26,6 +28,13 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support/a11y_matchers.dart';
 import 'support/bottom_chrome.dart';
+
+class _RecordingExternalLinkPlatform implements ExternalLinkPlatform {
+  final List<String> opened = [];
+
+  @override
+  void openInNewTab(String url) => opened.add(url);
+}
 
 /// An in-memory [LocalPrefs] fake — same convention as
 /// `profile_repository_test.dart`/`auth_controller_test.dart` — backing the
@@ -141,11 +150,14 @@ Widget _buildScreen(
   Future<void> Function()? syncNow,
   int needsFixCount = 0,
   LocalPrefs? settingsPrefs,
+  ExternalLinkPlatform? links,
 }) {
   final prefs = settingsPrefs ?? _FakeLocalPrefs();
   return ProviderScope(
     overrides: [
       profileProvider.overrideWith(() => controller),
+      if (links != null)
+        externalLinkPlatformProvider.overrideWithValue(links),
       isAuthenticatedProvider.overrideWithValue(true),
       organizationProvider.overrideWith(
         () => _FixedOrganizationController(role: orgRole),
@@ -335,6 +347,30 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Change password'), findsOneWidget);
+  });
+
+  testWidgets('two-step verification opens the sign-in methods of the account '
+      'page (#896)', (tester) async {
+    final links = _RecordingExternalLinkPlatform();
+    await tester.pumpWidget(
+      _buildScreen(_FakeProfileController(_profile()), links: links),
+    );
+    await tester.pumpAndSettle();
+
+    final button = find.byKey(const Key('account-two-step-button'));
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    expect(find.text('Two-step verification'), findsOneWidget);
+    expect(find.textContaining('choose Enroll'), findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+
+    // Derived from the configured account page: same provider, no build value.
+    expect(links.opened, [AppConfig.oidcTwoStepUrl]);
+    expect(
+      links.opened.single,
+      'https://auth.beekeepingit.local:8443/if/user/settings/credentials',
+    );
   });
 
   testWidgets('does not show a subscription/billing section (D-4)', (

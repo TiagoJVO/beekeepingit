@@ -441,6 +441,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get accountChangePasswordButton => 'Alterar palavra-passe';
 
   @override
+  String get accountTwoStepHint =>
+      'Pede um segundo passo ao iniciar sessão, com uma aplicação de autenticação ou uma chave de acesso. Na página da sua conta, num novo separador, escolha Inscrever e depois TOTP Device, para uma aplicação, ou WebAuthn device, para uma chave de acesso.';
+
+  @override
+  String get accountTwoStepButton => 'Verificação em dois passos';
+
+  @override
   String get accountOrganizationSectionTitle => 'Organização';
 
   @override

@@ -22,6 +22,7 @@ This list is **Settled by the product owner**. In the app each row is one consta
 | Account           | `account_circle_outlined` |
 | Stock declaration | `fact_check_outlined`     |
 | History           | `history`                 |
+| Two-step verification | `verified_user_outlined` |
 
 ## Activity types
 

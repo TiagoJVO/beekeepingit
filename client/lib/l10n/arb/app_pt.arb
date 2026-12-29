@@ -123,6 +123,8 @@
   "accountSecuritySectionTitle": "Segurança",
   "accountChangePasswordHint": "A palavra-passe é alterada na página da sua conta, num novo separador.",
   "accountChangePasswordButton": "Alterar palavra-passe",
+  "accountTwoStepHint": "Pede um segundo passo ao iniciar sessão, com uma aplicação de autenticação ou uma chave de acesso. Na página da sua conta, num novo separador, escolha Inscrever e depois TOTP Device, para uma aplicação, ou WebAuthn device, para uma chave de acesso.",
+  "accountTwoStepButton": "Verificação em dois passos",
   "accountOrganizationSectionTitle": "Organização",
   "activitiesTitle": "Atividades",
   "homeTitle": "Início",
