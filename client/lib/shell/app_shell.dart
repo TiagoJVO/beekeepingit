@@ -17,6 +17,7 @@ import '../features/sync/sync_rejected_repository.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../theming/brand_dimens.dart';
 import '../theming/brand_tokens.dart';
+import '../theming/brand_widgets.dart';
 import 'sync_status.dart';
 
 /// One quick-action's config (FR-UX-2), fed to the shell's [ActionsSpeedDial].
@@ -685,8 +686,10 @@ class _ShellHeader extends ConsumerWidget implements PreferredSizeWidget {
     // opening, like the rest of the header's always-available state.
     final needsFixCount = ref.watch(syncNeedsFixCountProvider).value ?? 0;
     return AppBar(
+      // The bee on a tab root (#1079); the back arrow takes its place deeper.
+      leadingWidth: onBack == null ? 44 : null,
       leading: onBack == null
-          ? null
+          ? const Center(child: BrandMark(size: 28))
           : IconButton(
               key: const Key('shell-back-button'),
               icon: const Icon(Icons.arrow_back),
@@ -694,38 +697,46 @@ class _ShellHeader extends ConsumerWidget implements PreferredSizeWidget {
               onPressed: onBack,
             ),
       automaticallyImplyLeading: false,
-      titleSpacing: onBack == null ? null : 0,
+      titleSpacing: onBack == null ? 4 : 0,
       // The Playfair Display screen-title font + plum-header color come from
       // the theme's appBarTheme.titleTextStyle now (AppTheme), replacing the
       // old inline `fontFamily: 'Playfair Display'` that had no bundled font
       // and silently fell back to Roboto (#243).
-      title: Text(title),
+      title: ScreenTitle(title),
+      // Room for the badge of the last button.
+      actionsPadding: const EdgeInsetsDirectional.only(end: 4),
       actions: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: _SyncStatusPill(
-            key: const Key('shell-sync-pill'),
-            status: syncStatus,
-            onTap: onSyncTap,
-          ),
+        _SyncStatusPill(
+          key: const Key('shell-sync-pill'),
+          status: syncStatus,
+          onTap: onSyncTap,
         ),
         const SizedBox(width: 4),
         // Account entry, badged when offline writes need fixing (D-12
         // notify-and-fix): the persistent affordance the rejection toast's
         // one-shot notice complements. The badge count also rides the tooltip
         // so it's announced to screen readers, not only shown visually.
-        Badge(
-          key: const Key('shell-needs-fix-badge'),
-          isLabelVisible: needsFixCount > 0,
-          label: Text('$needsFixCount'),
-          child: IconButton(
-            key: const Key('shell-account-button'),
-            icon: const Icon(Icons.account_circle_outlined),
-            tooltip: needsFixCount > 0
-                ? l10n.syncNeedsFixCount(needsFixCount)
-                : l10n.accountTitle,
-            onPressed: onAccountTap,
+        // The badge sits on the icon, inside the button, so that the header's
+        // edge does not cut it.
+        IconButton(
+          key: const Key('shell-account-button'),
+          icon: Badge(
+            key: const Key('shell-needs-fix-badge'),
+            isLabelVisible: needsFixCount > 0,
+            backgroundColor: BrandTokens.dangerDark,
+            textColor: BrandTokens.plum950,
+            label: ExcludeSemantics(
+              child: Text(
+                needsFixCount > 9 ? '9+' : '$needsFixCount',
+                textScaler: TextScaler.noScaling,
+              ),
+            ),
+            child: const Icon(Icons.account_circle_outlined),
           ),
+          tooltip: needsFixCount > 0
+              ? l10n.syncNeedsFixCount(needsFixCount)
+              : l10n.accountTitle,
+          onPressed: onAccountTap,
         ),
       ],
     );
@@ -743,9 +754,7 @@ class _SyncStatusPill extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     // The pill sits on the plum header; its label/tint use the header's own
-    // foreground (white) so they read on plum (white-on-plum700 is ~9.6:1 AA —
-    // the automated contrast test covers the ColorScheme role pairs, this
-    // header pair was verified computationally in the #243 PR).
+    // foreground (white).
     final onHeader =
         theme.appBarTheme.foregroundColor ?? theme.colorScheme.onSurface;
     // sync.md §8's per-record vocabulary (pending/syncing/synced/superseded/
@@ -754,72 +763,89 @@ class _SyncStatusPill extends StatelessWidget {
     // retry — distinct from merely having no signal) · offline (with/without
     // a pending count) · waiting for signal (the connection-quality gate is
     // backing off, FR-OF-3/§7.1, #55) · syncing (upload/download in flight) ·
-    // online/up-to-date. Amber doubles as "offline"/"waiting"/"syncing" (all
-    // in-progress, not-yet-settled states), red flags "error" (a beekeeper
-    // whose uploads keep failing needs to notice this, not read it as plain
-    // offline), green is reserved for "online and caught up". Amber ==
-    // BrandTokens.honey; green == BrandTokens.online (#243). Honey is named
-    // directly rather than taken from `colorScheme.primary`: this dot sits on
-    // the *plum* header (4.73:1), which is a ground honey reads on — unlike
-    // the light surface `primary` now has to stay legible against (#627).
+    // online/up-to-date. Honey is "not settled yet", red "uploads keep
+    // failing", green "online and caught up". The icons (docs/brand/icons.md)
+    // carry the same states on a narrow window, where there is no text.
     final color = status.hasError && !status.syncing
-        ? theme.colorScheme.error
+        ? BrandTokens.dangerDark
         : status.isOnline && !status.syncing
         ? BrandTokens.online
         : BrandTokens.honey;
-    final label = status.syncing
-        ? l10n.syncStatusSyncing
+    final (label, icon) = status.syncing
+        ? (l10n.syncStatusSyncing, Icons.sync)
         : status.hasError
-        ? l10n.syncStatusError
+        ? (l10n.syncStatusError, Icons.error_outline)
         : status.isOnline
-        ? l10n.syncStatusOnline
+        ? (l10n.syncStatusOnline, Icons.cloud_done_outlined)
         : status.isWaitingForSignal
-        ? l10n.syncStatusWaitingForSignal
-        : (status.pendingCount > 0
-              ? l10n.syncStatusOfflinePending(status.pendingCount)
-              : l10n.syncStatusOffline);
-
-    return Semantics(
-      button: true,
-      label: l10n.syncStatusSemanticLabel(label),
-      child: Material(
-        color: onHeader.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minHeight: kMinTapTarget,
-              minWidth: kMinTapTarget,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 9,
-                    height: 9,
-                    decoration: BoxDecoration(
-                      color: color,
-                      shape: BoxShape.circle,
-                    ),
+        ? (l10n.syncStatusWaitingForSignal, Icons.hourglass_empty)
+        : (
+            status.pendingCount > 0
+                ? l10n.syncStatusOfflinePending(status.pendingCount)
+                : l10n.syncStatusOffline,
+            Icons.cloud_off_outlined,
+          );
+    final compact =
+        MediaQuery.sizeOf(context).width <
+        BrandDimens.breakpointCompactHeader *
+            (MediaQuery.textScalerOf(context).scale(14) / 14);
+    final radius = BorderRadius.circular(compact ? 24 : 20);
+    final pill = Material(
+      color: onHeader.withValues(alpha: 0.12),
+      borderRadius: radius,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: compact
+            ? SizedBox.square(
+                dimension: 48,
+                child: Icon(icon, size: 22, color: color),
+              )
+            : ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minHeight: kMinTapTarget,
+                  minWidth: kMinTapTarget,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      color: onHeader,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 12,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 9,
+                        height: 9,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        label,
+                        style: TextStyle(
+                          color: onHeader,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
-        ),
+      ),
+    );
+
+    return Center(
+      widthFactor: 1,
+      child: Semantics(
+        button: true,
+        label: l10n.syncStatusSemanticLabel(label),
+        child: compact
+            ? Tooltip(message: label, excludeFromSemantics: true, child: pill)
+            : pill,
       ),
     );
   }
@@ -839,13 +865,8 @@ class _OfflineBanner extends ConsumerWidget {
     if (status.isOnline) return const SizedBox.shrink();
 
     final l10n = AppLocalizations.of(context);
-    final colorScheme = Theme.of(context).colorScheme;
-    // Plum banner ground with a honey cloud-off icon and cream text — from the
-    // tokens/theme (BrandTokens plum800 / honey / cream), not inline hexes.
-    // Cream-on-plum800 is AA-legible (~10.4:1, verified computationally in the
-    // #243 PR) (#243). The error variant swaps in the theme's error color and
-    // icon so it reads as distinctly "stuck retrying", not plain offline
-    // (HIGH-3, SyncStatus.hasError).
+    // Cream on plum 800 is 10.43:1. The error variant has its own icon and red,
+    // so it reads as "stuck retrying", not plain offline (SyncStatus.hasError).
     return Container(
       key: const Key('shell-offline-banner'),
       width: double.infinity,
@@ -858,7 +879,7 @@ class _OfflineBanner extends ConsumerWidget {
             size: 18,
             // Honey by name, not via `colorScheme.primary`: the banner ground
             // is plum 800, a ground honey reads on (#627).
-            color: status.hasError ? colorScheme.error : BrandTokens.honey,
+            color: status.hasError ? BrandTokens.dangerDark : BrandTokens.honey,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -894,7 +915,6 @@ class _NeedsFixBanner extends ConsumerWidget {
     if (needsFixCount == 0) return const SizedBox.shrink();
 
     final l10n = AppLocalizations.of(context);
-    final colorScheme = Theme.of(context).colorScheme;
     // Same plum/cream banner treatment as [_OfflineBanner] (#243's verified
     // contrast), with the error color reserved for the icon — this is a
     // "needs your attention" notice, not a connectivity status.
@@ -905,7 +925,11 @@ class _NeedsFixBanner extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
         children: [
-          Icon(Icons.sync_problem_outlined, size: 18, color: colorScheme.error),
+          const Icon(
+            Icons.sync_problem_outlined,
+            size: 18,
+            color: BrandTokens.dangerDark,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

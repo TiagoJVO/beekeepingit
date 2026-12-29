@@ -25,10 +25,10 @@
    logo and the "Powered by authentik" footer this issue exists to remove. Self-contained
    costs a few more lines and cannot silently lose its body on a version bump.
 
-   NO IMAGES. Gmail and Outlook block `data:` image URIs outright, and this deployment has
-   no public, stable host for a remote logo (the PWA origin is per-environment and the
-   recipient may open the mail with no session). So the wordmark is TEXT in the brand's
-   display serif — it renders identically everywhere, including a text-only client.
+   ONE IMAGE, the logo (#1079), from this environment's app, the chart filling in its
+   address. `data:` images are blocked by Gmail and Outlook. The mail reads without it: its
+   `alt` text, styled, stands where the picture would. One constant address with no query
+   and no referrer, so nothing in the request says who opened the mail (auth.md §8.19).
 
    i18n (NFR-I18N-1, D-34, #412). Every visible string is one of authentik's OWN msgids,
    copied byte-for-byte from the template this replaces, so the shipped `pt_PT` catalog keeps
@@ -37,8 +37,8 @@
    here would be untranslated text on a page that is currently translated — do not.
 
    COLOURS are tokens from client/lib/theming/brand_tokens.dart, the app's light scheme:
-   cream #F6F3EC ground, paper #FFFFFF card, ink #2B2438 body, honey #F0A81F primary fill
-   with onHoney #3A2E14 on it (6.5:1), muted #524B60 secondary text, hairline #E7E1D3 rules.
+   cream #F6F3EC ground, paper #FFFFFF card, ink #2B2438 body, honey #FCAE1A primary fill
+   with onHoney #3A2E14 on it (7.09:1), muted #524B60 secondary text, hairline #E7E1D3 rules.
    Inline styles only — email clients strip <style> blocks unpredictably.
 
    CONTEXT provided by the email stage (stages/email/stage.py): `url`, `user`, `expires`,
@@ -53,8 +53,8 @@
         <td align="center">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;">
             <tr>
-              <td align="center" style="padding:8px 0 20px 0;font-family:'Playfair Display',Georgia,'Times New Roman',serif;font-size:28px;font-weight:700;color:#3A2E14;">
-                BeekeepingIT
+              <td align="center" style="padding:0 0 8px 0;">
+                <img src="__APP_ORIGIN__/brand/email-logo.png" alt="BeekeepingIT by Melargil" width="256" height="61" referrerpolicy="no-referrer" style="display:block;border:0;max-width:100%;height:auto;font-family:'Playfair Display',Georgia,'Times New Roman',serif;font-size:22px;font-weight:700;color:#50446D;">
               </td>
             </tr>
             <tr>
@@ -72,7 +72,7 @@
                   </tr>
                   <tr>
                     <td align="center" style="padding-bottom:8px;">
-                      <a id="confirm" href="{{ url }}" rel="noopener noreferrer" target="_blank" style="display:inline-block;min-width:200px;padding:14px 28px;background:#F0A81F;color:#3A2E14;font-size:16px;font-weight:600;text-decoration:none;border-radius:10px;">{% trans 'Confirm Account' %}</a>
+                      <a id="confirm" href="{{ url }}" rel="noopener noreferrer" target="_blank" style="display:inline-block;min-width:200px;padding:14px 28px;background:#FCAE1A;color:#3A2E14;font-size:16px;font-weight:600;text-decoration:none;border-radius:10px;">{% trans 'Confirm Account' %}</a>
                     </td>
                   </tr>
                 </table>

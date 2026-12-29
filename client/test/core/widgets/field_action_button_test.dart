@@ -272,7 +272,7 @@ void main() {
   // "Honey is the only primary action. Secondary = outlined plum."
   // (docs/design/prototype.md, docs/design/melargil-flutter-style.md). #627:
   // in light mode the secondary button had been drawing its label in honey on
-  // cream (1.84:1). These assert the colors the buttons actually *render*,
+  // cream (1.69:1). These assert the colors the buttons actually *render*,
   // under the real AppTheme, in both brightnesses.
   group('primary/secondary color roles (#627, FR-AX-1, FR-UX-1, D-18)', () {
     Widget themed(ThemeData theme, Widget child) => MaterialApp(

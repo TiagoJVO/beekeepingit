@@ -174,9 +174,12 @@ def template_link(name):
 
 def branded(label, template, message):
     body = (message or {}).get("HTML", "")
+    logo = re.search(r'<img src="https?://[^"/]+(?::\d+)?/brand/email-logo\.png"', body)
     check(
-        f"the {label} mail has our design and shows no template code",
-        "#F0A81F" in body and not re.search(r"{[#%{]|LOAD-BEARING|WHAT THIS OVERRIDES", body),
+        f"the {label} mail has our design and logo, and shows no template code",
+        "#FCAE1A" in body
+        and bool(logo)
+        and not re.search(r"{[#%{]|__APP_ORIGIN__|LOAD-BEARING|WHAT THIS OVERRIDES", body),
         f"{template_link(template)} (docs/architecture/auth.md §8.20); the mail: {body[:300] or 'none'}",
     )
 

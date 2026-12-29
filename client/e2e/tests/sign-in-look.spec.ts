@@ -26,7 +26,7 @@ const PASSWORD = "look-password-123456";
 
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
-const HONEY = "rgb(240, 168, 31)";
+const HONEY = "rgb(252, 174, 26)";
 
 test.use({ viewport: PHONE, colorScheme: "light", actionTimeout: 30_000 });
 
@@ -118,8 +118,9 @@ async function look(page: Page, name: string) {
   }
   const drawn = await page
     .locator(".pf-c-login__main-header.pf-c-brand")
-    .evaluate((row) => getComputedStyle(row, "::after").content);
-  expect.soft(drawn, `${name}: the name`).toContain("data:image/svg+xml");
+    .evaluate((row) => getComputedStyle(row, "::before").content);
+  expect.soft(drawn, `${name}: the logo`).toContain("data:image/svg+xml");
+  expect.soft(drawn, `${name}: its text alternative`).toContain("BeekeepingIT by Melargil");
 
   await expectFaces(page, name);
   await expectNoSidewaysScroll(page, name);
@@ -166,6 +167,20 @@ test("sign-in look", async ({ page, browser, request }) => {
   await page.setViewportSize({ width: 320, height: 420 });
   await page.waitForTimeout(500);
   await page.screenshot({ path: join(PICTURES, "sign-in-keyboard-320.png") });
+  // The language button is at the top left: the logo keeps clear of it.
+  const [icon, logoLeft] = await Promise.all([
+    page.locator("ak-locale-select svg.icon").first().boundingBox(),
+    page.locator(".pf-c-login__main-header.pf-c-brand").evaluate((row) => {
+      const box = row.getBoundingClientRect();
+      const style = getComputedStyle(row);
+      const left = box.left + parseFloat(style.paddingLeft);
+      const right = box.right - parseFloat(style.paddingRight);
+      return (left + right - 240) / 2;
+    }),
+  ]);
+  expect
+    .soft(logoLeft, "the logo is over the language icon")
+    .toBeGreaterThan(icon!.x + icon!.width);
   await page.setViewportSize(PHONE);
 
   await page.goto(`${AUTH}/if/flow/beekeepingit-enrollment/`);

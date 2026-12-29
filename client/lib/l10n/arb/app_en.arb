@@ -8,6 +8,14 @@
   "@appLogoLabel": {
     "description": "Screen-reader label for the brand mark (the Melargil bee, #686) — an image with no text of its own, so it is announced by what it stands for rather than described"
   },
+  "brandLogoLabel": "BeekeepingIT by Melargil",
+  "@brandLogoLabel": {
+    "description": "Screen-reader label for the product logo (#1079): the two names it shows"
+  },
+  "crashMessage": "Something went wrong.",
+  "@crashMessage": {
+    "description": "Shown under the logo in place of a part of the app that failed (#1079)"
+  },
   "loginPrompt": "Sign in to manage your apiaries.",
   "@loginPrompt": {
     "description": "Text above the login actions. Deliberately says nothing about creating an account: since #647 the screen carries its own \"Create account\" action, so the instructional workaround copy that told a new user to tap \"Sign in\" and find the provider's \"Sign up\" link is gone"

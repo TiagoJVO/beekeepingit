@@ -198,19 +198,17 @@ blocked. An error rendered **outside** a field's decoration (the apiary location
 
 ## Widgets (`brand_widgets.dart`) — compose these
 
-- **`BrandMark({size, borderRadius})`** — the app's **one** brand mark: the
-  Melargil bee, clipped to the app-icon squircle. It draws
-  `client/assets/brand/app-icon-512.png`, which is a byte-identical copy of the
-  shipped PWA icon `client/web/icons/Icon-512.png` (`#233`/`#681`), so the mark
-  a screen shows and the icon the OS shows are the same artwork rather than two
-  that can drift (`#686`). The artwork carries its own amber ground, so there is
-  no light/dark variant and nothing to tint; it is a logotype, so the AA
-  contrast floor does not apply. Its screen-reader label comes from the ARB
-  files (`appLogoLabel`). **Never redraw the mark inline** — before `#686` the
-  login screen drew a Material honeycomb glyph on a honey tile, which is how the
-  app ended up presenting two marks at once.
-  `client/test/brand_mark_asset_test.dart` fails if the copy and the icon
-  diverge — regenerating the icon set (`#682`) must re-copy it.
+- **`BrandMark(size:)`** — the brand's amber bee, bare, from
+  `client/assets/brand/bee.png`: the header of the tab roots, where the back
+  arrow takes its place on a pushed screen (`#1079`). Screen-reader label
+  `appLogoLabel`.
+- **`ProductLogo()`** — "BeekeepingIT by Melargil" for a plum ground, from
+  `client/assets/brand/beekeepingit-on-dark.png`: sign-in and leaving screens.
+  It keeps the picture's shape before it is decoded. The start-up screen
+  (`web/index.html`) and `CrashScreen` (`lib/core/widgets/crash_screen.dart`)
+  show the same file. **Never redraw or retype either**:
+  `client/test/brand_mark_asset_test.dart` fails if a copy differs from
+  `docs/brand/logos/`.
 - **`Eyebrow(text)`** — gold, uppercase, letter-spaced section/step label.
 - **`SectionHeader(text)`** — Playfair 19 serif header between content blocks.
 - **`LabeledField(label:, child:)`** — label _above_ the field (the prototype
@@ -251,16 +249,16 @@ blocked. An error rendered **outside** a field's decoration (the apiary location
   outlined plum (`SecondaryActionButton`); destructive =
   `SecondaryActionButton(destructive: true)`.
 - **Honey is a fill, never a foreground on a light ground** — honey text or
-  icons on cream measure 1.84:1. So `colorScheme.primary` is **plum** in light
+  icons on cream measure 1.69:1. So `colorScheme.primary` is **plum** in light
   mode (the accent Material draws as a foreground: outlined/text-button
   labels, chevrons, selection tints) and honey only appears as a background
   paired with `BrandTokens.onHoney`, or as a highlight on a plum ground / map
   imagery. In dark mode plum is the ground, so `primary` is honey there
-  (8.02:1 on plum 950) and the secondary button's label is cream (`#627`).
+  (8.70:1 on plum 950) and the secondary button's label is cream (`#627`).
 - **Selection state is the accent, not honey** — a selected view-toggle
   segment, a switched-on `Switch`, a selected chip and a focus ring all draw
   `primary`, so in light mode they are plum-filled with a white on-colour
-  (9.62:1) rather than honey-filled. That is the point: honey marks the one
+  (8.79:1) rather than honey-filled. That is the point: honey marks the one
   action to take, so it can't also mark every "this one is selected".
 - **One field-label pattern, app-wide** — every form field wears its label
   above the box via `LabeledField`; `InputDecoration.labelText` is not used on

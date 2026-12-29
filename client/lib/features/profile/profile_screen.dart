@@ -143,7 +143,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final profileAsync = ref.watch(profileProvider);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.profileTitle)),
+      appBar: AppBar(title: ScreenTitle(l10n.profileTitle)),
       body: profileAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         // A fixed, localized message — never the raw error object. This is

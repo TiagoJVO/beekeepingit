@@ -16,6 +16,12 @@ class AppLocalizationsPt extends AppLocalizations {
   String get appLogoLabel => 'Logótipo BeekeepingIT';
 
   @override
+  String get brandLogoLabel => 'BeekeepingIT by Melargil';
+
+  @override
+  String get crashMessage => 'Ocorreu um erro.';
+
+  @override
   String get loginPrompt => 'Inicie sessão para gerir os seus apiários.';
 
   @override

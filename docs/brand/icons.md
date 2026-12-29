@@ -43,14 +43,17 @@ follows the list.
 
 ## States
 
-| Meaning                    | Icon                     | To change                                                   |
-| -------------------------- | ------------------------ | ----------------------------------------------------------- |
-| Offline                    | `cloud_off_outlined`     | The banner uses the filled version                          |
-| Change rejected            | `sync_problem_outlined`  |                                                             |
-| Replaced by a newer change | `swap_horiz`             | Uses `sync_problem_outlined`, the same as a rejected change |
-| Overdue, needs care        | `warning_amber_outlined` | Dialogs use the rounded version                             |
-| Error                      | `error_outline`          |                                                             |
-| You are here               | `my_location`            |                                                             |
+| Meaning                     | Icon                     | To change                                                   |
+| --------------------------- | ------------------------ | ----------------------------------------------------------- |
+| Offline                     | `cloud_off_outlined`     | The banner uses the filled version                          |
+| Syncing                     | `sync`                   |                                                             |
+| Synced                      | `cloud_done_outlined`    |                                                             |
+| Waiting for a better signal | `hourglass_empty`        |                                                             |
+| Change rejected             | `sync_problem_outlined`  |                                                             |
+| Replaced by a newer change  | `swap_horiz`             | Uses `sync_problem_outlined`, the same as a rejected change |
+| Overdue, needs care         | `warning_amber_outlined` | Dialogs use the rounded version                             |
+| Error                       | `error_outline`          |                                                             |
+| You are here                | `my_location`            |                                                             |
 
 ## Rules
 

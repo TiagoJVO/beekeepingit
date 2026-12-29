@@ -716,7 +716,7 @@ def reset_mail():
         html, text = sent[0].alternatives[0][0], sent[0].body
         check(
             f"reset mail {language}: our design, its words and the link",
-            None if "#F0A81F" in html and words in html and "flow_token=" in html else html[:300],
+            None if "#FCAE1A" in html and words in html and "flow_token=" in html else html[:300],
         )
         leak = [p for p in (html, text) if re.search(r"authentik|\{[#%{]", p, re.I)]
         check(

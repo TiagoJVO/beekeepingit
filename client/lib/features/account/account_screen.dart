@@ -198,7 +198,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
           onPressed: _leave,
         ),
-        title: Text(l10n.accountTitle),
+        title: ScreenTitle(l10n.accountTitle),
       ),
       body: profileAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),

@@ -40,7 +40,7 @@ class StockDeclarationDetailScreen extends ConsumerWidget {
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
           onPressed: () => context.go(backLocation),
         ),
-        title: Text(l10n.stockDeclarationDetailTitle),
+        title: ScreenTitle(l10n.stockDeclarationDetailTitle),
       ),
       body: ContentColumn(
         child: declarations.isLoading && !declarations.hasValue

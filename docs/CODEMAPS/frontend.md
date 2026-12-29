@@ -339,9 +339,9 @@ screens at `BrandDimens.maxWidthList` (720) or `.maxWidthContent` (480) on a wid
 See `docs/design/melargil-flutter-style.md`'s scale section for why 720, not 480, is load-bearing.
 
 `lib/theming/` — `app_theme.dart` (light/dark, system mode), `brand_tokens.dart`.
-One brand mark (#686): `BrandMark` (`brand_widgets.dart`) draws the bundled
-`assets/brand/app-icon-512.png`, a byte-identical copy of the PWA icon `web/icons/Icon-512.png`,
-so the in-app mark and the installed app's icon cannot diverge (`test/brand_mark_asset_test.dart`).
+Brand pictures (#686, #1079): `BrandMark` (the bee, header) and `ProductLogo` (`brand_widgets.dart`)
+draw copies of `docs/brand/logos/` files (`test/brand_mark_asset_test.dart`). Start-up screen:
+`web/index.html` + `web/splash.js`; crash screen: `core/widgets/crash_screen.dart`.
 Bundled fonts (offline, no CDN): Archivo (body), Playfair Display (display). Melargil brand (D-18).
 Plus Roboto — not a brand face: it is the family CanvasKit downloads from `fonts.gstatic.com` on
 every cold load unless one is bundled, and the app's glyph fallback (#620). `web/flutter_bootstrap.js`

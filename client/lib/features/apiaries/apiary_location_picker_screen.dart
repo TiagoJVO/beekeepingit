@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/geo/device_location.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_tokens.dart';
+import '../../theming/brand_widgets.dart';
 import 'map_chrome.dart';
 import 'map_tile_sources.dart';
 
@@ -136,7 +137,7 @@ class _ApiaryLocationPickerScreenState
     return Scaffold(
       key: const Key('apiary-fullscreen-picker'),
       appBar: AppBar(
-        title: Text(l10n.apiaryLocationPickerFullScreenTitle),
+        title: ScreenTitle(l10n.apiaryLocationPickerFullScreenTitle),
         leading: IconButton(
           key: const Key('apiary-fullscreen-picker-cancel'),
           icon: const Icon(Icons.close),

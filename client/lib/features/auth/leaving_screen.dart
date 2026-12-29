@@ -47,7 +47,10 @@ class _LeavingScreenState extends ConsumerState<LeavingScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const BrandMark(),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 280),
+                  child: const ProductLogo(),
+                ),
                 const SizedBox(height: 32),
                 CircularProgressIndicator(color: brand.onHeroSurface),
                 const SizedBox(height: 16),

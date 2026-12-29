@@ -123,7 +123,7 @@ class _OrganizationDetailsScreenState
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
           onPressed: _leave,
         ),
-        title: Text(l10n.organizationDetailsTitle),
+        title: ScreenTitle(l10n.organizationDetailsTitle),
       ),
       // Horizontally centred (so the 480px column stays middle-of-page on a
       // wide window) but TOP-aligned, the shape #630 settled on for profile
