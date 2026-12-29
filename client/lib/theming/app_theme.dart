@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'brand_dimens.dart';
@@ -228,6 +229,16 @@ abstract final class AppTheme {
       textTheme: textTheme,
       extensions: [brand],
       appBarTheme: base.appBarTheme.copyWith(
+        // The header keeps its colour with the page scrolled under it.
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        // Material 3 would ask for a transparent status bar, which the browser
+        // cannot draw: the installed app takes the header's colour.
+        systemOverlayStyle: SystemUiOverlayStyle(
+          statusBarColor: headerBackground,
+          statusBarIconBrightness: Brightness.light,
+          statusBarBrightness: Brightness.dark,
+        ),
         backgroundColor: headerBackground,
         foregroundColor: headerForeground,
         // The header title uses Playfair (titleLarge) on the plum header, so
@@ -384,12 +395,27 @@ abstract final class AppTheme {
       // 54% to 32%. Keep the darker one: it sets them apart from the screen
       // more clearly outdoors, and the upgrade was not meant to restyle the
       // app (#909).
-      dialogTheme: base.dialogTheme.copyWith(barrierColor: _scrim),
+      dialogTheme: base.dialogTheme.copyWith(
+        barrierColor: _scrim,
+        shape: _dialogShape,
+      ),
+      datePickerTheme: base.datePickerTheme.copyWith(shape: _dialogShape),
+      timePickerTheme: base.timePickerTheme.copyWith(shape: _dialogShape),
       bottomSheetTheme: base.bottomSheetTheme.copyWith(
         modalBarrierColor: _scrim,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(BrandDimens.radiusCardLarge),
+          ),
+        ),
       ),
     );
   }
+
+  /// Dialogs and pickers have the corners of a large card.
+  static const _dialogShape = RoundedRectangleBorder(
+    borderRadius: BrandDimens.borderCardLarge,
+  );
 
   /// The barrier behind modal dialogs and bottom sheets, in both themes.
   static const Color _scrim = Colors.black54;

@@ -288,6 +288,7 @@ class _JourneysSection extends StatelessWidget {
           BrandRowCard(
             key: Key('home-journey-${journey.id}'),
             title: journey.name,
+            wrapTitle: true,
             // The main activity type, exactly as the Journeys tab's own rows
             // subtitle themselves (journeys_list_screen.dart).
             subtitle:

@@ -502,6 +502,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get apiariesSearchHint => 'Search apiaries by name';
 
   @override
+  String get accountLicencesButton => 'Licences';
+
+  @override
+  String get licencesLoadError => 'Could not load the licences.';
+
+  @override
   String get apiariesSearchClearAction => 'Clear search';
 
   @override

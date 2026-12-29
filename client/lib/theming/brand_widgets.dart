@@ -357,11 +357,21 @@ class BrandRowCard extends StatelessWidget {
     this.trailingSemanticLabel,
     this.onTap,
     this.showChevron = true,
+    this.wrapTitle = false,
+    this.footer,
     super.key,
   });
 
   final String title;
   final String? subtitle;
+
+  /// Whether a long [title] takes as many lines as it needs instead of being
+  /// cut.
+  final bool wrapTitle;
+
+  /// Below the subtitle: what would squeeze the words as [trailing]. Like
+  /// [trailing], it is spoken only through [trailingSemanticLabel].
+  final Widget? footer;
   final Widget? leading;
   final Widget? trailing;
 
@@ -404,8 +414,8 @@ class BrandRowCard extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: wrapTitle ? null : 1,
+                  overflow: wrapTitle ? null : TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFontFamily,
                     fontWeight: FontWeight.w700,
@@ -426,6 +436,7 @@ class BrandRowCard extends StatelessWidget {
                     ),
                   ),
                 ],
+                if (footer != null) ...[const SizedBox(height: 8), footer!],
               ],
             ),
           ),

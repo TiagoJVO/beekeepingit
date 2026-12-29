@@ -18,6 +18,7 @@ import 'package:beekeepingit_client/features/todos/todos_repository.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:beekeepingit_client/shell/app_shell.dart';
 import 'package:beekeepingit_client/theming/brand_widgets.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -404,6 +405,21 @@ void main() {
       expect(find.byKey(const Key('home-journey-open-1')), findsOneWidget);
       expect(find.byKey(const Key('home-journey-closed-1')), findsNothing);
       expect(find.text('All done'), findsNothing);
+    });
+
+    testWidgets('a long journey name is not cut on a phone (#1088)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const name =
+          'Spring treatment round of the hill apiaries above the river';
+      await _openHome(tester, journeys: [_journey('j1', name: name)]);
+
+      await tester.ensureVisible(find.text(name));
+      final title = tester.renderObject<RenderParagraph>(find.text(name));
+      expect(title.didExceedMaxLines, isFalse);
     });
 
     testWidgets('tapping a journey row opens that journey', (tester) async {

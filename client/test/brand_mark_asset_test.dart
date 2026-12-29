@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:beekeepingit_client/theming/brand_tokens.dart';
 import 'package:beekeepingit_client/theming/brand_widgets.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The app draws the brand's own pictures (#686, #1079): each bundled copy is
@@ -43,34 +44,48 @@ void main() {
     );
   });
 
-  // #692: the browser chrome, the splash screen and the icon ground must be
-  // the same amber as every honey control the app draws.
-  test('the manifest, index.html and the icon generator use honey', () {
-    final honey =
-        '#${(BrandTokens.honey.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
-    String colour(String file, String pattern) =>
-        RegExp(pattern).firstMatch(File(file).readAsStringSync())![1]!;
+  String hex(Color color) =>
+      '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+  String colour(String file, String pattern) =>
+      RegExp(pattern).firstMatch(File(file).readAsStringSync())![1]!;
 
+  // #692: the splash screen and the icon ground must be the same amber as
+  // every honey control the app draws.
+  test('the splash ground and the icon generator use honey', () {
     expect(
       {
-        'manifest theme_color': colour(
-          'web/manifest.json',
-          r'"theme_color": "(#[0-9A-Fa-f]{6})"',
-        ),
         'manifest background_color': colour(
           'web/manifest.json',
           r'"background_color": "(#[0-9A-Fa-f]{6})"',
-        ),
-        'index.html theme-color': colour(
-          'web/index.html',
-          r'<meta name="theme-color" content="(#[0-9A-Fa-f]{6})"',
         ),
         'icon generator': colour(
           'tool/icons/generate-app-icons.mjs',
           r'const BRAND_AMBER = "(#[0-9A-Fa-f]{6})"',
         ),
       }.values,
-      everyElement(honey),
+      everyElement(hex(BrandTokens.honey)),
+    );
+  });
+
+  // #1088: the browser and status bar match the header.
+  test('the browser chrome is the plum of the header', () {
+    expect(
+      {
+        'manifest theme_color': colour(
+          'web/manifest.json',
+          r'"theme_color": "(#[0-9A-Fa-f]{6})"',
+        ),
+        'index.html theme-color': colour(
+          'web/index.html',
+          r'<meta name="theme-color" content="(#[0-9A-Fa-f]{6})"',
+        ),
+      }.values,
+      everyElement(hex(BrandTokens.plum700)),
+    );
+    // Flutter writes the colour of the screen into the meta with this id.
+    expect(
+      File('web/index.html').readAsStringSync(),
+      matches(RegExp('<meta name="theme-color"[^>]* id="flutterweb-theme"')),
     );
   });
 }

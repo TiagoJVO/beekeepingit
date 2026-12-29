@@ -10,6 +10,12 @@
   if (ours && /^pt/i.test(ours)) {
     document.documentElement.lang = "pt-PT";
     document.getElementById("splash-text").textContent = "A iniciar…";
+    document
+      .querySelector('meta[name="description"]')
+      .setAttribute(
+        "content",
+        "Registe os seus apiários, atividades, jornadas e tarefas, mesmo sem rede.",
+      );
   }
 
   window.addEventListener("flutter-first-frame", function () {

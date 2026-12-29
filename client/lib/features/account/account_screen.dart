@@ -439,6 +439,13 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                       onPressed: () =>
                           ref.read(authControllerProvider.notifier).logout(),
                     ),
+                    const SizedBox(height: 16),
+                    SecondaryActionButton(
+                      key: const Key('account-licences-button'),
+                      label: l10n.accountLicencesButton,
+                      icon: Icons.description_outlined,
+                      onPressed: () => context.go('/account/licences'),
+                    ),
                   ],
                 ),
               ),

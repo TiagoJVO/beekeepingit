@@ -593,6 +593,14 @@
   "@apiariesSearchHint": {
     "description": "Placeholder text in the apiaries list search field (FR-AP-6, #36)"
   },
+  "accountLicencesButton": "Licences",
+  "@accountLicencesButton": {
+    "description": "Button at the end of Account that lists the licences of what the app is built from, and the title of that screen while it loads (#1088)"
+  },
+  "licencesLoadError": "Could not load the licences.",
+  "@licencesLoadError": {
+    "description": "Shown when the licence list cannot be fetched, for example with no signal (#1088)"
+  },
   "apiariesSearchClearAction": "Clear search",
   "@apiariesSearchClearAction": {
     "description": "Tooltip of the button that empties the apiary search field (#1080)"

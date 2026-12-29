@@ -51,7 +51,7 @@ const PAD_FRACTION = 0.02;
 /** Pixels at least this opaque are part of the silhouette. */
 const SILHOUETTE_MIN_ALPHA = 8;
 
-/** Brand amber — also the manifest's `theme_color`/`background_color`. */
+/** Brand amber — also the manifest's `background_color`. */
 const BRAND_AMBER = "#FCAE1A";
 
 /**

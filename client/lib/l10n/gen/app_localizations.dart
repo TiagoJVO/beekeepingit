@@ -895,6 +895,18 @@ abstract class AppLocalizations {
   /// **'Search apiaries by name'**
   String get apiariesSearchHint;
 
+  /// Button at the end of Account that lists the licences of what the app is built from, and the title of that screen while it loads (#1088)
+  ///
+  /// In en, this message translates to:
+  /// **'Licences'**
+  String get accountLicencesButton;
+
+  /// Shown when the licence list cannot be fetched, for example with no signal (#1088)
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the licences.'**
+  String get licencesLoadError;
+
   /// Tooltip of the button that empties the apiary search field (#1080)
   ///
   /// In en, this message translates to:

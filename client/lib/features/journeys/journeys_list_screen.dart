@@ -216,6 +216,7 @@ class _JourneysListScreenState extends ConsumerState<JourneysListScreen> {
                         key: Key('journey-${journey.id}'),
                         title: journey.name,
                         subtitle: typeLabel,
+                        wrapTitle: true,
                         leading: LeadingIconTile(
                           icon: activityTypeIcon(journey.mainActivityType),
                           color: visual.color,
@@ -234,9 +235,10 @@ class _JourneysListScreenState extends ConsumerState<JourneysListScreen> {
                               progress.planned,
                             ),
                         ].join('. '),
-                        trailing: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.end,
+                        footer: Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             _StatusBadge(
                               label: statusLabel,
@@ -246,10 +248,8 @@ class _JourneysListScreenState extends ConsumerState<JourneysListScreen> {
                             // planned apiary — a "0/0" badge on a journey
                             // that hasn't been planned yet would read as a
                             // meaningless status rather than useful progress.
-                            if (progress != null && progress.planned > 0) ...[
-                              const SizedBox(height: 6),
+                            if (progress != null && progress.planned > 0)
                               _ProgressBadge(progress: progress),
-                            ],
                           ],
                         ),
                         onTap: () => context.go('/journeys/${journey.id}'),

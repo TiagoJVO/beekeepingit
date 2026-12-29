@@ -35,12 +35,14 @@ screen.
 
 ## The scale (from the prototype)
 
-- **Radii:** field `14`, button/card `16`, large card `18`, hero `20`, tile
-  `12`, badge `8`, chips = pills. (`BrandDimens.radius*` / `border*`.) The brand
+- **Radii:** field `14`, button/card `16`, large card `18` (dialogs, pickers and the top of a
+  sheet too), hero `20`, tile `12`, badge `8`, chips = pills. (`BrandDimens.radius*` / `border*`.) The brand
   mark's `28` sits outside that range on purpose — it is an app-icon tile, not a
   card.
 - **Heights:** primary button `60`, secondary `56`, input `58`, search `52`,
   chip `44` (small `40`). Never below the 44px gloves-friendly floor.
+- **Header:** it keeps its colour while the page scrolls under it, and gives that colour to
+  the installed app's status bar (`appBarTheme.systemOverlayStyle`).
 - **Content width:** a screen's content is capped rather than left to stretch
   across a wide desktop viewport (`#650`) — `BrandDimens.maxWidthContent`
   (`480`, the single-column form/card cap ~18 call sites already hand-rolled)
@@ -233,8 +235,10 @@ screen.
   as **one node** — its child's own semantics are excluded, so the label is
   the whole announcement (`#662`). Don't pass it on a card whose child has its
   own focusable controls.
-- **`BrandRowCard(title:, subtitle:, leading:, trailing:, onTap:)`** — the
-  standard list row (leading tile · title/subtitle · trailing · chevron).
+- **`BrandRowCard(title:, subtitle:, leading:, trailing:, onTap:, wrapTitle:, footer:)`** — the
+  standard list row (leading tile · title/subtitle · trailing · chevron). Where the badges
+  would squeeze the words on a phone (journeys), they go in `footer:` and `wrapTitle:` lets
+  the name take its lines.
   A `trailing` badge that carries meaning of its own (overdue, open/closed,
   progress) must spell that meaning into `trailingSemanticLabel`, or it is
   silent to a screen reader; leave it null when the badge only restates the

@@ -509,6 +509,12 @@ class AppLocalizationsPt extends AppLocalizations {
   String get apiariesSearchHint => 'Pesquisar apiários por nome';
 
   @override
+  String get accountLicencesButton => 'Licenças';
+
+  @override
+  String get licencesLoadError => 'Não foi possível carregar as licenças.';
+
+  @override
   String get apiariesSearchClearAction => 'Limpar pesquisa';
 
   @override

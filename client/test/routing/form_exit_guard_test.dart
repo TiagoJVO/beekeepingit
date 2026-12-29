@@ -691,6 +691,30 @@ void main() {
     expect(_location(tester), '/home');
   });
 
+  testWidgets('account: an edit survives a visit to the licences', (
+    tester,
+  ) async {
+    await _open(tester, _account);
+    await _edit(tester, _account);
+
+    final open = find.byKey(const Key('account-licences-button'));
+    await tester.ensureVisible(open);
+    await tester.tap(open);
+    // The licence list never settles under test.
+    await _frames(tester);
+    expect(_location(tester), '/account/licences');
+    expect(find.byKey(_dialog), findsNothing);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    expect(_location(tester), '/account');
+    expect(find.text(_account.value), findsOneWidget);
+    await _browserBack(tester);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_dialog), findsOneWidget);
+  });
+
   testWidgets('a rotation and a refresh keep the typed text', (tester) async {
     final controllers = await _open(tester, _newApiary);
     await _edit(tester, _newApiary);

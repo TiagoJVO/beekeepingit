@@ -7,6 +7,7 @@ import '../core/diagnostics/log.dart';
 import '../core/sync/powersync_schema.dart';
 import '../core/widgets/unsaved_changes.dart';
 import '../features/account/account_screen.dart';
+import '../features/account/licences_screen.dart';
 import '../features/activities/activities_list_screen.dart';
 import '../features/activities/activity_detail_screen.dart';
 import '../features/activities/add_activity_screen.dart';
@@ -393,6 +394,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'account',
         onExit: confirmDiscard(),
         builder: (context, state) => const AccountScreen(),
+        routes: [
+          GoRoute(
+            path: 'licences',
+            name: 'licences',
+            builder: (context, state) => const LicencesScreen(),
+          ),
+        ],
       ),
       // The organization's own details (#296, FR-ONB-2/FR-AP-9): name,
       // address and the beekeeper registration-number default. A normal

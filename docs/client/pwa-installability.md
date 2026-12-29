@@ -64,8 +64,9 @@ so the audit passing is necessary but not sufficient for the "real project app i
 
 That AC (#93, tracked in #233) is **met as of #233**: `client/web/icons/*` and `favicon.png`
 carry the Melargil bee mark — a white bee on the brand amber `#FCAE1A`, which is also the
-manifest's `theme_color`/`background_color`, so the icon, the splash screen and the browser
-omnibox agree rather than the icon being the odd one out.
+manifest's `background_color`, so the icon and the splash screen agree rather than the icon being
+the odd one out. `theme_color` and the page's `theme-color` are the plum of the header, `#50446D`
+(#1088).
 
 ### App icons — provenance and regeneration
 
