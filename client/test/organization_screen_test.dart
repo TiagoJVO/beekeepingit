@@ -310,7 +310,7 @@ void main() {
     expect(find.text('This text is too long.'), findsOneWidget);
 
     // Spoken once, and kept on the field's own node (#801, #802).
-    expect(announced, ['This text is too long.']);
+    expect(announced, ['Organisation name: This text is too long.']);
     expect(
       tester
           .getSemantics(find.byKey(const Key('organization-name-field')))

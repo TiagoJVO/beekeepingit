@@ -172,14 +172,30 @@ void main() {
 
       expect(harness.formKey.currentState!.validate(), isFalse);
       await tester.pumpAndSettle();
-      expect(announced, ['Enter your name. Choose a kind.']);
+      expect(announced, ['Name: Enter your name. Kind: Choose a kind.']);
 
       expect(harness.formKey.currentState!.validate(), isFalse);
       await tester.pumpAndSettle();
       expect(announced, [
-        'Enter your name. Choose a kind.',
-        'Enter your name. Choose a kind.',
+        'Name: Enter your name. Kind: Choose a kind.',
+        'Name: Enter your name. Kind: Choose a kind.',
       ]);
+    });
+
+    testWidgets('two fields with one message are told apart by their '
+        'labels', (tester) async {
+      final announced = captureAnnouncements(tester);
+      final harness = await _pump(tester);
+      harness.update(() {
+        harness.nameError = 'Required.';
+        harness.kindError = 'Required.';
+      });
+      await tester.pumpAndSettle();
+
+      harness.formKey.currentState!.validate();
+      await tester.pumpAndSettle();
+
+      expect(announced, ['Name: Required. Kind: Required.']);
     });
 
     testWidgets('errors are in screen order, not registration order', (
@@ -193,7 +209,9 @@ void main() {
       harness.formKey.currentState!.validate();
       await tester.pumpAndSettle();
 
-      expect(announced, ['Choose a disease. Enter your name. Choose a kind.']);
+      expect(announced, [
+        'Choose a disease. Name: Enter your name. Kind: Choose a kind.',
+      ]);
     });
 
     testWidgets('a server error with no validate() call is sent once', (
@@ -209,7 +227,7 @@ void main() {
       harness.update(() {});
       await tester.pumpAndSettle();
 
-      expect(announced, ['Server says no']);
+      expect(announced, ['Name: Server says no']);
     });
 
     testWidgets('a server error overrides the validator, keeps validate() '
@@ -225,7 +243,7 @@ void main() {
 
       expect(harness.formKey.currentState!.validate(), isFalse);
       await tester.pumpAndSettle();
-      expect(announced, ['Server says no']);
+      expect(announced, ['Name: Server says no']);
     });
 
     testWidgets('an error raised while typing is sent once, when it appears', (
@@ -240,7 +258,7 @@ void main() {
 
       await tester.enterText(find.byKey(_fieldKey), '');
       await tester.pumpAndSettle();
-      expect(announced, ['Enter your name.']);
+      expect(announced, ['Name: Enter your name.']);
     });
 
     testWidgets('only a changed message is sent again', (tester) async {
@@ -253,7 +271,7 @@ void main() {
       harness.update(() => harness.serverError = 'Server says no');
       await tester.pumpAndSettle();
 
-      expect(announced, ['Server says no']);
+      expect(announced, ['Name: Server says no']);
     });
 
     // Android: InputDecorator's own live region speaks there instead.
@@ -297,7 +315,7 @@ void main() {
       expect(announced, isEmpty);
       await tester.pump(const Duration(milliseconds: 1));
 
-      expect(announced, ['Enter your name. Choose a kind.']);
+      expect(announced, ['Name: Enter your name. Kind: Choose a kind.']);
     });
 
     iOS('a second save replaces the pending message', (tester) async {
@@ -309,7 +327,7 @@ void main() {
       harness.formKey.currentState!.validate();
       await tester.pump(second);
 
-      expect(announced, ['Enter your name. Choose a kind.']);
+      expect(announced, ['Name: Enter your name. Kind: Choose a kind.']);
     });
 
     iOS('a change while one is pending sends all the current errors', (
@@ -324,7 +342,7 @@ void main() {
       await tester.pump();
       await tester.pump(second);
 
-      expect(announced, ['Server says no Choose a kind.']);
+      expect(announced, ['Name: Server says no Kind: Choose a kind.']);
     });
 
     iOS('errors fixed within the second are not sent', (tester) async {

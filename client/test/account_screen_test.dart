@@ -416,7 +416,7 @@ void main() {
     expect(find.text('This value is not valid.'), findsOneWidget);
 
     // Spoken once, and kept on the field's own node (#801, #802).
-    expect(announced, ['This value is not valid.']);
+    expect(announced, ['Name: This value is not valid.']);
     expect(
       tester.getSemantics(find.byKey(const Key('account-name-field'))).hint,
       'This value is not valid.',

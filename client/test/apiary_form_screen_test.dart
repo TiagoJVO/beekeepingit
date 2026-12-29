@@ -301,9 +301,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(announced, hasLength(1));
-    final name = announced.single.indexOf('Enter a name.');
-    final location = announced.single.indexOf("Set the apiary's location");
-    final notes = announced.single.indexOf('too long');
+    final name = announced.single.indexOf('Name: Enter a name.');
+    final location = announced.single.indexOf(
+      "Location: Set the apiary's location before saving.",
+    );
+    final notes = announced.single.indexOf('Notes: ');
     expect(name, isNonNegative);
     expect(location, greaterThan(name));
     expect(notes, greaterThan(location));

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../theming/brand_widgets.dart';
+
 /// The app's [Form] (#801, #802, FR-AX-1, D-18). Fields keep the SDK's own
 /// error text, which puts the message on the field's node as its `hint`; this
 /// speaks the errors, ONE message per event:
@@ -11,6 +13,9 @@ import 'package:material_ui/material_ui.dart';
 ///  - [FormState.validate]: every current error, in screen order;
 ///  - otherwise (a server error through `forceErrorText`, or validation while
 ///    typing): only the errors that are new or changed.
+///
+/// Each message is spoken as "label: message", after the [LabeledField] around
+/// its field.
 ///
 /// One message and no live regions because on web they all share one element,
 /// where the last one in a frame wins. Where the platform has no
@@ -109,7 +114,7 @@ class _FormState extends FormState {
     final messages = [
       for (final (:field, at: _) in failing)
         if (all || replaces || _announced[field] != field.errorText)
-          field.errorText!,
+          _spoken(field),
     ];
     _announced = current;
     if (current.isEmpty) _pending?.cancel();
@@ -133,6 +138,14 @@ class _FormState extends FormState {
     } else {
       send();
     }
+  }
+
+  /// The message with its field's label, since it is heard away from the field.
+  String _spoken(FormFieldState<Object?> field) {
+    final label = field.context
+        .findAncestorWidgetOfExactType<LabeledField>()
+        ?.label;
+    return label == null ? field.errorText! : '$label: ${field.errorText!}';
   }
 
   Offset _position(FormFieldState<Object?> field) {

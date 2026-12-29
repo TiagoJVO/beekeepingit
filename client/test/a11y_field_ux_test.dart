@@ -850,7 +850,7 @@ void main() {
       await _pumpProfileForm(tester);
       await _submitProfile(tester);
 
-      expect(announced, [_profileNameRequired]);
+      expect(announced, ['Name: $_profileNameRequired']);
       expect(
         tester.getSemantics(find.byKey(const Key('profile-name-field'))).hint,
         _profileNameRequired,
@@ -912,7 +912,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(_organizationNameRequired), findsOneWidget);
-      expect(announced, [_organizationNameRequired]);
+      expect(announced, ['Organisation name: $_organizationNameRequired']);
       expect(
         tester
             .getSemantics(find.byKey(const Key('organization-name-field')))
@@ -953,7 +953,7 @@ void main() {
         tester.getSemantics(find.text(_profileNameRequired)).label,
         _profileNameRequired,
       );
-      expect(announced, [_profileNameRequired]);
+      expect(announced, ['Name: $_profileNameRequired']);
       expectLiveRegion(
         tester,
         find.byKey(const Key('profile-name-field')),
