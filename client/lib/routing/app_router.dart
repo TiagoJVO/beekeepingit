@@ -128,34 +128,64 @@ void _goToNotFound(GoRouter router) {
   Router.neglect(navigatorContext, () => router.go(_notFoundLocation));
 }
 
-/// `onExit` for every form route (#829, #968): asks before unsaved edits are
+/// Sign-out and a lost membership are never held up.
+bool _mustLeave(Ref ref) {
+  final organization = ref.read(organizationProvider);
+  return !ref.read(isAuthenticatedProvider) ||
+      (ref.read(leavingForProviderProvider)?.takesOverScreen ?? false) ||
+      (!organization.isLoading && organization.value == null);
+}
+
+/// Browser Back closes what is open over a page of [branch] and stays on it
+/// (#1004). True when it closed something.
+bool _closeOverlay(BuildContext context, GlobalKey<NavigatorState>? branch) =>
+    closeTopOverlay([
+      GoRouter.of(context).routerDelegate.navigatorKey.currentState,
+      branch?.currentState,
+    ]);
+
+/// `onExit` for a route without a form whose screen opens a dialog.
+ExitCallback _closeOverlaysOnExit(
+  Ref ref, [
+  GlobalKey<NavigatorState>? branch,
+]) =>
+    (context, state) => _mustLeave(ref) || !_closeOverlay(context, branch);
+
+/// `onExit` for the form routes (#829, #968): asks before unsaved edits are
 /// dropped, however the form is left. One instance serves all the routes, so
 /// there is one pending answer. Each time it lets a location go it counts it in
 /// [exits], which is how [_ShellForm] knows the next visit is a new one.
-ExitCallback _confirmDiscardOnExit(Ref ref, Map<String, int> exits) {
+ExitCallback Function([GlobalKey<NavigatorState>?]) _confirmDiscardOnExit(
+  Ref ref,
+  Map<String, int> exits,
+) {
   Future<bool>? prompt;
-  return (context, state) {
+  RouteInformation? promptedFor;
+  return ([branch]) => (context, state) {
     bool leave() {
       exits.update(state.matchedLocation, (n) => n + 1, ifAbsent: () => 1);
       return true;
     }
 
     final guard = ref.read(unsavedChangesProvider.notifier);
-    // Sign-out and a lost membership are never held up. The flag is cleared
-    // here because the screen's dispose, during the rebuild that removes it, is
-    // too late to change a provider.
-    final organization = ref.read(organizationProvider);
-    if (!ref.read(isAuthenticatedProvider) ||
-        (ref.read(leavingForProviderProvider)?.takesOverScreen ?? false) ||
-        (!organization.isLoading && organization.value == null)) {
+    // The flag is cleared here because the screen's dispose, during the rebuild
+    // that removes it, is too late to change a provider.
+    if (_mustLeave(ref)) {
       guard.markClean();
       return leave();
     }
+    // The router asks again about the same navigation when it refreshes: that
+    // waits for the one answer. A new navigation closes the prompt below.
+    final navigation = GoRouter.of(context).routeInformationProvider.value;
+    if (prompt != null &&
+        identical(navigation, promptedFor) &&
+        ref.read(unsavedChangesProvider)) {
+      return prompt!;
+    }
+    if (_closeOverlay(context, branch)) return false;
     if (guard.writing) return false;
-    // go_router calls this again for every navigation attempted while the
-    // dialog is open; they all wait for the one answer.
-    if (prompt != null) return prompt!;
     if (!ref.read(unsavedChangesProvider)) return leave();
+    promptedFor = navigation;
     return prompt = showDiscardChangesDialog(context)
         .then((discard) {
           if (!discard) return false;
@@ -361,7 +391,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/account',
         name: 'account',
-        onExit: confirmDiscard,
+        onExit: confirmDiscard(),
         builder: (context, state) => const AccountScreen(),
       ),
       // The organization's own details (#296, FR-ONB-2/FR-AP-9): name,
@@ -373,7 +403,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/organization/details',
         name: 'organizationDetails',
-        onExit: confirmDiscard,
+        onExit: confirmDiscard(),
         builder: (context, state) => const OrganizationDetailsScreen(),
       ),
       // The stock-declaration log (#298, FR-AP-10). A normal authenticated
@@ -384,6 +414,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/stock-declarations',
         name: 'stockDeclarations',
+        onExit: _closeOverlaysOnExit(ref),
         // `?from=needs-fix` sends Back to that list (#819). A query, not
         // `extra`, so it survives a reload; only the known value counts, the
         // query text is never used as a location.
@@ -412,6 +443,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/sync-needs-fix',
         name: 'syncNeedsFix',
+        onExit: _closeOverlaysOnExit(ref),
         builder: (context, state) => const SyncNeedsFixScreen(),
       ),
       // The app shell (FR-UX-2, #197): 5-tab bottom nav, each tab its own
@@ -439,7 +471,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'new',
                     name: 'apiaryNew',
-                    onExit: confirmDiscard,
+                    onExit: confirmDiscard(_apiariesBranchKey),
                     builder: (context, state) =>
                         shellForm(state, const ApiaryFormScreen()),
                   ),
@@ -453,7 +485,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                       GoRoute(
                         path: 'edit',
                         name: 'apiaryEdit',
-                        onExit: confirmDiscard,
+                        onExit: confirmDiscard(_apiariesBranchKey),
                         builder: (context, state) => shellForm(
                           state,
                           ApiaryFormScreen(
@@ -478,7 +510,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                       GoRoute(
                         path: 'activities/new',
                         name: 'activityNew',
-                        onExit: confirmDiscard,
+                        onExit: confirmDiscard(_apiariesBranchKey),
                         builder: (context, state) => shellForm(
                           state,
                           AddActivityScreen(
@@ -511,6 +543,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                       GoRoute(
                         path: 'activities/:activityId',
                         name: 'activityDetail',
+                        onExit: _closeOverlaysOnExit(ref, _apiariesBranchKey),
                         builder: (context, state) => ActivityDetailScreen(
                           apiaryId: state.pathParameters['id']!,
                           activityId: state.pathParameters['activityId']!,
@@ -519,7 +552,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                           GoRoute(
                             path: 'edit',
                             name: 'activityEdit',
-                            onExit: confirmDiscard,
+                            onExit: confirmDiscard(_apiariesBranchKey),
                             builder: (context, state) => shellForm(
                               state,
                               AddActivityScreen(
@@ -575,14 +608,14 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'new',
                     name: 'activityNewChooseApiary',
-                    onExit: confirmDiscard,
+                    onExit: confirmDiscard(_activitiesBranchKey),
                     builder: (context, state) =>
                         shellForm(state, const NewActivityFlowScreen()),
                     routes: [
                       GoRoute(
                         path: ':apiaryId',
                         name: 'activityNewForApiary',
-                        onExit: confirmDiscard,
+                        onExit: confirmDiscard(_activitiesBranchKey),
                         builder: (context, state) => shellForm(
                           state,
                           NewActivityFlowScreen(
@@ -687,6 +720,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                       GoRoute(
                         path: 'activities/:activityId',
                         name: 'homeJourneyActivityDetail',
+                        onExit: _closeOverlaysOnExit(ref, _homeBranchKey),
                         builder: (context, state) => ActivityDetailScreen(
                           apiaryId: state.uri.queryParameters['apiaryId'] ?? '',
                           activityId: state.pathParameters['activityId']!,
@@ -706,6 +740,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                       GoRoute(
                         path: 'activities/:activityId',
                         name: 'homeActivityDetail',
+                        onExit: _closeOverlaysOnExit(ref, _homeBranchKey),
                         builder: (context, state) => ActivityDetailScreen(
                           apiaryId: state.pathParameters['id']!,
                           activityId: state.pathParameters['activityId']!,
@@ -740,7 +775,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'new',
                     name: 'journeyNew',
-                    onExit: confirmDiscard,
+                    onExit: confirmDiscard(_journeysBranchKey),
                     builder: (context, state) =>
                         shellForm(state, const JourneyFormScreen()),
                   ),
@@ -762,7 +797,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                       GoRoute(
                         path: 'edit',
                         name: 'journeyEdit',
-                        onExit: confirmDiscard,
+                        onExit: confirmDiscard(_journeysBranchKey),
                         builder: (context, state) => shellForm(
                           state,
                           JourneyFormScreen(
@@ -808,6 +843,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                       GoRoute(
                         path: 'activities/:activityId',
                         name: 'journeyActivityDetail',
+                        onExit: _closeOverlaysOnExit(ref, _journeysBranchKey),
                         builder: (context, state) => ActivityDetailScreen(
                           apiaryId: state.uri.queryParameters['apiaryId'] ?? '',
                           activityId: state.pathParameters['activityId']!,
@@ -861,7 +897,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'new',
                     name: 'todoNew',
-                    onExit: confirmDiscard,
+                    onExit: confirmDiscard(_todosBranchKey),
                     // ?apiaryId= (#389) preserves the create-from-apiary
                     // flow that used to go through #52's quick-create
                     // sheet — see apiary_detail_screen.dart's own "New
@@ -890,7 +926,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                       GoRoute(
                         path: 'edit',
                         name: 'todoEdit',
-                        onExit: confirmDiscard,
+                        onExit: confirmDiscard(_todosBranchKey),
                         builder: (context, state) => shellForm(
                           state,
                           TodoFormScreen(todoId: state.pathParameters['id']),

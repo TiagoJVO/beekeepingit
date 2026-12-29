@@ -437,11 +437,10 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
           locationLat: _location?.latitude,
           locationProvided: true,
         );
-        if (!mounted) return;
-        // Save is an intentional navigation — disarm the guard so it doesn't
-        // prompt on the way out (#345).
-        clearUnsavedChanges();
-        context.go('/apiaries/${widget.apiaryId}');
+        // Before any `mounted` check: it is the only news of the result when
+        // the form was left while saving (#1004).
+        showAppToast(messenger, l10n.apiarySaveSuccess);
+        leaveAfterWrite(() => context.go('/apiaries/${widget.apiaryId}'));
       } else {
         await repo.create(
           name: name,
@@ -453,17 +452,15 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
           locationLon: _location?.longitude,
           locationLat: _location?.latitude,
         );
-        if (!mounted) return;
-        clearUnsavedChanges();
-        context.go('/apiaries');
+        showAppToast(messenger, l10n.apiarySaveSuccess);
+        leaveAfterWrite(() => context.go('/apiaries'));
       }
-      showAppToast(messenger, l10n.apiarySaveSuccess);
     } catch (e, st) {
       appLog('apiary save failed', name: 'apiaries', error: e, stackTrace: st);
       releaseExit();
+      showAppToast(messenger, l10n.apiarySaveError);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.apiarySaveError);
     }
   }
 
@@ -503,10 +500,8 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
     try {
       final repo = await ref.read(apiariesRepositoryProvider.future);
       await repo.delete(widget.apiaryId!);
-      if (!mounted) return;
-      clearUnsavedChanges();
-      context.go('/apiaries');
       showAppToast(messenger, l10n.apiaryDeleteSuccess);
+      leaveAfterWrite(() => context.go('/apiaries'));
     } catch (e, st) {
       appLog(
         'apiary delete failed',
@@ -515,9 +510,9 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
         stackTrace: st,
       );
       releaseExit();
+      showAppToast(messenger, l10n.apiaryDeleteError);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.apiaryDeleteError);
     }
   }
 

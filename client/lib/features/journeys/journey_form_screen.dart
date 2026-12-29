@@ -187,16 +187,16 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
           defaultAttributes: defaultAttributes,
         );
       }
-      if (!mounted) return;
-      clearUnsavedChanges();
-      context.go('/journeys');
+      // Before any `mounted` check: it is the only news of the result when
+      // the form was left while saving (#1004).
       showAppToast(messenger, l10n.journeySaveSuccess);
+      leaveAfterWrite(() => context.go('/journeys'));
     } catch (e, st) {
       appLog('journey save failed', name: 'journeys', error: e, stackTrace: st);
       releaseExit();
+      showAppToast(messenger, l10n.journeySaveError);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.journeySaveError);
     }
   }
 
@@ -284,10 +284,8 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
     try {
       final repo = await ref.read(journeysRepositoryProvider.future);
       await repo.delete(widget.journeyId!);
-      if (!mounted) return;
-      clearUnsavedChanges();
-      context.go('/journeys');
       showAppToast(messenger, l10n.journeyDeleteSuccess);
+      leaveAfterWrite(() => context.go('/journeys'));
     } catch (e, st) {
       appLog(
         'journey delete failed',
@@ -296,9 +294,9 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
         stackTrace: st,
       );
       releaseExit();
+      showAppToast(messenger, l10n.journeyDeleteError);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.journeyDeleteError);
     }
   }
 

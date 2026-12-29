@@ -15,6 +15,7 @@ import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../../routing/branch_local_navigation.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
 import '../apiaries/apiaries_repository.dart';
@@ -693,7 +694,7 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
       activityType: _selectedType,
       currentJourneyId: _effectiveJourneyId(),
     );
-    if (!mounted || outcome == null) return;
+    if (!mounted || !isLiveLocation(context) || outcome == null) return;
     switch (outcome) {
       case JourneyPickerNone():
         setState(() {
@@ -793,17 +794,18 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
           error: e,
           stackTrace: st,
         );
-        if (mounted) showAppToast(messenger, l10n.activitySaveError);
+        showAppToast(messenger, l10n.activitySaveError);
         return;
       }
-      if (!mounted) return;
+      // Left (and discarded) while the journey was read: save nothing.
+      if (!mounted || !isLiveLocation(context)) return;
       if (targetJourney != null && !targetJourney.isOpen) {
         final confirmed = await showDialog<bool>(
           context: context,
           builder: (_) =>
               ClosedJourneyConfirmDialog(journeyName: targetJourney!.name),
         );
-        if (!mounted) return;
+        if (!mounted || !isLiveLocation(context)) return;
         if (confirmed != true) return;
       }
     }
@@ -816,7 +818,7 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
           newJourneyName: targetJourney?.name,
         ),
       );
-      if (!mounted) return;
+      if (!mounted || !isLiveLocation(context)) return;
       if (confirmed != true) return;
     }
 
@@ -832,11 +834,14 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
       // at most an extra planned-but-unvisited apiary — still coherent
       // (visited ⊆ planned) — never the visited-without-planned state D-31
       // exists to prevent. A no-op if the apiary is somehow already planned.
+      // Both are read before the first write: `ref` is gone if the form is
+      // left while one hangs, and the rest of the save must still happen.
+      final activities = ref.read(activitiesRepositoryProvider.future);
       if (_attachGrowsPlan && journeyIdToSave != null) {
         final journeysRepo = await ref.read(journeysRepositoryProvider.future);
         await journeysRepo.addApiaryToPlan(journeyIdToSave, widget.apiaryId);
       }
-      final repo = await ref.read(activitiesRepositoryProvider.future);
+      final repo = await activities;
       if (widget.isEdit) {
         await repo.update(
           widget.activityId!,
@@ -854,10 +859,10 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
           journeyId: journeyIdToSave,
         );
       }
-      if (!mounted) return;
-      clearUnsavedChanges();
-      context.go(widget.effectiveReturnLocation);
+      // Before any `mounted` check: it is the only news of the result when
+      // the form was left while saving (#1004).
       showAppToast(messenger, l10n.activitySaveSuccess);
+      leaveAfterWrite(() => context.go(widget.effectiveReturnLocation));
     } catch (e, st) {
       appLog(
         'activity save failed',
@@ -866,9 +871,9 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
         stackTrace: st,
       );
       releaseExit();
+      showAppToast(messenger, l10n.activitySaveError);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.activitySaveError);
     }
   }
 
@@ -894,10 +899,8 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
     try {
       final repo = await ref.read(activitiesRepositoryProvider.future);
       await repo.delete(widget.activityId!);
-      if (!mounted) return;
-      clearUnsavedChanges();
-      context.go(widget.effectiveReturnLocation);
       showAppToast(messenger, l10n.activityDeleteSuccess);
+      leaveAfterWrite(() => context.go(widget.effectiveReturnLocation));
     } catch (e, st) {
       appLog(
         'activity delete failed',
@@ -906,9 +909,9 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
         stackTrace: st,
       );
       releaseExit();
+      showAppToast(messenger, l10n.activityDeleteError);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.activityDeleteError);
     }
   }
 

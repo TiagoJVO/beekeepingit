@@ -249,16 +249,16 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
           apiaryId: _apiaryId,
         );
       }
-      if (!mounted) return;
-      clearUnsavedChanges();
-      context.go('/todos/$savedId');
+      // Before any `mounted` check: it is the only news of the result when
+      // the form was left while saving (#1004).
       showAppToast(messenger, l10n.todoSaveSuccess);
+      leaveAfterWrite(() => context.go('/todos/$savedId'));
     } catch (e, st) {
       appLog('todo save failed', name: 'todos', error: e, stackTrace: st);
       releaseExit();
+      showAppToast(messenger, l10n.todoSaveError);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.todoSaveError);
     }
   }
 
@@ -317,16 +317,14 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
     try {
       final repo = await ref.read(todosRepositoryProvider.future);
       await repo.delete(widget.todoId!);
-      if (!mounted) return;
-      clearUnsavedChanges();
-      context.go('/todos');
       showAppToast(messenger, l10n.todoDeleteSuccess);
+      leaveAfterWrite(() => context.go('/todos'));
     } catch (e, st) {
       appLog('todo delete failed', name: 'todos', error: e, stackTrace: st);
       releaseExit();
+      showAppToast(messenger, l10n.todoDeleteError);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.todoDeleteError);
     }
   }
 

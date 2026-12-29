@@ -175,8 +175,9 @@ void main() {
     });
   }
 
-  testWidgets('browser back while the prompt is open does not stack a second '
-      'one', (tester) async {
+  testWidgets('browser back while the prompt is open closes it and stays', (
+    tester,
+  ) async {
     await _openDetails(tester);
     await _edit(tester);
 
@@ -185,7 +186,8 @@ void main() {
     await _browserBack(tester);
     await tester.pumpAndSettle();
 
-    expect(find.byKey(_dialog), findsOneWidget);
+    expect(find.byKey(_dialog), findsNothing);
+    expect(_location(tester), '/organization/details');
   });
 
   testWidgets('leaving mid-save does not prompt', (tester) async {
