@@ -41,8 +41,8 @@ fail CI, not wait for a human pass.
       `hint` (#801). The form sends **one** announcement per event: every error in screen order on a
       blocked save, or only the new or changed ones for a server error or validation while typing
       (#802). Field errors are not live regions, because on web they all share one element. An error
-      **outside** a field's decoration (the apiary location group) is a `Semantics(liveRegion: true)`
-      of its own. A server-supplied 422 message travels as `forceErrorText:`, never the decoration,
+      **outside** a field's decoration (the apiary location group) is carried by a `FormField`, so
+      the form speaks it in the same message. A server-supplied 422 message travels as `forceErrorText:`, never the decoration,
       so the field reads as `validationResult: invalid`; a screen that sets it must drop it when
       the user edits the field (#649). Verify the exact messages on the accessibility channel with
       `captureAnnouncements` (`client/test/support/a11y_matchers.dart`) and the field node's

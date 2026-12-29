@@ -145,9 +145,8 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
   /// description's own `location`/`location_lat`/`location_lon` rules, which
   /// this form's single map pin stands for). Cleared as soon as a location is
   /// set (map tap / use-current-location) so the error never lingers past the
-  /// fix. Manual rather than a [TextFormField] validator because the location
-  /// isn't a text field — it's a map pin held in [_location] outside the
-  /// [Form]'s field tree.
+  /// fix. The location is a map pin held in [_location], not a text field, so
+  /// a bare [FormField] carries this error.
   String? _locationError;
 
   /// Whether the inline map picker is expanded. Collapsed by default for
@@ -652,70 +651,91 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                             ),
                             const SizedBox(height: 16),
                             // Location is a GROUP, not one control — the
-                            // status line below, then the errors, the
-                            // toggle, the picker and its own buttons, all
-                            // of which announce themselves. So the label
-                            // stays purely visual here (`labelsChild:
-                            // false`) rather than being folded onto the
-                            // live-region status line.
+                            // status line and errors below, then the toggle,
+                            // the picker and its own buttons, all of which
+                            // announce themselves. So the label stays purely
+                            // visual here (`labelsChild: false`) rather than
+                            // being folded onto the live-region status line.
                             LabeledField(
                               label: l10n.apiaryLocationSectionLabel,
                               labelsChild: false,
-                              child: Semantics(
-                                liveRegion: true,
-                                child: Text(
-                                  _location == null
-                                      ? l10n.apiaryFormLocationNotSet
-                                      : l10n.apiaryFormLocationSet(
-                                          _location!.latitude.toStringAsFixed(
-                                            5,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      _location == null
+                                          ? l10n.apiaryFormLocationNotSet
+                                          : l10n.apiaryFormLocationSet(
+                                              _location!.latitude
+                                                  .toStringAsFixed(5),
+                                              _location!.longitude
+                                                  .toStringAsFixed(5),
+                                            ),
+                                      key: const Key('apiary-location-status'),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall,
+                                    ),
+                                  ),
+                                  if (_locationPermissionDenied) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      l10n.apiaryFormLocationPermissionDenied,
+                                      key: const Key(
+                                        'apiary-location-permission-denied',
+                                      ),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .error,
                                           ),
-                                          _location!.longitude.toStringAsFixed(
-                                            5,
+                                    ),
+                                  ],
+                                  // Location-required validation error
+                                  // (FR-AP-7, #341). A FormField, so that
+                                  // [AnnouncedForm] speaks it in screen order.
+                                  FormField<void>(
+                                    forceErrorText: _locationError,
+                                    // [_save] sets it just before validate().
+                                    validator: (_) => _locationError,
+                                    builder: (field) => _locationError == null
+                                        ? const SizedBox.shrink()
+                                        : Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 4,
+                                            ),
+                                            child: Semantics(
+                                              // As a field's own error does
+                                              // without announcements.
+                                              liveRegion:
+                                                  !MediaQuery.supportsAnnounceOf(
+                                                    field.context,
+                                                  ),
+                                              child: Text(
+                                                _locationError!,
+                                                key: const Key(
+                                                  'apiary-location-required-error',
+                                                ),
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .bodySmall
+                                                    ?.copyWith(
+                                                      color: Theme.of(context)
+                                                          .colorScheme
+                                                          .error,
+                                                    ),
+                                              ),
+                                            ),
                                           ),
-                                        ),
-                                  key: const Key('apiary-location-status'),
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
-                            if (_locationPermissionDenied) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                l10n.apiaryFormLocationPermissionDenied,
-                                key: const Key(
-                                  'apiary-location-permission-denied',
-                                ),
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .error,
-                                    ),
-                              ),
-                            ],
-                            // Location-required validation error (FR-AP-7, #341):
-                            // shown when the user tries to save without a location.
-                            // liveRegion so a screen reader announces it when it
-                            // appears (WCAG 2.2 AA).
-                            if (_locationError != null) ...[
-                              const SizedBox(height: 4),
-                              Semantics(
-                                liveRegion: true,
-                                child: Text(
-                                  _locationError!,
-                                  key: const Key(
-                                    'apiary-location-required-error',
-                                  ),
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .error,
-                                      ),
-                                ),
-                              ),
-                            ],
                             // Location capture is COLLAPSED by default: only a
                             // single compact "set on map" toggle shows until the
                             // user opts in. This is a density choice — a fresh

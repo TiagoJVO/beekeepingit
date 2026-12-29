@@ -266,6 +266,63 @@ Future<void> _setLocationViaCurrentLocation(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('a blocked save speaks the location error in screen order, and '
+      'again on the next save (#802, FR-AX-1)', (tester) async {
+    final announced = captureAnnouncements(tester);
+    await tester.pumpWidget(
+      _buildApp(
+        apiaries: const [],
+        repositoryOverride: _FakeApiariesRepository(),
+        locationService: const _FakeDeviceLocationService(
+          DeviceLocationAvailable(lon: -8, lat: 39.5),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('shell-tab-apiaries')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('actions-speed-dial-toggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('shell-fab-new-apiary')));
+    await tester.pumpAndSettle();
+    tester
+            .widget<EditableText>(
+              find.descendant(
+                of: find.byKey(const Key('apiary-notes-field')),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .controller
+            .text =
+        'x' * 10001;
+
+    final save = find.byKey(const Key('apiary-save-button'));
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    expect(announced, hasLength(1));
+    final name = announced.single.indexOf('Enter a name.');
+    final location = announced.single.indexOf("Set the apiary's location");
+    final notes = announced.single.indexOf('too long');
+    expect(name, isNonNegative);
+    expect(location, greaterThan(name));
+    expect(notes, greaterThan(location));
+
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(announced, [announced.first, announced.first]);
+
+    await _setLocationViaCurrentLocation(tester);
+    expect(
+      find.byKey(const Key('apiary-location-required-error')),
+      findsNothing,
+    );
+    announced.clear();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(announced.single, isNot(contains("apiary's location")));
+  });
+
   _registrationNumberFormTests();
   _oneFieldLabelPatternTests();
   group('the primary actions stay reachable with the map picker expanded '
@@ -422,11 +479,10 @@ void main() {
       expect(error, findsOneWidget);
       expect(repo.created, isEmpty);
 
-      // Location is a group rather than one field, so its message is outside
-      // any `InputDecoration` and is a live region of its own (#750).
+      // Spoken with the form's one message (#802), so not a live region.
       final handle = tester.ensureSemantics();
       await tester.pumpAndSettle();
-      expectLiveRegion(tester, error);
+      expectLiveRegion(tester, error, isLiveRegion: false);
       handle.dispose();
     });
   });

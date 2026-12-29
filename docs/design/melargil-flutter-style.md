@@ -25,7 +25,8 @@ fields keep the SDK's own error text (no `errorBuilder:`), so the message stays 
 is spoken once. A server-supplied 422 message travels as `forceErrorText:` (never
 `errorText:`/`InputDecoration.error:`, which leave the field reading as valid), and the screen
 must clear it when the user edits the field, or its submit button stays blocked. An error outside
-a field's decoration (the apiary location group) is a `Semantics(liveRegion: true)` of its own.
+a field's decoration (the apiary location group) is carried by a `FormField`, so the form speaks
+it in the same message.
 
 A failed load is a `LoadErrorView` (`core/widgets/load_error_view.dart`): plain words and "Try
 again", `compact:` inside a card or sheet. Never put an exception or the server's `detail` on
