@@ -10,6 +10,7 @@ import 'package:beekeepingit_client/features/organization/organization_repositor
 import 'package:beekeepingit_client/features/profile/profile_repository.dart';
 import 'package:beekeepingit_client/features/todos/todos_repository.dart';
 import 'package:beekeepingit_client/shell/app_shell.dart';
+import 'package:beekeepingit_client/theming/brand_tokens.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -860,12 +861,41 @@ void main() {
         expect(
           labelText.style,
           theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onTertiary,
+            color: BrandTokens.paper,
             fontWeight: FontWeight.bold,
           ),
         );
       },
     );
+
+    // #1081: blue, so that it is not taken for an apiary's honey pin.
+    testWidgets('"you are here" is blue, on grounds that show it', (
+      tester,
+    ) async {
+      await _goToMap(
+        tester,
+        locationService: const _FakeDeviceLocationService(
+          DeviceLocationAvailable(lon: -8.6109, lat: 41.1496),
+        ),
+      );
+
+      final userMarker = find.byKey(const Key('apiary-map-user-marker'));
+      Color? ground(Finder of) =>
+          (tester
+                      .widget<Container>(
+                        find
+                            .ancestor(of: of, matching: find.byType(Container))
+                            .first,
+                      )
+                      .decoration!
+                  as BoxDecoration)
+              .color;
+      final icon = find.descendant(of: userMarker, matching: find.byType(Icon));
+
+      expect(ground(find.text('Your location')), BrandTokens.info);
+      expect(tester.widget<Icon>(icon).color, BrandTokens.info);
+      expect(ground(icon), BrandTokens.paper);
+    });
   });
 
   group('ruler toggle + apiary info sheet (#388)', () {

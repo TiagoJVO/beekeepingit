@@ -399,7 +399,15 @@ abstract final class AppTheme {
         barrierColor: _scrim,
         shape: _dialogShape,
       ),
-      datePickerTheme: base.datePickerTheme.copyWith(shape: _dialogShape),
+      datePickerTheme: base.datePickerTheme.copyWith(
+        shape: _dialogShape,
+        dayBackgroundColor: whenSelected(scheme.secondary),
+        dayForegroundColor: whenSelected(scheme.onSecondary),
+        todayBackgroundColor: whenSelected(scheme.secondary),
+        todayForegroundColor: whenSelected(scheme.onSecondary),
+        yearBackgroundColor: whenSelected(scheme.secondary),
+        yearForegroundColor: whenSelected(scheme.onSecondary),
+      ),
       timePickerTheme: base.timePickerTheme.copyWith(shape: _dialogShape),
       bottomSheetTheme: base.bottomSheetTheme.copyWith(
         modalBarrierColor: _scrim,

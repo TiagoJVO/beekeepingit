@@ -265,8 +265,8 @@ screen.
   imagery. In dark mode plum is the ground, so `primary` is honey there
   (8.70:1 on plum 950) and the secondary button's label is cream (`#627`).
 - **One selection colour, `colorScheme.secondary`, never honey** — a selected chip,
-  view-toggle segment or `SegmentedButton`, a switched-on `Switch` and the radio or checkbox of
-  an `OptionRow`: plum 700 with white on light, `trailingMuted` with plum 950 on it on dark.
+  view-toggle segment or `SegmentedButton`, a picked date, a switched-on `Switch` and the radio
+  or checkbox of an `OptionRow`: plum 700 with white on light, `trailingMuted` with plum 950 on it on dark.
   Honey marks the one action to take, so it can't also mark every "this one is selected". The
   exceptions are the bottom bar and the side rail, the same navigation on the same plum ground,
   whose selected tab is honey, and a selected map pin, which stays plum 600 so that it differs

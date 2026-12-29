@@ -137,6 +137,22 @@ void main() {
         expect(textColor(tester, find.text('one')), scheme.onSecondary);
       });
 
+      testWidgets('a picked date is the selection colour', (tester) async {
+        final picker = theme.datePickerTheme;
+        const selected = {WidgetState.selected};
+        for (final (ground, text) in [
+          (picker.dayBackgroundColor, picker.dayForegroundColor),
+          (picker.todayBackgroundColor, picker.todayForegroundColor),
+          (picker.yearBackgroundColor, picker.yearForegroundColor),
+        ]) {
+          expect(ground!.resolve(selected), scheme.secondary);
+          expect(text!.resolve(selected), scheme.onSecondary);
+          // Otherwise Material's own.
+          expect(ground.resolve({}), isNull);
+          expect(text.resolve({}), isNull);
+        }
+      });
+
       testWidgets('a row arrow can be seen on its card', (tester) async {
         await _pump(tester, theme, BrandRowCard(title: 'Row', onTap: () {}));
         final arrow = tester.widget<Icon>(find.byIcon(Icons.chevron_right));
