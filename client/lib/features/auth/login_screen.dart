@@ -94,7 +94,7 @@ class LoginScreen extends ConsumerWidget {
                   // in both themes, where the light one draws the outlined
                   // actions plum on plum.
                   Theme(
-                    data: AppTheme.dark(),
+                    data: _onHeroTheme(),
                     child: Column(
                       children: [
                         Semantics(
@@ -221,4 +221,19 @@ class LoginScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// The dark theme, with the outlined border of the sign-in pages: its own
+/// plum 500 is only 2.38:1 on the plum 700 hero.
+ThemeData _onHeroTheme() {
+  final dark = AppTheme.dark();
+  return dark.copyWith(
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: dark.outlinedButtonTheme.style?.copyWith(
+        side: const WidgetStatePropertyAll(
+          BorderSide(color: BrandTokens.trailingMuted, width: 1.5),
+        ),
+      ),
+    ),
+  );
 }

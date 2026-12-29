@@ -1,9 +1,10 @@
-import 'dart:math' as math;
-
 import 'package:beekeepingit_client/theming/app_theme.dart';
 import 'package:beekeepingit_client/theming/brand_theme.dart';
+import 'package:beekeepingit_client/theming/brand_tokens.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../support/contrast.dart';
 
 /// WCAG 2.2 AA contrast checks for `AppTheme` (#79, D-18, #243).
 /// The color scheme is now hand-built from the Melargil brand tokens
@@ -14,29 +15,6 @@ import 'package:material_ui/material_ui.dart';
 /// upgrade that alters a default role) that regresses contrast fails CI
 /// instead of shipping a low-contrast pair.
 ///
-/// Formula: WCAG 2.x relative luminance + contrast ratio
-/// (https://www.w3.org/TR/WCAG22/#contrast-minimum), reimplemented directly
-/// against the sRGB channel values rather than pulled from a package, so the
-/// math is auditable here.
-double _relativeLuminance(Color c) {
-  double channel(double v) {
-    return v <= 0.03928
-        ? v / 12.92
-        : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
-  }
-
-  final r = channel(c.r);
-  final g = channel(c.g);
-  final b = channel(c.b);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-double _contrastRatio(Color a, Color b) {
-  final la = _relativeLuminance(a) + 0.05;
-  final lb = _relativeLuminance(b) + 0.05;
-  return la > lb ? la / lb : lb / la;
-}
-
 /// WCAG 2.2 AA for normal text: 4.5:1 (the checklist's "Color contrast ...
 /// meet WCAG 2.2 AA" AC, #79).
 const double _kMinNormalTextContrast = 4.5;
@@ -62,7 +40,7 @@ void _expectAaContrast(
   Color background, {
   double minRatio = _kMinNormalTextContrast,
 }) {
-  final ratio = _contrastRatio(foreground, background);
+  final ratio = contrastRatio(foreground, background);
   expect(
     ratio,
     greaterThanOrEqualTo(minRatio),
@@ -168,8 +146,8 @@ void _checkFocusRing(String themeName, ThemeData theme) {
     scheme.surface,
     minRatio: _kMinNonTextContrast,
   );
-  final focusRatio = _contrastRatio(focused.borderSide.color, scheme.surface);
-  final restRatio = _contrastRatio(enabled.borderSide.color, scheme.surface);
+  final focusRatio = contrastRatio(focused.borderSide.color, scheme.surface);
+  final restRatio = contrastRatio(enabled.borderSide.color, scheme.surface);
   expect(
     focusRatio,
     greaterThanOrEqualTo(restRatio),
@@ -322,14 +300,12 @@ void main() {
     }
   });
 
-  test('BrandTheme activity-type icon tints meet the non-text 3:1 floor '
-      '(graphical), except the decorative gold cresta pair', () {
-    // The type icon tiles are graphical objects; in light mode their tints are
-    // opaque so contrast is meaningful (dark-mode tints are translucent washes
-    // over the plum card, so a raw-token ratio would be misleading and is not
-    // asserted here). feeding/treatment/generic clear the 3:1 non-text floor.
+  test('BrandTheme activity-type icon tints meet the non-text 3:1 floor', () {
+    // Light only: the dark tints are translucent washes, so a raw-token ratio
+    // would mislead.
     final brand = AppTheme.light().extension<BrandTheme>()!;
     for (final (name, v) in <(String, ActivityTypeVisual)>[
+      ('cresta and open todo', brand.cresta),
       ('feeding', brand.feeding),
       ('treatment', brand.treatment),
       ('generic', brand.generic),
@@ -341,20 +317,29 @@ void main() {
         minRatio: _kMinNonTextContrast,
       );
     }
-    // Cresta is honey/gold-on-sand (~2.85:1), below even the 3:1 non-text
-    // floor — the same documented gold-as-decorative exception brand_tokens
-    // and the tertiary pair above already call out. It's exempt from SC
-    // 1.4.11 because the icon is DECORATIVE: the activity type is always
-    // shown as an adjacent text label (and the apiary/hive name carries the
-    // row's meaning), so the tinted icon never solely conveys content. Guard
-    // only that it hasn't regressed to invisibly-low contrast.
-    final cresta = _contrastRatio(brand.cresta.color, brand.cresta.tint);
-    expect(
-      cresta,
-      greaterThan(1.3),
-      reason:
-          'cresta icon-on-tint ($cresta:1) — decorative, but should stay '
-          'visibly distinct from its tile',
-    );
+  });
+
+  test('the header signals reach 3:1 on the sync pill, white text 4.5:1', () {
+    // The pill paints a 12% wash of the header foreground over the header.
+    for (final theme in [AppTheme.light(), AppTheme.dark()]) {
+      final header = theme.appBarTheme.backgroundColor!;
+      final pill = Color.alphaBlend(
+        theme.appBarTheme.foregroundColor!.withValues(alpha: 0.12),
+        header,
+      );
+      for (final (name, color) in <(String, Color)>[
+        ('online', BrandTokens.online),
+        ('honey', BrandTokens.honey),
+        ('dangerDark', BrandTokens.dangerDark),
+      ]) {
+        _expectAaContrast(
+          '$name on the pill',
+          color,
+          pill,
+          minRatio: _kMinNonTextContrast,
+        );
+      }
+      _expectAaContrast('white on the pill', BrandTokens.paper, pill);
+    }
   });
 }

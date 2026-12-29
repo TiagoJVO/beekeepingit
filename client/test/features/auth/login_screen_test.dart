@@ -5,6 +5,8 @@ import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/core/widgets/field_action_button.dart';
 import 'package:beekeepingit_client/features/auth/login_screen.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
+import 'package:beekeepingit_client/theming/app_theme.dart';
+import 'package:beekeepingit_client/theming/brand_tokens.dart';
 import 'package:beekeepingit_client/theming/brand_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -14,6 +16,7 @@ import 'package:openid_client/openid_client.dart';
 
 import '../../core/auth/auth_controller_test.dart'
     show FakeAuthPlatform, fakeIssuer;
+import '../../support/contrast.dart';
 import '../../support/image_asset.dart';
 
 /// [LoginScreen] rendered on its own (no router/onboarding gates) with a
@@ -407,4 +410,77 @@ void main() {
       expect(enabled(tester, const Key('login-button')), isTrue);
     });
   });
+
+  for (final (name, theme) in [
+    ('light', AppTheme.light()),
+    ('dark', AppTheme.dark()),
+  ]) {
+    testWidgets('the outlined actions and the error are readable on the plum '
+        'hero in $name (#1076)', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            oidcIssuerProvider.overrideWith(
+              (ref) => Future<Issuer>.error(Exception('offline')),
+            ),
+            registrationUrlProvider.overrideWithValue(
+              'https://example.test/up',
+            ),
+          ],
+          child: MaterialApp(
+            theme: theme,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: kSupportedLocales,
+            home: const LoginScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('login-button')));
+      await tester.pumpAndSettle();
+
+      final hero = tester
+          .widget<Scaffold>(find.byType(Scaffold))
+          .backgroundColor!;
+      expect(hero, BrandTokens.plum700);
+      for (final key in [
+        'login-google-button',
+        'login-create-account-button',
+      ]) {
+        final button = find.descendant(
+          of: find.byKey(Key(key)),
+          matching: find.byType(OutlinedButton),
+        );
+        final label = find.descendant(of: button, matching: find.byType(Text));
+        expect(
+          contrastRatio(textColor(tester, label), hero),
+          greaterThanOrEqualTo(4.5),
+          reason: '$key label',
+        );
+        final shape =
+            tester
+                    .widget<Material>(
+                      find.descendant(
+                        of: button,
+                        matching: find.byType(Material),
+                      ),
+                    )
+                    .shape!
+                as OutlinedBorder;
+        expect(
+          contrastRatio(shape.side.color, hero),
+          greaterThanOrEqualTo(3),
+          reason: '$key border',
+        );
+      }
+      expect(
+        contrastRatio(
+          textColor(tester, find.byKey(const Key('login-error-message'))),
+          hero,
+        ),
+        greaterThanOrEqualTo(4.5),
+        reason: 'error text',
+      );
+    });
+  }
 }

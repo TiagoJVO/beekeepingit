@@ -213,7 +213,13 @@ abstract final class AppTheme {
         foregroundColor: headerForeground,
         // The header title uses Playfair (titleLarge) on the plum header, so
         // the shell no longer needs an inline fontFamily/color override.
-        titleTextStyle: textTheme.titleLarge?.copyWith(color: headerForeground),
+        // The size is set here: `titleLarge` carries none until it is
+        // localized, so the title would inherit 14.
+        titleTextStyle: textTheme.titleLarge?.copyWith(
+          color: headerForeground,
+          fontSize: 22,
+          fontWeight: FontWeight.w600,
+        ),
         iconTheme: const IconThemeData(color: headerForeground),
       ),
       // Prototype cards: white on a 1px hairline, flat (no Material shadow),

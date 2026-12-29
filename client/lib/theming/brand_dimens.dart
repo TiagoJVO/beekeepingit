@@ -19,6 +19,10 @@ import 'package:flutter/widgets.dart'
 /// floor (`tap_target.dart`), the larger value wins — every height named here
 /// is already at or above that floor.
 abstract final class BrandDimens {
+  /// Below this window width, times the text scale, the header's sync pill is
+  /// an icon, so that the screen title is not cut.
+  static const double breakpointCompactHeader = 600;
+
   // --- Corner radii (prototype: 12–20px) ---
 
   /// Inputs / selects / small controls — the 14px field radius.

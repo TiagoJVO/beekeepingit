@@ -13,6 +13,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/a11y_matchers.dart';
+import 'support/contrast.dart';
 import 'support/fab_clearance.dart';
 
 /// Fixtures mirroring widget_test.dart's/app_shell_test.dart's own — kept
@@ -499,6 +500,40 @@ void main() {
       expect(find.textContaining('7'), findsNothing);
     },
   );
+
+  for (final brightness in Brightness.values) {
+    testWidgets('the counter shows its digits while edited, in '
+        '${brightness.name} (#1076)', (tester) async {
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      await tester.pumpWidget(
+        _buildApp(
+          apiaries: [
+            const Apiary(id: 'a1', name: 'Serra Norte', hiveCount: 12),
+          ],
+        ),
+      );
+      await _openApiaryDetail(tester);
+      await tester.tap(find.byKey(const Key('apiary-detail-hive-count')));
+      await tester.pumpAndSettle();
+
+      final field = find.byKey(const Key('apiary-counter-edit-field'));
+      final digits = tester
+          .widget<EditableText>(
+            find.descendant(of: field, matching: find.byType(EditableText)),
+          )
+          .style
+          .color!;
+      final decorator = tester.widget<InputDecorator>(
+        find.descendant(of: field, matching: find.byType(InputDecorator)),
+      );
+      expect(decorator.decoration.filled, isTrue);
+      expect(
+        contrastRatio(digits, decorator.decoration.fillColor!),
+        greaterThanOrEqualTo(4.5),
+      );
+    });
+  }
 
   // --- Counter management: edit + add (#346, FR-AP-7, D-20) ---
 
