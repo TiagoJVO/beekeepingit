@@ -68,9 +68,16 @@ func BatchHandler(coord *Coordinator) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Fail fast on an unauthenticated/unresolved caller; the owning
 		// service re-checks the forwarded bearer regardless (zero-trust).
-		if _, ok := requireOrgClaims(r); !ok {
+		claims, ok := requireOrgClaims(r)
+		if !ok {
 			problem.Write(w, r, problem.Internal())
 			return
+		}
+		from := caller{bearer: r.Header.Get("Authorization")}
+		// Only for an app that names one, and then the organization resolved
+		// here, never its text (#1124).
+		if r.Header.Get(authn.ExpectedOrganizationHeader) != "" {
+			from.organization = claims.OrganizationID
 		}
 		// Read one byte past the cap so an oversized body can be told apart
 		// from one that landed exactly at the cap: io.LimitReader alone
@@ -86,7 +93,7 @@ func BatchHandler(coord *Coordinator) http.HandlerFunc {
 			return
 		}
 
-		resp := coord.handle(r.Context(), r.Header.Get("Authorization"), body)
+		resp := coord.handle(r.Context(), from, body)
 		ct := resp.contentType
 		if ct == "" {
 			ct = "application/json"

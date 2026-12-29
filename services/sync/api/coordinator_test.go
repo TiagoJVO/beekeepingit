@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/authn"
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/problem"
 )
 
@@ -121,7 +122,7 @@ func TestCoordinator_Handle(t *testing.T) {
 				}
 			}
 
-			resp := c.handle(context.Background(), "Bearer tok", []byte(`{"ops":[]}`))
+			resp := c.handle(context.Background(), caller{bearer: "Bearer tok"}, []byte(`{"ops":[]}`))
 			if resp.status != tc.wantStatus {
 				t.Fatalf("status = %d, want %d, body = %s", resp.status, tc.wantStatus, resp.body)
 			}
@@ -148,7 +149,7 @@ func TestCoordinator_Success_ForwardsBearerAndRelaysApplyBody(t *testing.T) {
 		t.Fatalf("NewCoordinator: %v", err)
 	}
 
-	resp := c.handle(context.Background(), "Bearer tok", []byte(`{"ops":[]}`))
+	resp := c.handle(context.Background(), caller{bearer: "Bearer tok"}, []byte(`{"ops":[]}`))
 	if resp.status != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp.status)
 	}
@@ -171,7 +172,7 @@ func TestCoordinator_ValidateTransportFailure_LogsAndReturns502(t *testing.T) {
 		t.Fatalf("NewCoordinator: %v", err)
 	}
 
-	resp := c.handle(context.Background(), "Bearer tok", []byte(`{"ops":[]}`))
+	resp := c.handle(context.Background(), caller{bearer: "Bearer tok"}, []byte(`{"ops":[]}`))
 	if resp.status != http.StatusBadGateway {
 		t.Fatalf("status = %d, want 502", resp.status)
 	}
@@ -211,7 +212,7 @@ func TestCoordinator_ApplyTransportFailure_LogsAndReturns502(t *testing.T) {
 		t.Fatalf("NewCoordinator: %v", err)
 	}
 
-	resp := c.handle(context.Background(), "Bearer tok", []byte(`{"ops":[]}`))
+	resp := c.handle(context.Background(), caller{bearer: "Bearer tok"}, []byte(`{"ops":[]}`))
 	if resp.status != http.StatusBadGateway {
 		t.Fatalf("status = %d, want 502", resp.status)
 	}
@@ -244,7 +245,7 @@ func TestCoordinator_UpstreamResponseBody_IsSizeCapped(t *testing.T) {
 		t.Fatalf("NewCoordinator: %v", err)
 	}
 
-	resp := c.handle(context.Background(), "Bearer tok", []byte(`{"ops":[]}`))
+	resp := c.handle(context.Background(), caller{bearer: "Bearer tok"}, []byte(`{"ops":[]}`))
 	if len(resp.body) > maxBatchBytes {
 		t.Errorf("upstream response body = %d bytes, want capped at <= %d", len(resp.body), maxBatchBytes)
 	}
@@ -447,7 +448,7 @@ func TestCoordinator_Handle_RoutesByEntityType(t *testing.T) {
 		{"op":"put","entity_type":"apiary","id":"apiary-1","updated_at":"2026-07-16T10:00:00Z","data":{}},
 		{"op":"put","entity_type":"activity","id":"activity-1","updated_at":"2026-07-16T10:00:00Z","data":{}}
 	]}`)
-	resp := c.handle(context.Background(), "Bearer tok", body)
+	resp := c.handle(context.Background(), caller{bearer: "Bearer tok"}, body)
 	if resp.status != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body = %s", resp.status, resp.body)
 	}
@@ -486,7 +487,7 @@ func TestCoordinator_Handle_RoutesJourneyOpsToJourneysService(t *testing.T) {
 		{"op":"put","entity_type":"journey","id":"journey-1","updated_at":"2026-07-16T10:00:00Z","data":{}},
 		{"op":"put","entity_type":"journey_plan_item","id":"plan-item-1","updated_at":"2026-07-16T10:00:00Z","data":{}}
 	]}`)
-	resp := c.handle(context.Background(), "Bearer tok", body)
+	resp := c.handle(context.Background(), caller{bearer: "Bearer tok"}, body)
 	if resp.status != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body = %s", resp.status, resp.body)
 	}
@@ -527,7 +528,7 @@ func TestCoordinator_Handle_MultiService_MergesApplyResults(t *testing.T) {
 		{"op":"put","entity_type":"apiary","id":"apiary-1","updated_at":"2026-07-16T10:00:00Z","data":{}},
 		{"op":"put","entity_type":"activity","id":"activity-1","updated_at":"2026-07-16T10:00:00Z","data":{}}
 	]}`)
-	resp := c.handle(context.Background(), "Bearer tok", body)
+	resp := c.handle(context.Background(), caller{bearer: "Bearer tok"}, body)
 	if resp.status != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body = %s", resp.status, resp.body)
 	}
@@ -566,7 +567,7 @@ func TestCoordinator_Handle_MultiService_OneRejectionAppliesNeither(t *testing.T
 		{"op":"put","entity_type":"apiary","id":"apiary-1","updated_at":"2026-07-16T10:00:00Z","data":{}},
 		{"op":"put","entity_type":"activity","id":"activity-1","updated_at":"2026-07-16T10:00:00Z","data":{}}
 	]}`)
-	resp := c.handle(context.Background(), "Bearer tok", body)
+	resp := c.handle(context.Background(), caller{bearer: "Bearer tok"}, body)
 	if resp.status != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422 (activities rejection must abort the whole push), body = %s", resp.status, resp.body)
 	}
@@ -590,7 +591,7 @@ func TestCoordinator_Handle_SingleServiceBatch_NeverCallsTheOtherService(t *test
 	}
 
 	body := []byte(`{"ops":[{"op":"put","entity_type":"apiary","id":"apiary-1","updated_at":"2026-07-16T10:00:00Z","data":{}}]}`)
-	resp := c.handle(context.Background(), "Bearer tok", body)
+	resp := c.handle(context.Background(), caller{bearer: "Bearer tok"}, body)
 	if resp.status != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body = %s", resp.status, resp.body)
 	}
@@ -623,7 +624,7 @@ func TestCoordinator_Handle_MultiService_PartialApplyFailureHealsOnRetry(t *test
 	]}`)
 
 	// First push: apiaries applied apiary-1, activities apply 502 → client 502.
-	first := c.handle(context.Background(), "Bearer tok", body)
+	first := c.handle(context.Background(), caller{bearer: "Bearer tok"}, body)
 	if first.status != http.StatusBadGateway {
 		t.Fatalf("first push status = %d, want 502 (activities apply failed transiently), body = %s", first.status, first.body)
 	}
@@ -636,7 +637,7 @@ func TestCoordinator_Handle_MultiService_PartialApplyFailureHealsOnRetry(t *test
 
 	// Group B recovers; PowerSync retries the whole batch idempotently.
 	activities.setApplyStatus(http.StatusOK)
-	second := c.handle(context.Background(), "Bearer tok", body)
+	second := c.handle(context.Background(), caller{bearer: "Bearer tok"}, body)
 	if second.status != http.StatusOK {
 		t.Fatalf("retry status = %d, want 200 (the batch heals on forward-retry), body = %s", second.status, second.body)
 	}
@@ -713,7 +714,7 @@ func TestCoordinator_MultiGroup_ApiaryPlusTodo(t *testing.T) {
 		{"op":"put","entity_type":"apiary","id":"apiary-1","updated_at":"2026-07-16T10:00:00Z","data":{}},
 		{"op":"put","entity_type":"todo","id":"todo-1","updated_at":"2026-07-16T10:00:00Z","data":{}}
 	]}`)
-	resp := c.handle(context.Background(), "Bearer tok", body)
+	resp := c.handle(context.Background(), caller{bearer: "Bearer tok"}, body)
 	if resp.status != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body = %s", resp.status, resp.body)
 	}
@@ -762,7 +763,7 @@ func TestCoordinator_Handle_TodoOnlyBatch_NeverCallsActivities(t *testing.T) {
 	}
 
 	body := []byte(`{"ops":[{"op":"put","entity_type":"todo","id":"todo-1","updated_at":"2026-07-16T10:00:00Z","data":{}}]}`)
-	resp := c.handle(context.Background(), "Bearer tok", body)
+	resp := c.handle(context.Background(), caller{bearer: "Bearer tok"}, body)
 	if resp.status != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body = %s", resp.status, resp.body)
 	}
@@ -790,7 +791,7 @@ func TestCoordinator_Handle_MultiService_RefusalNamesTheClientsIndexes(t *testin
 		t.Fatalf("NewCoordinator: %v", err)
 	}
 
-	resp := c.handle(context.Background(), "Bearer tok", []byte(`{"ops":[
+	resp := c.handle(context.Background(), caller{bearer: "Bearer tok"}, []byte(`{"ops":[
 		{"entity_type":"apiary","id":"a"},{"entity_type":"activity","id":"b"},
 		{"entity_type":"apiary","id":"c"},{"entity_type":"activity","id":"d"}]}`))
 	var got problem.Problem
@@ -817,8 +818,121 @@ func TestCoordinator_Handle_SingleService_RefusalIsUntouched(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewCoordinator: %v", err)
 	}
-	resp := c.handle(context.Background(), "Bearer tok", []byte(`{"ops":[{"entity_type":"apiary","id":"a"}]}`))
+	resp := c.handle(context.Background(), caller{bearer: "Bearer tok"}, []byte(`{"ops":[{"entity_type":"apiary","id":"a"}]}`))
 	if string(resp.body) != apiaries.validateBody {
 		t.Fatalf("body = %s, want %s", resp.body, apiaries.validateBody)
+	}
+}
+
+// organizationOwner is an owning service that records the organization it was
+// told and answers validate and apply as set.
+type organizationOwner struct {
+	url                   string
+	validate, apply       int
+	body                  string
+	mu                    sync.Mutex
+	sawValidate, sawApply []string
+}
+
+func newOrganizationOwner(t *testing.T) *organizationOwner {
+	t.Helper()
+	o := &organizationOwner{validate: http.StatusOK, apply: http.StatusOK, body: `{"title":"Conflict","status":409,"code":"organization.mismatch"}`}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		status, saw := o.validate, &o.sawValidate
+		if strings.HasSuffix(r.URL.Path, "/apply") {
+			status, saw = o.apply, &o.sawApply
+		}
+		o.mu.Lock()
+		*saw = append(*saw, strings.Join(r.Header.Values("X-Expected-Organization"), ","))
+		o.mu.Unlock()
+		if status != http.StatusOK {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(o.body))
+			return
+		}
+		_, _ = w.Write([]byte(`{"results":[]}`))
+	}))
+	t.Cleanup(srv.Close)
+	o.url = srv.URL
+	return o
+}
+
+// upload posts ops to the real BatchHandler as a caller resolved to org,
+// naming expected when it is not empty.
+func upload(t *testing.T, apiaries, activities *organizationOwner, org, expected, ops string) *httptest.ResponseRecorder {
+	t.Helper()
+	coord, err := NewCoordinator(apiaries.url, activities.url, apiaries.url+"/j", apiaries.url+"/t")
+	if err != nil {
+		t.Fatalf("NewCoordinator: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/v1/sync/batch", strings.NewReader(`{"ops":[`+ops+`]}`))
+	if expected != "" {
+		req.Header.Set("X-Expected-Organization", expected)
+	}
+	req = req.WithContext(authn.ContextWithClaims(req.Context(), authn.Claims{Sub: "sub-1", OrganizationID: org}))
+	rec := httptest.NewRecorder()
+	BatchHandler(coord)(rec, req)
+	return rec
+}
+
+func TestCoordinator_ExpectedOrganization(t *testing.T) {
+	const org = "a0000000-0000-4000-8000-00000000000a"
+	const apiaryOp = `{"entity_type":"apiary"}`
+	const bothOps = apiaryOp + `,{"entity_type":"activity"}`
+
+	t.Run("forwards the organization resolved here, not the text received", func(t *testing.T) {
+		a, b := newOrganizationOwner(t), newOrganizationOwner(t)
+		if rec := upload(t, a, b, org, strings.ToUpper(org), bothOps); rec.Code != http.StatusOK {
+			t.Fatalf("answer = %d %s", rec.Code, rec.Body.String())
+		}
+		for _, saw := range [][]string{a.sawValidate, a.sawApply, b.sawValidate, b.sawApply} {
+			if !slices.Equal(saw, []string{org}) {
+				t.Fatalf("owner was told %q, want %q", saw, org)
+			}
+		}
+	})
+	t.Run("forwards nothing for an app that sends nothing", func(t *testing.T) {
+		a, b := newOrganizationOwner(t), newOrganizationOwner(t)
+		upload(t, a, b, org, "", bothOps)
+		for _, saw := range [][]string{a.sawValidate, a.sawApply, b.sawValidate, b.sawApply} {
+			if !slices.Equal(saw, []string{""}) {
+				t.Fatalf("owner was told %q, want nothing", saw)
+			}
+		}
+	})
+	t.Run("relays a mismatch from a later validate and applies nothing", func(t *testing.T) {
+		a, b := newOrganizationOwner(t), newOrganizationOwner(t)
+		b.validate = http.StatusConflict
+		rec := upload(t, a, b, org, org, bothOps)
+		if rec.Code != http.StatusConflict || rec.Body.String() != b.body {
+			t.Fatalf("answer = %d %s, want the owner's 409", rec.Code, rec.Body.String())
+		}
+		if len(a.sawApply)+len(b.sawApply) != 0 {
+			t.Fatalf("applied %v %v, want none", a.sawApply, b.sawApply)
+		}
+	})
+	for name, set := range map[string]func(o *organizationOwner){
+		"validate": func(o *organizationOwner) { o.validate = http.StatusConflict },
+		"apply":    func(o *organizationOwner) { o.apply = http.StatusConflict },
+	} {
+		for _, ops := range []string{apiaryOp, bothOps} {
+			t.Run("relays a mismatch from "+name, func(t *testing.T) {
+				a, b := newOrganizationOwner(t), newOrganizationOwner(t)
+				set(a)
+				if rec := upload(t, a, b, org, org, ops); rec.Code != http.StatusConflict {
+					t.Fatalf("answer = %d %s, want 409", rec.Code, rec.Body.String())
+				}
+			})
+			t.Run("another 409 from "+name+" stays a 502", func(t *testing.T) {
+				a, b := newOrganizationOwner(t), newOrganizationOwner(t)
+				set(a)
+				a.body = `{"title":"Conflict","status":409,"code":"resource.conflict"}`
+				if rec := upload(t, a, b, org, org, ops); rec.Code != http.StatusBadGateway {
+					t.Fatalf("answer = %d %s, want 502", rec.Code, rec.Body.String())
+				}
+			})
+		}
 	}
 }
