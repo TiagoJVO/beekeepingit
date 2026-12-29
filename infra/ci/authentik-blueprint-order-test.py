@@ -143,7 +143,7 @@ def two_step_wiring():
     if deciding != ["beekeepingit-internal-user-type", "beekeepingit-login-own-account"]:
         return f"the Google login stage has {deciding}"
     if not PolicyBinding.objects.filter(
-        target__in=FlowStageBinding.objects.filter(
+        target=FlowStageBinding.objects.get(
             target__slug="beekeepingit-source-enrollment", order=100
         ),
         policy__name="beekeepingit-login-own-account",
