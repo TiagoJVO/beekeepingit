@@ -15,6 +15,25 @@ const _reasonKeys = {
   'membersInviteCreatedNotSent',
 };
 
+/// The Dart files under [root], without their comment lines.
+Iterable<(String, String)> _sources(String root) sync* {
+  for (final file in Directory(root).listSync(recursive: true)) {
+    final path = file.path.replaceAll(r'\', '/');
+    if (file is! File ||
+        !path.endsWith('.dart') ||
+        path.startsWith('lib/l10n/gen')) {
+      continue;
+    }
+    yield (
+      path,
+      file.readAsStringSync().replaceAll(
+        RegExp(r'^\s*//.*$', multiLine: true),
+        '',
+      ),
+    );
+  }
+}
+
 void main() {
   test('no translated message takes a raw error', () {
     final offenders = <String>[];
@@ -36,25 +55,29 @@ void main() {
     expect(offenders, isEmpty);
   });
 
+  // The screens word a failure from its code, so they have no use for either.
+  test('no feature reads an error\'s own message or detail', () {
+    final read = RegExp(r'\.detail\b|\b(e|err|error|fe)\.message\b');
+    final offenders = [
+      for (final (path, source) in _sources('lib/features'))
+        for (final match in read.allMatches(source)) '$path: ${match[0]}',
+    ];
+    expect(offenders, isEmpty);
+  });
+
   test('no screen puts an error into a message, a Text or a toast', () {
     // A call to a message or widget whose arguments hold an error's text.
-    final call = RegExp(r'(\bl10n\.\w+|\bText|\bshowAppToast)\s*\(');
+    final call = RegExp(
+      r'(\bl10n\.\w+|\bText|\bshowAppToast|\bLoadErrorView)\s*\(',
+    );
+    // `$err`, `${state.error}`, `$_loadError`, and the like.
     final raw = RegExp(
-      r'\$\{?(e|err|error)\b|\.detail\b|\b(e|err|error)\.toString\(\)|'
+      r'\$\{?(e|err|error|\w*Error)\b|\$\{[^}]*\.error\b|\.detail\b|'
+      r'\b(e|err|error|\w*Error)!?\.toString\(\)|'
       r'\b(fe|e|err|error)\.message\b',
     );
     final offenders = <String>[];
-    for (final file in Directory('lib').listSync(recursive: true)) {
-      final path = file.path.replaceAll(r'\', '/');
-      if (file is! File ||
-          !path.endsWith('.dart') ||
-          path.startsWith('lib/l10n/gen')) {
-        continue;
-      }
-      final source = file.readAsStringSync().replaceAll(
-        RegExp(r'^\s*//.*$', multiLine: true),
-        '',
-      );
+    for (final (path, source) in _sources('lib')) {
       for (final match in call.allMatches(source)) {
         var depth = 1;
         var end = match.end;
