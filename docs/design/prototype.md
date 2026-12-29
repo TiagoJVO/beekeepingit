@@ -4,7 +4,7 @@
 > Montargil, Portugal”** — exported from Claude Design on **2026-07-11**. It is the **directional source of
 > truth for UI look-and-feel and workflow**, not a pixel-spec and not a scope authority. Intent lives in
 > [`requirements/`](../../requirements/) (`FR-*`/`NFR-*`/`D-*`); this documents how that intent should _look and
-> flow_. Where the two diverge, `requirements/` wins. It maps onto the existing **M0–M11** backlog (`D-14`) — it
+> flow_. Where the two diverge, `requirements/` wins. It maps onto the existing backlog of milestones on GitHub (`D-14`) — it
 > does not introduce a parallel one.
 
 - **Live / interactive:** <https://claude.ai/design/p/8964a735-c278-4529-a489-3eb7154ea4a7?file=Melargil+App.dc.html>
