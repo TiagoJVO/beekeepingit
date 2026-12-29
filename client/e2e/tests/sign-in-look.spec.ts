@@ -67,6 +67,20 @@ async function expectNoSidewaysScroll(page: Page, name: string) {
   await page.setViewportSize(PHONE);
 }
 
+/** The language button is at the top left: it is never on top of the logo (240px, centred in its row). */
+async function expectLogoClearOfLanguageIcon(page: Page, name: string) {
+  const icon = await page.locator("ak-locale-select svg.icon").first().boundingBox();
+  const logo = await page.locator(".pf-c-login__main-header.pf-c-brand").evaluate((row) => {
+    const box = row.getBoundingClientRect();
+    const style = getComputedStyle(row);
+    const left = box.left + parseFloat(style.paddingLeft);
+    const right = box.right - parseFloat(style.paddingRight);
+    return { left: (left + right - 240) / 2, top: box.top + parseFloat(style.paddingTop) };
+  });
+  const clear = icon!.x + icon!.width <= logo.left || icon!.y + icon!.height <= logo.top;
+  expect.soft(clear, `${name}: the language icon is over the logo`).toBe(true);
+}
+
 async function heights(page: Page, selector: string) {
   return page
     .locator(`${selector}:visible`)
@@ -167,20 +181,7 @@ test("sign-in look", async ({ page, browser, request }) => {
   await page.setViewportSize({ width: 320, height: 420 });
   await page.waitForTimeout(500);
   await page.screenshot({ path: join(PICTURES, "sign-in-keyboard-320.png") });
-  // The language button is at the top left: the logo keeps clear of it.
-  const [icon, logoLeft] = await Promise.all([
-    page.locator("ak-locale-select svg.icon").first().boundingBox(),
-    page.locator(".pf-c-login__main-header.pf-c-brand").evaluate((row) => {
-      const box = row.getBoundingClientRect();
-      const style = getComputedStyle(row);
-      const left = box.left + parseFloat(style.paddingLeft);
-      const right = box.right - parseFloat(style.paddingRight);
-      return (left + right - 240) / 2;
-    }),
-  ]);
-  expect
-    .soft(logoLeft, "the logo is over the language icon")
-    .toBeGreaterThan(icon!.x + icon!.width);
+  await expectLogoClearOfLanguageIcon(page, "sign-in-keyboard-320");
   await page.setViewportSize(PHONE);
 
   await page.goto(`${AUTH}/if/flow/beekeepingit-enrollment/`);
@@ -278,3 +279,45 @@ test("sign-in look", async ({ page, browser, request }) => {
   await shoot(page, "account");
   expect(refused, "refused by the content policy, or a broken font").toEqual([]);
 });
+
+// The browser's own text size, which Chrome only takes when it starts.
+for (const fontSize of [24, 32]) {
+  test(`sign-in look with the browser's text at ${fontSize}px`, async ({
+    playwright,
+    launchOptions,
+  }) => {
+    const browser = await playwright.chromium.launch({
+      ...launchOptions,
+      args: [...(launchOptions.args ?? []), `--blink-settings=defaultFontSize=${fontSize}`],
+    });
+    try {
+      const context = await browser.newContext({ viewport: PHONE, ignoreHTTPSErrors: true });
+      const page = await context.newPage();
+      await page.goto(signInUrl());
+      await page.locator("input.pf-c-form-control:visible").first().waitFor({ timeout: 60_000 });
+      const rem = await page.evaluate(() =>
+        parseFloat(getComputedStyle(document.documentElement).fontSize),
+      );
+      expect(rem, "the larger text is on").toBe(fontSize);
+
+      for (const [width, height] of [
+        [PHONE.width, PHONE.height],
+        [320, 568],
+      ]) {
+        const name = `sign-in-text-${fontSize}-${width}`;
+        await page.setViewportSize({ width, height });
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: join(PICTURES, `${name}.png`) });
+        await expectLogoClearOfLanguageIcon(page, name);
+        // The language button's box and the longest button must not make the page wider.
+        const extra = await page
+          .locator(".ak-v2-c-drawer__content")
+          .first()
+          .evaluate((box) => box.scrollWidth - box.clientWidth);
+        expect.soft(extra, `${name} scrolls sideways`).toBeLessThanOrEqual(0);
+      }
+    } finally {
+      await browser.close();
+    }
+  });
+}
