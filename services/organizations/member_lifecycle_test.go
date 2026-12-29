@@ -186,7 +186,8 @@ func assertFieldChange(t *testing.T, row auditRow, field, from, to string) {
 func TestMemberLifecycle_LastAdminGuard(t *testing.T) {
 	adminSub := "a0000003-3333-4333-8333-333333333333"
 	adminUserID := "a0000000-0000-7000-8000-000000000a03"
-	f := newOrgFixture(t, map[string]string{adminSub: adminUserID})
+	adminEmail := "solo-admin@example.com"
+	f := newOrgFixtureWithEmails(t, map[string]stubUser{adminSub: {UserID: adminUserID, Email: adminEmail}})
 	adminBearer := f.token(t, adminSub)
 
 	orgID := "b0000000-0000-7000-8000-000000000a03"
@@ -194,6 +195,7 @@ func TestMemberLifecycle_LastAdminGuard(t *testing.T) {
 		t.Fatalf("create org status = %d, want 201, body = %s", rec.Code, rec.Body.String())
 	}
 	selfPath := "/v1/organizations/" + orgID + "/members/" + adminUserID
+	pending := pendingInvitation(t, f, adminBearer, orgID, adminEmail)
 
 	// Demote self (last admin) -> 409.
 	if rec := f.do(t, http.MethodPatch, selfPath, adminBearer, map[string]string{"role": "user"}); rec.Code != http.StatusConflict {
@@ -224,6 +226,8 @@ func TestMemberLifecycle_LastAdminGuard(t *testing.T) {
 			t.Errorf("unexpected membership update audit row after rejected guarded ops: %+v", r)
 		}
 	}
+	// A refused removal withdraws no invitation (#970).
+	assertOnlyInvitationPending(t, f, orgID, pending)
 }
 
 // TestMemberLifecycle_SecondAdminUnblocksRemoval is the guard's positive
@@ -578,6 +582,8 @@ type reinviteFixture struct {
 
 	orgID, adminUserID, memberUserID, memberEmail string
 	adminBearer, memberBearer, otherBearer        string
+	// A second account holding the member's address (#970).
+	twinUserID, twinBearer string
 }
 
 func newReinviteFixture(t *testing.T) *reinviteFixture {
@@ -589,14 +595,20 @@ func newReinviteFixture(t *testing.T) *reinviteFixture {
 	otherSub := "a0000459-0003-4459-8459-000000000003"
 	otherUserID := "a0000000-0000-7000-8000-000000045903"
 	memberEmail := "returning@example.com"
+	twinSub := "a0000459-0004-4459-8459-000000000004"
+	twinUserID := "a0000000-0000-7000-8000-000000045904"
 
 	f := newOrgFixtureWithEmailClaims(t,
 		map[string]stubUser{
 			adminSub:  {UserID: adminUserID},
 			memberSub: {UserID: memberUserID, Email: memberEmail},
 			otherSub:  {UserID: otherUserID},
+			twinSub:   {UserID: twinUserID, Email: memberEmail},
 		},
-		map[string]tokenClaim{memberSub: {Email: memberEmail, EmailVerified: true}},
+		map[string]tokenClaim{
+			memberSub: {Email: memberEmail, EmailVerified: true},
+			twinSub:   {Email: memberEmail, EmailVerified: true},
+		},
 	)
 	rf := &reinviteFixture{
 		f:            f,
@@ -607,6 +619,8 @@ func newReinviteFixture(t *testing.T) *reinviteFixture {
 		adminBearer:  f.token(t, adminSub),
 		memberBearer: f.token(t, memberSub),
 		otherBearer:  f.token(t, otherSub),
+		twinUserID:   twinUserID,
+		twinBearer:   f.token(t, twinSub),
 	}
 	if rec := f.do(t, http.MethodPost, "/v1/organizations", rf.adminBearer, map[string]string{"id": rf.orgID, "name": "Return Co."}); rec.Code != http.StatusCreated {
 		t.Fatalf("create org status = %d, want 201, body = %s", rec.Code, rec.Body.String())
@@ -779,6 +793,7 @@ func TestReinviteRemovedMember_ReactivatesMembership(t *testing.T) {
 // sent to someone who was already a member, must never bring them back.
 func TestStaleInvitation_NeverReactivatesRemovedMember(t *testing.T) {
 	rf := newReinviteFixture(t)
+	rf.f.identity.emailLookup = "empty"
 	addAcceptedMember(t, rf.f, rf.adminBearer, rf.memberBearer, rf.orgID, rf.memberEmail, "user")
 	stale := rf.invite(t, "admin")
 	rf.remove(t)
@@ -813,6 +828,7 @@ func TestStaleInvitation_NeverReactivatesRemovedMember(t *testing.T) {
 // lookup or it would hide a valid invitation from another organization.
 func TestStaleInvitation_DoesNotHideAnotherOrganizationsInvitation(t *testing.T) {
 	rf := newReinviteFixture(t)
+	rf.f.identity.emailLookup = "empty"
 	addAcceptedMember(t, rf.f, rf.adminBearer, rf.memberBearer, rf.orgID, rf.memberEmail, "user")
 	stale := rf.invite(t, "admin")
 	rf.remove(t)
@@ -874,6 +890,7 @@ func TestStaleInvitation_RemovalDuringAcceptIsRefused(t *testing.T) {
 // transaction began, so an invitation committed meanwhile stays older.
 func TestRemoveMember_IsDatedAfterAnInvitationItWaitedFor(t *testing.T) {
 	rf := newReinviteFixture(t)
+	rf.f.identity.emailLookup = "empty"
 	addAcceptedMember(t, rf.f, rf.adminBearer, rf.memberBearer, rf.orgID, rf.memberEmail, "user")
 	ctx := context.Background()
 

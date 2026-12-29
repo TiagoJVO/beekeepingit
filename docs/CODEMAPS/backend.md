@@ -26,6 +26,7 @@ GET   /v1/profile              → getProfile      api/profile.go
 PATCH /v1/profile              → updateProfile   api/profile.go
 GET   /internal/users/by-sub/{sub} → getUserBySub   api/users.go
 GET   /internal/users/names        → getUsersByNames api/users.go (batch user_id→name, #44)
+GET   /internal/users/by-id/{id}/email → getUserEmailByID api/users.go (#970)
 ```
 
 ### organizations (main.go; authnMW; resolver→identity)

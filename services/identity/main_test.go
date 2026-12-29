@@ -185,6 +185,30 @@ func TestIdentityService_ResolveBySub(t *testing.T) {
 	if rec := get("/internal/users/names?ids="+devseed.UserID, ""); rec.Code != http.StatusUnauthorized {
 		t.Errorf("unauthenticated names status = %d, want %d", rec.Code, http.StatusUnauthorized)
 	}
+
+	// Address by id (#970): the address and nothing else.
+	emailPath := "/internal/users/by-id/" + devseed.UserID + "/email"
+	wantBody := func(body string) {
+		t.Helper()
+		rec := get(emailPath, "Bearer "+token)
+		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != body {
+			t.Errorf("email by id = %d %s, want 200 %s", rec.Code, rec.Body.String(), body)
+		}
+	}
+	wantBody(`{"email":"` + devseed.UserEmail + `"}`)
+	if _, err := pool.Exec(ctx, `UPDATE identity.users SET email = '' WHERE id = $1`, devseed.UserID); err != nil {
+		t.Fatalf("clear the address: %v", err)
+	}
+	wantBody(`{"email":""}`)
+	for _, id := range []string{unknownID, "not-a-uuid"} {
+		rec := get("/internal/users/by-id/"+id+"/email", "Bearer "+token)
+		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "no user for the given id") {
+			t.Errorf("email by id %s = %d %s, want the route's own 404", id, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := get(emailPath, ""); rec.Code != http.StatusUnauthorized {
+		t.Errorf("unauthenticated email status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
 }
 
 // TestIdentityService_ResolveByEmail covers the #468 internal

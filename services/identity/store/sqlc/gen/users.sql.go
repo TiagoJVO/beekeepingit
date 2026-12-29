@@ -76,6 +76,23 @@ func (q *Queries) GetUserByOidcSub(ctx context.Context, oidcSub string) (Identit
 	return i, err
 }
 
+const getUserEmailByID = `-- name: GetUserEmailByID :one
+SELECT email
+FROM identity.users
+WHERE id = $1
+`
+
+// The stored address of one user, for GET /internal/users/by-id/{id}/email
+// (#970): organizations needs it to withdraw a removed member's invitation.
+// The one security-related use of this cache, allowed because it may only
+// WITHDRAW an invitation, never match or grant one.
+func (q *Queries) GetUserEmailByID(ctx context.Context, id pgtype.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getUserEmailByID, id)
+	var email string
+	err := row.Scan(&email)
+	return email, err
+}
+
 const getUsersByNames = `-- name: GetUsersByNames :many
 SELECT id, name
 FROM identity.users
