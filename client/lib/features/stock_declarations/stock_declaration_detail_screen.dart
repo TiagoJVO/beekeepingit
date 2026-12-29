@@ -9,6 +9,7 @@ import '../../core/widgets/content_column.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_widgets.dart';
 import '../history/history_section.dart';
 import 'stock_declarations_repository.dart';
@@ -63,6 +64,7 @@ class StockDeclarationDetailScreen extends ConsumerWidget {
             ? EmptyState(
                 key: const Key('stock-declaration-missing'),
                 message: l10n.stockDeclarationNotFound,
+                icon: BrandIcons.stockDeclaration,
               )
             : ListView(
                 padding: EdgeInsets.fromLTRB(

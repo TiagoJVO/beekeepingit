@@ -8,6 +8,7 @@ import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/content_column.dart';
+import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -148,7 +149,22 @@ class StockDeclarationsScreen extends ConsumerWidget {
       byNumber.putIfAbsent(declaration.registrationNumber, () => []);
     }
     if (byNumber.isEmpty) {
-      return [Text(AppLocalizations.of(context).stockDeclarationsEmpty)];
+      // No apiary yet, and nothing else on this screen adds one.
+      final l10n = AppLocalizations.of(context);
+      return [
+        EmptyState(
+          message: l10n.stockDeclarationsEmpty,
+          icon: BrandIcons.stockDeclaration,
+          compact: true,
+          action: SecondaryActionButton(
+            key: const Key('stock-declarations-add-apiary-button'),
+            fullWidth: false,
+            icon: BrandIcons.create,
+            label: l10n.addApiary,
+            onPressed: () => context.go('/apiaries/new'),
+          ),
+        ),
+      ];
     }
 
     final numbers = byNumber.keys.toList()..sort();
@@ -216,15 +232,20 @@ class _NumberGroup extends ConsumerWidget {
             const SizedBox(height: 12),
             Align(
               alignment: Alignment.centerLeft,
-              child: FilledButton.tonal(
+              child: SecondaryActionButton(
                 key: Key('stock-declarations-record-$slug'),
+                fullWidth: false,
+                label: l10n.stockDeclarationRecordAction,
                 onPressed: () => _record(context, ref, currentHives),
-                child: Text(l10n.stockDeclarationRecordAction),
               ),
             ),
             const SizedBox(height: 8),
             if (declarations.isEmpty)
-              Text(l10n.stockDeclarationsEmpty)
+              EmptyState(
+                message: l10n.stockDeclarationsEmpty,
+                icon: BrandIcons.stockDeclaration,
+                compact: true,
+              )
             else
               for (final declaration in declarations)
                 _DeclarationRow(declaration: declaration, query: detailQuery),
@@ -440,8 +461,10 @@ class _RecordDeclarationDialogState extends State<_RecordDeclarationDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: Text(l10n.stockDeclarationRecordDialogCancelAction),
         ),
-        FilledButton(
+        PrimaryActionButton(
           key: const Key('stock-declaration-record-confirm'),
+          fullWidth: false,
+          label: l10n.stockDeclarationRecordDialogConfirmAction,
           onPressed: () {
             if (!_formKey.currentState!.validate()) return;
             final notes = _notesController.text.trim();
@@ -452,7 +475,6 @@ class _RecordDeclarationDialogState extends State<_RecordDeclarationDialog> {
               ),
             );
           },
-          child: Text(l10n.stockDeclarationRecordDialogConfirmAction),
         ),
       ],
     );

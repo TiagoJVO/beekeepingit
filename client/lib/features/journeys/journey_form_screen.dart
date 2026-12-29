@@ -566,11 +566,11 @@ class _StatusChip extends StatelessWidget {
       child: Container(
         key: const Key('journey-form-status-chip'),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: closed
+        decoration: badgeDecoration(
+          context,
+          closed
               ? theme.colorScheme.surfaceContainerHighest
               : theme.colorScheme.secondaryContainer,
-          borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
         ),
         child: ExcludeSemantics(
           child: Text(

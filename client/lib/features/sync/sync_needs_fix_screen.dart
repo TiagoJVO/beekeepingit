@@ -9,6 +9,7 @@ import '../../core/sync/retry_load.dart';
 import '../../core/validation/sync_op_validator.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/content_column.dart';
+import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
@@ -89,6 +90,7 @@ class SyncNeedsFixScreen extends ConsumerWidget {
               return EmptyState(
                 key: const Key('needs-fix-empty'),
                 message: l10n.syncNeedsFixEmpty,
+                icon: BrandIcons.synced,
               );
             }
             return ListView.separated(
@@ -479,18 +481,20 @@ class _RejectedTileState extends ConsumerState<_RejectedTile> {
                     child: Text(l10n.syncNeedsFixDismissAction),
                   ),
                   if (op.canCreateAgain)
-                    FilledButton.tonalIcon(
+                    SecondaryActionButton(
                       key: Key('needs-fix-create-again-${op.id}'),
+                      fullWidth: false,
                       onPressed: _creating ? null : _createAgain,
-                      icon: const Icon(BrandIcons.create, size: 18),
-                      label: Text(l10n.syncNeedsFixCreateAgainAction),
+                      icon: BrandIcons.create,
+                      label: l10n.syncNeedsFixCreateAgainAction,
                     ),
                   if (canFix)
-                    FilledButton.tonalIcon(
+                    SecondaryActionButton(
                       key: Key('needs-fix-fix-${op.id}'),
+                      fullWidth: false,
                       onPressed: () => _navigateToFix(context, parent ?? op),
-                      icon: const Icon(BrandIcons.edit, size: 18),
-                      label: Text(l10n.syncNeedsFixFixAction),
+                      icon: BrandIcons.edit,
+                      label: l10n.syncNeedsFixFixAction,
                     ),
                 ],
               ),

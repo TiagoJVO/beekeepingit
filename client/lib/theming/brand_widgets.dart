@@ -222,6 +222,23 @@ class HeroCard extends StatelessWidget {
   }
 }
 
+/// No tint stands out enough from a dark card, so on the dark theme a tile or a
+/// badge takes an edge (FR-AX-1).
+BoxBorder? _darkEdge(BuildContext context) {
+  final scheme = Theme.of(context).colorScheme;
+  return scheme.brightness == Brightness.dark
+      ? Border.all(color: scheme.outline)
+      : null;
+}
+
+/// The ground of a small count or status badge.
+BoxDecoration badgeDecoration(BuildContext context, Color background) =>
+    BoxDecoration(
+      color: background,
+      borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
+      border: _darkEdge(context),
+    );
+
 /// A rounded leading icon tile (the sand/tinted square behind a row's icon).
 class LeadingIconTile extends StatelessWidget {
   const LeadingIconTile({
@@ -245,6 +262,7 @@ class LeadingIconTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: tint,
         borderRadius: BrandDimens.borderTile,
+        border: _darkEdge(context),
       ),
       child: Icon(icon, color: color, size: size * 0.54),
     );
@@ -468,25 +486,36 @@ class NotesCard extends StatelessWidget {
   }
 }
 
-/// A centered empty-state message (optionally with an icon above it).
+/// What an empty list shows: an icon of the thing, a sentence and, where no
+/// button is near, an [action] (FR-UX-1). [compact] is for inside a card or a
+/// sheet.
 class EmptyState extends StatelessWidget {
-  const EmptyState({required this.message, this.icon, super.key});
+  const EmptyState({
+    required this.message,
+    required this.icon,
+    this.action,
+    this.compact = false,
+    super.key,
+  });
 
   final String message;
-  final IconData? icon;
+  final IconData icon;
+  final Widget? action;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final content = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
+      padding: EdgeInsets.symmetric(
+        horizontal: 20,
+        vertical: compact ? 16 : 40,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[
-            Icon(icon, size: 40, color: scheme.onSurfaceVariant),
-            const SizedBox(height: 12),
-          ],
+          Icon(icon, size: compact ? 32 : 40, color: scheme.onSurfaceVariant),
+          const SizedBox(height: 12),
           Text(
             message,
             textAlign: TextAlign.center,
@@ -496,9 +525,11 @@ class EmptyState extends StatelessWidget {
               color: scheme.onSurfaceVariant,
             ),
           ),
+          if (action != null) ...[const SizedBox(height: 16), action!],
         ],
       ),
     );
+    if (compact) return Center(child: content);
 
     // Centred when it fits, scrollable when it does not (#797, FR-AX-1).
     //
@@ -551,10 +582,11 @@ class BrandChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final accentColor = accent ?? scheme.secondary;
-    // On light grounds the selected accent needs a legible on-colour; plum and
-    // the type accents are dark enough to carry white.
-    final onAccent =
-        ThemeData.estimateBrightnessForColor(accentColor) == Brightness.dark
+    // The default accent has its own on-colour; a caller's is judged by
+    // how dark it is.
+    final onAccent = accent == null
+        ? scheme.onSecondary
+        : ThemeData.estimateBrightnessForColor(accentColor) == Brightness.dark
         ? Colors.white
         : scheme.onSurface;
     return Semantics(

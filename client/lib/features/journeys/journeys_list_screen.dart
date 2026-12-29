@@ -173,7 +173,10 @@ class _JourneysListScreenState extends ConsumerState<JourneysListScreen> {
                 // "no journeys at all yet" state above, mirroring
                 // activities_list_screen.dart's own two-empty-states split.
                 if (vm.filtered.isEmpty) {
-                  return EmptyState(message: l10n.journeysFilterNoResults);
+                  return EmptyState(
+                    message: l10n.journeysFilterNoResults,
+                    icon: BrandIcons.search,
+                  );
                 }
                 return Padding(
                   // Nothing scrolls under the floating button (#777).
@@ -285,10 +288,7 @@ class _StatusBadge extends StatelessWidget {
         : theme.colorScheme.onSecondaryContainer;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
-      ),
+      decoration: badgeDecoration(context, background),
       child: Text(
         label,
         style: theme.textTheme.labelSmall?.copyWith(
@@ -320,10 +320,9 @@ class _ProgressBadge extends StatelessWidget {
     return Container(
       key: const Key('journey-progress-badge'),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
+      decoration: badgeDecoration(
+        context,
+        theme.colorScheme.surfaceContainerHighest,
       ),
       child: Text(
         l10n.journeyProgressBadge(progress.done, progress.planned),

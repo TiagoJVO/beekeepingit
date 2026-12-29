@@ -337,7 +337,10 @@ class _ApiariesListScreenState extends ConsumerState<ApiariesListScreen>
                       );
                     }
                     if (vm.ordered.isEmpty) {
-                      return EmptyState(message: l10n.apiariesSearchNoResults);
+                      return EmptyState(
+                        message: l10n.apiariesSearchNoResults,
+                        icon: BrandIcons.search,
+                      );
                     }
 
                     final deviceLocation = location.value;
@@ -530,14 +533,14 @@ class _ToggleSegment extends StatelessWidget {
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
-              color: selected ? theme.colorScheme.primary : null,
+              color: selected ? theme.colorScheme.secondary : null,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(
               selected ? selectedIcon : icon,
               size: 22,
               color: selected
-                  ? theme.colorScheme.onPrimary
+                  ? theme.colorScheme.onSecondary
                   : theme.colorScheme.onSurfaceVariant,
             ),
           ),

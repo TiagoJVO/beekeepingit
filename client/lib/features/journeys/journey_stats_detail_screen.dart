@@ -230,6 +230,8 @@ class _JourneyStatsDetailBody extends ConsumerWidget {
                     EmptyState(
                       key: const Key('journey-stats-detail-empty'),
                       message: l10n.journeyStatsDetailEmpty,
+                      icon: BrandIcons.search,
+                      compact: true,
                     )
                   else
                     for (final s in visible) ...[
@@ -609,10 +611,7 @@ class _VisitBadge extends StatelessWidget {
     return Container(
       key: Key('journey-stats-detail-apiary-badge-$apiaryId'),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
-      ),
+      decoration: badgeDecoration(context, background),
       child: Text(
         label,
         style: theme.textTheme.labelSmall?.copyWith(

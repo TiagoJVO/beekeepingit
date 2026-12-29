@@ -5,7 +5,6 @@ import '../../core/sync/retry_load.dart';
 import '../../core/widgets/content_column.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
-import '../../theming/brand_widgets.dart';
 import 'history_repository.dart';
 import 'history_section.dart';
 
@@ -44,29 +43,27 @@ class HistoryScreen extends ConsumerWidget {
       ),
     );
 
-    return Scaffold(
-      appBar: AppBar(title: ScreenTitle(l10n.historyScreenTitle)),
-      // ContentColumn (#650): caps the timeline at BrandDimens.maxWidthList
-      // on a wide desktop viewport rather than stretching it across the
-      // window.
-      body: ContentColumn(
-        child: historyAsync.when(
-          skipLoadingOnRefresh: !historyAsync.hasError,
-          loading: () =>
-              const Center(child: CircularProgressIndicator.adaptive()),
-          error: (err, _) => LoadErrorView(
-            key: const Key('history-screen-error'),
-            message: l10n.historyError,
-            error: err,
-            onRetry: () => retryLoad(ref, [
-              historyRepositoryProvider,
-              entityHistoryProvider(
-                HistoryTarget(entityType: entityType, entityId: entityId),
-              ),
-            ]),
-          ),
-          data: (entries) => HistoryTimelineList(entries: entries),
+    // The shell's header titles this screen.
+    // ContentColumn (#650): caps the timeline at BrandDimens.maxWidthList
+    // on a wide desktop viewport rather than stretching it across the
+    // window.
+    return ContentColumn(
+      child: historyAsync.when(
+        skipLoadingOnRefresh: !historyAsync.hasError,
+        loading: () =>
+            const Center(child: CircularProgressIndicator.adaptive()),
+        error: (err, _) => LoadErrorView(
+          key: const Key('history-screen-error'),
+          message: l10n.historyError,
+          error: err,
+          onRetry: () => retryLoad(ref, [
+            historyRepositoryProvider,
+            entityHistoryProvider(
+              HistoryTarget(entityType: entityType, entityId: entityId),
+            ),
+          ]),
         ),
+        data: (entries) => HistoryTimelineList(entries: entries),
       ),
     );
   }

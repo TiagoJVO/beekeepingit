@@ -241,7 +241,7 @@ screen.
   subtitle, so the row doesn't say the same sentence twice.
 - **`LeadingIconTile(icon:, color:, tint:)`** — the rounded tinted icon square.
 - **`NotesCard(text:)`** — the sand "sticky note" callout.
-- **`EmptyState(message:, icon:)`** — centered empty/no-results message.
+- **`EmptyState(message:, icon:, action:, compact:)`** — centered empty/no-results message.
 - **`BrandChip(label:, selected:, onTap:, accent:)`** — selectable pill filter.
 - **`MenuListCard(rows: [MenuRow(...)])`** — grouped settings/menu card with
   hairline-divided rows.
@@ -260,11 +260,20 @@ screen.
   paired with `BrandTokens.onHoney`, or as a highlight on a plum ground / map
   imagery. In dark mode plum is the ground, so `primary` is honey there
   (8.70:1 on plum 950) and the secondary button's label is cream (`#627`).
-- **Selection state is the accent, not honey** — a selected view-toggle
-  segment, a switched-on `Switch`, a selected chip and a focus ring all draw
-  `primary`, so in light mode they are plum-filled with a white on-colour
-  (8.79:1) rather than honey-filled. That is the point: honey marks the one
-  action to take, so it can't also mark every "this one is selected".
+- **One selection colour, `colorScheme.secondary`, never honey** — a selected chip,
+  view-toggle segment or `SegmentedButton`, a switched-on `Switch` and the radio or checkbox of
+  an `OptionRow`: plum 700 with white on light, `trailingMuted` with plum 950 on it on dark.
+  Honey marks the one action to take, so it can't also mark every "this one is selected". The
+  exceptions are the bottom bar and the side rail, the same navigation on the same plum ground,
+  whose selected tab is honey, and a selected map pin, which stays plum 600 so that it differs
+  from a honey one.
+- **Two button styles** — `PrimaryActionButton` (or the FAB) and `SecondaryActionButton`
+  (`fullWidth: false` inside a row or a dialog). No bare or tonal `FilledButton`. A `TextButton`
+  is for a dialog's actions and a link inside a sentence or banner only.
+- **An empty list** is an `EmptyState`: an icon of the thing (the search icon for "no results"),
+  a sentence and, only where no button is near, an action. `compact:` inside a card or sheet.
+- **A badge** takes `badgeDecoration(context, ground)`, which gives it an edge on the dark
+  theme, where no plum ground stands out from a card.
 - **One field-label pattern, app-wide** — every form field wears its label
   above the box via `LabeledField`; `InputDecoration.labelText` is not used on
   a form (`#629`). List screens' compact filter/sort bars and their

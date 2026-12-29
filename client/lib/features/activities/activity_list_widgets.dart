@@ -254,10 +254,18 @@ class ActivityListView extends ConsumerWidget {
       ),
       data: (vm) {
         if (!vm.hasAnyActivities) {
-          return EmptyState(message: emptyText);
+          return EmptyState(
+            message: emptyText,
+            icon: BrandIcons.activity,
+            compact: shrinkWrap,
+          );
         }
         if (vm.filtered.isEmpty) {
-          return EmptyState(message: l10n.activitiesFilterNoResults);
+          return EmptyState(
+            message: l10n.activitiesFilterNoResults,
+            icon: BrandIcons.search,
+            compact: shrinkWrap,
+          );
         }
         // Cap the rendered rows only when there's a "view all" escape hatch,
         // so a capped preview never strands rows the user can't reach (#42/

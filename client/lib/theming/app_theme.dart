@@ -98,9 +98,10 @@ abstract final class AppTheme {
     onPrimary: BrandTokens.onHoney,
     primaryContainer: BrandTokens.plum700,
     onPrimaryContainer: BrandTokens.cream,
-    secondary: BrandTokens.plum600,
-    onSecondary: BrandTokens.cream,
-    secondaryContainer: BrandTokens.plum700,
+    // The selection colour. A plum fill would not stand out on plum grounds.
+    secondary: BrandTokens.trailingMuted,
+    onSecondary: BrandTokens.plum950,
+    secondaryContainer: BrandTokens.plum600,
     onSecondaryContainer: BrandTokens.cream,
     tertiary: BrandTokens.honeyHover,
     onTertiary: BrandTokens.onHoney,
@@ -200,6 +201,24 @@ abstract final class AppTheme {
         : scheme.onSurface;
     final secondaryActionBorder = isLight ? scheme.primary : scheme.outline;
 
+    // One typeface treatment for the labels of the bottom bar and the side
+    // rail, which are the same navigation.
+    TextStyle navLabel(Color color) => textTheme.labelMedium!.copyWith(
+      fontFamily: bodyFontFamily,
+      fontWeight: FontWeight.w600,
+      color: color,
+    );
+    final navIndicator = BrandTokens.honey.withValues(alpha: 0.22);
+    const navSelected = IconThemeData(color: BrandTokens.honey);
+    const navUnselected = IconThemeData(
+      color: BrandTokens.darkOnSurfaceVariant,
+    );
+    // The one selection colour (not honey, which marks the action to take).
+    WidgetStateProperty<Color?> whenSelected(Color color) =>
+        WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected) ? color : null,
+        );
+
     // The field focus ring — plum on light (7.93:1 on cream), the lifted body
     // tint on dark (11.11:1 on plum 950). Both are stronger than the resting
     // `outline` border they replace, which the contrast test asserts.
@@ -259,9 +278,7 @@ abstract final class AppTheme {
       ),
       // The primary action's shape — 60px tall at the 16px button radius,
       // Archivo 700/18. Only shape/size/typography: the honey fill is pinned
-      // by `PrimaryActionButton` itself, not here, because this theme is also
-      // what `FilledButton.tonal` (a deliberately *lower*-emphasis control)
-      // resolves against — forcing honey here would repaint those too.
+      // by `PrimaryActionButton` itself.
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size.fromHeight(BrandDimens.heightPrimaryButton),
@@ -311,20 +328,37 @@ abstract final class AppTheme {
       // bottom-nav = plum 800, honey selected pill/icon).
       navigationBarTheme: base.navigationBarTheme.copyWith(
         backgroundColor: BrandTokens.plum800,
-        indicatorColor: BrandTokens.honey.withValues(alpha: 0.22),
+        indicatorColor: navIndicator,
         iconTheme: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
-              ? const IconThemeData(color: BrandTokens.honey)
-              : const IconThemeData(color: BrandTokens.darkOnSurfaceVariant),
+              ? navSelected
+              : navUnselected,
         ),
         labelTextStyle: WidgetStateProperty.resolveWith(
-          (states) => textTheme.labelMedium!.copyWith(
-            fontFamily: bodyFontFamily,
-            fontWeight: FontWeight.w600,
-            color: states.contains(WidgetState.selected)
+          (states) => navLabel(
+            states.contains(WidgetState.selected)
                 ? BrandTokens.honey
                 : BrandTokens.darkOnSurfaceVariant,
           ),
+        ),
+      ),
+      // The same on wide windows, where the bar stands at the side.
+      navigationRailTheme: base.navigationRailTheme.copyWith(
+        backgroundColor: BrandTokens.plum800,
+        indicatorColor: navIndicator,
+        selectedIconTheme: navSelected,
+        unselectedIconTheme: navUnselected,
+        selectedLabelTextStyle: navLabel(BrandTokens.honey),
+        unselectedLabelTextStyle: navLabel(BrandTokens.darkOnSurfaceVariant),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: whenSelected(scheme.onSecondary),
+        trackColor: whenSelected(scheme.secondary),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: whenSelected(scheme.secondary),
+          foregroundColor: whenSelected(scheme.onSecondary),
         ),
       ),
       // Contextual honey FAB pill, shared with PrimaryActionButton's honey.

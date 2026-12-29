@@ -292,7 +292,10 @@ class _ApiaryStepState extends State<_ApiaryStep> {
         if (filtered.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
-            child: EmptyState(message: l10n.apiariesSearchNoResults),
+            child: EmptyState(
+              message: l10n.apiariesSearchNoResults,
+              icon: BrandIcons.search,
+            ),
           )
         else
           SliverPadding(

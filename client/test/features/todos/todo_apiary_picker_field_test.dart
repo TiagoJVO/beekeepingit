@@ -168,22 +168,19 @@ void main() {
       },
     );
 
-    testWidgets(
-      'the selected row icon uses the accent (tertiary) color, not the '
-      'muted secondary color that reads as disabled (#381)',
-      (tester) async {
-        await tester.pumpWidget(_Harness(initial: 'a1', onChanged: (_) {}));
-        await tester.pumpAndSettle();
+    testWidgets('the selected row icon uses the selection colour, not the '
+        'muted one that reads as disabled (#381, #1081)', (tester) async {
+      await tester.pumpWidget(_Harness(initial: 'a1', onChanged: (_) {}));
+      await tester.pumpAndSettle();
 
-        final scheme = AppTheme.light().colorScheme;
-        final selectedIcon = _trailingIcon(
-          tester,
-          const Key('todo-apiary-option-a1'),
-        );
-        expect(selectedIcon.color, scheme.tertiary);
-        expect(selectedIcon.color, isNot(scheme.secondary));
-      },
-    );
+      final scheme = AppTheme.light().colorScheme;
+      final selectedIcon = _trailingIcon(
+        tester,
+        const Key('todo-apiary-option-a1'),
+      );
+      expect(selectedIcon.color, scheme.secondary);
+      expect(selectedIcon.color, isNot(scheme.onSurfaceVariant));
+    });
 
     testWidgets('the search field narrows the visible apiaries', (
       tester,

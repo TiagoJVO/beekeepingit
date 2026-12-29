@@ -137,7 +137,11 @@ class _ApiaryMultiSelectFieldState
             }
             final filtered = filterApiariesByQuery(apiaries, _query);
             if (filtered.isEmpty) {
-              return EmptyState(message: l10n.apiariesSearchNoResults);
+              return EmptyState(
+                message: l10n.apiariesSearchNoResults,
+                icon: BrandIcons.search,
+                compact: true,
+              );
             }
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,

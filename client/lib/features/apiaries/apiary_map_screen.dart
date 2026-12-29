@@ -15,6 +15,7 @@ import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_icons.dart';
 import '../../theming/brand_tokens.dart';
+import '../../theming/brand_widgets.dart';
 import 'apiaries_repository.dart';
 import 'apiary_map_info_sheet.dart';
 import 'map_chrome.dart';
@@ -251,13 +252,11 @@ class _ApiaryMapScreenState extends ConsumerState<ApiaryMapScreen> {
               Center(
                 child: Card(
                   margin: const EdgeInsets.all(24),
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Text(
-                      l10n.apiaryMapEmpty,
-                      key: const Key('apiary-map-empty'),
-                      textAlign: TextAlign.center,
-                    ),
+                  child: EmptyState(
+                    key: const Key('apiary-map-empty'),
+                    message: l10n.apiaryMapEmpty,
+                    icon: BrandIcons.apiary,
+                    compact: true,
                   ),
                 ),
               ),
@@ -545,8 +544,9 @@ class _ApiaryPin extends StatelessWidget {
     // Honey by name, not via `colorScheme.primary`: a pin is a highlight over
     // map imagery ("the primary action + highlights", prototype §Design
     // tokens), which is a role honey keeps — unlike the surface-legible accent
-    // `primary` now carries (#627). Selection stays the plum secondary.
-    final color = selected ? theme.colorScheme.secondary : BrandTokens.honey;
+    // `primary` now carries (#627). A selected pin is plum in both themes: the
+    // dark theme's selection colour cannot be told from honey on a map.
+    final color = selected ? BrandTokens.plum600 : BrandTokens.honey;
     return Semantics(
       button: true,
       label: '${apiary.name}, ${apiary.hiveCount}',
@@ -613,7 +613,7 @@ class _UserPin extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
-              color: theme.colorScheme.tertiary,
+              color: BrandTokens.info,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
@@ -621,15 +621,23 @@ class _UserPin extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onTertiary,
+                color: BrandTokens.paper,
                 fontWeight: FontWeight.bold,
               ),
             ),
           ),
-          Icon(
-            BrandIcons.youAreHere,
-            color: theme.colorScheme.tertiary,
-            size: 24,
+          // A disc behind it, so that the blue is seen over any imagery.
+          Container(
+            decoration: const BoxDecoration(
+              color: BrandTokens.paper,
+              shape: BoxShape.circle,
+            ),
+            padding: const EdgeInsets.all(2),
+            child: const Icon(
+              BrandIcons.youAreHere,
+              color: BrandTokens.info,
+              size: 20,
+            ),
           ),
         ],
       ),
@@ -726,14 +734,14 @@ class _MapLayerToggleSegment extends StatelessWidget {
             ),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: selected ? theme.colorScheme.primary : null,
+              color: selected ? theme.colorScheme.secondary : null,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(
               selected ? selectedIcon : icon,
               size: 22,
               color: selected
-                  ? theme.colorScheme.onPrimary
+                  ? theme.colorScheme.onSecondary
                   : theme.colorScheme.onSurfaceVariant,
             ),
           ),

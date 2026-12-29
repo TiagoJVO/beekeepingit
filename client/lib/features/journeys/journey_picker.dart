@@ -143,7 +143,6 @@ class _JourneyPickerSheetState extends ConsumerState<_JourneyPickerSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
     final matchesAsync = ref.watch(
       journeyMatchesProvider((
         apiaryId: widget.apiaryId,
@@ -214,16 +213,11 @@ class _JourneyPickerSheetState extends ConsumerState<_JourneyPickerSheet> {
                                   .pop(const JourneyPickerNone()),
                         ),
                         if (candidates.open.isEmpty && !_showHidden)
-                          Padding(
+                          EmptyState(
                             key: const Key('journey-picker-no-matches'),
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 16,
-                              horizontal: 4,
-                            ),
-                            child: Text(
-                              l10n.journeyPickerNoOpenMatches,
-                              style: theme.textTheme.bodyMedium,
-                            ),
+                            message: l10n.journeyPickerNoOpenMatches,
+                            icon: BrandIcons.journey,
+                            compact: true,
                           ),
                         for (final journey in candidates.open)
                           _JourneyTile(
@@ -317,7 +311,7 @@ class _NoJourneyTile extends StatelessWidget {
           rowKey: const Key('journey-picker-none-option'),
           icon: selected ? Icons.radio_button_checked : Icons.radio_button_off,
           iconColor: selected
-              ? theme.colorScheme.tertiary
+              ? theme.colorScheme.secondary
               : theme.colorScheme.onSurfaceVariant,
           title: l10n.journeyPickerNoneOption,
           onTap: onTap,
@@ -436,7 +430,7 @@ class _JourneyTile extends StatelessWidget {
           rowKey: Key('journey-picker-option-${journey.id}'),
           icon: selected ? Icons.radio_button_checked : Icons.radio_button_off,
           iconColor: selected
-              ? theme.colorScheme.tertiary
+              ? theme.colorScheme.secondary
               : theme.colorScheme.onSurfaceVariant,
           title: journey.name,
           trailing: badgeText == null ? null : _PickerBadge(text: badgeText),

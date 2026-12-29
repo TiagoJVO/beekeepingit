@@ -42,7 +42,10 @@ class TodoListView extends ConsumerWidget {
           return EmptyState(message: l10n.todosEmpty, icon: BrandIcons.todo);
         }
         if (vm.filtered.isEmpty) {
-          return EmptyState(message: l10n.todosFilterNoResults);
+          return EmptyState(
+            message: l10n.todosFilterNoResults,
+            icon: BrandIcons.search,
+          );
         }
         return Padding(
           // Nothing scrolls under the floating button (#777).

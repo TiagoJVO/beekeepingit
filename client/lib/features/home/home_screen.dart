@@ -523,10 +523,7 @@ class _CountBadge extends StatelessWidget {
           key: badgeKey,
           constraints: const BoxConstraints(minWidth: 28),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
-          ),
+          decoration: badgeDecoration(context, background),
           child: Text(
             '$count',
             textAlign: TextAlign.center,
@@ -578,10 +575,7 @@ class _AttentionBadge extends StatelessWidget {
       child: Container(
         key: badgeKey,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
-        ),
+        decoration: badgeDecoration(context, background),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

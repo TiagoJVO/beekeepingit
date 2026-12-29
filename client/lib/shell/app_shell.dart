@@ -315,7 +315,6 @@ class AppShell extends ConsumerWidget {
                       ),
                   ],
                 ),
-                const VerticalDivider(width: 1),
                 Expanded(
                   // See this block's opening comment — required, not
                   // decorative.
@@ -543,6 +542,10 @@ class AppShell extends ConsumerWidget {
       // ActivityDetailScreen as 'activityDetail' above — same title.
       'journeyActivityDetail' => l10n.activityDetailTitle,
       'activityEdit' => l10n.editActivityTitle,
+      'apiaryActivities' => l10n.activitiesTitle,
+      'apiaryHistory' ||
+      'activityHistory' ||
+      'journeyHistory' => l10n.historyScreenTitle,
       'journeyNew' => l10n.newJourneyTitle,
       'journeyDetail' => l10n.journeyDetailTitle,
       'journeyEdit' => l10n.editJourneyTitle,

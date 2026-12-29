@@ -166,6 +166,7 @@ class SecondaryActionButton extends StatefulWidget {
     this.icon,
     this.busy = false,
     this.destructive = false,
+    this.fullWidth = true,
     this.semanticsLabel,
     super.key,
   });
@@ -183,6 +184,9 @@ class SecondaryActionButton extends StatefulWidget {
 
   /// Tints the button with the theme's error color (delete/logout/revoke).
   final bool destructive;
+
+  /// As [PrimaryActionButton.fullWidth].
+  final bool fullWidth;
 
   final String? semanticsLabel;
 
@@ -208,7 +212,9 @@ class _SecondaryActionButtonState extends State<SecondaryActionButton> {
     final disabled = widget.onPressed == null || widget.busy || _inFlight;
     final errorColor = Theme.of(context).colorScheme.error;
     final style = OutlinedButton.styleFrom(
-      minimumSize: const Size.fromHeight(kFieldActionButtonHeight),
+      minimumSize: widget.fullWidth
+          ? const Size.fromHeight(kFieldActionButtonHeight)
+          : const Size(kFieldActionButtonHeight, kFieldActionButtonHeight),
       foregroundColor: widget.destructive ? errorColor : null,
       side: widget.destructive ? BorderSide(color: errorColor) : null,
     );

@@ -150,18 +150,13 @@ class HistoryTimelineList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
 
     if (entries.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-        child: Text(
-          l10n.historyEmpty,
-          key: const Key('history-empty'),
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
+      return EmptyState(
+        key: const Key('history-empty'),
+        message: l10n.historyEmpty,
+        icon: Icons.history,
+        compact: true,
       );
     }
 

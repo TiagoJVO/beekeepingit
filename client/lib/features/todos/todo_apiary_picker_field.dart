@@ -6,6 +6,7 @@ import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/option_row.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import '../apiaries/apiaries_repository.dart';
@@ -111,15 +112,17 @@ class _TodoApiaryPickerFieldState extends ConsumerState<TodoApiaryPickerField> {
                       onTap: () => widget.onChanged(null),
                     ),
                     if (apiaries.isEmpty)
-                      Padding(
+                      EmptyState(
                         key: const Key('todo-apiary-empty'),
-                        padding: const EdgeInsets.all(16),
-                        child: Text(l10n.journeyApiariesNoneAvailable),
+                        message: l10n.journeyApiariesNoneAvailable,
+                        icon: BrandIcons.apiary,
+                        compact: true,
                       )
                     else if (filtered.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text(l10n.apiariesSearchNoResults),
+                      EmptyState(
+                        message: l10n.apiariesSearchNoResults,
+                        icon: BrandIcons.search,
+                        compact: true,
                       )
                     else
                       for (final apiary in filtered) ...[

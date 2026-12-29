@@ -336,7 +336,11 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
                 SectionHeader(l10n.membersSectionTitle),
                 const SizedBox(height: 8),
                 if (data.members.isEmpty)
-                  Text(l10n.membersEmpty)
+                  EmptyState(
+                    message: l10n.membersEmpty,
+                    icon: BrandIcons.member,
+                    compact: true,
+                  )
                 else
                   ...data.members.map(
                     (m) => _MemberTile(member: m, memberNames: memberNames),
@@ -358,7 +362,11 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
                 SectionHeader(l10n.invitationsSectionTitle),
                 const SizedBox(height: 8),
                 if (data.invitations.isEmpty)
-                  Text(l10n.invitationsEmpty)
+                  EmptyState(
+                    message: l10n.invitationsEmpty,
+                    icon: Icons.mail_outline,
+                    compact: true,
+                  )
                 else
                   ...data.invitations.map(
                     (inv) => _InvitationTile(

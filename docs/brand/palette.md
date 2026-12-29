@@ -38,21 +38,21 @@ approved file has no ground of its own.
 
 ## Neutrals
 
-| Token           | Value     | Use                               |
-| --------------- | --------- | --------------------------------- |
-| `cream`         | `#F6F3EC` | App background                    |
-| `sand`          | `#F4EDDB` | Tinted tiles, notes               |
-| `ink`           | `#2B2438` | Body text                         |
-| `muted`         | `#524B60` | Secondary text                    |
-| `stone`         | `#8B8270` | Control borders                   |
-| `hairline`      | `#E7E1D3` | Card borders                      |
-| `trailingMuted` | `#B7AFC7` | Chevrons; control borders on plum |
+| Token           | Value     | Use                                                            |
+| --------------- | --------- | -------------------------------------------------------------- |
+| `cream`         | `#F6F3EC` | App background                                                 |
+| `sand`          | `#F4EDDB` | Tinted tiles, notes                                            |
+| `ink`           | `#2B2438` | Body text                                                      |
+| `muted`         | `#524B60` | Secondary text                                                 |
+| `stone`         | `#8B8270` | Control borders                                                |
+| `hairline`      | `#E7E1D3` | Card borders                                                   |
+| `trailingMuted` | `#B7AFC7` | Chevrons; control borders on plum; selection in the dark theme |
 
 ## Status
 
 | Token        | Value     | Use                                             |
 | ------------ | --------- | ----------------------------------------------- |
-| `info`       | `#2A6FDB` | “You are here” on the map (gold today)          |
+| `info`       | `#2A6FDB` | “You are here” on the map                       |
 | `danger`     | `#B3423A` | Destructive actions and errors on light grounds |
 | `dangerDark` | `#F2A8A2` | The same on plum, in both themes                |
 | `online`     | `#7BC98A` | Synced dot on plum                              |

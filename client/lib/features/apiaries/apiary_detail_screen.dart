@@ -909,9 +909,10 @@ class _AddCounterSheet extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
             ),
             if (addableTypes.isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                child: Text(l10n.apiaryNoCountersToAdd),
+              EmptyState(
+                message: l10n.apiaryNoCountersToAdd,
+                icon: BrandIcons.apiary,
+                compact: true,
               )
             else
               for (final type in addableTypes)

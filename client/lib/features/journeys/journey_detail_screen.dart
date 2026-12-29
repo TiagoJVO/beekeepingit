@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/sync/powersync_schema.dart';
 import '../../core/sync/retry_load.dart';
+import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
@@ -359,6 +360,7 @@ class _JourneyApiariesSection extends ConsumerWidget {
               ]),
             ),
             data: (activities) => _ApiaryEntries(
+              journeyId: journey.id,
               plannedApiaryIds: plannedApiaryIds,
               activities: activities,
               apiaryNames: apiaryNames,
@@ -376,11 +378,13 @@ class _JourneyApiariesSection extends ConsumerWidget {
 /// seen-ids guard against a duplicate entry when an id appears in both.
 class _ApiaryEntries extends StatelessWidget {
   const _ApiaryEntries({
+    required this.journeyId,
     required this.plannedApiaryIds,
     required this.activities,
     required this.apiaryNames,
   });
 
+  final String journeyId;
   final List<String> plannedApiaryIds;
   final List<Activity> activities;
   final Map<String, String> apiaryNames;
@@ -405,6 +409,15 @@ class _ApiaryEntries extends StatelessWidget {
       return EmptyState(
         key: const Key('journey-detail-apiaries-empty'),
         message: l10n.journeyDetailApiariesEmpty,
+        icon: BrandIcons.apiary,
+        compact: true,
+        action: SecondaryActionButton(
+          key: const Key('journey-detail-apiaries-edit-button'),
+          fullWidth: false,
+          icon: BrandIcons.edit,
+          label: l10n.editJourneyAction,
+          onPressed: () => context.go('/journeys/$journeyId/edit'),
+        ),
       );
     }
 
@@ -551,10 +564,7 @@ class _VisitedBadge extends StatelessWidget {
     return Container(
       key: Key('journey-detail-apiary-badge-$apiaryId'),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
-      ),
+      decoration: badgeDecoration(context, background),
       child: Text(
         label,
         style: theme.textTheme.labelSmall?.copyWith(
