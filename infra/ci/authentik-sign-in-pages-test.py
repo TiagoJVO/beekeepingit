@@ -44,6 +44,7 @@ from authentik.policies.expression.models import ExpressionPolicy
 from authentik.policies.types import PolicyRequest
 from authentik.providers.oauth2.models import AuthorizationCode, OAuth2Provider, RefreshToken
 from authentik.stages.authenticator_static.models import StaticDevice, StaticToken
+from authentik.stages.email.models import EmailStage
 from authentik.stages.password.models import PasswordDevice
 from authentik.stages.prompt.models import PromptStage
 
@@ -1663,10 +1664,12 @@ def mails_by_language():
         ),
     }
     query = urlencode({"next": "/if/user/"})
-    for language, (confirmation, reset) in words.items():
+    # What Authentik's own page asks for in a Portuguese browser: it has no European Portuguese.
+    for asked, language in (("en-GB", "en-GB"), ("pt-PT", "pt-PT"), ("pt-BR", "pt-PT")):
+        confirmation, reset = words[language]
         forget_authentik_limit()
-        person = account(f"d'avila-{language}", email=f"avila-{language}@example.test")
-        browser = speaking(language)
+        person = account(f"d'avila-{asked}", email=f"avila-{asked}@example.test")
+        browser = speaking(asked)
         with outbox() as sent:
             ask_reset(browser, person.email, query)
         link = our_mail("reset mail", language, sent, reset)
@@ -1681,10 +1684,10 @@ def mails_by_language():
                 None if page["component"] == "ak-stage-prompt" else f"{page}",
             )
 
-        browser = speaking(language)
+        browser = speaking(asked)
         browser.flow(ENROLL, query)
-        form = {"component": "ak-stage-prompt", "username": f"confirm-{language}"}
-        form["email"] = f"confirm-{language}@example.test"
+        form = {"component": "ak-stage-prompt", "username": f"confirm-{asked}"}
+        form["email"] = f"confirm-{asked}@example.test"
         form["password"] = form["password_repeat"] = "a-long-throwaway-password"
         with outbox() as sent:
             browser.flow(ENROLL, query, form)
@@ -1695,6 +1698,70 @@ def mails_by_language():
                 f"confirmation mail {language}: the link of the text part signs in",
                 None if browser.signed_in() else "not signed in",
             )
+
+
+def mail_follows_the_saved_language():
+    """The subject follows the saved language, like the body, and a resend after a change of it."""
+    forget_authentik_limit()
+    person = account("saved-language")
+    person.attributes["settings"] = {"locale": "pt-BR"}
+    person.save()
+    browser = speaking("en-GB")
+    with outbox() as sent:
+        ask_reset(browser, person.email)
+        person.attributes["settings"] = {"locale": "en"}
+        person.save()
+        browser = speaking("pt-BR")
+        ask_reset(browser, person.email)
+    got = [str(mail.subject) for mail in sent]
+    want = ["Redefinição de Palavra-Passe", "Password Reset"]
+    check("mail subject: the saved language wins", None if got == want else f"{got}")
+
+    person = account("resend-language")
+    browser = speaking("pt-BR")
+    with outbox() as sent:
+        ask_reset(browser, person.email)
+        browser.http.defaults["HTTP_ACCEPT_LANGUAGE"] = "en-GB"
+        browser.flow(RECOVERY, data={"component": "ak-stage-email"})
+    got = [str(mail.subject) for mail in sent]
+    check("mail subject: a resend follows the new language", None if got == want else f"{got}")
+
+    names = ("beekeepingit-email-verification", "beekeepingit-recovery-email")
+    stored = sorted(EmailStage.objects.filter(name__in=names).values_list("subject", flat=True))
+    check(
+        "mail subject: the rows keep the English ones",
+        None if stored == ["Account Confirmation", "Password Reset"] else f"{stored}",
+    )
+
+
+def server_texts_are_european():
+    """Authentik's own refusals, in the words of its `pt_PT` catalogue and not of `pt_BR`."""
+    forget_authentik_limit()
+    person = account("european-texts")
+    browser = speaking("pt-BR")
+    browser.flow(LOGIN)
+    browser.flow(LOGIN, data={"component": "ak-stage-identification", "uid_field": person.username})
+    page = browser.flow(LOGIN, data={"component": "ak-stage-password", "password": "wrong"})
+    check("pt-BR asked: a wrong password", refused_with(page, "Palavra-passe inválida"))
+
+    mismatch = "As palavras-passe não correspondem."
+    different = {"component": "ak-stage-prompt", "password": "abcdefghijkl"}
+    different["password_repeat"] = "abcdefghijkm"
+    for name, slug, browser, _, _ in new_password_pages("european", "pt-BR"):
+        page = browser.flow(slug, data=different)
+        check(f"pt-BR asked: two different passwords, {name}", refused_with(page, mismatch))
+    browser = speaking("pt-BR")
+    browser.flow(ENROLL)
+    form = different | {"username": "european-new", "email": "european-new@example.test"}
+    page = browser.flow(ENROLL, data=form)
+    check("pt-BR asked: two different passwords, sign-up", refused_with(page, mismatch))
+
+    # The same process answers the next person in their own language.
+    browser = speaking("en-GB")
+    browser.flow(LOGIN)
+    browser.flow(LOGIN, data={"component": "ak-stage-identification", "uid_field": person.username})
+    page = browser.flow(LOGIN, data={"component": "ak-stage-password", "password": "wrong"})
+    check("then an English browser: a wrong password", refused_with(page, "Invalid password"))
 
 
 def linked_method_mail():
@@ -1795,6 +1862,8 @@ for scenario in (
     page_titles_by_language,
     the_title_policy_decides_nothing,
     mails_by_language,
+    mail_follows_the_saved_language,
+    server_texts_are_european,
     linked_method_mail,
 ):
     try:

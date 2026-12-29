@@ -972,7 +972,7 @@ entries:
         .pf-c-title{font-weight:600!important}
         .pf-c-form-control[aria-invalid="true"]{border-color:var(--bkit-error)!important}
         input.pf-c-form-control[aria-invalid="true"]{background-image:none!important}
-        .pf-c-button.pf-m-block{min-height:56px;border-radius:16px;font-size:18px;font-weight:700}
+        .pf-c-button.pf-m-block{min-height:56px;border-radius:16px;font-size:18px;font-weight:700;white-space:normal}
         @media (pointer:fine){.pf-c-button.pf-m-block{min-height:48px}}
         .pf-c-button.pf-m-primary[part~="source-item-promoted"]{background:transparent!important;border:1px solid var(--bkit-border)!important;color:#F6F3EC!important;font-size:16px;font-weight:600}
         .pf-c-button.pf-m-primary[part~="source-item-promoted"]:hover,.pf-c-button.pf-m-primary[part~="source-item-promoted"]:active{background:#3D3454!important;border-color:#B7AFC7!important;color:#F6F3EC!important}
@@ -989,7 +989,9 @@ entries:
         .pf-c-page{--ak-user-interface--slant-m-dark:var(--bkit-ground)!important;--ak-user-interface--slant-m-light:var(--bkit-ground)!important}
         .pf-c-page__header-brand .pf-c-brand{height:36px!important;width:auto}
         @media (max-width:600px){ak-form-element-horizontal::part(form-group){grid-template-columns:[label control] 1fr}}
-        @media (max-width:360px) and (max-height:760px){.pf-c-login__main-header.pf-c-brand{padding-left:56px}}
+        ak-locale-select{max-width:calc(100% - 2rem)}
+        @media (max-width:22.5em) and (max-height:47.5em){.pf-c-login__main-header.pf-c-brand{padding-left:3.5rem}}
+        @media (max-width:19.99em){.pf-c-login__main-header.pf-c-brand{padding-left:0;padding-right:0;margin-top:3rem}}
   # --- Email verification at login (#361, NFR-SEC-1, NFR-I18N-1) ---
   # Built when accounts were exclusively invite/admin-provisioned (registration
   # disabled), so verification couldn't ride an enrollment flow — it's injected
@@ -1004,11 +1006,8 @@ entries:
   # objects — keep them generic.
   #
   # i18n (NFR-I18N-1): the subject "Account Confirmation" is deliberately the
-  # exact gettext msgid from Authentik's catalogs (pt_PT: "Confirmação de Conta")
-  # so it stays translatable — a custom subject string would bypass translation
-  # entirely. Which language: from 2026.11 `User.locale()` prefers the recipient's
-  # saved locale (`attributes.settings.locale`) over the request's negotiated one
-  # (read in the source, not tested with a mail). See auth.md §8.10.
+  # exact gettext msgid from Authentik's catalogs, so it is translated even if
+  # `policy-mail-subject`, which sets the European Portuguese one, fails. See auth.md §8.27.
   - model: authentik_stages_email.emailstage
     id: stage-email-verification
     identifiers: { name: beekeepingit-email-verification }
@@ -3029,6 +3028,9 @@ entries:
                     "beekeepingit-enrollment": "Criar conta",
                     "default-password-change": "Alterar palavra-passe",
                 }.get(flow.slug, flow.title)
+                from django.utils.translation import activate
+
+                activate("pt-pt")
         except Exception:
             pass
         try:
@@ -3157,6 +3159,9 @@ entries:
         if portuguese:
             try:
                 request.http_request.parser_context["view"].flow.title = "Redefinir palavra-passe"
+                from django.utils.translation import activate
+
+                activate("pt-pt")
             except Exception:
                 pass
 
@@ -3319,6 +3324,10 @@ entries:
   # It never votes: every binding below is shared with the policy that really decides, and an
   # error changes nothing. The two forms with a Portuguese twin and the new-password page are
   # titled by their own policy, the only one allowed there. auth.md §8.27.
+  #
+  # The web page only knows Brazilian Portuguese and asks for `pt-BR`, whatever the browser says. So
+  # these policies also turn the server's own texts ("Invalid password") to its `pt_PT` catalogue
+  # (#1083).
   - model: authentik_policies_expression.expressionpolicy
     id: policy-page-title
     identifiers: { name: beekeepingit-page-title }
@@ -3336,6 +3345,9 @@ entries:
                 }.get(flow.slug)
                 if title:
                     flow.title = title
+                from django.utils.translation import activate
+
+                activate("pt-pt")
         except Exception:
             pass
         return False
@@ -3391,6 +3403,46 @@ entries:
       policy: !KeyOf policy-page-title
       target: !KeyOf binding-password-change-current
       order: 20
+
+  # The subject of our two mails, for the same reason: `pt-BR` gave "Redefinição de senha". It is
+  # chosen as the mail's body is, by the person's saved language first, and both ways: the stage is
+  # saved with the plan and the language can change. It never votes either.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-mail-subject
+    identifiers: { name: beekeepingit-mail-subject }
+    attrs:
+      name: beekeepingit-mail-subject
+      expression: |
+        try:
+            flow_plan = request.context["flow_plan"]
+            stage = flow_plan.bindings[0].stage
+            subjects = {
+                "beekeepingit-email-verification": ("Account Confirmation", "Confirmação de Conta"),
+                "beekeepingit-recovery-email": ("Password Reset", "Redefinição de Palavra-Passe"),
+            }.get(stage.name)
+            user = flow_plan.context.get("pending_user")
+            if subjects and user:
+                english, portuguese = subjects
+                language = (user.locale(http_request) or "").lower()
+                stage.subject = portuguese if language.startswith("pt") else english
+        except Exception:
+            pass
+        return False
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-mail-subject
+      target: !KeyOf binding-auth-email-verification
+      order: 30
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-mail-subject
+      target: !KeyOf binding-enrollment-email
+      order: 30
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-mail-subject
+      target: !KeyOf binding-recovery-email
+      order: 30
 
   # === The account page shows no username (#816, FR-ONB-1, NFR-SEC-1) ===
   #
