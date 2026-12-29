@@ -6,6 +6,7 @@ import 'package:beekeepingit_client/features/activities/activities_repository.da
 import 'package:beekeepingit_client/features/apiaries/apiaries_repository.dart';
 import 'package:beekeepingit_client/features/apiaries/apiary_visit_recency.dart';
 import 'package:beekeepingit_client/features/home/home_providers.dart';
+import 'package:beekeepingit_client/features/home/home_screen.dart';
 import 'package:beekeepingit_client/features/home/home_summary.dart';
 import 'package:beekeepingit_client/features/journeys/journey_status.dart';
 import 'package:beekeepingit_client/features/journeys/journeys_repository.dart';
@@ -14,10 +15,9 @@ import 'package:beekeepingit_client/features/organization/organization_repositor
 import 'package:beekeepingit_client/features/profile/profile_repository.dart';
 import 'package:beekeepingit_client/features/todos/todo_priority.dart';
 import 'package:beekeepingit_client/features/todos/todos_repository.dart';
+import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:beekeepingit_client/shell/app_shell.dart';
 import 'package:beekeepingit_client/theming/brand_widgets.dart';
-import 'package:beekeepingit_client/features/home/home_screen.dart';
-import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
