@@ -5,6 +5,7 @@ import 'package:meta/meta.dart';
 import 'package:powersync/powersync.dart';
 
 import '../../features/organization/organization_repository.dart';
+import '../../features/profile/profile_repository.dart';
 import '../../features/settings/sync_settings_repository.dart';
 import '../auth/auth_controller.dart';
 import '../diagnostics/log.dart';
@@ -278,6 +279,7 @@ Future<PowerSyncDatabase> _openOwnedDatabase(
   required bool Function() disposed,
   required bool Function() stillCurrent,
   required Future<void> Function(PowerSyncDatabase) wipe,
+  required void Function() cacheAgain,
 }) async {
   final db = await _openDatabase();
   // The session may have ended during the open, and the store on this disk may
@@ -314,6 +316,7 @@ Future<PowerSyncDatabase> _openOwnedDatabase(
       // offline, so leaving them would hand user B user A's identity and org
       // id one storage layer over (see `kPerUserPrefsKeys`).
       clearPerUserPrefs(prefs);
+      cacheAgain();
     },
     guard: _teardownGuard,
     closeDb: db.close,
@@ -348,6 +351,20 @@ Future<void> _closeOnceOpen(Future<PowerSyncDatabase> opening) async {
       'closing an abandoned store failed',
       name: 'sync',
       level: LogLevel.error,
+      error: e,
+      stackTrace: st,
+    );
+  }
+}
+
+/// Runs a fetch for the cache it writes; offline, there is nothing to keep.
+Future<void> _cached(Future<Object?> Function() fetch) async {
+  try {
+    await fetch();
+  } on Exception catch (e, st) {
+    appLog(
+      'caching again after a purge failed',
+      name: 'sync',
       error: e,
       stackTrace: st,
     );
@@ -430,6 +447,17 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
     disposed: () => disposed,
     stillCurrent: stillCurrent,
     wipe: ref.read(storeWipeProvider),
+    // The purge can clear what the server had already answered the current
+    // user, whose next offline start needs it (#1124): ask again.
+    cacheAgain: () {
+      if (!ref.mounted) return;
+      if (ref.read(organizationProvider.exists)) {
+        unawaited(_cached(ref.read(organizationRepositoryProvider).fetchMine));
+      }
+      if (ref.read(profileProvider.exists)) {
+        unawaited(_cached(ref.read(profileRepositoryProvider).fetch));
+      }
+    },
   );
   final db = await pending;
   // Never hand out a store whose owner was not checked.
@@ -461,25 +489,28 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
     }
   }
   final filledFor = StoreOrganization(prefs);
-  // In a browser every tab uploads through one of them (powersync's shared
-  // sync worker), so a tab left open for the old organization would hold back
-  // what the others queued. It asks again and reopens the store, once; outside
-  // the upload, which the reopening closes the database under.
+  // The store, the server or a sync token named another organization (#1014,
+  // #1124). While the store is still the cached organization's, this device has
+  // not heard of the move: ask the server. Else reopen the store, once. In a
+  // browser every tab uploads through one of them (powersync's shared sync
+  // worker), so a tab left open for the old organization would hold back what
+  // the others queued. The reopening runs outside the upload, which it closes
+  // the database under.
   var reopening = false;
-  void checkStore() {
+  void onOrganizationMismatch() {
+    if (!ref.mounted) return;
     try {
       filledFor.check();
+      // Through the container: `ref` would report a circular dependency.
+      unawaited(ref.container.read(organizationProvider.notifier).confirm());
     } on StoreOrganizationChanged {
-      if (!reopening && ref.mounted) {
-        reopening = true;
-        Timer.run(() {
-          if (!ref.mounted) return;
-          // Through the container: `ref` would report a circular dependency.
-          ref.container.invalidate(organizationProvider);
-          ref.invalidateSelf();
-        });
-      }
-      rethrow;
+      if (reopening) return;
+      reopening = true;
+      Timer.run(() {
+        if (!ref.mounted) return;
+        ref.container.invalidate(organizationProvider);
+        ref.invalidateSelf();
+      });
     }
   }
 
@@ -495,7 +526,9 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
           ref.read(authControllerProvider.notifier).accessToken(),
     ),
     hasMembership: () => hasMembership,
-    checkStore: checkStore,
+    checkStore: filledFor.check,
+    sessionOrganization: () => filledFor.id,
+    onOrganizationMismatch: onOrganizationMismatch,
   );
   final probe = HttpConnectivityProbe();
 

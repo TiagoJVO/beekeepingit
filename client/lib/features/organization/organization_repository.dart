@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/auth/auth_controller.dart';
+import '../../core/diagnostics/log.dart';
 import '../../core/storage/local_prefs.dart';
 import '../profile/profile_repository.dart';
 
@@ -357,6 +358,32 @@ class OrganizationController extends AsyncNotifier<Organization?> {
     if (!state.hasError) _arrived = state.value;
   }
 
+  /// Asks for the organization again after the server, or a sync token, named
+  /// another one than the local store's (#1124). Only a server answer changes
+  /// the state: offline, the live one stays. At most once a minute.
+  Future<void> confirm() async {
+    final since = ref.read(organizationConfirmClockProvider);
+    if (since.isRunning && since.elapsed < const Duration(minutes: 1)) return;
+    since
+      ..reset()
+      ..start();
+    final Organization? organization;
+    try {
+      organization = await _fetch();
+    } on Exception catch (e, st) {
+      appLog(
+        'the organization could not be confirmed',
+        name: 'sync',
+        error: e,
+        stackTrace: st,
+      );
+      return;
+    }
+    if (!ref.mounted || (organization?.fromCache ?? false)) return;
+    _arrived = organization;
+    state = AsyncData(organization);
+  }
+
   /// Creates the organization and refreshes state with the server's
   /// response. Rethrows on failure (e.g. [ApiException] for a 422) so the
   /// calling screen can surface field errors.
@@ -408,6 +435,11 @@ class OrganizationController extends AsyncNotifier<Organization?> {
     return true;
   }
 }
+
+/// Monotonic time since [OrganizationController.confirm] last asked.
+final organizationConfirmClockProvider = Provider<Stopwatch>(
+  (ref) => Stopwatch(),
+);
 
 final organizationProvider =
     AsyncNotifierProvider<OrganizationController, Organization?>(
