@@ -334,7 +334,7 @@ class TodosRepository {
 final todosRepositoryProvider = FutureProvider<TodosRepository>((ref) async {
   final session = await ref.watch(powerSyncProvider.future);
   return TodosRepository(PowerSyncLocalStore(session.db));
-}, retry: localReadRetry);
+}, retry: noRetry);
 
 /// Live single todo by id — mirrors [activityByIdProvider]'s family +
 /// autoDispose pattern (activities_repository.dart).

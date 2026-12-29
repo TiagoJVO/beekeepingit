@@ -344,7 +344,7 @@ final historyRepositoryProvider = FutureProvider<HistoryRepository>((
     PowerSyncLocalStore(session.db),
     ref.watch(apiClientProvider),
   );
-}, retry: localReadRetry);
+}, retry: noRetry);
 
 /// The per-entity timeline, local-first with a one-shot online fallback.
 ///

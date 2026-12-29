@@ -460,7 +460,7 @@ final syncRejectedRepositoryProvider = FutureProvider<SyncRejectedRepository>((
     PowerSyncLocalStore(session.db),
     organizationId: ref.watch(organizationProvider).value?.id,
   );
-}, retry: localReadRetry);
+}, retry: noRetry);
 
 /// Live list of offline writes that need fixing (the needs-fix screen).
 final syncRejectedOpsProvider = StreamProvider<List<RejectedOp>>((ref) async* {

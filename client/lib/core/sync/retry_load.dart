@@ -28,3 +28,8 @@ Duration? localReadRetry(int retryCount, Object error) =>
     error is Error || error is ProviderException || retryCount >= 3
     ? null
     : Duration(milliseconds: 200 << retryCount);
+
+/// For a repository provider: a form only `ref.read`s it, so a scheduled retry
+/// would never run and its `.future` would stay pending. [powerSyncProvider]
+/// and the streams above retry themselves.
+Duration? noRetry(int retryCount, Object error) => null;

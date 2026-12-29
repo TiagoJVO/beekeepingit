@@ -16,7 +16,7 @@ void main() {
       repositoryBuilds++;
       if (broken) throw Exception('database is locked');
       return 'repository';
-    }, retry: localReadRetry);
+    }, retry: noRetry);
     final stream = StreamProvider<String>((ref) async* {
       yield await ref.watch(repository.future);
     }, retry: localReadRetry);
@@ -40,20 +40,20 @@ void main() {
         ),
       ),
     );
-    // Three short tries (200, 400, 800 ms) each for the repository and the
+    // One try for the repository, three short ones (200, 400, 800 ms) for the
     // stream over it, then the error shows.
     for (var i = 0; i < 40; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(find.text('retry'), findsOneWidget);
-    expect(repositoryBuilds, 4);
+    expect(repositoryBuilds, 1);
 
     broken = false;
     await tester.tap(find.text('retry'));
     await tester.pumpAndSettle();
 
     expect(find.text('repository'), findsOneWidget);
-    expect(repositoryBuilds, 5);
+    expect(repositoryBuilds, 2);
   });
 
   testWidgets('never reopens a sync engine that has no error', (tester) async {

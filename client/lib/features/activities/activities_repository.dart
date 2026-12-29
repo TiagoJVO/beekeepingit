@@ -319,7 +319,7 @@ final activitiesRepositoryProvider = FutureProvider<ActivitiesRepository>((
 ) async {
   final session = await ref.watch(powerSyncProvider.future);
   return ActivitiesRepository(PowerSyncLocalStore(session.db));
-}, retry: localReadRetry);
+}, retry: noRetry);
 
 /// Live single activity by id (#40/#41) — the edit screen's read path,
 /// mirroring [apiaryByIdProvider]'s family + autoDispose pattern

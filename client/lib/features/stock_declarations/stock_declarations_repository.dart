@@ -219,7 +219,7 @@ final stockDeclarationsRepositoryProvider =
     FutureProvider<StockDeclarationsRepository>((ref) async {
       final session = await ref.watch(powerSyncProvider.future);
       return StockDeclarationsRepository(PowerSyncLocalStore(session.db));
-    }, retry: localReadRetry);
+    }, retry: noRetry);
 
 final stockDeclarationsStreamProvider = StreamProvider<List<StockDeclaration>>((
   ref,

@@ -648,7 +648,7 @@ final journeysRepositoryProvider = FutureProvider<JourneysRepository>((
 ) async {
   final session = await ref.watch(powerSyncProvider.future);
   return JourneysRepository(PowerSyncLocalStore(session.db));
-}, retry: localReadRetry);
+}, retry: noRetry);
 
 /// Every journey across the org, live from local SQLite (offline-first) —
 /// mirrors [activitiesStreamProvider]'s own org-dependent, never-erroring

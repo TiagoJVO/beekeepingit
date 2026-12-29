@@ -525,7 +525,7 @@ final apiariesRepositoryProvider = FutureProvider<ApiariesRepository>((
 ) async {
   final session = await ref.watch(powerSyncProvider.future);
   return ApiariesRepository(PowerSyncLocalStore(session.db));
-}, retry: localReadRetry);
+}, retry: noRetry);
 
 /// Live list of the org's apiaries, straight from local SQLite
 /// (offline-first) — depends on [organizationProvider] so the query is
