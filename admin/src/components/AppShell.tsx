@@ -1,10 +1,12 @@
 import { useTranslation } from "react-i18next";
 import type { AppConfig } from "../config/env";
+import { Icon } from "./Icon";
 import { MemberManagement } from "./MemberManagement";
 import { isolated } from "./memberIdentity";
 import { OperatorContextBanner } from "./OperatorContextBanner";
 import { OrganizationSettings } from "./OrganizationSettings";
 import { QuotasSeam } from "./QuotasSeam";
+import { TopBar } from "./TopBar";
 
 /**
  * Present only when a platform operator is administering an organization they are not a member
@@ -48,26 +50,24 @@ export function AppShell({
   const { t } = useTranslation();
   return (
     <div>
-      <header className="topbar">
-        <strong>{t("app.title")}</strong>
-        <nav aria-label={t("app.title")} className="nav-actions">
-          {/* Deferred seam — inert unless explicitly flagged on (D-4 / EPIC-91). */}
-          {config.quotasSeamEnabled && <QuotasSeam />}
-          {accountUrl && (
-            <a
-              className="btn btn-secondary"
-              href={accountUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {t("app.manageAccount")}
-            </a>
-          )}
-          <button type="button" className="btn btn-secondary" onClick={onSignOut}>
-            {t("app.signOut")}
-          </button>
-        </nav>
-      </header>
+      <TopBar>
+        {/* Deferred seam — inert unless explicitly flagged on (D-4 / EPIC-91). */}
+        {config.quotasSeamEnabled && <QuotasSeam />}
+        {accountUrl && (
+          <a
+            className="btn btn-secondary"
+            href={accountUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Icon name="account_circle" />
+            {t("app.manageAccount")}
+          </a>
+        )}
+        <button type="button" className="btn btn-secondary" onClick={onSignOut}>
+          {t("app.signOut")}
+        </button>
+      </TopBar>
       {operatorMode && (
         <OperatorContextBanner
           orgName={orgName}
@@ -75,7 +75,7 @@ export function AppShell({
         />
       )}
       <main className="page page-top">
-        <div className="stack" style={{ maxWidth: "40rem", width: "100%" }}>
+        <div className="column stack">
           <div className="card stack">
             <p>
               <span className="badge">{t("shell.roleBadge")}</span>

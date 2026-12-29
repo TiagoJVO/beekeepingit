@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { Icon } from "./Icon";
 
 interface OperatorContextBannerProps {
   readonly orgName: string;
@@ -23,9 +24,7 @@ export function OperatorContextBanner({
   const { t } = useTranslation();
   return (
     <div className="operator-banner" role="status" aria-atomic="true">
-      <span className="operator-banner-icon" aria-hidden="true">
-        ⚠
-      </span>
+      <Icon name="warning_amber" />
       <p>{t("operatorBanner.message", { org: orgName })}</p>
       <button type="button" className="btn btn-secondary" onClick={onSwitchOrganization}>
         {t("operatorBanner.switch")}

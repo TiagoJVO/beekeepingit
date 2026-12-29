@@ -7,6 +7,7 @@ import { LoadError } from "./LoadError";
 import type { InvitableRole, Member } from "../api/members";
 import type { AppConfig } from "../config/env";
 import { useMembers } from "../hooks/useMembers";
+import { Icon } from "./Icon";
 import {
   DEFAULT_INVITE_ROLE,
   INVITABLE_ROLES,
@@ -449,26 +450,32 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
         ) : members.length === 0 ? (
           <p className="muted">{t("members.roster.empty")}</p>
         ) : (
-          <table className="data-table" aria-labelledby="roster-heading">
-            <thead>
-              <tr>
-                <th scope="col">{t("members.roster.columns.member")}</th>
-                <th scope="col">{t("members.roster.columns.role")}</th>
-                <th scope="col">{t("members.roster.columns.status")}</th>
-                <th scope="col">
+          <table className="data-table roster" role="table" aria-labelledby="roster-heading">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">
+                  {t("members.roster.columns.member")}
+                </th>
+                <th scope="col" role="columnheader">
+                  {t("members.roster.columns.role")}
+                </th>
+                <th scope="col" role="columnheader">
+                  {t("members.roster.columns.status")}
+                </th>
+                <th scope="col" role="columnheader">
                   <span className="visually-hidden">{t("members.roster.columns.actions")}</span>
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {members.map((member) => (
-                <tr key={member.user_id}>
-                  <td>
+                <tr role="row" key={member.user_id}>
+                  <td role="cell">
                     <bdi>{memberLabel(member)}</bdi> {memberIdNote(member)}
                   </td>
-                  <td>{roleLabel(member.role)}</td>
-                  <td>{statusLabel(member.status)}</td>
-                  <td>
+                  <td role="cell">{roleLabel(member.role)}</td>
+                  <td role="cell">{statusLabel(member.status)}</td>
+                  <td role="cell">
                     <div className="row-actions">
                       {/* A role picker only for an active member whose current role is one of the
                         fixed values — a role outside the enum (the open `MembershipRole` type)
@@ -503,6 +510,7 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
                             member: memberLabel(member),
                           })}
                         >
+                          <Icon name="delete_outline" />
                           {t("members.remove.action")}
                         </button>
                       )}
@@ -564,6 +572,7 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
                 onClick={() => void handleConfirmRemove()}
                 disabled={removing}
               >
+                <Icon name="delete_outline" />
                 {removing
                   ? t("members.remove.confirm.removing")
                   : t("members.remove.confirm.confirm")}

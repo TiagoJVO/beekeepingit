@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { BrandPage } from "./BrandPage";
 
 interface LoginScreenProps {
   onSignIn: () => void;
@@ -7,7 +8,7 @@ interface LoginScreenProps {
 export function LoginScreen({ onSignIn }: LoginScreenProps) {
   const { t } = useTranslation();
   return (
-    <main className="page">
+    <BrandPage>
       <div className="card stack">
         <h1>{t("login.heading")}</h1>
         <p>{t("login.intro")}</p>
@@ -16,6 +17,6 @@ export function LoginScreen({ onSignIn }: LoginScreenProps) {
         </button>
         <p className="muted">{t("login.accountNote")}</p>
       </div>
-    </main>
+    </BrandPage>
   );
 }

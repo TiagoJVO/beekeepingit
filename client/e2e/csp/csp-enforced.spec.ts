@@ -443,4 +443,31 @@ test.describe("admin app", () => {
     await signInToAdmin(page);
     await expectAttacksBlocked(page, csp);
   });
+
+  // Not about the policy: the phone layout needs a real browser, and this suite has one (#1087).
+  test("shows every member action on a phone, with no sideways scroll", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.route(/\/v1\/organizations\/[^/]+\/members(\?|$)/, (route) =>
+      route.fulfill({
+        headers: { "access-control-allow-origin": ADMIN_ORIGIN },
+        json: {
+          data: [{ user_id: "m-1", role: "user", status: "active" }],
+          page: { next_cursor: null, limit: 50 },
+        },
+      }),
+    );
+    await signInToAdmin(page);
+
+    const row = page.getByRole("table", { name: "Current members" }).getByRole("row").last();
+    for (const control of [
+      row.getByRole("combobox"),
+      row.getByRole("button", { name: /remove/i }),
+    ]) {
+      await expect(control).toBeVisible();
+      const box = (await control.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(375);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  });
 });
