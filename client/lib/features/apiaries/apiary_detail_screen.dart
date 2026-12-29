@@ -851,7 +851,8 @@ class _CounterEditor extends StatelessWidget {
                   fontFamily: AppTheme.bodyFontFamily,
                   fontWeight: FontWeight.w700,
                   fontSize: 18,
-                  color: brand.onHeroSurface,
+                  // The field paints its own fill, not the hero's plum.
+                  color: Theme.of(context).colorScheme.onSurface,
                 ),
                 decoration: const InputDecoration(isDense: true),
               ),

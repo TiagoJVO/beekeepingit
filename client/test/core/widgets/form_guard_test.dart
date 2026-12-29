@@ -7,7 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('no bare Form( and no errorBuilder: in lib', () {
-    final banned = RegExp(r'(?<![A-Za-z_])Form\(|errorBuilder:');
+    // An image's errorBuilder takes three arguments; a field's takes two.
+    final banned = RegExp(
+      r'(?<![A-Za-z_])Form\(|errorBuilder:(?! \(\w+, \w+, \w+\))',
+    );
     final offenders = <String>[];
     for (final file in Directory('lib').listSync(recursive: true)) {
       final path = file.path.replaceAll(r'\', '/');

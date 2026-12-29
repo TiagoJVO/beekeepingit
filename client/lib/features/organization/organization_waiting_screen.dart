@@ -96,7 +96,7 @@ class _OrganizationWaitingScreenState
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.organizationWaitingTitle)),
+      appBar: AppBar(title: ScreenTitle(l10n.organizationWaitingTitle)),
       // Deliberately still a `Center`, unlike the screens #630/#769
       // top-aligned. This is a short holding page — one paragraph, one hint
       // card, three actions — with little to fill the height with, and it

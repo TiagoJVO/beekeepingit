@@ -56,7 +56,7 @@ class StockDeclarationsScreen extends ConsumerWidget {
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
           onPressed: () => context.go(backLocation),
         ),
-        title: Text(l10n.stockDeclarationsTitle),
+        title: ScreenTitle(l10n.stockDeclarationsTitle),
       ),
       // ContentColumn (#650): caps the log at BrandDimens.maxWidthList on a
       // wide desktop viewport rather than stretching it across the window.

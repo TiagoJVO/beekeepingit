@@ -144,7 +144,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final profileAsync = ref.watch(profileProvider);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.profileTitle)),
+      appBar: AppBar(title: ScreenTitle(l10n.profileTitle)),
       body: profileAsync.when(
         skipLoadingOnRefresh: !profileAsync.hasError,
         loading: () => const Center(child: CircularProgressIndicator()),

@@ -66,7 +66,7 @@ class SyncNeedsFixScreen extends ConsumerWidget {
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
           onPressed: () => context.go('/account'),
         ),
-        title: Text(l10n.syncNeedsFixTitle),
+        title: ScreenTitle(l10n.syncNeedsFixTitle),
       ),
       // ContentColumn (#650): caps the list at BrandDimens.maxWidthList on a
       // wide desktop viewport rather than stretching it across the window.

@@ -81,7 +81,10 @@ const int kRevisionLength = 16;
 ///   (#619). Nothing registers it any more, and caching it would only preserve
 ///   a landmine.
 /// - `.last_build_id`: Flutter's build bookkeeping, never requested.
+/// - `brand/email-logo.png`: the emails' logo (#1079), asked for by mail apps
+///   and never by the app.
 const Set<String> kExcludedPaths = {
+  'brand/email-logo.png',
   kWorkerFileName,
   'flutter_service_worker.js',
   '.last_build_id',

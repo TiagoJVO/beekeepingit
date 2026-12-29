@@ -16,6 +16,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appLogoLabel => 'BeekeepingIT logo';
 
   @override
+  String get brandLogoLabel => 'BeekeepingIT by Melargil';
+
+  @override
+  String get crashMessage => 'Something went wrong.';
+
+  @override
   String get loginPrompt => 'Sign in to manage your apiaries.';
 
   @override

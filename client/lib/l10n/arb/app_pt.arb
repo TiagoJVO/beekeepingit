@@ -2,6 +2,8 @@
   "@@locale": "pt",
   "appTitle": "BeekeepingIT",
   "appLogoLabel": "Logótipo BeekeepingIT",
+  "brandLogoLabel": "BeekeepingIT by Melargil",
+  "crashMessage": "Ocorreu um erro.",
   "loginPrompt": "Inicie sessão para gerir os seus apiários.",
   "loginButton": "Iniciar sessão",
   "loginWithGoogleButton": "Continuar com a Google",

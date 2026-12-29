@@ -39,13 +39,13 @@ Related: [as-built Flutter design system](../design/melargil-flutter-style.md) �
 
 ## Logo
 
-| Asset            | Source                                                                                                                                                       | Use                                                                                                                    |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| Melargil logo    | [`melargil-white`](logos/melargil-white.svg) for dark grounds; [`melargil-black`](logos/melargil-black.svg) for light ones                                   | The honey brand only, never as the name of the app                                                                     |
-| Product logo     | [`beekeepingit-on-dark.svg`](logos/beekeepingit-on-dark.svg) for plum grounds; [`beekeepingit-on-light.svg`](logos/beekeepingit-on-light.svg) for light ones | Wherever the full name is shown. The sign-in server's account page; its sign-in pages show the lettering under the bee |
-| App icon         | [`app-icon-512.png`](../../client/assets/brand/app-icon-512.png), made by the [generator][gen]                                                               | The installed app, the browser tab, the app login                                                                      |
-| Bee alone        | [`bee`](logos/bee.svg), amber, no ground                                                                                                                     | Where the bee stands without a name                                                                                    |
-| Product wordmark | Text: "BeekeepingIT" in Playfair Display 700 (Proposed: today the app login uses 600, the sign-in pages and emails 700)                                      | Beside or under the mark                                                                                               |
+| Asset            | Source                                                                                                                                                       | Use                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| Melargil logo    | [`melargil-white`](logos/melargil-white.svg) for dark grounds; [`melargil-black`](logos/melargil-black.svg) for light ones                                   | The honey brand only, never as the name of the app                                                           |
+| Product logo     | [`beekeepingit-on-dark.svg`](logos/beekeepingit-on-dark.svg) for plum grounds; [`beekeepingit-on-light.svg`](logos/beekeepingit-on-light.svg) for light ones | Wherever the full name is shown: app sign-in, start-up and crash screens, the sign-in server's pages, emails |
+| App icon         | [`Icon-512.png`](../../client/web/icons/Icon-512.png), made by the [generator][gen]                                                                          | The installed app and the browser tab                                                                        |
+| Bee alone        | [`bee`](logos/bee.svg), amber, no ground                                                                                                                     | The header of the app's main screens                                                                         |
+| Product wordmark | Text: "BeekeepingIT" in Playfair Display 700                                                                                                                 | Where the logo cannot be drawn                                                                               |
 
 Every logo is an SVG with a transparent PNG of the same name beside it. Use the SVG; use the PNG where an SVG
 does not work, such as email. The repository holds no PDF. After changing an SVG, run `task web:icons` to
@@ -64,20 +64,19 @@ redraw the PNGs.
   the ® from the Melargil logo; it is never typed in another face. All the lettering, "by" included, is
   one colour: white on dark grounds, `plum700` on light ones. Only the bee is amber. "by" is drawn in
   Playfair Display 600, on the same baseline and at the same letter height as "Melargil".
-- One app icon everywhere: the white bee on honey. It is `#F0A81F` today and moves to the brand
-  amber `#FCAE1A` when the icons are next generated
+- One app icon everywhere: the white bee on `honey`
   ([#686](https://github.com/TiagoJVO/beekeepingit/issues/686),
   [#692](https://github.com/TiagoJVO/beekeepingit/issues/692)).
-- Never redraw the bee. Generate icons from the master; draw it in the app with `BrandMark`.
+- Never redraw the bee. Generate icons from the master; the app draws copies of the brand files
+  (`BrandMark`, `ProductLogo`).
 - The icon carries its own ground, so it has no dark version.
 - The generator's fill setting is 86% for a plain icon, 62% for a maskable one and 92% for the
   favicon. The setting includes a small margin, so the bee itself measures slightly less.
-- In the app its corners are 28 px at 96 px, scaled with the size.
 
 **Proposed**
 
-- "by Melargil" goes under the wordmark on the app login, the sign-in pages and the email footer. It
-  stays out of app headers, the browser tab and the name under the installed icon.
+- "by Melargil" comes with the product logo. It stays out of app headers, the browser tab and the
+  name under the installed icon.
 - Clear space: a quarter of the mark's width on every side.
 - Smallest size: 16 px for the favicon, 24 px for the mark anywhere else, 190 px wide for the product
   logo. Below that, use the mark or the wordmark alone.
@@ -137,10 +136,10 @@ All three are Proposed:
 
 | Surface                       | Must show                                                                                                                               | Built in                                                                                                |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| App                           | Full system, light and dark                                                                                                             | [`client/lib/theming/`](../../client/lib/theming/)                                                      |
+| App                           | Full system, light and dark; logo on sign-in, start-up and crash screens; bee in the header                                             | [`client/lib/theming/`](../../client/lib/theming/)                                                      |
 | Installed app, browser tab    | Bee mark, honey theme colour, product name                                                                                              | [`client/web/`](../../client/web/)                                                                      |
-| Sign-in and sign-up           | Mark and wordmark on plum 700, the app's sign-in ground, honey primary button, nothing from the provider's own brand                    | [Authentik blueprint](../../infra/helm/beekeepingit/charts/authentik/files/beekeepingit.blueprint.yaml) |
-| Email from the sign-in server | Text wordmark, cream ground, white card, honey button                                                                                   | [`files/email/`](../../infra/helm/beekeepingit/charts/authentik/files/email/)                           |
+| Sign-in and sign-up           | Product logo on plum 700, the app's sign-in ground, honey primary button, nothing from the provider's own brand                         | [Authentik blueprint](../../infra/helm/beekeepingit/charts/authentik/files/beekeepingit.blueprint.yaml) |
+| Email from the sign-in server | Product logo with its text alternative, cream ground, white card, honey button                                                          | [`files/email/`](../../infra/helm/beekeepingit/charts/authentik/files/email/)                           |
 | Email from our services       | The same frame as above — Proposed                                                                                                      | [`invitation_email.go`](../../services/organizations/api/invitation_email.go)                           |
 | Admin app                     | The same palette, faces, icons and logo as the app — Settled by the product owner, not built yet. A denser layout is allowed — Proposed | [`admin/src/styles.css`](../../admin/src/styles.css)                                                    |
 

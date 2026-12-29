@@ -2358,16 +2358,16 @@ carrying `default_validators = [validate_file_name]` — whose value must **name
 **Authentik pod** can serve. The Authentik workload is an external Flux `HelmRelease` in the
 `beekeepingit-gitops` repo (ADR-0012/ADR-0016), so a file reaches it only through a mount there, and a
 value the serializer rejects fails the **whole** blueprint (`Importer.apply` is atomic: no provider, no
-application, no login). So the colours and the flow pages' mark live in `branding_custom_css`, inlined
+application, no login). So the colours and the flow pages' logo live in `branding_custom_css`, inlined
 as `data:` URIs through Helm's `.Files.Get` — the password-entry page must fetch **nothing** from a
-third party or from another origin, and keeps its mark without the mount. The tab icon and the account
+third party or from another origin, and keeps its logo without the mount. The tab icon and the account
 page's logo are what CSS cannot reach, so those two are mounted files (§8.20).
 
 **The look (#1082).** `attributes.settings.theme.base: dark` fixes the dark theme whatever the device
 asks for (a plain `theme: dark` is ignored). It is per brand, so Authentik's admin pages are dark too.
 Colours are set on PatternFly's variables, with class rules only where no variable reaches. The flow
-pages' ground is the app's sign-in ground (plum 700, `#50446D` when the app moves, #1078). They show the
-bee above the logo's own lettering, cut from the logo as an SVG. The one honey button is the main one: the promoted
+pages' ground is the app's sign-in ground (plum 700). They show the product logo
+(`beekeepingit-on-dark.svg`, given a width and height at render, #1079). The one honey button is the main one: the promoted
 Google button is outlined. Authentik calls CSS injected into its components deprecated, so look at the
 pictures that `client/e2e/tests/sign-in-look.spec.ts` saves (the `sign-in-look` artifact of
 `helm-e2e`) at every version bump.
@@ -2394,7 +2394,7 @@ so each component keeps its own pairs.
 appear nowhere in the app. They read as brand colours and were nobody's brand. Every hex on both
 branded surfaces is now a token in
 [`client/lib/theming/brand_tokens.dart`](../../client/lib/theming/brand_tokens.dart) — honey
-`#F0A81F` / honeyHover `#F7B637` / onHoney `#3A2E14` / plum700 `#4A3F63` / cream `#F6F3EC` on the
+`#FCAE1A` / honeyHover `#FFC24D` / onHoney `#3A2E14` / plum700 `#50446D` / cream `#F6F3EC` on the
 flow pages, plus paper, ink, muted and hairline in the email — which is the file that carries the
 measured contrast ratios and the role rules, so the primary control on the password page is the
 **same** honey fill as the app's `PrimaryActionButton`. The faces are the app's: Archivo, with
@@ -2413,9 +2413,18 @@ deliberate: if the file is not mounted, the built-in template renders and mail s
 error in the file itself does stop the mail, and with it every sign-up (#973), so the posture check
 refuses a tag Django would misread and `authentik-abuse-probe.py` reads a delivered mail. It does **not** `{% extends %}`
 upstream's `email/base.html` — those block names are internal API that moves between releases, and
-extending it would inherit the very logo and footer this issue removes. It carries no images (Gmail
-and Outlook block `data:` URIs and there is no stable public host for a remote logo), so the wordmark
-is text.
+extending it would inherit the very logo and footer this issue removes.
+
+**The logo in the mails (#1079).** The confirmation and reset mails show one picture,
+`{appOrigin}/brand/email-logo.png`: the logo for light grounds on its own cream, drawn by the icon
+generator. The ConfigMap fills the address in at render (`replace`, never `tpl`: the files are Django
+templates). Gmail and Outlook block `data:` images, and Authentik's `cid:logo` attachment reads a
+file from its own image, which only a mount in the gitops repo could replace. A mail app that blocks
+images shows the styled `alt` text, "BeekeepingIT by Melargil". The trade-off: loading the picture
+shows our own server an IP address and a time, unless the mail app proxies it. Nothing identifies the
+reader, since the address is one constant, with no query and no referrer. An environment whose app
+address is wrong or down shows the text. The invitation and linked-sign-in mails get the logo with
+their frame (#1084).
 
 The password-reset mail (§8.24) overrides `email/password_reset.html` and `.txt` the same way.
 
@@ -2453,9 +2462,10 @@ and no live check is spent on it.
 run by `task repo:lint`, asserts one live, unquoted, un-gated brand entry (a quoted model name,
 `state: absent` and `conditions:` are each a way to look present and do nothing — see §8.18), its
 `default` line and three pinned flows, the dark theme, the logo equal to
-`docs/brand/logos/beekeepingit-on-dark.svg`, the primary control filled with honey and the Google
-button outlined, every hex present as a token in `brand_tokens.dart`, the mark
-inlined through `.Files.Get` and byte-identical to `client/web/icons/Icon-192.png` (Helm's
+`docs/brand/logos/beekeepingit-on-dark.svg`, inlined on the sign-in pages with a size and a text
+alternative, one logo `<img>` in each mail, the primary control filled with honey and the Google
+button outlined, every hex present as a token in `brand_tokens.dart`, the tab icon
+byte-identical to `client/web/icons/Icon-192.png` (Helm's
 `.Files.Get` returns the **empty string** for a missing path and raises nothing, so a renamed file
 ships an empty data URI and a green render), the email override wired and still on Authentik's
 msgids, and the sender still split. Since #858 it also pins `email.templateDir` **by value** (§8.20)
@@ -2499,8 +2509,8 @@ must reach a cluster before the mount does). The verification is a captured mail
 never a pod that came up.
 
 **CI proves it (#863).** `infra/ci/authentik-abuse-probe.py` reads the real confirmation and
-reset mails from Mailpit and fails without the honey fill `#F0A81F`, which Authentik's own templates
-do not have. The failure says which link broke: `AUTHENTIK_EMAIL__TEMPLATE_DIR` unset, nothing
+reset mails from Mailpit and fails without the honey fill `#FCAE1A` and the logo's address, which
+Authentik's own templates do not have. The failure says which link broke: `AUTHENTIK_EMAIL__TEMPLATE_DIR` unset, nothing
 mounted at `/templates/email`, or the folder lacking the file (the optional mount leaves it empty
 when the ConfigMap is missing).
 

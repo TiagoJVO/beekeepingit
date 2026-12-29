@@ -14,8 +14,7 @@ import '../../theming/brand_widgets.dart';
 ///
 /// Styled as the prototype's plum hero (docs/design/prototype.md, and the
 /// as-built docs/design/melargil-flutter-style.md): a full-bleed plum ground
-/// with the brand mark, the Playfair wordmark, the tagline, and the single
-/// honey sign-in action — no app chrome (this route sits outside the shell).
+/// with the product logo, the tagline, and the single honey sign-in action — no app chrome (this route sits outside the shell).
 class LoginScreen extends ConsumerWidget {
   const LoginScreen({super.key});
 
@@ -60,22 +59,7 @@ class LoginScreen extends ConsumerWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // The one brand mark (#686) — the same Melargil bee the
-                  // installed app shows in its title bar, from a bundled asset
-                  // (no runtime image fetch, so an offline cold boot paints
-                  // it). See theming/brand_widgets.dart.
-                  const BrandMark(),
-                  const SizedBox(height: 20),
-                  Text(
-                    l10n.appTitle,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontFamily: AppTheme.displayFontFamily,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 40,
-                      color: brand.onHeroSurface,
-                    ),
-                  ),
+                  const ProductLogo(),
                   const SizedBox(height: 28),
                   Text(
                     l10n.loginPrompt,
@@ -94,7 +78,7 @@ class LoginScreen extends ConsumerWidget {
                   // in both themes, where the light one draws the outlined
                   // actions plum on plum.
                   Theme(
-                    data: AppTheme.dark(),
+                    data: _onHeroTheme(),
                     child: Column(
                       children: [
                         Semantics(
@@ -221,4 +205,19 @@ class LoginScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// The dark theme, with the outlined border of the sign-in pages: its own
+/// plum 500 is only 2.38:1 on the plum 700 hero.
+ThemeData _onHeroTheme() {
+  final dark = AppTheme.dark();
+  return dark.copyWith(
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: dark.outlinedButtonTheme.style?.copyWith(
+        side: const WidgetStatePropertyAll(
+          BorderSide(color: BrandTokens.trailingMuted, width: 1.5),
+        ),
+      ),
+    ),
+  );
 }

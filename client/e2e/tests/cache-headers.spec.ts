@@ -103,6 +103,8 @@ const BUNDLE_PATHS: BundleEntry[] = [
   // over-pinning that exact string would break this spec on an unrelated
   // mime.types bump without any regression in what it guards.
   { path: "/assets/AssetManifest.bin", contentType: notContains("text/html") },
+  // The emails' logo (#1079): a missing file would answer with the document.
+  { path: "/brand/email-logo.png", contentType: contains("image/png") },
 ];
 
 // `/` and the app's biggest script: enough to prove the server-level headers

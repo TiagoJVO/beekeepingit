@@ -62,6 +62,7 @@ void main() {
     write('flutter_service_worker.js', 'self.registration.unregister();');
     write('canvaskit/canvaskit.js.symbols', 'symbolication-table');
     write('.last_build_id', 'abc');
+    write('brand/email-logo.png', 'the-mail-picture');
   }
 
   String worker() =>
@@ -135,6 +136,20 @@ void main() {
         contains('/font-fallback/NotoEmoji-Regular.ttf'),
       );
     });
+
+    test(
+      'leaves the emails\' logo out: only a mail app asks for it (#1079)',
+      () {
+        writeBundle();
+
+        final cache = generateAppShellCache(bundle);
+
+        expect(
+          [...cache.precache, ...cache.runtime].map((entry) => entry.url),
+          isNot(contains('/brand/email-logo.png')),
+        );
+      },
+    );
 
     test('never caches the worker itself, Flutter\'s deprecation stub, '
         'symbolication tables or build bookkeeping', () {

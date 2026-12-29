@@ -25,51 +25,48 @@ abstract final class BrandTokens {
   /// Plum 800 `#3D3454` — bottom-nav; offline-banner ground.
   static const plum800 = Color(0xFF3D3454);
 
-  /// Plum 700 `#4A3F63` — headers, hero cards, primary plum surfaces.
+  /// Plum 700 `#50446D` — headers, hero cards, primary plum surfaces.
   ///
   /// Also the light scheme's `primary`: it is the brand hue that actually
-  /// *reads* on a light ground (8.68:1 on [cream]), which [honey] does not
-  /// (1.84:1). That makes every accent Material draws from `primary` —
+  /// *reads* on a light ground (7.93:1 on [cream]), which [honey] does not
+  /// (1.69:1). That makes every accent Material draws from `primary` —
   /// outlined/text-button labels, chevrons, selection fills — legible, and
   /// keeps honey scarce (#627).
-  static const plum700 = Color(0xFF4A3F63);
+  static const plum700 = Color(0xFF50446D);
 
-  /// Plum 600 `#574B73` — hover / raised plum surface.
-  static const plum600 = Color(0xFF574B73);
+  /// Plum 600 `#63567F` — hover / raised plum surface.
+  static const plum600 = Color(0xFF63567F);
 
-  /// Plum 500 `#7A6E99` — the dark scheme's `outline` (control borders).
-  /// Not a prototype swatch: the prototype is light-first, and [plum600] —
-  /// the nearest ramp step — measures only 2.06:1 on [plum950], below WCAG
-  /// 2.2 SC 1.4.11's 3:1 floor for a control boundary. This is [plum600]
-  /// lifted along the same ramp until a button/input border is identifiable
-  /// on the dark ground (3.51:1) without reading as a bright rule (#627).
-  static const plum500 = Color(0xFF7A6E99);
+  /// Plum 500 `#8A7FA8` — the dark scheme's `outline` (control borders).
+  /// Not a prototype swatch: [plum600] measures only 2.46:1 on [plum950],
+  /// below the 3:1 floor for a control boundary (WCAG 2.2 SC 1.4.11), and
+  /// this measures 4.41:1 (#627).
+  static const plum500 = Color(0xFF8A7FA8);
 
   // --- Honey / gold (the one accent) ---
 
-  /// Honey `#F0A81F` — **the** primary action + highlights (one accent).
+  /// Honey `#FCAE1A` — **the** primary action + highlights (one accent).
   /// "Honey is the only primary action" (`docs/design/prototype.md`).
   ///
   /// A **fill** color, not a foreground on light grounds: honey text/icons on
-  /// [cream] measure 1.84:1, so honey is only ever used as a background
-  /// paired with [onHoney] (6.5:1), or as a highlight on a plum ground / map
-  /// imagery (8.02:1 on [plum950], 5.68:1 on [plum800]'s offline banner,
-  /// 4.73:1 on the [plum700] header). It is therefore *not* the
+  /// [cream] measure 1.69:1, so honey is only ever used as a background
+  /// paired with [onHoney] (7.09:1), or as a highlight on a plum ground / map
+  /// imagery (8.70:1 on [plum950], 6.17:1 on [plum800]'s offline banner,
+  /// 4.69:1 on the [plum700] header). It is therefore *not* the
   /// light scheme's `primary` role — Material spreads `primary` across every
   /// outlined-button label and accent icon, which is how it leaked onto cream
   /// (#627); the honey fill is pinned where the one primary action lives
   /// (`PrimaryActionButton`, the FAB theme).
-  static const honey = Color(0xFFF0A81F);
+  static const honey = Color(0xFFFCAE1A);
 
-  /// Honey hover `#F7B637` — hover/pressed state of [honey].
-  static const honeyHover = Color(0xFFF7B637);
+  /// Honey hover `#FFC24D` — hover/pressed state of [honey].
+  static const honeyHover = Color(0xFFFFC24D);
 
-  /// Gold `#B0862B` — section eyebrows, hive/amber labels. Decorative only:
-  /// it does not meet AA as body text on a light ground, so it is never used
-  /// as an `on*` text role.
-  static const gold = Color(0xFFB0862B);
+  /// Gold `#96690F` — section eyebrows, hive/amber labels. Text on white
+  /// (4.86:1); on cream (4.38:1) and sand (4.16:1) only icons and large text.
+  static const gold = Color(0xFF96690F);
 
-  /// The dark brown that sits legibly on [honey] (6.5:1) — brand `on-primary`.
+  /// The dark brown that sits legibly on [honey] (7.09:1) — brand `on-primary`.
   /// Not a prototype swatch name, but the exact ink the prototype's honey FAB
   /// uses for its label/icon; kept here so on-honey text has one definition.
   static const onHoney = Color(0xFF3A2E14);
@@ -190,8 +187,8 @@ abstract final class BrandTokens {
   /// Dark-mode body text on plum surfaces (a lifted [cream]).
   static const darkOnSurfaceVariant = Color(0xFFD9D2E6);
 
-  /// Dark-mode danger (a lightened [danger] that reads on plum).
-  static const dangerDark = Color(0xFFE88A84);
+  /// Dark-mode danger (a lightened [danger]): 4.56:1 on [plum700].
+  static const dangerDark = Color(0xFFF2A8A2);
 
   /// Dark-mode error-container ground (a deep danger shade).
   static const dangerContainerDark = Color(0xFF5A2320);

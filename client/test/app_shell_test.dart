@@ -21,6 +21,9 @@ import 'package:beekeepingit_client/features/sync/sync_rejected_repository.dart'
 import 'package:beekeepingit_client/features/todos/todos_repository.dart';
 import 'package:beekeepingit_client/shell/sync_status.dart';
 import 'package:beekeepingit_client/theming/brand_dimens.dart';
+import 'package:beekeepingit_client/theming/brand_tokens.dart';
+import 'package:beekeepingit_client/theming/brand_widgets.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -29,6 +32,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/a11y_matchers.dart';
+import 'support/contrast.dart';
 import 'widget_test.dart' show FakeDeviceLocationService;
 
 /// A test-controlled stand-in for the real, PowerSync-backed
@@ -1774,5 +1778,266 @@ void main() {
         }
       },
     );
+  });
+
+  group('the header is readable (#1076, FR-AX-1, D-18)', () {
+    const failed = SyncStatus(
+      connectivity: SyncConnectivity.offline,
+      pendingCount: 2,
+      hasError: true,
+    );
+
+    for (final brightness in Brightness.values) {
+      testWidgets('failed-sync and needs-fix signs in ${brightness.name}', (
+        tester,
+      ) async {
+        tester.platformDispatcher.platformBrightnessTestValue = brightness;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+        await tester.pumpWidget(
+          _buildShellApp(syncStatus: failed, needsFixCount: 3),
+        );
+        await tester.pumpAndSettle();
+
+        final header = tester
+            .widget<Material>(
+              find
+                  .descendant(
+                    of: find.byType(AppBar),
+                    matching: find.byType(Material),
+                  )
+                  .first,
+            )
+            .color!;
+
+        final dot = tester
+            .widgetList<Container>(
+              find.descendant(
+                of: find.byKey(const Key('shell-sync-pill')),
+                matching: find.byType(Container),
+              ),
+            )
+            .map((container) => container.decoration)
+            .whereType<BoxDecoration>()
+            .single
+            .color!;
+        final pill = Color.alphaBlend(
+          BrandTokens.paper.withValues(alpha: 0.12),
+          header,
+        );
+        expect(
+          contrastRatio(dot, pill),
+          greaterThanOrEqualTo(3),
+          reason: 'dot',
+        );
+
+        for (final (banner, icon) in [
+          ('shell-offline-banner', Icons.error_outline),
+          ('shell-needs-fix-banner', Icons.sync_problem_outlined),
+        ]) {
+          final drawn = tester.widget<Icon>(
+            find.descendant(
+              of: find.byKey(Key(banner)),
+              matching: find.byIcon(icon),
+            ),
+          );
+          final ground = tester
+              .widget<Container>(find.byKey(Key(banner)))
+              .color!;
+          expect(
+            contrastRatio(drawn.color!, ground),
+            greaterThanOrEqualTo(3),
+            reason: banner,
+          );
+        }
+
+        final badge = find.byKey(const Key('shell-needs-fix-badge'));
+        final fill = tester
+            .widgetList<Container>(
+              find.descendant(of: badge, matching: find.byType(Container)),
+            )
+            .map((container) => container.decoration)
+            .whereType<ShapeDecoration>()
+            .single
+            .color!;
+        expect(
+          contrastRatio(fill, header),
+          greaterThanOrEqualTo(3),
+          reason: 'badge on the header',
+        );
+        expect(
+          contrastRatio(textColor(tester, find.text('3')), fill),
+          greaterThanOrEqualTo(4.5),
+          reason: 'badge digits',
+        );
+      });
+    }
+
+    testWidgets('the badge stays inside the header at a large count and 2x '
+        'text, and only the tooltip says the number', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(_buildShellApp(needsFixCount: 120));
+      await tester.pumpAndSettle();
+
+      final bar = tester.getRect(find.byType(AppBar));
+      final label = tester.getRect(find.text('9+'));
+      expect(bar.expandToInclude(label), bar);
+      expect(find.bySemanticsLabel(RegExp(r'9\+')), findsNothing);
+      expect(
+        tester
+            .widget<IconButton>(find.byKey(const Key('shell-account-button')))
+            .tooltip,
+        contains('120'),
+      );
+    });
+
+    testWidgets('the bee leads the header on a tab root, and the back arrow '
+        'takes its place on a pushed screen (#1079)', (tester) async {
+      await _pumpShellOnApiaries(tester);
+
+      final bee = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byType(BrandMark),
+      );
+      expect(tester.getSize(bee), const Size(28, 28));
+      expect(find.byKey(const Key('shell-back-button')), findsNothing);
+
+      GoRouter.of(tester.element(bee)).go('/apiaries/new');
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('shell-back-button')), findsOneWidget);
+      expect(bee, findsNothing);
+    });
+
+    testWidgets('the screen title is 22 px semibold', (tester) async {
+      await tester.pumpWidget(_buildShellApp());
+      await tester.pumpAndSettle();
+
+      final title = tester.widget<RichText>(
+        find.descendant(
+          of: find.descendant(
+            of: find.byType(AppBar),
+            matching: find.text('Home'),
+          ),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(title.text.style!.fontSize, 22);
+      expect(title.text.style!.fontWeight, FontWeight.w600);
+    });
+
+    group('on a narrow phone the sync pill is an icon', () {
+      setUpAll(() async {
+        await (FontLoader('Playfair Display')..addFont(
+              rootBundle.load(
+                'fonts/PlayfairDisplay/PlayfairDisplay-SemiBold.ttf',
+              ),
+            ))
+            .load();
+      });
+
+      const states = <String, (SyncStatus, IconData, String)>{
+        'waiting': (
+          SyncStatus(
+            connectivity: SyncConnectivity.offline,
+            pendingCount: 1,
+            gateState: SyncGateState.waitingForSignal,
+          ),
+          Icons.hourglass_empty,
+          'aguardar',
+        ),
+        'error': (failed, Icons.error_outline, 'Erro'),
+        'syncing': (
+          SyncStatus(
+            connectivity: SyncConnectivity.online,
+            pendingCount: 1,
+            syncing: true,
+          ),
+          Icons.sync,
+          'sincronizar',
+        ),
+        'online': (
+          SyncStatus(connectivity: SyncConnectivity.online, pendingCount: 0),
+          Icons.cloud_done_outlined,
+          'Online',
+        ),
+        'offline': (
+          SyncStatus(connectivity: SyncConnectivity.offline, pendingCount: 0),
+          Icons.cloud_off_outlined,
+          'Offline',
+        ),
+      };
+
+      for (final width in [320.0, 360.0]) {
+        for (final scale in [1.0, 2.0]) {
+          for (final MapEntry(key: name, value: (status, icon, word))
+              in states.entries) {
+            testWidgets('$name at ${width.round()}px, text ${scale}x', (
+              tester,
+            ) async {
+              // Tall, so that the header is what is judged: the list under it
+              // overflows a short screen at 2x text.
+              tester.view.physicalSize = Size(width, 1400);
+              tester.view.devicePixelRatio = 1;
+              tester.platformDispatcher.textScaleFactorTestValue = scale;
+              addTearDown(tester.view.reset);
+              addTearDown(
+                tester.platformDispatcher.clearTextScaleFactorTestValue,
+              );
+              await tester.pumpWidget(
+                _buildShellApp(syncStatus: status, portuguese: true),
+              );
+              await tester.pumpAndSettle();
+              await tester.tap(find.byKey(const Key('shell-tab-activities')));
+              await tester.pumpAndSettle();
+
+              expect(tester.takeException(), isNull);
+              final pill = find.byKey(const Key('shell-sync-pill'));
+              expect(
+                find.descendant(of: pill, matching: find.byIcon(icon)),
+                findsOneWidget,
+              );
+              expect(
+                find.descendant(of: pill, matching: find.byType(Text)),
+                findsNothing,
+              );
+              expect(tester.getSize(pill).width, greaterThanOrEqualTo(48));
+              expect(tester.getSize(pill).height, greaterThanOrEqualTo(48));
+              expect(
+                tester
+                    .widget<Tooltip>(
+                      find.descendant(of: pill, matching: find.byType(Tooltip)),
+                    )
+                    .message,
+                contains(word),
+              );
+              expect(find.bySemanticsLabel(RegExp(word)), findsWidgets);
+              if (scale == 1) {
+                final title = tester.renderObject<RenderParagraph>(
+                  find.descendant(
+                    of: find.descendant(
+                      of: find.byType(AppBar),
+                      matching: find.text('Atividades'),
+                    ),
+                    matching: find.byType(RichText),
+                  ),
+                );
+                // As painted: a title that does not fit is drawn smaller.
+                final painted =
+                    title.localToGlobal(Offset(title.size.width, 0)).dx -
+                    title.localToGlobal(Offset.zero).dx;
+                expect(
+                  painted,
+                  greaterThanOrEqualTo(
+                    title.getMaxIntrinsicWidth(double.infinity) - 0.5,
+                  ),
+                  reason: 'the title is cut or shrunk',
+                );
+              }
+            });
+          }
+        }
+      }
+    });
   });
 }

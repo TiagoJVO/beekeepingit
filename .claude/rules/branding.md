@@ -25,12 +25,9 @@ a sign-in page, an icon or a logo. It wins over any design skill's own taste.
   plum, `beekeepingit-on-light` on light grounds. Never redraw, recolour or retype one. SVG first, its PNG
   where SVG does not work (email). No PDF in the repository.
 - **Colour.** By token name, from [`palette.md`](../../docs/brand/palette.md). In the app write
-  `BrandTokens.*` or the theme, never a hex value. Use the "Today" values until `brand_tokens.dart` moves to
-  the "New" ones; then every surface moves together. The logo files already have their final colours and are
-  the one exception.
+  `BrandTokens.*` or the theme, never a hex value. Every surface uses the same values.
 - **One honey-filled action per screen.** Honey is never text on a light ground.
-- **Contrast.** Text 4.5:1, icons and borders 3:1. The Pairs table is computed from the "New" values, so
-  measure a pair again when you use "Today" ones.
+- **Contrast.** Text 4.5:1, icons and borders 3:1. The Pairs table of `palette.md` has the ratios.
 - **Icons.** One per meaning, from [`icons.md`](../../docs/brand/icons.md). Add a new meaning there first.
 - **Type.** Playfair Display for the name and titles, Archivo for everything else.
 - **Look at it.** Render the change in light, dark and phone width before calling it done.
