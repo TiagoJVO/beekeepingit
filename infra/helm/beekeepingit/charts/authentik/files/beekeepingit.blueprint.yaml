@@ -776,7 +776,7 @@ entries:
     identifiers: { slug: beekeepingit-recovery }
     attrs:
       name: beekeepingit-recovery
-      # Untranslated DB string, like the other flow titles (#860).
+      # The English title; Portuguese is set per request (see "Page titles in Portuguese").
       title: Reset your password
       designation: recovery
       # Signed out only, by the policy bound to it below, which can say so in plain words.
@@ -889,7 +889,7 @@ entries:
       # Authentik renders the surrounding flow copy from its own catalogs per the request's
       # negotiated language (pt-PT -> pt -> the pt_PT catalog — verified in the container on
       # #412), so branding these pages does not take a locale away from them. Flow titles are
-      # the exception: nothing translates them (#860, auth.md §8.19).
+      # the exception: authentik translates none, so a policy does (auth.md §8.27).
       #
       # ACCESSIBILITY (D-18). The stock PatternFly controls are ~36px high and the flow
       # footer links have no hit box at all, so the min-height/inline-flex rules below are
@@ -1310,16 +1310,16 @@ entries:
   # strings Authentik renders as-is (no gettext lookup), and the flow
   # executor's own UI strings ("Need an account? Sign up.", "Continue", ...)
   # translate only into the web catalogs Authentik ships — which at the
-  # pinned 2026.11.1 include pt-BR but NOT pt-PT — so a pt-PT browser gets English
-  # titles and Brazilian texts (#860; re-check on version bumps). The field names
-  # have Portuguese twins (auth.md §8.26). The verification email does have Portuguese.
+  # pinned 2026.11.1 include pt-BR but NOT pt-PT — so a pt-PT browser gets
+  # Brazilian texts (#1083; re-check on version bumps). The field names have
+  # Portuguese twins (auth.md §8.26) and the titles are set per request (§8.27).
   # It is the SAME stage object as login-time verification (msgid subject — see its entry above).
   - model: authentik_flows.flow
     id: flow-enrollment
     identifiers: { slug: beekeepingit-enrollment }
     attrs:
       name: beekeepingit-enrollment
-      # Untranslated DB string, like the authentication flow's "Sign in" above.
+      # The English title; Portuguese is set per request (see "Page titles in Portuguese").
       title: Create your account
       designation: enrollment
       # Somebody still signed in is signed out first, by the stage at order 0 below (#856).
@@ -1900,7 +1900,7 @@ entries:
     identifiers: { slug: beekeepingit-source-enrollment }
     attrs:
       name: beekeepingit-source-enrollment
-      # Untranslated DB string, like the other flow titles above.
+      # Stays English: this flow shows no page in a normal run.
       title: Create your account
       designation: enrollment
       # An already-authenticated user has no business re-enrolling; a signed-in
@@ -2052,7 +2052,7 @@ entries:
     identifiers: { slug: beekeepingit-source-authentication }
     attrs:
       name: beekeepingit-source-authentication
-      # Untranslated DB string, like the other flow titles in this file.
+      # Stays English: this flow shows no page in a normal run.
       title: Signing you in
       designation: authentication
       # An already-authenticated user does not re-enter this flow; a signed-in
@@ -2197,7 +2197,7 @@ entries:
       # it; the surrounding "Continue with …" template IS localized, but only
       # into the web catalogs authentik ships, which at 2026.11.1 include pt-BR
       # and NOT pt-PT — the same limitation class as the enrollment prompts
-      # (auth.md §8.11) and tracked with them in #860. The app's OWN button is
+      # (auth.md §8.11) and tracked with them in #1083. The app's OWN button is
       # fully EN/PT via gen-l10n.
       name: Google
       slug: google
@@ -2709,6 +2709,20 @@ entries:
   # on them. `order` is deliberately absent: it is not needed to update an existing row, and
   # if a version bump ever drops the row the import fails loudly instead of adding a second
   # password stage.
+  # And its identification stage, to hang the page title on. A binding with policies runs only if
+  # one passes, so `policy-always-run` must stay next to the title policy.
+  - model: authentik_flows.flowstagebinding
+    id: binding-auth-identification
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage:
+        !Find [
+          authentik_stages_identification.identificationstage,
+          [name, default-authentication-identification],
+        ]
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
   - model: authentik_flows.flowstagebinding
     id: binding-auth-password
     identifiers:
@@ -3007,6 +3021,16 @@ entries:
     attrs:
       name: beekeepingit-portuguese-prompt
       expression: |
+        # The page's title first (auth.md §8.27), on this request's own copy of the flow.
+        try:
+            if (getattr(request.http_request, "LANGUAGE_CODE", "") or "").startswith("pt"):
+                flow = request.http_request.parser_context["view"].flow
+                flow.title = {
+                    "beekeepingit-enrollment": "Criar conta",
+                    "default-password-change": "Alterar palavra-passe",
+                }.get(flow.slug, flow.title)
+        except Exception:
+            pass
         try:
             from authentik.stages.prompt.models import PromptStage
 
@@ -3130,6 +3154,11 @@ entries:
         if not flow_plan or not flow_plan.bindings:
             return False
         portuguese = (getattr(request.http_request, "LANGUAGE_CODE", "") or "").startswith("pt")
+        if portuguese:
+            try:
+                request.http_request.parser_context["view"].flow.title = "Redefinir palavra-passe"
+            except Exception:
+                pass
 
         token = flow_plan.context.get("is_restored")
         pending = flow_plan.context.get("pending_user")
@@ -3218,6 +3247,9 @@ entries:
       target: !KeyOf flow-recovery
       stage: !KeyOf stage-recovery-identification
       order: 10
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
   - model: authentik_flows.flowstagebinding
     id: binding-recovery-email
     identifiers:
@@ -3277,6 +3309,88 @@ entries:
       policy: !KeyOf policy-recovery-proof
       target: !KeyOf binding-recovery-write
       order: 0
+
+  # === Page titles in Portuguese (#860, NFR-I18N-1) ============================
+  #
+  # A flow's title is one database string, which authentik does not translate. The executor loads
+  # its own copy of the flow for each request and runs the pending stage's policies before it
+  # builds the page, so a policy sets the title on that copy. Nothing saves it.
+  #
+  # It never votes: every binding below is shared with the policy that really decides, and an
+  # error changes nothing. The two forms with a Portuguese twin and the new-password page are
+  # titled by their own policy, the only one allowed there. auth.md §8.27.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-page-title
+    identifiers: { name: beekeepingit-page-title }
+    attrs:
+      name: beekeepingit-page-title
+      expression: |
+        try:
+            if (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt"):
+                flow = http_request.parser_context["view"].flow
+                title = {
+                    "default-authentication-flow": "Iniciar sessão",
+                    "beekeepingit-enrollment": "Criar conta",
+                    "beekeepingit-recovery": "Redefinir palavra-passe",
+                    "default-password-change": "Alterar palavra-passe",
+                }.get(flow.slug)
+                if title:
+                    flow.title = title
+        except Exception:
+            pass
+        return False
+  # These two ran with no policy. With one that never votes they would be skipped without
+  # `policy-always-run`.
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-always-run
+      target: !KeyOf binding-auth-identification
+      order: 10
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-always-run
+      target: !KeyOf binding-recovery-identification
+      order: 10
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-auth-identification
+      order: 20
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-auth-password
+      order: 20
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-auth-mfa
+      order: 20
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-auth-email-verification
+      order: 20
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-enrollment-email
+      order: 20
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-recovery-identification
+      order: 20
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-recovery-email
+      order: 20
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-password-change-current
+      order: 20
 
   # === The account page shows no username (#816, FR-ONB-1, NFR-SEC-1) ===
   #
@@ -3421,7 +3535,20 @@ entries:
         )
         # policy-email-send-throttle leaves mail with this subject out of its mailbox count.
         subject = "New sign-in method / Novo método de início de sessão"
-        if not ak_send_email(owner.email, subject, body=body):
+        # The framed mail, or the same words in plain text if the design cannot be rendered.
+        sent = False
+        try:
+            sent = ak_send_email(
+                owner.email,
+                subject,
+                template="email/source_linked.html",
+                context={"provider": provider, "when": when},
+            )
+        except Exception:
+            ak_logger.warning("sign-in method linked: no mail design, sending plain text", user=owner.pk)
+        if not sent:
+            sent = ak_send_email(owner.email, subject, body=body)
+        if not sent:
             ak_logger.warning("sign-in method linked, but the mail was not sent", user=owner.pk)
         return False
   - model: authentik_policies.policybinding

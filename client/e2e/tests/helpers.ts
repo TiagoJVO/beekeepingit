@@ -450,7 +450,7 @@ export async function messageIdsTo(
 }
 
 // Extracts the one-time verification link for `recipient` from the Mailpit
-// API. The message body is the built-in account-confirmation template whose
+// API. The message body is our account-confirmation template whose
 // text part carries the bare flow URL on its own line. (The body renders in
 // English here: the test users have no saved locale and the browser asks for
 // English — auth.md §8.10 — so no locale-sensitive matching is needed.)

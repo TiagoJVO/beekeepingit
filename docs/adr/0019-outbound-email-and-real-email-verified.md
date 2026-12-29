@@ -78,12 +78,12 @@ Authentik pods are excluded from default-deny, so only the sink-side ingress all
 
 ### 5. EN/PT via Authentik's built-in localization (NFR-I18N-1)
 
-Authentik 2026.11.1 ships complete `en` and `pt_PT` catalogs for the account-confirmation template,
-and the stage subject is the catalog msgid `Account Confirmation`, so it is translated too. Mail
+Authentik 2026.11.1 ships `en` and `pt_PT` catalogs, and the stage subject is the catalog msgid
+`Account Confirmation`, so it is translated. Mail
 uses the recipient's saved locale, and without one the language of the request (read in the source,
 not tested with a mail). `pt-PT` negotiates to `pt`, which gettext expands to `pt_PT` (#412). An
 earlier version of this section said that a mail could never be in Portuguese; that was wrong. The
-mail carries our own template since #858.
+mail carries our own template since #858, with our own words in both languages (auth.md §8.19).
 
 ## Consequences
 

@@ -130,7 +130,7 @@ All three are Proposed:
 | Address    | "you", "your"                                | Third person, formal: "Introduza o seu nome"              | Settled in the app text |
 | Buttons    | Verb first, sentence case: "Add apiary"      | Infinitive: "Adicionar apiário"                           | Settled in the app text |
 | Spelling   | British: "organisation"                      | European: "utilizador", "guardar"                         | Settled (`D-34`)        |
-| Gender     | —                                            | Avoid guessing: "Recebeu um convite", not "Foi convidado" | Proposed                |
+| Gender     | —                                            | Avoid guessing: "Recebeu um convite", not "Foi convidado" | Settled for emails      |
 | Core words | apiary, hive, super, activity, journey, todo | apiário, colmeia, alça, atividade, jornada, tarefa        | Proposed                |
 
 ## Rules per surface
@@ -140,12 +140,12 @@ All three are Proposed:
 | App                           | Full system, light and dark; logo on sign-in, start-up and crash screens; bee in the header                              | [`client/lib/theming/`](../../client/lib/theming/)                                                      |
 | Installed app, browser tab    | Bee mark, honey theme colour, product name                                                                               | [`client/web/`](../../client/web/)                                                                      |
 | Sign-in and sign-up           | Product logo on plum 700, the app's sign-in ground, honey primary button, nothing from the provider's own brand          | [Authentik blueprint](../../infra/helm/beekeepingit/charts/authentik/files/beekeepingit.blueprint.yaml) |
-| Email from the sign-in server | Product logo with its text alternative, cream ground, white card, honey button                                           | [`files/email/`](../../infra/helm/beekeepingit/charts/authentik/files/email/)                           |
-| Email from our services       | The same frame as above — Proposed                                                                                       | [`invitation_email.go`](../../services/organizations/api/invitation_email.go)                           |
+| Email from the sign-in server | Product logo with its text alternative, cream ground, white card, honey button, dark mode, a plain-text part             | [`files/email/`](../../infra/helm/beekeepingit/charts/authentik/files/email/)                           |
+| Email from our services       | The same frame as above, kept equal by a guard                                                                           | [`invitation_email.go`](../../services/organizations/api/invitation_email.go)                           |
 | Admin app                     | The same palette, faces, icons and logo as the app — Settled by the product owner. A denser layout is allowed — Proposed | [`admin/src/styles.css`](../../admin/src/styles.css)                                                    |
 
-Proposed: every email also needs a plain-text part, the sender name "BeekeepingIT" and wording that makes sense
-with images and fonts blocked.
+Every email has a plain-text part and reads without images and fonts (#1084). Proposed: every sender is named
+"BeekeepingIT".
 
 ## Trademark
 

@@ -401,11 +401,12 @@ optional.
   ([auth.md §8.24](auth.md)). flow-email
   localization (from 2026.11 the recipient's saved locale comes before the request's negotiated one —
   [auth.md §8.10](auth.md),
-  [#412](https://github.com/TiagoJVO/beekeepingit/issues/412); the flow titles stay
-  one untranslatable string, [#860](https://github.com/TiagoJVO/beekeepingit/issues/860); the flow-executor **web**
-  catalogs similarly ship `pt-BR` but no `pt-PT`, so the enrollment UI renders English for a
-  pt-PT browser) — the **bindings of authentik's own that our policies hang on** (password and MFA in
-  `default-authentication-flow`, #416; the prompt in `default-password-change`, #941): if a release
+  [#412](https://github.com/TiagoJVO/beekeepingit/issues/412); the Portuguese
+  page titles, which a policy sets through `parser_context["view"].flow` before
+  `format_flow_title` reads it — [auth.md §8.27](auth.md); the flow-executor **web**
+  catalogs similarly ship `pt-BR` but no `pt-PT`, so Authentik's own page texts are Brazilian for a
+  pt-PT browser, [#1083](https://github.com/TiagoJVO/beekeepingit/issues/1083)) — the **bindings of authentik's own that our policies hang on** (password and MFA in
+  `default-authentication-flow`, #416, and its identification, #860; the prompt in `default-password-change`, #941): if a release
   changes the `order` of one, or renames its stage, an upgraded database keeps the old row next to the
   new one, and the new one has no policy. A fresh CI cluster cannot show that, so compare those
   upstream blueprint files on every bump — the **paths of authentik's own files that our blueprint
@@ -531,7 +532,7 @@ optional.
     msgid `seb6ab868740e4e36`), currently **untranslated** in the shipped `pt-BR` catalog. A text
     selector would therefore pass today for the wrong reason; the e2e pins the locale-independent
     `button[name^="source-"]` attribute instead. Re-check if authentik ever ships a `pt-PT` web
-    catalog (that is also what [#860](https://github.com/TiagoJVO/beekeepingit/issues/860) tracks).
+    catalog (that is also what [#1083](https://github.com/TiagoJVO/beekeepingit/issues/1083) tracks).
 - **CI** — `helm-e2e`: timeout 20→30m, install `--timeout` →15m, apply the Authentik `HelmRelease`
   - `rollout status` before `helm test`; `helm test` hook curls `/-/health/ready/`. `helm-ci`: swap
     the `codecentric` repo add for the `authentik` repo where a lint/template needs it.

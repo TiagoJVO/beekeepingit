@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs authentik-blueprint-order-test.py inside the authentik image we deploy, against a
 # throwaway Postgres. Needs docker, helm and python3 with PyYAML. No cluster.
+# KEEP_MAILS=<folder> leaves there every mail the sign-in page checks captured, to look at.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -37,11 +38,18 @@ docker run -d --name "$name-db" --network "$name" \
   -e POSTGRES_USER=authentik -e POSTGRES_PASSWORD=throwaway -e POSTGRES_DB=authentik \
   postgres:17-alpine >/dev/null
 
+keep=()
+if [ -n "${KEEP_MAILS:-}" ]; then
+  mkdir -p "$KEEP_MAILS"
+  keep=(-v "$(cd "$KEEP_MAILS" && pwd):/mails" -e KEEP_MAILS=/mails)
+fi
+
 # ak <database> <scenario> <bash script>
 ak() {
   docker run --rm -i --name "$name" --network "$name" \
     -v "$work:/blueprints/mounted/ours:ro" \
     -v "$work/email:/templates/email:ro" \
+    ${keep[@]+"${keep[@]}"} \
     -e AUTHENTIK_EMAIL__TEMPLATE_DIR=/templates \
     -e AUTHENTIK_POSTGRESQL__HOST="$name-db" -e AUTHENTIK_POSTGRESQL__PASSWORD=throwaway \
     -e AUTHENTIK_POSTGRESQL__NAME="$1" -e SCENARIO="$2" \

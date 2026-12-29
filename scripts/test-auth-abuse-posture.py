@@ -41,6 +41,27 @@ PROOF = "policy-recovery-proof"
 HAS_PASSWORD = "policy-has-password"
 PORTUGUESE = "policy-portuguese-prompt"
 RESERVED = "policy-enrollment-reserved-username"
+PAGE_TITLE = "policy-page-title"
+# The pages whose title only PAGE_TITLE sets. The two forms with a Portuguese twin and the
+# new-password page are titled by the only policy bound there.
+TITLED = (
+    "binding-auth-identification",
+    "binding-auth-password",
+    "binding-auth-mfa",
+    "binding-auth-email-verification",
+    "binding-enrollment-email",
+    "binding-recovery-identification",
+    "binding-recovery-email",
+    "binding-password-change-current",
+)
+# authentik's own rows: the policy that decides them is bound by authentik's file, not ours.
+STOCK_DECIDED = ("binding-auth-password", "binding-auth-mfa")
+TITLES = {
+    "default-authentication-flow": "Iniciar sessão",
+    "beekeepingit-enrollment": "Criar conta",
+    "beekeepingit-recovery": "Redefinir palavra-passe",
+    "default-password-change": "Alterar palavra-passe",
+}
 CONFIG_SECRET = ROOT / "infra/helm/beekeepingit/charts/authentik/templates/config-secret.yaml"
 THREADS = '  AUTHENTIK_WORKER__THREADS: "1"'
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
@@ -215,6 +236,41 @@ def portuguese_problems(by_id, bound, require, live):
     return found
 
 
+def page_title_problems(text, by_id, bound, require, live):
+    """Portuguese page titles: set on the request's own copy of the flow, deciding nothing."""
+    found = []
+    if PAGE_TITLE not in by_id or not live(by_id[PAGE_TITLE]):
+        return [f"{PAGE_TITLE} is missing"]
+    code = expression(text, PAGE_TITLE)
+    returns = [x.strip() for x in code.splitlines() if re.search(r"\breturn\b", x)]
+    if not returns or set(returns) != {"return False"}:
+        found.append(f"{PAGE_TITLE} must never vote: every return is `return False`")
+    for word in (".save(", ".update(", ".delete(", "objects.", "flow_plan"):
+        if word in code:
+            found.append(f"{PAGE_TITLE} must not use `{word}`")
+    targets = sorted(t for (p, t) in bound if p == PAGE_TITLE)
+    if targets != sorted(TITLED):
+        found.append(f"{PAGE_TITLE} must be bound to exactly {sorted(TITLED)}, not {targets}")
+    silent = (LOCKOUT, THROTTLE, SEND, PAGE_TITLE)
+    for target in TITLED:
+        require(PAGE_TITLE, target)
+        # Any mode: a binding whose policies all answer False skips its stage.
+        voters = [p for (p, t), e in bound.items() if t == target and p not in silent and live(e)]
+        if not voters and target not in STOCK_DECIDED:
+            found.append(f"{target}: with no policy that can vote, {PAGE_TITLE} SKIPS the stage")
+    for target in ("binding-auth-identification", "binding-recovery-identification"):
+        require(ALWAYS, target)
+    # authentik's own sign-in row, claimed: `order` would be a second identification stage.
+    claim = by_id.get("binding-auth-identification", "")
+    if (
+        "[slug, default-authentication-flow]" not in claim
+        or "[name, default-authentication-identification]" not in claim
+        or field(claim, "order") is not None
+    ):
+        found.append("binding-auth-identification must claim authentik's row, with no `order`")
+    return found
+
+
 def problems(text):
     """Everything wrong with the abuse-control wiring in this blueprint text."""
     found = []
@@ -263,7 +319,8 @@ def problems(text):
         if (field(entry, "stage") or "").removeprefix("!KeyOf ") not in email_stages:
             continue
         require(THROTTLE, ident)
-        if not [p for (p, t), e in bound.items() if t == ident and p != THROTTLE and live(e)]:
+        others = [p for (p, t), e in bound.items() if t == ident and live(e)]
+        if not set(others) - {THROTTLE, PAGE_TITLE}:
             found.append(f"{ident}: with no other policy, the throttle SKIPS the email stage")
     # Registration must ALWAYS verify, so its companion policy may not depend on anything.
     require(ALWAYS, "binding-enrollment-email")
@@ -319,6 +376,7 @@ def problems(text):
     found += recovery_problems(by_id, bound, require, live)
     found += current_password_problems(by_id, bound, require, live)
     found += portuguese_problems(by_id, bound, require, live)
+    found += page_title_problems(text, by_id, bound, require, live)
     # The login stage after an emailed link: the only policy there, and it fails closed.
     for target in ("binding-auth-login", "binding-enrollment-user-login"):
         require(OWN_ACCOUNT, target)
@@ -329,7 +387,7 @@ def problems(text):
             if field(bound.get((OWN_ACCOUNT, target), ""), flag) == "true":
                 found.append(f"{OWN_ACCOUNT} -> {target} must not set {flag}: true")
     # And none of these policies may ever decide that a stage runs.
-    never_decide = (LOCKOUT, THROTTLE, ALWAYS, USER_TYPE, NEVER, SEND)
+    never_decide = (LOCKOUT, THROTTLE, ALWAYS, USER_TYPE, NEVER, SEND, PAGE_TITLE)
     for (policy, target), entry in bound.items():
         for flag in ("negate", "failure_result"):
             if policy in never_decide and field(entry, flag) == "true":
@@ -500,13 +558,16 @@ class PolicyCase(unittest.TestCase):
 
     def evaluate(
         self, context, ip="203.0.113.1", method="GET", lang="en", stage=None, signed_in=None,
-        no_http=False,
+        no_http=False, view=None,
     ):
         """Run the policy the way authentik does; return its result and the plan after it."""
         stage = stage or Obj(name="stage")
         plan = Obj(context=context, bindings=[Obj(stage=stage)])
         visitor = signed_in or Obj(is_authenticated=False, pk=None)
         http = Obj(method=method, LANGUAGE_CODE=lang, user=visitor)
+        # The flow executor's request, whose view holds this request's copy of the flow.
+        if view:
+            http.parser_context = {"view": view}
         # Outside a web request authentik defines no `http_request` name at all.
         name = "" if no_http else "http_request, "
         code = f"def handler(request, {name}ak_client_ip, ak_logger):\n" + re.sub(
@@ -1030,6 +1091,85 @@ class PortugueseStage(PolicyCase):
         self.assertEqual(self.warnings, [])
 
 
+def view_of(slug):
+    return Obj(flow=Obj(slug=slug, title="English title"))
+
+
+class BrokenView:
+    @property
+    def flow(self):
+        raise RuntimeError("no flow")
+
+
+class PageTitle(PolicyCase):
+    """The title policy: the request's own flow object, and no vote."""
+
+    policy = PAGE_TITLE
+
+    def title(self, view, lang="pt", **kwargs):
+        result, plan = self.evaluate({}, lang=lang, view=view, **kwargs)
+        self.assertIs(result, False)
+        self.assertEqual(plan.bindings[0].stage.name, "stage")
+        return view.flow.title if view and not isinstance(view, BrokenView) else None
+
+    def test_portuguese(self):
+        for slug, title in TITLES.items():
+            for lang in ("pt", "pt-pt"):
+                with self.subTest(slug=slug, lang=lang):
+                    self.assertEqual(self.title(view_of(slug), lang), title)
+
+    def test_english_and_other_flows_keep_the_row_title(self):
+        for slug in TITLES:
+            for lang in ("en", None):
+                with self.subTest(slug=slug, lang=lang):
+                    self.assertEqual(self.title(view_of(slug), lang), "English title")
+        self.assertEqual(self.title(view_of("default-user-settings-flow")), "English title")
+
+    def test_nothing_is_raised(self):
+        self.title(None)  # a plain request has no parser_context
+        self.title(BrokenView())
+        self.title(None, no_http=True)
+
+
+class PortugueseTitles(PolicyCase):
+    """The forms with a Portuguese twin, and the new-password page, title themselves."""
+
+    def test_forms(self):
+        self.policy = PORTUGUESE
+        for slug, name in (
+            ("beekeepingit-enrollment", "beekeepingit-enrollment-prompt"),
+            ("default-password-change", "beekeepingit-password-change-prompt"),
+        ):
+            for lang, title in (("pt", TITLES[slug]), ("en", "English title")):
+                with self.subTest(slug=slug, lang=lang):
+                    view = view_of(slug)
+                    result, _ = self.evaluate({}, stage=Obj(name=name), lang=lang, view=view)
+                    self.assertIs(result, True)
+                    self.assertEqual(view.flow.title, title)
+            with self.subTest("an error in the title leaves the form's language", slug=slug):
+                _, plan = self.evaluate({}, stage=Obj(name=name), lang="pt", view=BrokenView())
+                self.assertEqual(plan.bindings[0].stage.name, f"{name}-pt")
+                self.assertEqual(self.warnings, [])
+
+    def test_new_password_page(self):
+        self.policy = PROOF
+        user = account()
+        link = ResetProof.link(self, user)
+        slug = "beekeepingit-recovery"
+        for lang, title in (("pt", TITLES[slug]), ("en", "English title")):
+            with self.subTest(lang=lang):
+                view = view_of(slug)
+                stage = Obj(name="beekeepingit-password-change-prompt")
+                context = {"pending_user": user, "is_restored": link}
+                result, _ = self.evaluate(context, stage=stage, lang=lang, view=view)
+                self.assertIs(result, True)
+                self.assertEqual(view.flow.title, title)
+        context = {"pending_user": user, "is_restored": link}
+        result, plan = self.evaluate(context, stage=stage, lang="pt", view=BrokenView())
+        self.assertIs(result, True)
+        self.assertEqual(plan.bindings[0].stage.name, "beekeepingit-password-change-prompt-pt")
+
+
 class ReservedUsername(PolicyCase):
     policy = RESERVED
 
@@ -1258,6 +1398,38 @@ class Posture(unittest.TestCase):
         for target in ("binding-auth-login", "binding-enrollment-user-login"):
             with self.subTest(target=target):
                 self.assertTrue(problems(self.drop(OWN_ACCOUNT, target)))
+
+    def test_guard_rejects_a_page_title_that_could_change_a_gate(self):
+        for target in TITLED:
+            with self.subTest("unbound", target=target):
+                self.assertTrue(problems(self.drop(PAGE_TITLE, target)))
+        for target in ("binding-auth-identification", "binding-recovery-identification"):
+            with self.subTest("skipped identification", target=target):
+                self.assertTrue(problems(self.drop(ALWAYS, target)))
+        code = "\n            pass\n        return False\n"
+        extra = (
+            "\n  - model: authentik_policies.policybinding\n    identifiers:\n"
+            "      policy: !KeyOf policy-page-title\n      target: !KeyOf binding-{}\n"
+            "      order: 20\n"
+        )
+        entry = f"policy: !KeyOf {PAGE_TITLE}\n      target: !KeyOf binding-auth-password\n"
+        for name, text in (
+            ("votes yes", self.text.replace(code, code.replace("False", "True"))),
+            ("saves", self.text.replace(code, "\n            flow.save()" + code)),
+            ("reads the plan", self.text.replace(code, "\n            flow_plan = 1" + code)),
+            ("on the login stage", self.text + extra.format("auth-login")),
+            ("on a form", self.text + extra.format("enrollment-prompt")),
+            (
+                "an error passes",
+                self.text.replace(
+                    entry + "      order: 20\n",
+                    entry + "      order: 20\n    attrs:\n      failure_result: true\n",
+                ),
+            ),
+        ):
+            with self.subTest(name):
+                self.assertNotEqual(text, self.text)
+                self.assertTrue(problems(text))
 
     def test_guard_rejects_a_google_sign_in_without_a_login_stage(self):
         self.assertTrue(problems(self.drop(ALWAYS, "binding-source-authentication-login")))

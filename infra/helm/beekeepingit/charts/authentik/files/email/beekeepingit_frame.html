@@ -1,0 +1,51 @@
+{% load i18n %}{% get_current_language as LANGUAGE_CODE %}
+<!doctype html>
+<html lang="{% if LANGUAGE_CODE|slice:":2" == "pt" %}pt-PT{% else %}en-GB{% endif %}" dir="ltr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="supported-color-schemes" content="light dark">
+    <title>{% block title %}{% endblock %}</title>
+    <style>
+      @media (prefers-color-scheme: dark) {
+        .bk-ground { background-color: #221D31 !important; }
+        .bk-card { background-color: #3D3454 !important; border-color: #3D3454 !important; }
+        .bk-text { color: #F6F3EC !important; }
+      }
+    </style>
+  </head>
+  <body class="bk-ground" bgcolor="#F6F3EC" style="margin:0;padding:0;background:#F6F3EC;">
+    <div lang="{% if LANGUAGE_CODE|slice:":2" == "pt" %}pt-PT{% else %}en-GB{% endif %}" dir="ltr">
+    <table role="presentation" class="bk-ground" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F6F3EC" style="background:#F6F3EC;">
+      <tr>
+        <td align="center" style="padding:24px 12px;">
+          <table role="presentation" width="520" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:520px;">
+            <tr>
+              <td align="center" style="padding:0 0 12px 0;">
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td bgcolor="#F6F3EC" style="background:#F6F3EC;border-radius:12px;padding:8px 12px;">
+                      <img src="__APP_ORIGIN__/brand/email-logo.png" alt="BeekeepingIT by Melargil" width="256" height="61" referrerpolicy="no-referrer" style="display:block;border:0;max-width:100%;height:auto;font-family:'Playfair Display',Georgia,'Times New Roman',serif;font-size:22px;font-weight:700;color:#50446D;">
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td align="center" class="bk-card bk-text" bgcolor="#FFFFFF" style="background:#FFFFFF;border:1px solid #E7E1D3;border-radius:12px;padding:32px 24px;text-align:center;font-family:Archivo,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#2B2438;">
+{% block content %}{% endblock %}
+              </td>
+            </tr>
+            <tr>
+              <td align="center" class="bk-text" style="padding:20px 8px;text-align:center;font-family:Archivo,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;line-height:20px;color:#524B60;">
+{% block small %}{% endblock %}
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+    </div>
+  </body>
+</html>
