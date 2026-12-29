@@ -73,7 +73,8 @@ section covers the _why_.
   own inert GitOps scaffold prepared (the beekeepingit-gitops repo's `clusters/prod/` + `apps/prod/`)
   but is deliberately not deployed anywhere yet (D-26 defers it until DR, D-40, and `#90` are in place).
 - **Vendored vs hand-rolled subcharts** (`#84`, [ADR-0010](../adr/0010-platform-backing-services-provisioning.md)):
-  `postgres` (a CloudNativePG `Cluster` CR + per-service credential Secrets) and `gateway` (a
+  `postgres` (a CloudNativePG `Cluster` CR, a `Database` CR that keeps the PostGIS extension at the
+  image's version (`#1034`), + per-service credential Secrets) and `gateway` (a
   portable `Ingress` + a TLS Secret, reusing k3d's Traefik locally) are hand-rolled — there's
   nothing to vendor for either. `gateway` can also rate-limit Authentik's flow API per client IP
   (`authRateLimits`, #416, [auth.md §8.21](auth.md)); every environment overlay enables it, and it needs
@@ -229,7 +230,9 @@ GitHub Actions runs a **path-filtered monorepo** pipeline (#88, D-9; see
   **`govulncheck`** over every Go module + **Trivy `config`** (IaC misconfig — Helm/k8s/Actions/
   Dockerfiles), the last flipped from report-only once #89 triaged the pre-existing baseline (see
   the repo-root [`.trivyignore`](../../.trivyignore) for the individually-justified exceptions).
-  This is the scanning stage EPIC-14 #89 shares and tunes.
+  Trivy cannot render the umbrella chart, so the `config` job also scans what the charts render
+  ([`scan-rendered-charts.sh`](../../scripts/scan-rendered-charts.sh), `#972`), where a pod that may
+  run as root fails too. This is the scanning stage EPIC-14 #89 shares and tunes.
 - [`build-publish.yml`](../../.github/workflows/build-publish.yml) — a `detect` job emits a matrix
   of only the changed directories containing a `Dockerfile`; each builds → **Trivy image scan** →
   on merge to `main`, publishes to **ghcr.io** tagged by commit. **Active**: `client/` and all four
@@ -267,8 +270,9 @@ GitHub Actions runs a **path-filtered monorepo** pipeline (#88, D-9; see
 - [`cnpg-operator.yml`](../../.github/workflows/cnpg-operator.yml) — the `postgres` chart alone, on
   the pinned CloudNativePG operator and the next one (`#890`): every database role must connect with
   its own grant on an existing database, on the same one after a pause and resume onto the newer
-  operator (which must also keep its data), and on a new one. Runs only when those files change; not
-  a required check.
+  operator (which must also keep its data), and on a new one. The existing database starts on an
+  older image, and its PostGIS extension must follow the move to the chart's (`#1034`). Runs only
+  when those files change; not a required check.
 - [`backup-drill.yml`](../../.github/workflows/backup-drill.yml) — back up, restore to a point in
   time and switch backups off, for the app database and Authentik's (`NFR-DR-1`, `#92`), with the
   `postgres` and `authentik` charts and an object store inside the cluster. Weekly, and on PRs that change what it tests; not a required check.

@@ -1,7 +1,8 @@
 # Trivy IaC/misconfig ignore list — EPIC-14 #89 baseline triage.
 #
 # Read before adding an entry: this file makes `trivy-config` in
-# .github/workflows/security-scan.yml BLOCKING (exit-code 1, #89). Every entry
+# .github/workflows/security-scan.yml BLOCKING (exit-code 1, #89), and
+# scripts/scan-rendered-charts.sh reads it too. Every entry
 # below is a specific, already-triaged finding with a stated reason it's an
 # accepted risk or a false positive — not a blanket suppression. New findings
 # introduced by future changes are NOT covered by anything here and will fail
@@ -13,30 +14,8 @@
 # `token` in the Authentik blueprint, and what it finds there is not a secret:
 # `!Env [...]` references to credentials that live in a Secret, claim settings
 # and policy code. The seed users' public password is rendered in dev/CI only
-# (`global.seedDevData`, #899), which trivy does not scan because it renders the
-# chart's defaults. A literal password or seed user outside dev fails
-# scripts/check-seed-accounts-posture.py in helm-ci.yml. The rule cannot be
-# ignored per file (see the CAVEAT below), so review any new ConfigMap by eye.
+# (`global.seedDevData`, #899). A literal password or seed user outside dev fails
+# scripts/check-seed-accounts-posture.py in helm-ci.yml. A bare ID is ignored in
+# the whole repository (trivy has no per-resource scope for these checks), so
+# review any new ConfigMap by eye.
 KSV-0109
-
-# KSV-0014 (root filesystem not read-only) + KSV-0118 (default security
-# context) — fire on two Deployments of third-party images (#972):
-#   - powersync (charts/powersync/templates/deployment.yaml): `journeyapps/
-#     powersync-service` has no in-repo Dockerfile; its runtime user and on-disk
-#     writes aren't verified against a live cluster, so runAsNonRoot/
-#     readOnlyRootFilesystem risk a silent crash-loop. The safe container-level
-#     bits (allowPrivilegeEscalation: false, drop ALL caps) ARE applied there.
-#   - mailpit (the dev/CI mail sink chart): the same, for its vendored image.
-# The Go domain services (charts/services/*) and the two web pods (charts/pwa,
-# charts/admin, held by helm-ci.yml) DO set a full securityContext
-# (readOnlyRootFilesystem included), so that hardening is real and tested.
-#
-# CAVEAT (trivy's .trivyignore has no per-resource scoping for misconfig
-# checks — a bare check ID is ignored repo-wide): until these are resolved, a
-# FUTURE Deployment added without its own securityContext would also be
-# silently ignored by these two IDs rather than caught by CI. Kept narrow at
-# review time by convention (new charts copy the services pattern); tracked to
-# close on #972 — fix powersync and mailpit, then delete this entry to
-# restore full KSV-0014/KSV-0118 coverage.
-KSV-0014
-KSV-0118
