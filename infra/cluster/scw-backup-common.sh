@@ -13,12 +13,33 @@ backup_endpoint="https://s3.fr-par.scw.cloud"
 # shellcheck disable=SC2154 # env_name is set by the caller
 backup_bucket="beekeepingit-backups-$env_name"
 backup_paths=(app authentik)
+# The first part of every path in the bucket.
+backup_env_path="$env_name"
+
+# How long after targetTime the WAL has to reach, so that it holds a commit later than targetTime:
+# the heartbeat commits every 5 minutes. Without such a commit a restore fails.
+restore_margin=600
+
+# Another store, for backup-drill.yml only, on its throwaway cluster. BK_BACKUP_OVERRIDE=1 is the one
+# switch for every override, so that a real run does not take up a variable that was left in the
+# shell, and it is refused unless kubectl points at a k3d cluster. The scripts that make real
+# Scaleway things drop it.
+if [ "${BK_BACKUP_OVERRIDE:-}" = 1 ]; then
+  if ! [[ "$(kubectl config current-context 2>/dev/null)" == k3d-* ]]; then
+    echo "error: BK_BACKUP_OVERRIDE works on a k3d cluster only" >&2
+    exit 1
+  fi
+  backup_endpoint="${BK_BACKUP_ENDPOINT:-$backup_endpoint}"
+  backup_bucket="${BK_BACKUP_BUCKET:-$backup_bucket}"
+  backup_env_path="${BK_BACKUP_ENV_PATH:-$backup_env_path}"
+  restore_margin="${BK_BACKUP_WAL_MARGIN_SECONDS:-$restore_margin}"
+fi
 
 # stored_in <suffix under a database's path>: prints 1 when either database has an object there.
 stored_in() {
   local path one
   for path in "${backup_paths[@]}"; do
-    one="$(stored_backups "$env_name/$path/$1")" || return 1
+    one="$(stored_backups "$backup_env_path/$path/$1")" || return 1
     if [ "$one" = 1 ]; then
       echo 1
       return 0
@@ -106,10 +127,6 @@ finished_backup() {
   rm -f "$S3_ANSWER"
 }
 
-# How long after targetTime the WAL has to reach, so that it holds a commit later than targetTime:
-# the heartbeat commits every 5 minutes. Without such a commit a restore fails.
-restore_margin=600
-
 # restore_problem <from> <targetTime>: why a restore of both databases from the folder <from> to that
 # time cannot work, or nothing. It needs no cluster. Fails when the store does not say.
 restore_problem() {
@@ -120,7 +137,7 @@ restore_problem() {
   fi
   need="$(date -u -d "@$((at + restore_margin))" +%Y-%m-%dT%H:%M:%S)"
   for path in "${backup_paths[@]}"; do
-    prefix="$env_name/$path/$from"
+    prefix="$backup_env_path/$path/$from"
     list="$(stored_list "$prefix/")" || return 1
     begin="$(finished_backup "$list" "$prefix" "$at")" || return 1
     if [ -z "$begin" ]; then

@@ -37,15 +37,11 @@ cluster=beekeepingit-postgres
 context="$(kubectl config current-context)"
 echo "kubectl context: $context"
 
-# For backup-drill.yml only, on its throwaway cluster: another namespace, store and path in it, no
-# Flux, and no 10 minutes to wait.
-if [ -n "${BK_BACKUP_NAMESPACE:-}${BK_BACKUP_ENDPOINT:-}${BK_BACKUP_BUCKET:-}${BK_BACKUP_ENV_PATH:-}${BK_BACKUP_NO_FLUX:-}${BK_BACKUP_WAL_MARGIN_SECONDS:-}" ]; then
-  [[ "$context" == k3d-* ]] || die "BK_BACKUP_* overrides work on a k3d cluster only, not on '$context'"
+# The drill has its own namespace and no Flux (scw-backup-common.sh, BK_BACKUP_OVERRIDE).
+no_flux=""
+if [ "${BK_BACKUP_OVERRIDE:-}" = 1 ]; then
   namespace="${BK_BACKUP_NAMESPACE:-$namespace}"
-  backup_endpoint="${BK_BACKUP_ENDPOINT:-$backup_endpoint}"
-  backup_bucket="${BK_BACKUP_BUCKET:-$backup_bucket}"
-  env_name="${BK_BACKUP_ENV_PATH:-$env_name}"
-  restore_margin="${BK_BACKUP_WAL_MARGIN_SECONDS:-$restore_margin}"
+  no_flux="${BK_BACKUP_NO_FLUX:-}"
 fi
 k() { kubectl -n "$namespace" "$@"; }
 
@@ -213,7 +209,7 @@ release_field() {
 
 gone() {
   local suspended left
-  if [ -z "${BK_BACKUP_NO_FLUX:-}" ]; then
+  if [ -z "$no_flux" ]; then
     suspended="$(release_field '{.spec.suspend}')" || die "cannot read the release"
     [ "$suspended" = true ] || die "the release is not suspended: flux suspend hr beekeepingit -n flux-system"
   fi
@@ -228,7 +224,7 @@ gone() {
 resume() {
   local new="$1" from="$2" target="$3" wanted found
   restore_args "$new" "$from" "$target"
-  [ -z "${BK_BACKUP_NO_FLUX:-}" ] || die "there is no Flux to resume"
+  [ -z "$no_flux" ] || die "there is no Flux to resume"
   gone
   wanted="$from $target $new true"
   found="$(release_field '{.spec.values.global.backups.restore.from} {.spec.values.global.backups.restore.targetTime} {.spec.values.global.backups.folder} {.spec.values.global.backups.enabled}')" ||
@@ -252,8 +248,8 @@ restored() {
     [ -n "$from" ] || die "$one has no restore set any more: the services and sign-in may be open"
     on="$(folder_of "$one")"
     [ -n "$on" ] || die "$one has no backups on"
-    list="$(stored_list "$env_name/$path/$on/")" || die "cannot list the backups"
-    backup="$(finished_backup "$list" "$env_name/$path/$on" "$(($(date -u +%s) + 3600))")" || die "cannot read the backups"
+    list="$(stored_list "$backup_env_path/$path/$on/")" || die "cannot list the backups"
+    backup="$(finished_backup "$list" "$backup_env_path/$path/$on" "$(($(date -u +%s) + 3600))")" || die "cannot read the backups"
     [ -n "$backup" ] || die "the $path database has no finished backup in folder '$on' yet"
     echo "ok: $one is ready, restored from '$from', with a backup in '$on' and restore still set"
   done

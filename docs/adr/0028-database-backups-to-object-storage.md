@@ -25,6 +25,11 @@ while there are no users.
   as many days again. The setup script tries a delete and discards a key that succeeds.
 - **One switch**, `global.backups.enabled`, and a **folder** that is used once: raised for a new
   database and at every switch-on. CloudNativePG does not catch a reused folder.
+- **A bucket policy narrows each key.** IAM scopes a key to a whole project, so the policy says
+  what each application may do: the cluster's key has no delete, the watch's key only lists.
+- **The backups are watched from outside the cluster** (`#1024`). An hourly workflow lists the
+  bucket with its own key and opens an issue when a base backup or the WAL is late, or a key ends.
+  It does not ask the cluster, so it also sees a cluster that is gone or lies.
 - **A restore keeps devices away**: no service, sync or PowerSync pods and no public sign-in while
   `global.backups.restore` is set.
 - **Bring-up never starts empty by accident**: `scaleway-up.sh` refuses to create a database over
@@ -51,7 +56,10 @@ The steps are in [operations/backups.md](../operations/backups.md).
 - A second Postgres runs in place of the bundled one, plus its backup sidecar while backups are on.
   Its memory has not been measured.
 - The move copies nothing: it is made where Authentik's database is new.
-- Nothing alerts on a failing backup yet (`#1024`).
+- The alert can be hours late, because GitHub starts scheduled runs late. It shows that files
+  arrive, not that they can be restored: the drill and the real restore do that.
+- Files that a leaked key overwrote are got back into a new folder, from the old versions, with the
+  owner's key ([runbook](../operations/backups.md#get-back-overwritten-files)).
 - The plugin is pre-1.0 and has wide rights: in the whole cluster it can read, create and delete
   Secrets and create and change Roles and RoleBindings. So it is installed only on a cluster that was
   given a backup key, and nothing is installed before the owner runs the setup.

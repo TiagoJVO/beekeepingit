@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Behaviour of the cluster scripts around the database backups (NFR-DR-1, D-26, #92):
-# scw-backup-setup.sh (project, bucket, expiry, a key that cannot delete), the credentials Secret and
+# scw-backup-setup.sh (project, bucket, expiry, the bucket policy, a key that cannot delete, a key
+# that cannot read, the GitHub environment of the watch), the credentials Secret and
 # the refusal to start empty over backups in scaleway-up.sh, the plugin in the prerequisites, and
 # scw-backup-switch.sh, with its restore commands. What the commands that bring organizations back do
 # inside a database is backup-drill.yml's to prove.
@@ -30,12 +31,14 @@ cp "${repo_root}"/infra/cluster/*.sh "${tmp}/cluster/"
 
 owner_secret=owner-secret-value
 key_secret=backup-secret-value
+watch_secret=watch-secret-value
 
 # --- the fake cloud ---------------------------------------------------------
 # $FAKE/log          one line per call, with its arguments
 # $FAKE/projects     project names      $FAKE/bucket-<name>  the bucket exists
-# $FAKE/apps         application names  $FAKE/policy         the policy's rules
-# $FAKE/gh-<env>     `NAME=value` per GitHub environment secret
+# $FAKE/apps         application names  $FAKE/policy-<name>  an IAM policy's rules
+# $FAKE/bucket-policy  the bucket's policy  $FAKE/branches    who may use `backup-watch`
+# $FAKE/gh-<env>     `NAME=value` per GitHub environment secret, $FAKE/var-<env> per variable
 # $FAKE/objects      one `bucket/key [size] [last modified]` per stored object
 # $FAKE/body/<bucket/key>  what an object holds
 # $FAKE/cluster      the Kubernetes cluster exists
@@ -72,13 +75,28 @@ case "$*" in
     value name "$@" >>"$FAKE/apps"
     jq -nc --arg n "$(value name "$@")" '{id: ("id-" + $n), name: $n}' ;;
   "iam policy list "*)
-    if [ -e "$FAKE/policy" ]; then
-      jq -nc --arg n "$(value policy-name "$@")" '[{id: "policy-id", name: $n}]'
+    n="$(value policy-name "$@")"
+    if [ -e "$FAKE/policy-$n" ]; then
+      jq -nc --arg n "$n" '[{id: ("policy-" + $n), name: $n}]'
     else echo '[]'; fi ;;
-  "iam policy create "* | "iam rule update "*)
-    printf '%s\n' "$@" | grep '^rules\.' >"$FAKE/policy"
-    echo '{"id":"policy-id"}' ;;
-  "iam api-key create "*) echo '{"access_key":"SCWBACKUP","secret_key":"backup-secret-value"}' ;;
+  "iam policy create "*)
+    [ -z "${IAM_REFUSED:-}" ] || { echo "permission denied" >&2; exit 1; }
+    printf '%s\n' "$@" | grep '^rules\.' >"$FAKE/policy-$(value name "$@")"
+    echo '{"id":"new"}' ;;
+  "iam rule update "*)
+    printf '%s\n' "$@" | grep '^rules\.' >"$FAKE/$4"
+    echo '{"id":"new"}' ;;
+  "iam api-key list -o json")
+    if [ -n "${OWNER_IS_APPLICATION:-}" ]; then
+      echo '[{"access_key":"SCWOWNER","application_id":"some-app"}]'
+    else
+      echo '[{"access_key":"SCWOTHER","user_id":"other"},{"access_key":"SCWOWNER","user_id":"owner-user-id"}]'
+    fi ;;
+  "iam api-key create "*)
+    case "$(value application-id "$@")" in
+      *-watch) echo '{"access_key":"SCWWATCH","secret_key":"watch-secret-value","expires_at":"2028-02-03T10:00:00Z"}' ;;
+      *) echo '{"access_key":"SCWBACKUP","secret_key":"backup-secret-value","expires_at":"2028-02-03T10:00:00Z"}' ;;
+    esac ;;
   "iam api-key delete "*) ;;
   "k8s cluster list "*) [ ! -e "$FAKE/cluster" ] || echo cluster-id ;;
   "k8s version list "*) echo 1.34.1 ;;
@@ -100,11 +118,28 @@ args=("$@")
 for i in "${!args[@]}"; do
   [ "${args[$i]}" != --env ] || env_name="${args[$((i + 1))]}"
 done
+[ -z "${GH_DOWN:-}" ] || { echo "gh: not signed in" >&2; exit 1; }
 case "$1 $2" in
+  "api -X")
+    case "$3 $4" in
+      "PUT repos/TiagoJVO/beekeepingit/environments/backup-watch") ;;
+      "POST repos/TiagoJVO/beekeepingit/environments/backup-watch/deployment-branch-policies")
+        for arg in "$@"; do case "$arg" in name=*) echo "${arg#name=}" >>"$FAKE/branches" ;; esac; done ;;
+      *) echo "unexpected: gh $*" >&2; exit 1 ;;
+    esac ;;
+  "api repos/TiagoJVO/beekeepingit/environments/backup-watch/deployment-branch-policies")
+    cat "$FAKE/branches" 2>/dev/null || true ;;
+  "variable set")
+    for i in "${!args[@]}"; do
+      [ "${args[$i]}" != --body ] || echo "$3=${args[$((i + 1))]}" >>"$FAKE/var-$env_name"
+    done ;;
   "secret list")
-    [ -z "${GH_DOWN:-}" ] || { echo "gh: not signed in" >&2; exit 1; }
     cut -d= -f1 "$FAKE/gh-$env_name" 2>/dev/null || true ;;
-  "secret set") printf '%s=%s\n' "$3" "$(cat)" >>"$FAKE/gh-$env_name" ;;
+  "secret delete")
+    sed -i "/^$3=/d" "$FAKE/gh-$env_name" ;;
+  "secret set")
+    [ "$3" != "${FAIL_SECRET_SET:-}" ] || { echo "gh: HTTP 500" >&2; exit 1; }
+    printf '%s=%s\n' "$3" "$(cat)" >>"$FAKE/gh-$env_name" ;;
   *) echo "unexpected: gh $*" >&2; exit 1 ;;
 esac
 STUB
@@ -122,7 +157,7 @@ while [ $# -gt 0 ]; do
     -K) config="$(cat)"; shift ;;
     --data-binary) body="${2#@}"; shift ;;
     -H | -w | --aws-sigv4) shift ;;
-    https://*) url="$1" ;;
+    http://* | https://*) url="$1" ;;
   esac
   shift
 done
@@ -134,6 +169,9 @@ case "$path" in *\?*) query="${path#*\?}" path="${path%%\?*}" ;; esac
 answer() { printf '%s' "$2" >"$out"; printf '%s' "$1"; }
 case "$method $query" in
   "PUT lifecycle="*) cp "$body" "$FAKE/lifecycle"; answer 200 "" ;;
+  "PUT policy="*)
+    [ -z "${POLICY_REFUSED:-}" ] || { answer 400 "<Error><Code>MalformedPolicy</Code></Error>"; exit 0; }
+    cp "$body" "$FAKE/bucket-policy"; answer 204 "" ;;
   "GET list-type=2"*)
     [ -z "${S3_REFUSED:-}" ] || { answer 403 "<Error><Code>AccessDenied</Code></Error>"; exit 0; }
     param() { tr '&' '\n' <<<"$query" | sed -n "s/^$1=//p" | sed 's|%2F|/|g'; }
@@ -149,8 +187,20 @@ case "$method $query" in
     [ "$total" -le "$count" ] || truncated=true
     answer 200 "<ListBucketResult><KeyCount>$count</KeyCount><IsTruncated>$truncated</IsTruncated>$xml</ListBucketResult>" ;;
   "GET ")
-    if [ -e "$FAKE/body/$path" ]; then answer 200 "$(cat "$FAKE/body/$path")"; else answer 404 ""; fi ;;
+    if [ "$user" = SCWWATCH ]; then
+      if [ -n "${WATCH_CAN_READ:-}" ]; then answer 200 probe; else answer 403 ""; fi
+    elif [ -e "$FAKE/body/$path" ]; then
+      answer 200 "$(cat "$FAKE/body/$path")"
+    elif grep -qxF "$path" "$FAKE/objects"; then
+      answer 200 probe
+    else
+      answer 404 ""
+    fi ;;
   "PUT ")
+    case "$user" in
+      SCWWATCH) if [ -n "${WATCH_CAN_WRITE:-}" ]; then answer 200 ""; else answer 403 ""; fi; exit 0 ;;
+      SCWOWNER*) echo "$path" >>"$FAKE/objects"; answer 200 ""; exit 0 ;;
+    esac
     # A new policy takes a moment to reach Object Storage.
     left="$(cat "$FAKE/not-yet" 2>/dev/null || echo 0)"
     if [ "$left" -gt 0 ]; then echo $((left - 1)) >"$FAKE/not-yet"; answer 403 ""; else
@@ -259,7 +309,7 @@ run() {
     sed 's/^/    /' "${FAKE}/out" >&2
   fi
   local secret
-  for secret in "$owner_secret" "$key_secret"; do
+  for secret in "$owner_secret" "$key_secret" "$watch_secret"; do
     if grep -qF "$secret" "${FAKE}/out"; then fail "a secret key was printed"; fi
     if grep -qF "$secret" "${FAKE}/log" "${FAKE}/argv"; then fail "a secret key was passed as an argument"; fi
   done
@@ -275,6 +325,12 @@ setup() { # setup <want> <env> [VAR=value ...]
   shift 2
   run "$want" scw-backup-setup.sh "$@" -- "$environment"
 }
+# rule <who> <jq filter>: the statement of the bucket policy for that principal, filtered.
+rule() {
+  jq -c --arg who "$1" ".Statement[] | select(.Principal.SCW == \$who) | $2" "${FAKE}/bucket-policy"
+}
+cluster_app=application_id:id-beekeepingit-backups-staging
+watch_app=application_id:id-beekeepingit-backups-staging-watch
 
 scenario "setup for staging creates everything, and the key goes to the gate environment"
 setup ok staging
@@ -284,21 +340,56 @@ called "s3 PUT https://s3.fr-par.scw.cloud/beekeepingit-backups-staging?lifecycl
 has "${FAKE}/lifecycle" "<Expiration><Days>7</Days></Expiration>"
 has "${FAKE}/lifecycle" "<NoncurrentVersionExpiration><NoncurrentDays>7</NoncurrentDays></NoncurrentVersionExpiration>"
 has "${FAKE}/lifecycle" "<AbortIncompleteMultipartUpload>"
-has "${FAKE}/policy" "rules.0.project-ids.0=id-beekeepingit-backups-staging"
+policy="${FAKE}/policy-beekeepingit-backups-staging"
+has "$policy" "rules.0.project-ids.0=id-beekeepingit-backups-staging"
 for set_name in ObjectStorageObjectsRead ObjectStorageObjectsWrite ObjectStorageBucketsRead; do
-  has "${FAKE}/policy" "$set_name"
+  has "$policy" "$set_name"
 done
-[ "$(grep -c permission-set-names "${FAKE}/policy")" = 3 ] || fail "the key got more than three permission sets"
+[ "$(grep -c permission-set-names "$policy")" = 3 ] || fail "the key got more than three permission sets"
 called "default-project-id=id-beekeepingit-backups-staging"
 called "s3 DELETE https://s3.fr-par.scw.cloud/beekeepingit-backups-staging/probe/"
 has "${FAKE}/gh-staging-gate" "BACKUP_ACCESS_KEY=SCWBACKUP"
 has "${FAKE}/gh-staging-gate" "BACKUP_SECRET_KEY=${key_secret}"
+has "${FAKE}/var-backup-watch" "STAGING_CLUSTER_KEY_EXPIRES=2028-02-03"
+
+scenario "setup also makes the watch: a key that only lists, in an environment only main can use"
+setup ok staging
+watch_policy="${FAKE}/policy-beekeepingit-backups-staging-watch"
+has "$watch_policy" "rules.0.permission-set-names.0=ObjectStorageObjectsRead"
+[ "$(grep -c permission-set-names "$watch_policy")" = 1 ] || fail "the watch got more than one permission set"
+[ "$(grep -c "api-key create .*expires-at=+400d" "${FAKE}/log")" = 2 ] || fail "both keys must end in 400 days"
+called "gh api -X PUT repos/TiagoJVO/beekeepingit/environments/backup-watch -F deployment_branch_policy[protected_branches]=false -F deployment_branch_policy[custom_branch_policies]=true"
+called "deployment-branch-policies -f name=main -f type=branch"
+has "${FAKE}/gh-backup-watch" "STAGING_WATCH_ACCESS_KEY=SCWWATCH"
+has "${FAKE}/gh-backup-watch" "STAGING_WATCH_SECRET_KEY=${watch_secret}"
+has "${FAKE}/var-backup-watch" "STAGING_WATCH_KEY_EXPIRES=2028-02-03"
+# The branch rule is there before the environment holds a key.
+rule_at="$(grep -n "name=main" "${FAKE}/log" | cut -d: -f1 | head -1)"
+key_at="$(grep -n "secret set STAGING_WATCH" "${FAKE}/log" | cut -d: -f1 | head -1)"
+[ "${rule_at:-999}" -lt "${key_at:-0}" ] || fail "a key was stored before the branch rule"
+# It was tried: it lists, and neither reads nor writes.
+called "s3 GET https://s3.fr-par.scw.cloud/beekeepingit-backups-staging?list-type=2&max-keys=1 as SCWWATCH"
+called "s3 GET https://s3.fr-par.scw.cloud/beekeepingit-backups-staging/probe/"
+grep -q "s3 PUT .*/probe/.* as SCWWATCH" "${FAKE}/log" || fail "the watch key was not tried with a write"
+
+scenario "the bucket policy: the cluster cannot delete, the watch only lists, the owner keeps all"
+setup ok staging
+[ "$(jq -r .Version "${FAKE}/bucket-policy")" = 2023-04-17 ] || fail "wrong policy version"
+[ "$(jq '.Statement | length' "${FAKE}/bucket-policy")" = 3 ] || fail "expected three statements"
+[ "$(rule "$cluster_app" '.Action | sort')" = '["s3:AbortMultipartUpload","s3:GetObject","s3:ListBucket","s3:ListBucketMultipartUploads","s3:ListMultipartUploadParts","s3:PutObject"]' ] ||
+  fail "the cluster's actions are '$(rule "$cluster_app" .Action)'"
+[ "$(rule "$watch_app" '[.Action, .Resource]')" = '["s3:ListBucket","beekeepingit-backups-staging"]' ] ||
+  fail "the watch is '$(rule "$watch_app" .)'"
+[ "$(rule user_id:owner-user-id '[.Action, .Resource]')" = '["s3:*",["beekeepingit-backups-staging","beekeepingit-backups-staging/*"]]' ] ||
+  fail "the owner is '$(rule user_id:owner-user-id .)'"
 
 scenario "setup for prod keeps 14 days and uses the production gate"
 setup ok prod
 has "${FAKE}/lifecycle" "<Expiration><Days>14</Days></Expiration>"
 has "${FAKE}/lifecycle" "<NoncurrentDays>14</NoncurrentDays>"
 has "${FAKE}/gh-production-gate" "BACKUP_SECRET_KEY=${key_secret}"
+has "${FAKE}/gh-backup-watch" "PROD_WATCH_SECRET_KEY=${watch_secret}"
+has "${FAKE}/var-backup-watch" "PROD_CLUSTER_KEY_EXPIRES=2028-02-03"
 called "object bucket create beekeepingit-backups-prod "
 
 scenario "a second run creates nothing, sets the expiry and rights again"
@@ -308,26 +399,66 @@ setup ok staging
 not_called "project create"
 not_called "bucket create"
 not_called "application create"
+not_called "policy create"
 not_called "api-key create"
 not_called "gh secret set"
+not_called "gh variable set"
+not_called "-f name=main"
 called "?lifecycle="
-called "iam rule update policy-id"
+called "?policy="
+called "iam rule update policy-beekeepingit-backups-staging "
+called "iam rule update policy-beekeepingit-backups-staging-watch "
 
 scenario "one of the two secrets missing makes a new key"
-mkdir -p "${FAKE}"
 echo "BACKUP_ACCESS_KEY=old" >"${FAKE}/gh-staging-gate"
+echo "STAGING_WATCH_ACCESS_KEY=old" >"${FAKE}/gh-backup-watch"
 setup ok staging
-called "api-key create"
+[ "$(grep -c "api-key create" "${FAKE}/log")" = 2 ] || fail "expected two new keys"
+
+scenario "a secret that cannot be stored leaves no pair for the next run to keep"
+echo "BACKUP_SECRET_KEY=old" >"${FAKE}/gh-staging-gate"
+setup fail staging FAIL_SECRET_SET=BACKUP_SECRET_KEY
+called "iam api-key delete SCWBACKUP"
+if grep -q BACKUP_SECRET_KEY "${FAKE}/gh-staging-gate"; then fail "the old secret was left beside the new one"; fi
+setup ok staging
+has "${FAKE}/gh-staging-gate" "BACKUP_SECRET_KEY=${key_secret}"
 
 scenario "a key that can delete is removed and never stored"
 setup fail staging KEY_CAN_DELETE=1
 called "iam api-key delete SCWBACKUP"
 [ ! -e "${FAKE}/gh-staging-gate" ] || fail "the key was stored"
 
+for can in WATCH_CAN_READ=1 WATCH_CAN_WRITE=1; do
+  scenario "a watch key that can do too much is removed and never stored: $can"
+  setup fail staging "$can"
+  called "iam api-key delete SCWWATCH"
+  not_called "iam api-key delete SCWBACKUP"
+  [ ! -e "${FAKE}/gh-backup-watch" ] || fail "the watch key was stored"
+done
+
 scenario "a policy that takes a moment is waited for"
 echo 2 >"${FAKE}/not-yet"
 setup ok staging
 has "${FAKE}/gh-staging-gate" "BACKUP_ACCESS_KEY=SCWBACKUP"
+
+scenario "rights that cannot be set stop the setup"
+setup fail staging IAM_REFUSED=1
+not_called "?policy="
+not_called "api-key create"
+
+scenario "a bucket policy that is refused stops the setup before a key exists"
+setup fail staging POLICY_REFUSED=1
+not_called "api-key create"
+
+scenario "an environment that another branch can use gets no key"
+echo other >"${FAKE}/branches"
+setup fail staging
+not_called "api-key create"
+says "other than main"
+
+scenario "an owner's key that is an application's stops before anything is made"
+setup fail staging OWNER_IS_APPLICATION=1
+not_called "create"
 
 for stops in BUCKET_TAKEN=1 GH_DOWN=1 SCW_VERSION=2.30.0; do
   scenario "setup stops before a key is made: $stops"
@@ -747,14 +878,55 @@ switch fail -- staging bring-back "${FAKE}/saved" "x'; DROP TABLE identity.users
 for override in BK_BACKUP_NAMESPACE=x BK_BACKUP_ENDPOINT=http://x BK_BACKUP_BUCKET=x BK_BACKUP_ENV_PATH=x \
   BK_BACKUP_NO_FLUX=1 BK_BACKUP_WAL_MARGIN_SECONDS=1; do
   scenario "an override is refused outside k3d: $override"
-  switch fail "$override" -- staging gone
+  switch fail BK_BACKUP_OVERRIDE=1 "$override" -- staging gone
   says "k3d"
+  not_called "get pods,pvc"
 done
 
+scenario "without the switch no override is taken"
+switch fail BK_BACKUP_NAMESPACE=drill BK_BACKUP_NO_FLUX=1 SUSPENDED= -- staging gone
+says "not suspended"
+not_called "-n drill"
+
 scenario "overrides work on k3d"
-switch ok CONTEXT=k3d-x BK_BACKUP_NAMESPACE=drill BK_BACKUP_NO_FLUX=1 SUSPENDED= -- staging gone
+switch ok CONTEXT=k3d-x BK_BACKUP_OVERRIDE=1 BK_BACKUP_NAMESPACE=drill BK_BACKUP_NO_FLUX=1 SUSPENDED= -- staging gone
 called "-n drill get pods,pvc"
 not_called "helmrelease"
+
+# --- the store's address ------------------------------------------------------
+# What the drill overrides, and only when it says so.
+cat >"${tmp}/cluster/where.sh" <<'SH'
+env_name=staging
+. "$(dirname "$0")/scw-backup-common.sh"
+echo "$backup_endpoint $backup_bucket $backup_env_path"
+S3_ACCESS=a S3_SECRET=b
+stored_in 1/
+SH
+elsewhere=(BK_BACKUP_ENDPOINT=http://store.test BK_BACKUP_BUCKET=drill BK_BACKUP_ENV_PATH=dev)
+
+scenario "the store's address is not taken from the environment by accident"
+run ok where.sh "${elsewhere[@]}"
+says "https://s3.fr-par.scw.cloud beekeepingit-backups-staging staging"
+not_called "store.test"
+
+scenario "the drill overrides the store's address"
+run ok where.sh CONTEXT=k3d-x BK_BACKUP_OVERRIDE=1 "${elsewhere[@]}"
+says "http://store.test drill dev"
+called "s3 GET http://store.test/drill?list-type=2&max-keys=1&prefix=dev%2Fapp%2F1%2F "
+
+scenario "the setup never takes another address"
+setup ok staging CONTEXT=k3d-x BK_BACKUP_OVERRIDE=1 "${elsewhere[@]}"
+not_called "store.test"
+
+scenario "bring-up never takes another address"
+gitops false 1
+up ok "${keys[@]}" CONTEXT=k3d-x BK_BACKUP_OVERRIDE=1 "${elsewhere[@]}"
+not_called "store.test"
+
+scenario "the store's address is not overridden outside k3d"
+run fail where.sh BK_BACKUP_OVERRIDE=1 "${elsewhere[@]}"
+says "k3d"
+not_called "s3 "
 
 if [ "${failures}" -gt 0 ]; then
   printf '✗ [scaleway-backup-test] %s checks failed (%s cases)\n' "${failures}" "${cases}" >&2

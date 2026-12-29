@@ -243,7 +243,7 @@ stored_at() { # <cluster> <folder> <segment>
 # told where its config is.
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
 switch() {
-  HOME="$saved_home" BK_BACKUP_NAMESPACE="$ns" BK_BACKUP_ENDPOINT="$store_url" BK_BACKUP_BUCKET=drill \
+  HOME="$saved_home" BK_BACKUP_OVERRIDE=1 BK_BACKUP_NAMESPACE="$ns" BK_BACKUP_ENDPOINT="$store_url" BK_BACKUP_BUCKET=drill \
     BK_BACKUP_ENV_PATH=dev BK_BACKUP_NO_FLUX=1 BK_BACKUP_WAL_MARGIN_SECONDS=1 \
     infra/cluster/scw-backup-switch.sh staging "$@"
 }
