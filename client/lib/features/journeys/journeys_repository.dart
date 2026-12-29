@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/sync/kept_record.dart';
 import '../../core/sync/local_store.dart';
 import '../../core/sync/lww_delete.dart';
 import '../../core/sync/powersync_local_store.dart';
@@ -84,7 +85,10 @@ class Journey {
 /// (powersync_connector.dart's `entityTypeForTable`) routes to the SAME
 /// journeys service.
 class JourneysRepository {
-  JourneysRepository(this._store);
+  JourneysRepository(this._store, {this.currentOrganizationId});
+
+  /// The current organization, for reads of what the needs-fix list holds.
+  final String? Function()? currentOrganizationId;
 
   final LocalStoreEngine _store;
   static const _uuid = Uuid();
@@ -191,8 +195,13 @@ class JourneysRepository {
   String? _encodeDefaultAttributes(Map<String, dynamic> defaultAttributes) =>
       defaultAttributes.isEmpty ? null : jsonEncode(defaultAttributes);
 
-  Future<void> _insertPlanItem(String journeyId, String apiaryId, String now) {
-    return _store.execute(
+  Future<void> _insertPlanItem(
+    String journeyId,
+    String apiaryId,
+    String now, [
+    LocalWrite? write,
+  ]) {
+    return (write ?? _store.execute)(
       'INSERT INTO $journeyPlanItemsTable (id, journey_id, apiary_id, created_at) '
       'VALUES (?, ?, ?, ?)',
       [_uuid.v4(), journeyId, apiaryId, now],
@@ -208,10 +217,46 @@ class JourneysRepository {
       'FROM $journeysTable WHERE id = ?',
       [id],
     );
-    if (row == null) return null;
-    final apiaryIds = await _planApiaryIds(id);
-    return _fromRow(row, apiaryIds);
+    // A refused create, and refused plan items, that have left the device
+    // (#1014) are read from what the needs-fix list holds.
+    final organizationId = currentOrganizationId?.call();
+    final held = row != null
+        ? null
+        : (await heldCreates(
+            _store.getAll,
+            journeyEntityType,
+            organizationId: organizationId,
+          ))[id];
+    if (row == null && held == null) return null;
+    final planned = <String>{
+      ...await _planApiaryIds(id),
+      for (final item in (await _heldPlanItems(_store.getAll, id)).values)
+        if (item['apiary_id'] case final String apiaryId) apiaryId,
+    };
+    return _fromRow(
+      row ??
+          {
+            'name': '',
+            'main_activity_type': '',
+            'status': journeyStatusOpen,
+            ...keptRow(id, held!),
+          },
+      planned.toList(),
+    );
   }
+
+  /// The refused plan items of [journeyId] the needs-fix list holds, by id.
+  Future<Map<String, Map<String, dynamic>>> _heldPlanItems(
+    LocalRead read,
+    String journeyId,
+  ) async => {
+    for (final entry in (await heldCreates(
+      read,
+      journeyPlanItemEntityType,
+      organizationId: currentOrganizationId?.call(),
+    )).entries)
+      if (entry.value['journey_id'] == journeyId) entry.key: entry.value,
+  };
 
   Future<List<String>> _planApiaryIds(String journeyId) async {
     final rows = await _store.getAll(
@@ -281,41 +326,62 @@ class JourneysRepository {
         current.mainActivityType != mainActivityType ||
         _encodeDefaultAttributes(current.defaultAttributes) !=
             encodedDefaultAttributes;
-    if (journeyRowChanged) {
-      await _store.execute(
-        'UPDATE $journeysTable SET name = ?, main_activity_type = ?, default_attributes = ?, updated_at = ? '
-        'WHERE id = ?',
-        [name, mainActivityType, encodedDefaultAttributes, now, id],
+    // One transaction: the plan given here is the whole plan, so it replaces
+    // the refused items the list holds as well.
+    await atomically(_store, (write, read) async {
+      // A refused create that has left the device is saved whole, even when
+      // nothing changed: that is what sends it again (#1014).
+      final created = await insertHeldCreate(
+        write,
+        read,
+        entityType: journeyEntityType,
+        id: id,
+        values: {
+          'name': name,
+          'main_activity_type': mainActivityType,
+          'default_attributes': encodedDefaultAttributes,
+        },
       );
-    }
-
-    final existing = await _store.getAll(
-      'SELECT id, apiary_id FROM $journeyPlanItemsTable WHERE journey_id = ?',
-      [id],
-    );
-    final existingIdByApiary = {
-      for (final row in existing)
-        row['apiary_id'] as String: row['id'] as String,
-    };
-    final desired = apiaryIds.toSet();
-
-    for (final row in existing) {
-      if (!desired.contains(row['apiary_id'])) {
-        // #276: through the stamping seam like every other synced delete, so
-        // a plan-item removal queued offline keeps its own delete-time LWW
-        // comparator across retries and app restarts.
-        await deleteWithLwwStamp(
-          _store,
-          journeyPlanItemsTable,
-          row['id'] as String,
+      if (!created && journeyRowChanged) {
+        await write(
+          'UPDATE $journeysTable SET name = ?, main_activity_type = ?, default_attributes = ?, updated_at = ? '
+          'WHERE id = ?',
+          [name, mainActivityType, encodedDefaultAttributes, now, id],
         );
       }
-    }
-    for (final apiaryId in apiaryIds) {
-      if (!existingIdByApiary.containsKey(apiaryId)) {
-        await _insertPlanItem(id, apiaryId, now);
+      final existing = await read(
+        'SELECT id, apiary_id FROM $journeyPlanItemsTable WHERE journey_id = ?',
+        [id],
+      );
+      final existingIdByApiary = {
+        for (final row in existing)
+          row['apiary_id'] as String: row['id'] as String,
+      };
+      final desired = apiaryIds.toSet();
+
+      for (final row in existing) {
+        if (!desired.contains(row['apiary_id'])) {
+          // #276: stamped like every other synced delete, so a plan-item
+          // removal queued offline keeps its own delete-time LWW comparator
+          // across retries and app restarts.
+          await writeDeleteWithLwwStamp(
+            write,
+            journeyPlanItemsTable,
+            row['id'] as String,
+          );
+        }
       }
-    }
+      for (final apiaryId in apiaryIds) {
+        if (!existingIdByApiary.containsKey(apiaryId)) {
+          await _insertPlanItem(id, apiaryId, now, write);
+        }
+      }
+      for (final item in (await _heldPlanItems(read, id)).keys) {
+        await write('DELETE FROM $rejectedOpsTable WHERE $dedupKeyColumn = ?', [
+          item,
+        ]);
+      }
+    });
   }
 
   /// Closes a journey (D-21): the #46 activity-form picker then hides it by
@@ -646,7 +712,10 @@ final journeysRepositoryProvider = FutureProvider<JourneysRepository>((
   ref,
 ) async {
   final session = await ref.watch(powerSyncProvider.future);
-  return JourneysRepository(PowerSyncLocalStore(session.db));
+  return JourneysRepository(
+    PowerSyncLocalStore(session.db),
+    currentOrganizationId: () => ref.read(organizationProvider).value?.id,
+  );
 });
 
 /// Every journey across the org, live from local SQLite (offline-first) —

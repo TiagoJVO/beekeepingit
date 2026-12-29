@@ -5,7 +5,11 @@ import 'package:beekeepingit_client/core/sync/local_store.dart';
 import 'package:beekeepingit_client/core/sync/powersync_connector.dart';
 import 'package:beekeepingit_client/core/sync/powersync_local_store.dart';
 import 'package:beekeepingit_client/core/sync/powersync_schema.dart';
+import 'package:beekeepingit_client/features/activities/activities_repository.dart';
+import 'package:beekeepingit_client/features/apiaries/apiaries_repository.dart';
+import 'package:beekeepingit_client/features/journeys/journeys_repository.dart';
 import 'package:beekeepingit_client/features/sync/sync_rejected_repository.dart';
+import 'package:beekeepingit_client/features/todos/todos_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -642,6 +646,192 @@ void main() {
         [_id],
       ]);
       expect((await entry()).recordId, _itemId);
+    });
+  });
+
+  group('a refused new record that has left the device (#1014)', () {
+    /// What the next checkpoint does to a row the server does not have.
+    Future<void> leaveDevice(String table) async {
+      await db.execute('DELETE FROM $table');
+      await forgetQueue();
+    }
+
+    Future<List<CrudEntry>> queued() async =>
+        (await db.getNextCrudTransaction())?.crud ?? const [];
+
+    Future<void> apiaryRefused() async {
+      await db.execute(
+        'INSERT INTO $apiariesTable (id, name, notes, location_lon, '
+        'location_lat, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [_id, 'Serra', 'by the dam', -8.6, 41.1, '2026-07-14T09:00:00.000Z'],
+      );
+      answers.add(refused('data.name', 'invalid'));
+      await uploadAll();
+      await leaveDevice(apiariesTable);
+    }
+
+    test('an apiary opens with what was kept, and saving puts it whole; a '
+        'cleared field stays cleared after a second refusal', () async {
+      await apiaryRefused();
+      final apiaries = ApiariesRepository(store);
+
+      final kept = await apiaries.getById(_id, organizationId: 'A');
+      expect(kept!.name, 'Serra');
+      expect(kept.notes, 'by the dam');
+
+      await apiaries.update(
+        _id,
+        name: 'Serra Norte',
+        notes: null,
+        notesProvided: true,
+      );
+
+      final put = (await queued()).single;
+      expect(put.op, UpdateType.put);
+      expect(put.opData, containsPair('name', 'Serra Norte'));
+      expect(put.opData, containsPair('location_lat', 41.1));
+      expect(put.opData?['notes'], isNull);
+
+      answers.add(refused('data.name', 'invalid'));
+      await uploadAll();
+
+      final held = await entry();
+      expect(held.op, 'put');
+      expect(held.record, containsPair('name', 'Serra Norte'));
+      expect(held.record, isNot(contains('notes')));
+    });
+
+    test('nothing is opened for another organization', () async {
+      await db.execute(
+        'INSERT INTO $apiariesTable (id, organization_id, name, updated_at) '
+        'VALUES (?, ?, ?, ?)',
+        [_id, 'A', 'Serra', '2026-07-14T09:00:00.000Z'],
+      );
+      answers.add(refused('data.location_lon', 'required'));
+      await uploadAll();
+      await leaveDevice(apiariesTable);
+      final apiaries = ApiariesRepository(store);
+
+      expect(await apiaries.getById(_id, organizationId: 'B'), isNull);
+      expect(await apiaries.getById(_id, organizationId: 'A'), isNotNull);
+    });
+
+    test('an activity is saved even when the form changed nothing', () async {
+      await db.execute(
+        'INSERT INTO $activitiesTable (id, apiary_id, type, occurred_at, '
+        'attributes, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [
+          _itemId,
+          _id,
+          'harvest',
+          '2026-07-14',
+          '{"honey_kg":3}',
+          '2026-07-14T09:00:00.000Z',
+        ],
+      );
+      answers.add(refused('data.attributes', 'invalid'));
+      await uploadAll();
+      await leaveDevice(activitiesTable);
+      final activities = ActivitiesRepository(store);
+
+      final kept = (await activities.getById(_itemId))!;
+      expect(kept.apiaryId, _id);
+      expect(kept.attributes, {'honey_kg': 3});
+
+      await activities.update(
+        _itemId,
+        type: kept.type,
+        occurredAt: kept.occurredAt,
+        attributes: kept.attributes,
+        journeyId: kept.journeyId,
+      );
+
+      final put = (await queued()).single;
+      expect(put.op, UpdateType.put);
+      expect(put.opData, containsPair('apiary_id', _id));
+      expect(put.opData, containsPair('attributes', '{"honey_kg":3}'));
+    });
+
+    test('a to-do keeps what the form does not show', () async {
+      await db.execute(
+        'INSERT INTO $todosTable (id, title, priority, status, updated_at) '
+        'VALUES (?, ?, ?, ?, ?)',
+        [_itemId, 'Feed', 'high', 'done', '2026-07-14T09:00:00.000Z'],
+      );
+      answers.add(refused('data.title', 'invalid'));
+      await uploadAll();
+      await leaveDevice(todosTable);
+      final todos = TodosRepository(store);
+
+      expect((await todos.getById(_itemId))!.title, 'Feed');
+      await todos.update(_itemId, title: 'Feed them', priority: 'low');
+
+      final put = (await queued()).single;
+      expect(put.op, UpdateType.put);
+      expect(put.opData, containsPair('title', 'Feed them'));
+      expect(put.opData, containsPair('status', 'done'));
+    });
+
+    Future<void> journeyRefused() async {
+      await db.writeTransaction((tx) async {
+        await tx.execute(
+          'INSERT INTO $journeysTable (id, name, main_activity_type, status, '
+          'updated_at) VALUES (?, ?, ?, ?, ?)',
+          [_id, 'Spring', 'harvest', 'open', '2026-07-14T09:00:00.000Z'],
+        );
+        for (final (item, apiary) in [(_counterId, _id), (_itemId, _itemId)]) {
+          await tx.execute(
+            'INSERT INTO $journeyPlanItemsTable (id, journey_id, apiary_id) '
+            'VALUES (?, ?, ?)',
+            [item, _id, apiary],
+          );
+        }
+      });
+      answers.add(refused('data.name', 'invalid'));
+      await uploadAll();
+    }
+
+    test('a journey opens with its held plan, and saving replaces it in one '
+        'transaction', () async {
+      await journeyRefused();
+      await leaveDevice(journeyPlanItemsTable);
+      await leaveDevice(journeysTable);
+      final journeys = JourneysRepository(store);
+
+      final kept = (await journeys.getById(_id))!;
+      expect(kept.name, 'Spring');
+      expect(kept.apiaryIds, unorderedEquals([_id, _itemId]));
+
+      await journeys.update(
+        _id,
+        name: 'Spring',
+        mainActivityType: 'harvest',
+        apiaryIds: [_itemId],
+        defaultAttributes: const {},
+      );
+
+      final tx = (await db.getNextCrudTransaction())!;
+      expect(tx.crud.map((e) => e.table), [
+        journeysTable,
+        journeyPlanItemsTable,
+      ]);
+      expect(tx.crud.map((e) => e.op), everyElement(UpdateType.put));
+      expect(tx.crud.last.opData, containsPair('apiary_id', _itemId));
+      await tx.complete();
+      expect(await db.getNextCrudTransaction(), isNull);
+      expect((await repo.watchAll().first).map((o) => o.entityType), [
+        journeyEntityType,
+      ]);
+    });
+
+    test('a journey still on the device shows the held plan items that are '
+        'not', () async {
+      await journeyRefused();
+      await leaveDevice(journeyPlanItemsTable);
+
+      final kept = (await JourneysRepository(store).getById(_id))!;
+
+      expect(kept.apiaryIds, unorderedEquals([_id, _itemId]));
     });
   });
 

@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/geo/haversine.dart';
 import '../../core/l10n/diacritics.dart';
+import '../../core/sync/kept_record.dart';
 import '../../core/sync/local_store.dart';
 import '../../core/sync/lww_delete.dart';
 import '../../core/sync/powersync_local_store.dart';
@@ -160,7 +161,14 @@ class ApiariesRepository {
       'AND (a.organization_id = ? OR a.organization_id IS NULL)',
       [id, organizationId],
     );
-    return row == null ? null : _fromRow(row);
+    if (row != null) return _fromRow(row);
+    // A refused create that has left the device (#1014).
+    final held = (await heldCreates(
+      _store.getAll,
+      apiaryEntityType,
+      organizationId: organizationId,
+    ))[id];
+    return held == null ? null : _fromRow({'name': '', ...keptRow(id, held)});
   }
 
   /// [update]'s own pre-read: the current values it merges its partial edit
@@ -381,7 +389,26 @@ class ApiariesRepository {
     bool locationProvided = false,
   }) async {
     final current = await _currentForWrite(id);
-    if (current == null) return;
+    if (current == null) {
+      await saveHeldCreate(
+        _store,
+        entityType: apiaryEntityType,
+        id: id,
+        values: {
+          'name': ?name,
+          if (notesProvided) 'notes': notes,
+          if (placeLabelProvided) 'place_label': placeLabel,
+          if (registrationNumberProvided)
+            'registration_number': registrationNumber,
+          if (locationProvided) 'location_lon': locationLon,
+          if (locationProvided) 'location_lat': locationLat,
+        },
+      );
+      if (hiveCount != null) {
+        await _upsertCounter(id, counterTypeHive, hiveCount);
+      }
+      return;
+    }
 
     final newName = name ?? current.name;
     final newNotes = notesProvided ? notes : current.notes;

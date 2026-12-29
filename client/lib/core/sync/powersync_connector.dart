@@ -485,12 +485,20 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
       }
     }
     if (held == null && record == null) return op;
+    final older = {...?record, ...?_dataOf(held)};
+    // A put is the whole record: of what is older only what it never carries
+    // stays, or text the person cleared would come back (#1014).
+    if (op['op'] == 'put') {
+      older.removeWhere(
+        (column, _) => column != 'organization_id' && column != 'created_at',
+      );
+    }
     return {
       ...op,
       'op': held?['op'] == 'put' ? 'put' : op['op'],
       // What is held wins over the row, which the server may have reverted;
       // the change being refused wins over both.
-      'data': {...?record, ...?_dataOf(held), ...?_dataOf(op)},
+      'data': {...older, ...?_dataOf(op)},
       if (record != null || held?[wholeRecordKey] == true) wholeRecordKey: true,
       keptCountersKey: ?counters,
     };
