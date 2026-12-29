@@ -159,6 +159,9 @@ describe("the rules that use the roles (#1087)", () => {
     // A member id is compared by eye: it stays in one piece.
     [".data-table code", "white-space", "nowrap"],
     [".data-table .muted", "white-space", "nowrap"],
+    // A name may be 200 characters with no space; `break-word` would not let its cell shrink.
+    [".roster bdi", "overflow-wrap", "anywhere"],
+    [".operator-banner p", "min-width", "0"],
     [".card > :first-child", "margin-top", "0"],
     [".org-list", "margin", "1rem 0 0"],
     [".btn:disabled", "background", "var(--disabled)"],

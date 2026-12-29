@@ -8,7 +8,7 @@ import { DEFAULT_LOCALE, SUPPORTED_LOCALES, normalizeLocale } from "./supportedL
 // British English + European Portuguese, strings externalized (NFR-I18N-1, D-34 / DoD).
 // The bundles are keyed by the FULL locale tag — see supportedLocales.ts for why the
 // country code is the decision and not a detail. Language is auto-detected from
-// localStorage/the browser, with British English as the fallback.
+// the browser, with British English as the fallback; the account's then wins (useAccountLanguage).
 export const resources = {
   "en-GB": { translation: enGB },
   "pt-PT": { translation: ptPT },
@@ -32,12 +32,12 @@ export const createI18nOptions = (): InitOptions => ({
   load: "currentOnly",
   interpolation: { escapeValue: false },
   detection: {
-    order: ["localStorage", "navigator", "htmlTag"],
-    caches: ["localStorage"],
-    // Every detected value — including the one cached in localStorage before
-    // this change, and a browser reporting `en-US`/`pt-BR` — is mapped onto a
-    // locale we ship, so nobody is left on a bundle that does not exist. An
-    // unsupported language is passed through UNCHANGED rather than coerced:
+    // Nothing is stored: a kept language would be the last account's, also for the next person
+    // to use this browser (#1087).
+    order: ["navigator", "htmlTag"],
+    caches: [],
+    // Every detected value, such as a browser reporting `en-US`/`pt-BR`, is mapped onto a
+    // locale we ship, so nobody is left on a bundle that does not exist. An unsupported language is passed through UNCHANGED rather than coerced:
     // `supportedLngs` then drops it and the next detector (or the fallback)
     // gets its turn, which is the honest answer for a language we do not ship.
     convertDetectedLanguage: (lng: string) => normalizeLocale(lng) ?? lng,

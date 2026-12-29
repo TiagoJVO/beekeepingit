@@ -279,6 +279,7 @@ p {
   color: var(--on-banner);
   font-weight: 600;
   flex: 1 1 14rem;
+  min-width: 0;
 }
 
 .operator-banner .btn-secondary {
@@ -451,6 +452,11 @@ code {
 .data-table code {
   font-size: 0.85rem;
   white-space: nowrap;
+}
+
+/* A name may be very long with no space: only then does it break inside a word. */
+.roster bdi {
+  overflow-wrap: anywhere;
 }
 
 /* On a phone the roster's rows become blocks (#1087): name, then role and status, then the

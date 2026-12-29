@@ -362,6 +362,7 @@ react-i18next auto-detects the language with British English as the fallback. Th
 the account then wins over the browser's (`useAccountLanguage`), for members and operators only,
 because reading the profile creates the record. A record nobody has edited (`updated_at` equal to
 `created_at`) holds only the server's default and changes nothing, as does a failed read.
+The language is never stored in the browser, so one person's choice does not reach the next.
 `<html lang>` and the tab's title follow the language.
 
 The locales are **region-qualified** — British English and European Portuguese, the only two the
@@ -369,9 +370,8 @@ product ships ([D-34](../../requirements/decisions.md#d-34--supported-locales-ar
 [#659](https://github.com/TiagoJVO/beekeepingit/issues/659); the client did the same in
 [#656](https://github.com/TiagoJVO/beekeepingit/issues/656)). `src/i18n/supportedLocales.ts` is
 the one place a raw code becomes one of them, and the detector's `convertDetectedLanguage` maps
-every detected value through it — so a browser reporting `en-US`/`pt-BR`, and a bare `en`/`pt`
-cached in `localStorage` before the rename, both land on a bundle that exists (the cache is then
-rewritten canonically), while a language we do not ship is passed through for `supportedLngs` to
+every detected value through it, so a browser reporting `en-US`, `pt-BR` or a bare `en`/`pt` lands on
+a bundle that exists, while a language we do not ship is passed through for `supportedLngs` to
 reject. `src/i18n/formatting.ts` is the matching date/number helper: no screen formats a date or a
 grouped number yet, so it exists to keep the first one that does on the resolved locale, using
 D-34's named-month date pattern (`3 Sept 2026` / `3 set. 2026`) shared with the client.

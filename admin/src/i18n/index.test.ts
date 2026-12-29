@@ -4,7 +4,7 @@ import LanguageDetector from "i18next-browser-languagedetector";
 import i18n, { createI18nOptions, initI18n, resources } from "./index";
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "./supportedLocales";
 
-// The key `i18next-browser-languagedetector` caches the detected language under.
+// The key `i18next-browser-languagedetector` stores a language under by default.
 const CACHE_KEY = "i18nextLng";
 
 /**
@@ -74,28 +74,19 @@ describe("language resolution from the browser", () => {
   });
 });
 
-describe("a language cached before the D-34 rename", () => {
-  it.each([
-    ["en", "en-GB"],
-    ["pt", "pt-PT"],
-  ])("migrates a cached %s to %s instead of leaving a missing bundle", async (cached, expected) => {
-    // The browser says the opposite language, so a pass-through of the cached
-    // value is the only thing that can produce `expected` here.
-    const other = expected === "en-GB" ? "pt-PT" : "en-GB";
-    const instance = await resolve({ cached, navigator: [other] });
+describe("a language another person left in the browser (#1087)", () => {
+  it.each(["pt-PT", "pt"])("ignores a stored %s and uses the browser's", async (cached) => {
+    const instance = await resolve({ cached, navigator: ["en-GB"] });
 
-    expect(instance.resolvedLanguage).toBe(expected);
-    expect(instance.t("app.title")).toBe(
-      resources[expected as keyof typeof resources].translation.app.title,
-    );
-    // ...and the cache is rewritten canonically, so the migration happens once.
-    expect(window.localStorage.getItem(CACHE_KEY)).toBe(expected);
+    expect(instance.resolvedLanguage).toBe("en-GB");
   });
 
-  it("ignores a cached language the app does not ship and uses the browser's", async () => {
-    const instance = await resolve({ cached: "fr", navigator: ["pt-BR"] });
+  it("stores none, so an account's language ends with its visit", async () => {
+    const instance = await resolve({ navigator: ["en-GB"] });
 
-    expect(instance.resolvedLanguage).toBe("pt-PT");
+    await instance.changeLanguage("pt-PT");
+
+    expect(window.localStorage.getItem(CACHE_KEY)).toBeNull();
   });
 });
 
