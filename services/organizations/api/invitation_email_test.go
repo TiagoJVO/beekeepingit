@@ -8,8 +8,13 @@
 package api
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/TiagoJVO/beekeepingit/services/shared/mail"
 )
 
 func TestNormalizeLocale(t *testing.T) {
@@ -190,7 +195,7 @@ func TestInvitationEmail_HTMLPartEscapesUserSuppliedNames(t *testing.T) {
 	}
 	// The escaped text legitimately still CONTAINS the substring "onerror=";
 	// what must not survive is a real tag, i.e. an unescaped `<`.
-	if strings.Contains(msg.HTMLBody, "<script>") || strings.Contains(msg.HTMLBody, "<img ") {
+	if strings.Contains(msg.HTMLBody, "<script>") || strings.Contains(msg.HTMLBody, "<img src=x") {
 		t.Fatalf("html body contains unescaped user markup: %q", msg.HTMLBody)
 	}
 	if !strings.Contains(msg.HTMLBody, "&lt;script&gt;") {
@@ -217,8 +222,8 @@ func TestInvitationEmail_LongOrganizationNameIsCapped(t *testing.T) {
 		t.Fatalf("subject is %d runes, want it capped near %d", n, maxSubjectNameRunes)
 	}
 	// Truncation must not slice a multi-byte rune in half.
-	if !strings.HasSuffix(msg.Subject, "on BeekeepingIT") {
-		t.Errorf("subject = %q, want the text after the name to survive", msg.Subject)
+	if !strings.HasSuffix(msg.Subject, "á…") {
+		t.Errorf("subject = %q, want it to end with the cut name", msg.Subject)
 	}
 }
 
@@ -280,6 +285,163 @@ func TestInvitationEmail_SubjectDoesNotNameTheInviter(t *testing.T) {
 		}
 		if !strings.Contains(msg.TextBody, "Ana Admin") {
 			t.Errorf("%s body does not name the inviter: %q", locale, msg.TextBody)
+		}
+	}
+}
+
+func sampleData() invitationEmailData {
+	return invitationEmailData{
+		OrganizationName: "Dev Apiary Co.",
+		InviterName:      "Ana Admin",
+		InviteeEmail:     "invitee@example.com",
+		SignUpURL:        "https://app.example/login",
+		AppOrigin:        "https://app.example",
+	}
+}
+
+func render(t *testing.T, locale string, d invitationEmailData) mail.Message {
+	t.Helper()
+	msg, err := invitationEmail(locale, d)
+	if err != nil {
+		t.Fatalf("invitationEmail(%s): %v", locale, err)
+	}
+	return msg
+}
+
+func parts(msg mail.Message) map[string]string {
+	return map[string]string{"subject": msg.Subject, "text": msg.TextBody, "html": msg.HTMLBody}
+}
+
+// Portuguese does not guess the reader's or the inviter's gender.
+func TestInvitationEmail_PortugueseIsGenderNeutral(t *testing.T) {
+	for _, inviter := range []string{"Ana", ""} {
+		d := sampleData()
+		d.InviterName = inviter
+		for name, body := range parts(render(t, localePT, d)) {
+			for _, gendered := range []string{"Foi convidado", "convidou-o", "Convidado por"} {
+				if strings.Contains(body, gendered) {
+					t.Errorf("%s says %q: %q", name, gendered, body)
+				}
+			}
+		}
+	}
+}
+
+const directionMarks = "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200e\u200f\u061c"
+
+// A right-to-left name does not reorder the line around it: every line with a name starts with
+// our own Latin words and ends with the name, and the HTML isolates the name.
+func TestInvitationEmail_RightToLeftNamesKeepTheLineOrder(t *testing.T) {
+	const inviter, org = "דנה כהן", "مناحل الوادي"
+	for locale, words := range map[string]struct{ subject, org, inviter string }{
+		localeEN: {"Invitation to join ", "Organisation: ", "Invited by: "},
+		localePT: {"Convite para a organização ", "Organização: ", "Convite enviado por: "},
+	} {
+		d := sampleData()
+		d.InviterName, d.OrganizationName = inviter, org
+		msg := render(t, locale, d)
+		if msg.Subject != words.subject+org {
+			t.Errorf("%s subject = %q", locale, msg.Subject)
+		}
+		lines := strings.Split(msg.TextBody, "\n")
+		for _, want := range []string{words.org + org, words.inviter + inviter} {
+			if !slices.Contains(lines, want) {
+				t.Errorf("%s text has no line %q: %q", locale, want, msg.TextBody)
+			}
+		}
+		for _, name := range []string{org, inviter} {
+			isolated := `<span dir="auto">` + name + `</span>`
+			if !strings.Contains(msg.HTMLBody, isolated) {
+				t.Errorf("%s html does not isolate %q", locale, name)
+			}
+		}
+		for name, body := range parts(msg) {
+			if strings.ContainsAny(body, directionMarks) {
+				t.Errorf("%s %s adds a direction mark", locale, name)
+			}
+		}
+	}
+}
+
+// A direction override typed into a name could reorder the subject.
+func TestInvitationEmail_DirectionMarksAreRemovedFromNames(t *testing.T) {
+	for _, mark := range directionMarks {
+		d := sampleData()
+		d.OrganizationName = "Dev " + string(mark) + "Apiary"
+		d.InviterName = "An" + string(mark) + "a"
+		msg := render(t, localeEN, d)
+		for name, body := range parts(msg) {
+			if strings.ContainsRune(body, mark) {
+				t.Errorf("%s keeps U+%04X: %q", name, mark, body)
+			}
+		}
+		if !strings.Contains(msg.TextBody, "Organisation: Dev Apiary\n") || !strings.Contains(msg.TextBody, "Invited by: Ana\n") {
+			t.Errorf("U+%04X: the names changed: %q", mark, msg.TextBody)
+		}
+	}
+}
+
+func TestInvitationEmail_HTMLUsesTheBrandFrame(t *testing.T) {
+	for locale, lang := range map[string]string{localeEN: "en-GB", localePT: "pt-PT"} {
+		title := map[string]string{localeEN: "Invitation to BeekeepingIT", localePT: "Convite para o BeekeepingIT"}[locale]
+		html := render(t, locale, sampleData()).HTMLBody
+		for _, want := range []string{
+			`<html lang="` + lang + `" dir="ltr">`,
+			`<div lang="` + lang + `" dir="ltr">`,
+			"<title>" + title + "</title>",
+			`<meta name="color-scheme" content="light dark">`,
+			`<meta name="supported-color-schemes" content="light dark">`,
+			"@media (prefers-color-scheme: dark)",
+			`<img src="https://app.example/brand/email-logo.png" alt="BeekeepingIT by Melargil"`,
+			`referrerpolicy="no-referrer"`,
+			`<td bgcolor="#FCAE1A"`,
+			`<a href="https://app.example/login"`,
+		} {
+			if !strings.Contains(html, want) {
+				t.Errorf("%s html lacks %q", locale, want)
+			}
+		}
+		if n := strings.Count(html, "<img "); n != 1 {
+			t.Errorf("%s html has %d images, want the logo only", locale, n)
+		}
+	}
+}
+
+func TestInvitationEmail_TextPartStandsAlone(t *testing.T) {
+	for _, locale := range []string{localeEN, localePT} {
+		text := render(t, locale, sampleData()).TextBody
+		for _, want := range []string{"Dev Apiary Co.", "invitee@example.com", "\nhttps://app.example/login\n"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s text lacks %q: %q", locale, want, text)
+			}
+		}
+		if strings.ContainsAny(text, "<>{}") || !strings.HasSuffix(text, "\nBeekeepingIT\n") {
+			t.Errorf("%s text holds markup or is not signed: %q", locale, text)
+		}
+	}
+}
+
+// EMAIL_SAMPLES_DIR=<dir> writes the mails, to look at them.
+func TestInvitationEmail_Samples(t *testing.T) {
+	dir := os.Getenv("EMAIL_SAMPLES_DIR")
+	if dir == "" {
+		t.Skip("EMAIL_SAMPLES_DIR is not set")
+	}
+	rtl := sampleData()
+	rtl.InviterName, rtl.OrganizationName = "דנה כהן", "مناحل الوادي"
+	for name, sample := range map[string]struct {
+		locale string
+		data   invitationEmailData
+	}{
+		"invitation-en":  {localeEN, sampleData()},
+		"invitation-pt":  {localePT, sampleData()},
+		"invitation-rtl": {localePT, rtl},
+	} {
+		msg := render(t, sample.locale, sample.data)
+		for ext, body := range map[string]string{".html": msg.HTMLBody, ".txt": msg.Subject + "\n\n" + msg.TextBody} {
+			if err := os.WriteFile(filepath.Join(dir, name+ext), []byte(body), 0o600); err != nil {
+				t.Fatalf("write sample: %v", err)
+			}
 		}
 	}
 }

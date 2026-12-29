@@ -1,6 +1,6 @@
 # What people see when they sign in, sign up and sign out, and how every session is ended
 # (#981, #856, #816, #980; FR-ONB-1, FR-UX-1, NFR-SEC-1). Also resetting a forgotten password
-# (#883) and changing one (#947).
+# (#883) and changing one (#947), and the page titles and mails in the reader's language.
 #
 # Drives authentik's real views and flow executor with the blueprint applied, from `ak shell`
 # against an empty, migrated database: see authentik-blueprint-order-test.sh.
@@ -20,14 +20,16 @@ from uuid import uuid4
 from django.apps import apps
 from django.core.cache import cache
 from django.db.models.signals import post_save
+from django.template.exceptions import TemplateDoesNotExist
 from django.test import Client
+from django.utils.timezone import now
 from authentik.admin.models import SystemSettings
 from authentik.blueprints.models import BlueprintInstance
 from authentik.blueprints.v1.importer import Importer
 from authentik.blueprints.v1.tasks import blueprints_find
 from authentik.core.management.commands.shell import Command as Shell
 from authentik.events.models import Event, EventAction
-from authentik.flows.models import FlowStageBinding
+from authentik.flows.models import Flow, FlowStageBinding
 from authentik.core.models import (
     AuthenticatedSession,
     Group,
@@ -39,7 +41,9 @@ from authentik.core.models import (
 from authentik.flows.models import FlowToken
 from authentik.policies.models import PolicyBinding
 from authentik.policies.expression.models import ExpressionPolicy
+from authentik.policies.types import PolicyRequest
 from authentik.providers.oauth2.models import AuthorizationCode, OAuth2Provider, RefreshToken
+from authentik.stages.authenticator_static.models import StaticDevice, StaticToken
 from authentik.stages.password.models import PasswordDevice
 from authentik.stages.prompt.models import PromptStage
 
@@ -80,6 +84,23 @@ RESERVED = {
     "pt-PT": "Este nome de utilizador está reservado.",
 }
 NOT_VALID = "no longer valid"
+# The flow pages' titles. The rows hold the English ones.
+TITLES = {
+    "en-GB": {
+        LOGIN: "Sign in",
+        ENROLL: "Create your account",
+        RECOVERY: "Reset your password",
+        CHANGE: "Change password",
+    },
+    "pt-PT": {
+        LOGIN: "Iniciar sessão",
+        ENROLL: "Criar conta",
+        RECOVERY: "Redefinir palavra-passe",
+        CHANGE: "Alterar palavra-passe",
+    },
+}
+# A folder where every captured mail is left, to look at it (authentik-blueprint-order-test.sh).
+KEEP_MAILS = os.environ.get("KEEP_MAILS")
 END_SESSIONS = "/blueprints/mounted/ours/authentik-end-sessions.py"
 CLIENTS = {
     "pwa": ("beekeepingit-pwa", APP),
@@ -115,6 +136,16 @@ def outbox():
     sent = []
     with mock.patch("authentik.stages.email.stage.send_mails", lambda _, m: sent.append(m)):
         yield sent
+    keep(sent)
+
+
+def keep(mails):
+    for mail in mails if KEEP_MAILS else []:
+        name = f"{KEEP_MAILS}/{len(os.listdir(KEEP_MAILS)):04d}"
+        with open(f"{name}.html", "w", encoding="utf-8") as html:
+            html.write(mail.alternatives[0][0] if mail.alternatives else "")
+        with open(f"{name}.txt", "w", encoding="utf-8") as text:
+            text.write(f"{mail.subject}\n\n{mail.body}")
 
 
 def refusal(page):
@@ -705,7 +736,7 @@ def reset_mail():
         else (sent[0].body[:200] if sent else "no mail"),
     )
     person = account("reset-mail")
-    for language, words in (("en", "Reset Password"), ("pt-PT", "Redefinir palavra-passe")):
+    for language, words in (("en", "Reset password"), ("pt-PT", "Redefinir palavra-passe")):
         browser = Browser()
         browser.http.defaults["HTTP_ACCEPT_LANGUAGE"] = language
         with outbox() as sent:
@@ -1442,6 +1473,279 @@ def an_older_copy_of_the_account_is_not_written():
     )
 
 
+def title_of(page):
+    return page.get("flow_info", {}).get("title")
+
+
+def titled(label, language, slug, page, component):
+    got = (page.get("component"), title_of(page))
+    want = (component, TITLES[language][slug])
+    check(f"{language} title, {label}", None if got == want else f"{got}, want {want}")
+
+
+def with_device(name):
+    """An account that signs in with a code, and one code for it."""
+    user = account(name)
+    device = StaticDevice.objects.create(user=user, name="codes", confirmed=True)
+    code = uuid4().hex[:12]
+    StaticToken.objects.create(device=device, token=code)
+    return user, code
+
+
+def walk_sign_in(name, language="pt-PT"):
+    """Name, a wrong password, the right one, a wrong code, the right one: each page met."""
+    user, code = with_device(name)
+    browser = speaking(language)
+    pages = [browser.flow(LOGIN)]
+    for component, field, value in (
+        ("ak-stage-identification", "uid_field", user.username),
+        ("ak-stage-password", "password", "not-the-password"),
+        ("ak-stage-password", "password", PASSWORD),
+        ("ak-stage-authenticator-validate", "code", "000000000000"),
+        ("ak-stage-authenticator-validate", "code", code),
+    ):
+        if value == code:
+            time.sleep(2)  # the device refuses a code right after a wrong one
+        pages.append(browser.flow(LOGIN, data={"component": component, field: value}))
+    return [p["component"] for p in pages], browser.signed_in(), [title_of(p) for p in pages[:-1]]
+
+
+def page_titles_by_language():
+    """Every flow page is titled in the reader's language, and nothing is stored."""
+    for language in TITLES:
+        forget_authentik_limit()
+        name = f"titles-{language}"
+
+        browser = speaking(language)
+        page = browser.flow(ENROLL)
+        titled("sign-up", language, ENROLL, page, "ak-stage-prompt")
+        page = sign_up(browser, f"{name}-new", "abcdefghijkl")
+        titled("sign-up, check your email", language, ENROLL, page, "ak-stage-email")
+
+        person = account(f"{name}-reset")
+        browser = speaking(language)
+        page = browser.flow(RECOVERY)
+        titled("reset, the name", language, RECOVERY, page, "ak-stage-identification")
+        with outbox():
+            page = ask_reset(browser, person.email)
+        titled("reset, check your email", language, RECOVERY, page, "ak-stage-email")
+        page = open_link(browser, link_of(person))
+        titled("reset, the new password", language, RECOVERY, page, "ak-stage-prompt")
+
+        person = account(f"{name}-change")
+        browser = speaking(language)
+        browser.sign_in("", email=person.username)
+        page = browser.flow(CHANGE)
+        titled("change, the current one", language, CHANGE, page, "ak-stage-password")
+        data = {"component": "ak-stage-password", "password": PASSWORD}
+        page = browser.flow(CHANGE, data=data)
+        titled("change, the new one", language, CHANGE, page, "ak-stage-prompt")
+
+        unverified = account(f"{name}-unverified")
+        unverified.attributes = {"upn": f"upn-{name}-unverified"}
+        unverified.save()
+        browser = speaking(language)
+        browser.flow(LOGIN)
+        identify = {"component": "ak-stage-identification", "uid_field": unverified.username}
+        browser.flow(LOGIN, data=identify)
+        with outbox():
+            page = browser.flow(LOGIN, data=data)
+        titled("sign-in, check your email", language, LOGIN, page, "ak-stage-email")
+
+        components, signed_in, titles = walk_sign_in(f"{name}-code", language)
+        want = [
+            "ak-stage-identification",
+            "ak-stage-password",
+            "ak-stage-password",
+            "ak-stage-authenticator-validate",
+            "ak-stage-authenticator-validate",
+            "xak-flow-redirect",
+        ]
+        check(
+            f"{language} sign-in with a code: every step is asked, and it signs in",
+            None if components == want and signed_in else f"{components}, {signed_in}",
+        )
+        check(
+            f"{language} title, sign-in pages",
+            None if set(titles) == {TITLES[language][LOGIN]} else f"{titles}",
+        )
+
+    browser = speaking("pt-PT")
+    check("title: Portuguese first", None if title_of(browser.flow(LOGIN)) == "Iniciar sessão" else "no")
+    browser.http.defaults["HTTP_ACCEPT_LANGUAGE"] = "en-GB"
+    page = browser.flow(LOGIN)
+    check("title: then English on the same flow", None if title_of(page) == "Sign in" else f"{page}")
+
+    stored = dict(Flow.objects.filter(slug__in=TITLES["en-GB"]).values_list("slug", "title"))
+    check("titles: the rows keep the English ones", None if stored == TITLES["en-GB"] else f"{stored}")
+
+
+def the_title_policy_decides_nothing():
+    """The same sign-in, as shipped and with the title policy failing: the same pages and end."""
+    policy = ExpressionPolicy.objects.get(name="beekeepingit-page-title")
+    original = policy.expression
+    shipped = walk_sign_in("gates-shipped")
+    ExpressionPolicy.objects.filter(pk=policy.pk).update(expression="raise ValueError('broken')")
+    try:
+        broken = walk_sign_in("gates-broken")
+    finally:
+        ExpressionPolicy.objects.filter(pk=policy.pk).update(expression=original)
+    check(
+        "title policy failing: the same pages in the same order, and the same end",
+        None if broken[:2] == shipped[:2] and shipped[1] else f"{shipped[:2]} vs {broken[:2]}",
+    )
+    check(
+        "title policy failing: the titles are English",
+        None if set(broken[2]) == {TITLES["en-GB"][LOGIN]} else f"{broken[2]}",
+    )
+
+
+def our_mail(label, language, sent, words):
+    """One mail: our frame and words in both parts, and no other name or template code.
+
+    `words`: the subject, the heading, the button and a phrase of the text part.
+    """
+    if len(sent) != 1:
+        check(f"{label} {language}", f"{len(sent)} mails")
+        return None
+    html, text = sent[0].alternatives[0][0], sent[0].body
+    subject, heading, button, in_text = words
+    check(
+        f"{label} {language}: subject, frame, language and words",
+        None
+        if str(sent[0].subject) == subject
+        and f'<html lang="{language}" dir="ltr">' in html
+        and "/brand/email-logo.png" in html
+        and "prefers-color-scheme: dark" in html
+        and heading in html
+        and button in html
+        and in_text in text
+        else f"{sent[0].subject!r} {text[:200]!r} {html[:200]!r}",
+    )
+    leak = [p for p in (html, text) if re.search(r"authentik|\{[#%{]|__APP_ORIGIN__", p, re.I)]
+    check(
+        f"{label} {language}: neither part names another product or shows template code",
+        None if not leak else leak[0][:300],
+    )
+    links = re.findall(r"^https?://\S+$", text, re.M)
+    check(
+        f"{label} {language}: the text part has the link on its own line, unescaped",
+        None if len(links) == 1 and "&amp;" not in text else text[:400],
+    )
+    return urlsplit(links[0]) if len(links) == 1 else None
+
+
+def mails_by_language():
+    """Confirmation and reset: the link taken from the text part opens its flow."""
+    words = {
+        "en-GB": (
+            (
+                "Account Confirmation",
+                "Confirm your email address",
+                "Confirm email address",
+                "confirm that this email address is yours",
+            ),
+            ("Password Reset", "Reset your password", "Reset password", "choose a new password"),
+        ),
+        "pt-PT": (
+            (
+                "Confirmação de Conta",
+                "Confirme o seu endereço de email",
+                "Confirmar endereço de email",
+                "confirme que este endereço de email é seu",
+            ),
+            (
+                "Redefinição de Palavra-Passe",
+                "Redefinir palavra-passe",
+                "Redefinir palavra-passe",
+                "escolher uma nova palavra-passe",
+            ),
+        ),
+    }
+    query = urlencode({"next": "/if/user/"})
+    for language, (confirmation, reset) in words.items():
+        forget_authentik_limit()
+        person = account(f"d'avila-{language}", email=f"avila-{language}@example.test")
+        browser = speaking(language)
+        with outbox() as sent:
+            ask_reset(browser, person.email, query)
+        link = our_mail("reset mail", language, sent, reset)
+        check(
+            f"reset mail {language}: a name with an apostrophe arrives intact",
+            None if sent and person.username in sent[0].body else "changed",
+        )
+        if link:
+            page = follow(browser, RECOVERY, parse_qs(link.query)["flow_token"][0])
+            check(
+                f"reset mail {language}: the link of the text part opens the new password",
+                None if page["component"] == "ak-stage-prompt" else f"{page}",
+            )
+
+        browser = speaking(language)
+        browser.flow(ENROLL, query)
+        form = {"component": "ak-stage-prompt", "username": f"confirm-{language}"}
+        form["email"] = f"confirm-{language}@example.test"
+        form["password"] = form["password_repeat"] = "a-long-throwaway-password"
+        with outbox() as sent:
+            browser.flow(ENROLL, query, form)
+        link = our_mail("confirmation mail", language, sent, confirmation)
+        if link:
+            follow(browser, ENROLL, parse_qs(link.query)["flow_token"][0])
+            check(
+                f"confirmation mail {language}: the link of the text part signs in",
+                None if browser.signed_in() else "not signed in",
+            )
+
+
+def linked_method_mail():
+    """#1084: framed, and the plain words still go out if the design cannot be rendered."""
+    policy = ExpressionPolicy.objects.get(name="beekeepingit-source-linked-mail")
+
+    def run(name):
+        user = account(name)
+        event = Event(
+            action=EventAction.SOURCE_LINKED,
+            user={"pk": user.pk},
+            context={"source": {"name": "Google"}, "http_request": {"path": "/api/v3/flows/executor/x/"}},
+            created=now(),
+        )
+        request = PolicyRequest(user)
+        request.context = {"event": event}
+        sent = []
+        with mock.patch("authentik.stages.email.tasks.send_mails", lambda _, m: sent.append(m)):
+            policy.passes(request)
+        keep(sent)
+        return sent, event.created.strftime("%Y-%m-%d %H:%M UTC")
+
+    framed, when = run("linked-framed")
+    sentences = (f"Google was linked on {when}.", f"Google foi associado em {when}.")
+    html = framed[0].alternatives[0][0] if framed and framed[0].alternatives else ""
+    check(
+        "linked mail: one, in our frame, with both sentences",
+        None
+        if len(framed) == 1
+        and "/brand/email-logo.png" in html
+        and all(s in html and s in framed[0].body for s in sentences)
+        and not re.search(r"authentik|\{[#%{]|__APP_ORIGIN__", html + framed[0].body, re.I)
+        else f"{len(framed)} mails: {html[:300]!r}",
+    )
+    missing = mock.patch(
+        "authentik.stages.email.utils.render_to_string",
+        side_effect=TemplateDoesNotExist("email/source_linked.html"),
+    )
+    with missing:
+        plain, when_plain = run("linked-plain")
+    check(
+        "linked mail without its design: one plain mail",
+        None if len(plain) == 1 and not plain[0].alternatives else f"{len(plain)} mails",
+    )
+    same = framed and plain and framed[0].body.strip().replace(when, when_plain) == plain[0].body
+    check(
+        "linked mail: the text part holds the same words as the plain mail",
+        None if same else f"{[m.body for m in framed + plain]}",
+    )
+
+
 def dark_theme():
     """#1082: the brand asks for the dark theme in the form authentik reads."""
     brand = Browser().get("/api/v3/core/brands/current/").json()
@@ -1488,6 +1792,10 @@ for scenario in (
     verification_writes_only_what_it_proved,
     a_link_signs_in_only_its_own_account,
     an_older_copy_of_the_account_is_not_written,
+    page_titles_by_language,
+    the_title_policy_decides_nothing,
+    mails_by_language,
+    linked_method_mail,
 ):
     try:
         scenario()

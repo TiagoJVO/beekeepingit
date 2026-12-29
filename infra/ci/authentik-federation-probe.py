@@ -366,8 +366,11 @@ def _run():
         source_name = OAuthSource.objects.get(slug=source_slug).name
         stamp = linked.created.strftime("%Y-%m-%d %H:%M UTC") if linked else "no link event"
         check(
-            "#563 {}: one mail, in both languages, naming the source and the time".format(label),
+            "#563 {}: one framed mail, in both languages, naming the source and the time".format(
+                label
+            ),
             len(mails) == 1
+            and "/brand/email-logo.png" in body
             and all(
                 part in body
                 for part in (

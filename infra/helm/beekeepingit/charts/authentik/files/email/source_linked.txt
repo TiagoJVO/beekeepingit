@@ -1,0 +1,3 @@
+{% load i18n %}{% autoescape off %}A new sign-in method was added to your BeekeepingIT account. {{ provider }} was linked on {{ when }}. If this was not you, open Manage account, remove it, and change your password.
+
+Foi adicionado um novo método de início de sessão à sua conta BeekeepingIT. {{ provider }} foi associado em {{ when }}. Se não reconhece esta alteração, abra Gerir conta, remova-o e altere a palavra-passe.{% endautoescape %}

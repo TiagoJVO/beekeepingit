@@ -390,11 +390,12 @@ not free-form.
 
 **Branded email templates are mounted by the external HelmRelease (#648, #858).** The same
 chart-renders-it / external-release-consumes-it split as the blueprint ConfigMap: this chart renders
-`beekeepingit-authentik-email-templates` (the BeekeepingIT-branded `account_confirmation.html`) and
+`beekeepingit-authentik-email-templates` (the BeekeepingIT-branded mails of `files/email/`) and
 sets `AUTHENTIK_EMAIL__TEMPLATE_DIR=/templates`, and `beekeepingit-gitops`'s
 `apps/<env>/authentik-helmrelease.yaml` mounts that ConfigMap under the upstream chart's
 `global.volumes` / `global.volumeMounts`, which reach **both** the server and the worker (the worker
-sends, the server previews).
+sends, the server previews). A release that changes a mail needs a restart of both
+([auth.md §8.20](../docs/architecture/auth.md)).
 
 The `mountPath` is **`/templates/email`**, one directory below `templateDir`: a ConfigMap key cannot
 contain `/`, and Django resolves the template by the name the email stage asks for,

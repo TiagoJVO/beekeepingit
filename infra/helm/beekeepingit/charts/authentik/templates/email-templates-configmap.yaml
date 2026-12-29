@@ -27,7 +27,9 @@ The logo is a picture the mail app fetches from this environment's app (#1079, a
 are Django templates full of braces.
 
 `.Files.Glob` rather than a hardcoded list so another template (or the text/plain part of one,
-such as password_reset.txt) is shipped by dropping the file in `files/email/`.
+such as password_reset.txt) is shipped by dropping the file in `files/email/`. The frame the
+mails extend ships the same way. Authentik keeps a loaded template until its process ends, so a
+release that changes a mail needs a restart of its server and worker (auth.md §8.27).
 `AsConfig` renders the whole glob as `key: |`-style data entries keyed by BASE NAME, which is
 exactly the flat-key shape above.
 */}}

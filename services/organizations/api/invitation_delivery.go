@@ -318,6 +318,7 @@ func (s invitationSender) attempt(ctx context.Context, bearer string, invitation
 		InviterName:      s.inviterName(ctx, bearer, invitation.InvitedBy),
 		InviteeEmail:     invitation.Email,
 		SignUpURL:        signUpURL(s.appBaseURL),
+		AppOrigin:        strings.TrimSuffix(s.appBaseURL, "/"),
 	})
 	if err != nil {
 		log.ErrorContext(ctx, "render invitation email failed", slog.Any("error", err))
