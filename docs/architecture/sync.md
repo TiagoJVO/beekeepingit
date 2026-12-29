@@ -182,9 +182,17 @@ PowerSync types directly.
   itself means this runs both **at next app start** (the router's onboarding gate reads that
   provider immediately on every authenticated load) and **at next connectivity** (any later
   re-fetch), matching the AC.
-- **Organization change (#990)** — the same provider keeps a durable marker of the organization
-  the store was filled for (`bk.local_store_org`, `localStorage`) and clears when another one
-  resolves, even after a restart with no "no organization" in between.
+- **Organization change (#990, #1014)** — a durable marker says which organization the store was
+  filled for (`bk.local_store_org`, `localStorage`). When the cached organization, which is only
+  written from a server answer, differs from it, the store is wiped **when it is opened**, after
+  the subject check below and before anything can read it (`ensureLocalStoreIsOfOrganization`). A
+  resolution for another organization while the app runs reopens the store, so repositories wait
+  for the wiped one. It needs no network, so a cached start finishes a wipe left pending but never
+  detects a move by itself; moving back before the wipe cancels it. A wipe that fails or takes too
+  long keeps the person out and is tried again, and the marker moves only after it finished.
+  Uploads check the same two ids before sending and before writing the answer, which stops other
+  tabs and uploads already out. An upload does not say which organization it was made in, so work
+  queued on a device that was offline can still reach the new one (#1124).
 - **Subject change on a shared device (D-38, #664)** —
   `client/lib/core/sync/local_store_owner.dart`'s `ensureLocalStoreBelongsTo`, called by
   `powerSyncProvider` the moment the database is opened and **before** the connector/gate wiring,
@@ -196,7 +204,8 @@ PowerSync types directly.
   offline, not yet stamped by write-back) matches for **any** org, so the previous user's unsynced
   rows are visible to the next user in any organization. The check compares the signed-in OIDC
   `sub` against a marker persisted alongside the store (`bk.local_store_subject`, durable
-  `localStorage` — the store it guards is durable too) and clears on a mismatch. It clears **both
+  `localStorage` — the store it guards is durable too) and clears on a mismatch, forgetting the
+  organization marker too. It clears **both
   storage layers**: the PowerSync database and the per-user `localStorage` keys
   (`kPerUserPrefsKeys` — the same list logout uses). The second half matters because
   `bk.profile`/`bk.organization` are read as last-known-good whenever a post-login fetch fails or
@@ -241,7 +250,7 @@ latency" risk into a bounded one on the _local-data_ dimension: once the client 
 though the cached-token grace window (a separate mechanism) may not have expired yet.
 
 **Multi-org on one device — v1 scope note.** v1 is single-active-org per device. A move to
-another organization purges (above); keeping a slice per organization for a user in more than one
+another organization wipes the store (above); keeping a slice per organization for a user in more than one
 (C-1) is deferred to when multi-org lands.
 
 **The store follows the session (#842, #694).** Signed out, the local database is not opened,
@@ -413,11 +422,16 @@ leave a device editing a record that is not there. `validate` refuses it with a 
 | `patch` of a deleted record                             | `id`                                  | `deleted`   |
 | counter `put`/`patch` or plan item `put`, parent absent | `data.apiary_id` or `data.journey_id` | `not_found` |
 | the same, parent deleted                                | the same                              | `deleted`   |
+| `put` of an id another organization uses (#1014)        | `id`                                  | `not_found` |
 
 - Another organization's row, deleted or not, answers exactly as an unknown id.
 - A `patch` after a `put` of the same record in the batch passes, as does one on a deleted record
   that a later op of the batch deletes (a person's own edit and delete, sent again).
-- A delete of a missing or deleted row and a `put` stay accepted as before.
+- A delete of a missing or deleted row stays accepted, and so does a `put`, except of an id
+  another organization uses: that one answers as an unknown id whether the other row is live or
+  deleted, and says nothing of it. (An id nobody uses is created, so a refusal does say the id is
+  taken.) The lookup takes no lock; two `put`s racing for one id make the loser fail once on the
+  primary key, and its retry is refused or applies.
 - `apply` checks the same again inside its transaction, with the rows locked, and also the
   references held by another service. A delete, or a reference that goes away, between `validate`
   and `apply` fails the apply instead of reporting `applied`; the retry is refused by `validate`.
@@ -476,6 +490,14 @@ platforms and thus **soft-block** the future; we avoid it for that reason (full 
    **idempotent on the client UUID PK**, PowerSync's normal retry of the whole batch simply
    **rolls forward to completion**: already-applied services no-op, the previously-failed one now
    applies. No partial _incorrect_ state is ever committed, and no compensation code is needed.
+
+**Refusals of a push for several services (#1014).** The coordinator numbers each service's part
+from zero, so it renames the `ops[i]` of a `422` to the index in the client's batch. No client
+builds such a transaction today (D-12). The connector still handles one: after a refusal it keeps
+only the ops the refusal names and sends the rest again, until the server takes them or none are
+left, so a later refusal never holds back, or overwrites, what another service accepts. What hangs
+from a refused record is refused in the next round. The refusals are written last: a failure on the
+way keeps the whole transaction queued. A push for one service is kept whole, as before.
 
 ### 6.3 Why this honors D-12 — and what is deferred
 
@@ -702,17 +724,26 @@ therefore, on a **validation-class `4xx`** (`422`, or a `400` malformed op — R
 **Records the server does not have (#990, §5.2).** What the needs-fix entry keeps:
 
 - a re-rejected record **merges** into its entry, and a refused create stays a `put`; its next edit
-  goes out as a full `put` built from the entry, because the server never got it. A later `patch`
-  that succeeds takes out only the fields it carried;
+  goes out as a full `put` built from the entry, because the server never got it. A refused `put`
+  replaces the held values, so cleared text does not come back. A later `patch` that succeeds takes
+  out only the fields it carried;
+- a `put` of an apiary or a journey takes with it the counters or plan items held under it that
+  were refused only for their missing parent, or not for themselves at all (#1014);
+- a refused create whose local row is gone is still opened by **Fix**: the repositories read the
+  held values, and saving creates the record again, in one transaction with a journey's plan. Fix
+  is not offered where there is nothing to open: an activity whose apiary is unknown, or a new
+  stock declaration that has left the device;
 - on `not_found` or `deleted` for the record's own `id`, the entry takes a copy of the **whole
   local row**, if it is still there, and an apiary's counters. The card shows the kept values and
   offers **Create again** and **Dismiss**; nothing is sent without that tap. Create again writes
   the record and counters back locally in one transaction, which queues them as `put`s, offline
-  too, with the same id, or a new one if the record was deleted (the old local row then goes);
+  too, with the same id, or a new one if the record was deleted or its id is taken (the old local
+  row then goes);
 - an entry without the whole record (an older app, or a row already gone) has no Create again, nor
   does a record of another organization;
-- what else hangs from the record is **not** created again: activities, todos, journey plans, and a
-  refused create's counters or plan items are not resent on their own.
+- Create again brings back the record and an apiary's counters, **not** what else hangs from it:
+  activities, todos and journey plans (#1014 keeps this; the card says so). Entries dropped by
+  devices running a version from before #990 are not recovered.
 
 Dismiss asks first, except for a refused delete. The entries do not outlive the local store: it is
 purged on logout, membership loss, a change of user and a change of organization (§3.5).
