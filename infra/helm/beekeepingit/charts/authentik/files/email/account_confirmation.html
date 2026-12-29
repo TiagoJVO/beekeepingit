@@ -1,108 +1,30 @@
+{% extends "email/beekeepingit_frame.html" %}
+{% load i18n %}
 {% comment %}
    BeekeepingIT account-confirmation email (#648, FR-ONB-1, FR-UX-1, NFR-SEC-1, NFR-I18N-1).
+   Also sent at sign-in to an account that is not verified yet.
 
    Notes here use the comment TAG: Django reads the hash form on one line only, and would mail
-   the rest and run the tags in it (#973).
+   the rest and run the tags in it (#973). An error in this file or in the frame stops the mail,
+   and with it every sign-up.
 
-   WHAT THIS OVERRIDES, AND HOW. Authentik's Django settings put the configurable email
-   template dir FIRST in the template search path — `TEMPLATES[0]["DIRS"] =
-   [CONFIG.get("email.template_dir")]` (root/settings.py), and Django's `DIRS` loader runs
-   before the per-app loader. So a file at `<email.template_dir>/email/account_confirmation.html`
-   is served INSTEAD of `authentik/stages/email/templates/email/account_confirmation.html`,
-   with no change to the email stage: the blueprint keeps pointing at the same template NAME
-   (`template: email/account_confirmation.html`). That is deliberate — if this file is not
-   mounted, the built-in template still renders and mail still goes out. An error IN this file
-   does stop the mail, and with it every sign-up (#973).
+   This file is served INSTEAD of authentik's template of the same name, from
+   `<email.template_dir>/email/`; where it is not mounted, authentik's own goes out. It sits in
+   our own frame (beekeepingit_frame.html), never in authentik's `email/base.html`.
 
-   The mount itself is NOT in this repo. This chart ships the file as a ConfigMap
-   (`beekeepingit-authentik-email-templates`, templates/email-templates-configmap.yaml) and
-   sets `AUTHENTIK_EMAIL__TEMPLATE_DIR`; the Authentik workload is an external Flux
-   HelmRelease in the beekeepingit-gitops repo (ADR-0012/ADR-0016), so mounting that
-   ConfigMap on the server + worker is a change there — see the PR's "Before merge" list.
-
-   NO `{% extends %}`. Upstream's template extends `email/base.html`, whose block names are
-   internal API that moves between releases; extending it would also inherit the authentik
-   logo and the "Powered by authentik" footer this issue exists to remove. Self-contained
-   costs a few more lines and cannot silently lose its body on a version bump.
-
-   ONE IMAGE, the logo (#1079), from this environment's app, the chart filling in its
-   address. `data:` images are blocked by Gmail and Outlook. The mail reads without it: its
-   `alt` text, styled, stands where the picture would. One constant address with no query
-   and no referrer, so nothing in the request says who opened the mail (auth.md §8.19).
-
-   i18n (NFR-I18N-1, D-34, #412). Every visible string is one of authentik's OWN msgids,
-   copied byte-for-byte from the template this replaces, so the shipped `pt_PT` catalog keeps
-   translating them; the send activates the request's negotiated language (`pt-PT` -> `pt` ->
-   the `pt_PT` catalog, verified in the container on #412). Introducing a new English string
-   here would be untranslated text on a page that is currently translated — do not.
-
-   COLOURS are tokens from client/lib/theming/brand_tokens.dart, the app's light scheme:
-   cream #F6F3EC ground, paper #FFFFFF card, ink #2B2438 body, honey #FCAE1A primary fill
-   with onHoney #3A2E14 on it (7.09:1), muted #524B60 secondary text, hairline #E7E1D3 rules.
-   Inline styles only — email clients strip <style> blocks unpredictably.
-
-   CONTEXT provided by the email stage (stages/email/stage.py): `url`, `user`, `expires`,
-   `token`. Only `url` is used, exactly as upstream does.
+   The words are ours, in the reader's language; the subject is authentik's and translated by
+   its catalogue. The stage gives `url`, `expires` and `user`.
+   account_confirmation.txt is the text/plain part.
 {% endcomment %}
-{% load i18n %}
-<!doctype html>
-<html>
-  <body style="margin:0;padding:0;background:#F6F3EC;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F6F3EC;padding:24px 12px;">
-      <tr>
-        <td align="center">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;">
-            <tr>
-              <td align="center" style="padding:0 0 8px 0;">
-                <img src="__APP_ORIGIN__/brand/email-logo.png" alt="BeekeepingIT by Melargil" width="256" height="61" referrerpolicy="no-referrer" style="display:block;border:0;max-width:100%;height:auto;font-family:'Playfair Display',Georgia,'Times New Roman',serif;font-size:22px;font-weight:700;color:#50446D;">
-              </td>
-            </tr>
-            <tr>
-              <td style="background:#FFFFFF;border:1px solid #E7E1D3;border-radius:12px;padding:32px 28px;font-family:Archivo,'Segoe UI',Helvetica,Arial,sans-serif;">
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                  <tr>
-                    <td align="center" style="font-size:24px;font-weight:700;color:#2B2438;padding-bottom:16px;">
-                      {% trans 'Welcome!' %}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td align="center" style="font-size:15px;line-height:24px;color:#2B2438;padding-bottom:28px;">
-                      {% trans "We're excited to have you get started. First, you need to confirm your account. Just press the button below."%}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td align="center" style="padding-bottom:8px;">
-                      <a id="confirm" href="{{ url }}" rel="noopener noreferrer" target="_blank" style="display:inline-block;min-width:200px;padding:14px 28px;background:#FCAE1A;color:#3A2E14;font-size:16px;font-weight:600;text-decoration:none;border-radius:10px;">{% trans 'Confirm Account' %}</a>
-                    </td>
-                  </tr>
-                </table>
-              </td>
-            </tr>
-            <tr>
-              <td align="center" style="padding:20px 8px;font-family:Archivo,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;line-height:20px;color:#524B60;word-break:break-all;overflow-wrap:break-word;">
-    {% comment %}
-       The indentation of the next three lines is LOAD-BEARING and deliberately does not
-       match this file's. Django builds a `blocktrans` msgid from the LITERAL text between
-       the tags — newlines and leading spaces included — unless `trimmed` is given, and it
-       looks the catalogue up with that same literal at render time. So the msgid is
-       upstream's 4-space-indented three-line form, and re-indenting these lines to sit
-       neatly inside the table would silently produce a msgid no catalogue has: the line
-       would fall back to English for every pt-PT recipient with nothing to show for it
-       (`trimmed` would not help — upstream's catalogue entry is the untrimmed form).
-       Copied byte-for-byte from
-       authentik/stages/email/templates/email/account_confirmation.html.
-
-       The mail's text/plain part does not come from this file: Authentik renders its own
-       `account_confirmation.txt` for it.
-    {% endcomment %}
-    {% blocktrans with url=url %}
-    If that doesn't work, copy and paste the following link in your browser: {{ url }}
-    {% endblocktrans %}
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-    </table>
-  </body>
-</html>
+{% block title %}{% if LANGUAGE_CODE|slice:":2" == "pt" %}Confirme o seu endereço de email{% else %}Confirm your email address{% endif %}{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 16px 0;font-family:'Playfair Display',Georgia,'Times New Roman',serif;font-size:24px;line-height:32px;font-weight:700;">{% if LANGUAGE_CODE|slice:":2" == "pt" %}Confirme o seu endereço de email{% else %}Confirm your email address{% endif %}</h1>
+<p style="margin:0 0 24px 0;">{% if LANGUAGE_CODE|slice:":2" == "pt" %}Para utilizar a sua conta BeekeepingIT, confirme que este endereço de email é seu.{% else %}To use your BeekeepingIT account, confirm that this email address is yours.{% endif %}</p>
+<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;">
+  <tr>
+    <td bgcolor="#FCAE1A" style="border-radius:10px;mso-padding-alt:14px 28px;"><a id="confirm" href="{{ url }}" rel="noopener noreferrer" target="_blank" style="display:inline-block;padding:14px 28px;color:#3A2E14;font-size:16px;font-weight:600;text-decoration:none;border-radius:10px;">{% if LANGUAGE_CODE|slice:":2" == "pt" %}Confirmar endereço de email{% else %}Confirm email address{% endif %}</a></td>
+  </tr>
+</table>
+<p style="margin:24px 0 0 0;">{% if LANGUAGE_CODE|slice:":2" == "pt" %}A ligação é válida durante {{ expires|timeuntil }}. Se não fez este pedido, pode ignorar esta mensagem.{% else %}The link is valid for {{ expires|timeuntil }}. If you did not ask for this, you can ignore this message.{% endif %}</p>
+{% endblock %}
+{% block small %}{% if LANGUAGE_CODE|slice:":2" == "pt" %}Se o botão não funcionar, copie esta ligação para o navegador:{% else %}If the button does not work, copy this link into your browser:{% endif %} <span style="word-break:break-all;">{{ url }}</span>{% endblock %}

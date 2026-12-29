@@ -17,7 +17,7 @@
 #
 # shellcheck disable=SC2016
 # Every mutation below is a shell snippet passed to an inner `bash -c`, so its `$BP`/`$CV`/
-# `$ET`/`$MK`/`$MC`/`$R` are DELIBERATELY single-quoted: they must expand in that inner shell
+# `$ET`/`$RT`/`$TX`/`$FR`/`$GF`/`$GO`/`$MK`/`$MC`/`$R` are DELIBERATELY single-quoted: they must expand in that inner shell
 # against the temp-tree paths exported for it, not in this one.
 set -uo pipefail
 
@@ -42,8 +42,10 @@ seed_tree() {
   cp "${repo_root}/.sourceignore" "${root}/"
   cp "${repo_root}/${chart_rel}/files/beekeepingit.blueprint.yaml" "${root}/${chart_rel}/files/"
   cp "${repo_root}/${chart_rel}/files/beekeepingit-mark.png" "${root}/${chart_rel}/files/"
-  cp "${repo_root}/${chart_rel}/files/email/account_confirmation.html" \
-    "${repo_root}/${chart_rel}/files/email/password_reset.html" "${root}/${chart_rel}/files/email/"
+  cp "${repo_root}/${chart_rel}"/files/email/* "${root}/${chart_rel}/files/email/"
+  mkdir -p "${root}/services/organizations/api"
+  cp "${repo_root}/services/organizations/api/email_frame.html" \
+    "${repo_root}/services/organizations/api/invitation_email.go" "${root}/services/organizations/api/"
   cp "${repo_root}/${chart_rel}/templates/email-templates-configmap.yaml" "${root}/${chart_rel}/templates/"
   cp "${repo_root}/${chart_rel}/values.yaml" "${root}/${chart_rel}/"
   cp "${repo_root}/${chart_rel}/templates/config-secret.yaml" "${root}/${chart_rel}/templates/"
@@ -68,6 +70,11 @@ expect_reject() {
     CV="${root}/${chart_rel}/values.yaml" \
     CS="${root}/${chart_rel}/templates/config-secret.yaml" \
     ET="${root}/${chart_rel}/files/email/account_confirmation.html" \
+    RT="${root}/${chart_rel}/files/email/password_reset.html" \
+    TX="${root}/${chart_rel}/files/email/password_reset.txt" \
+    FR="${root}/${chart_rel}/files/email/beekeepingit_frame.html" \
+    GF="${root}/services/organizations/api/email_frame.html" \
+    GO="${root}/services/organizations/api/invitation_email.go" \
     MK="${root}/${chart_rel}/files/beekeepingit-mark.png" \
     MC="${root}/${chart_rel}/templates/media-configmap.yaml" \
     bash -c "${mutation}"
@@ -92,6 +99,11 @@ expect_accept() {
     CV="${root}/${chart_rel}/values.yaml" \
     CS="${root}/${chart_rel}/templates/config-secret.yaml" \
     ET="${root}/${chart_rel}/files/email/account_confirmation.html" \
+    RT="${root}/${chart_rel}/files/email/password_reset.html" \
+    TX="${root}/${chart_rel}/files/email/password_reset.txt" \
+    FR="${root}/${chart_rel}/files/email/beekeepingit_frame.html" \
+    GF="${root}/services/organizations/api/email_frame.html" \
+    GO="${root}/services/organizations/api/invitation_email.go" \
     MK="${root}/${chart_rel}/files/beekeepingit-mark.png" \
     MC="${root}/${chart_rel}/templates/media-configmap.yaml" \
     bash -c "${mutation}"
@@ -146,7 +158,7 @@ expect_reject "primary-button rule deleted outright" \
 expect_reject "an invented ground hex on the flow pages" \
   'sed -i "s/--bkit-ground:#50446D/--bkit-ground:#1a120b/" "$BP"'
 expect_reject "an invented hex in the branded email" \
-  'sed -i "s/#F6F3EC/#EFEAE0/g" "$ET"'
+  'sed -i "s/#3A2E14/#3A2E99/g" "$ET"'
 
 # --- the two silent rewrites found in review -------------------------------------------------
 expect_reject "a child combinator in the CSS (authentik rewrites > to a literal \\u003E)" \
@@ -157,8 +169,8 @@ expect_reject "a webfont added next to the inlined mark" \
   'sed -i "s|^        \.pf-c-login__footer|        @font-face{font-family:Archivo;src:url(https://fonts.gstatic.com/s/archivo.woff2)}\n        .pf-c-login__footer|" "$BP"'
 expect_reject "a comment of several lines in the {# #} form (its text is mailed, its tags run)" \
   'printf "{# first line\n   last line #}\n" >> "$ET"'
-expect_reject "the blocktrans block re-indented to match the surrounding HTML (msgid miss)" \
-  'sed -i "s/^    {% blocktrans with url=url %}/                {% blocktrans with url=url %}/" "$ET"'
+expect_reject "a comment of several lines in the {# #} form in a text part" \
+  'printf "{# first line\n   last line #}\n" >> "$TX"'
 
 # --- the logo and the tab icon ------------------------------------------------------------------
 expect_reject ".Files.Get path renamed (renders an EMPTY data URI, no error)" \
@@ -181,25 +193,60 @@ expect_reject "templateDir dropped from chart values" \
   'sed -i "/^  templateDir:/d" "$CV"'
 expect_reject "templateDir moved off /templates (breaks the gitops mount, #858)" \
   'sed -i "s|^  templateDir: /templates\$|  templateDir: /srv/templates|" "$CV"'
-expect_reject "email msgid reworded into plain English (untranslated for pt-PT)" \
-  "sed -i \"s/{% trans 'Welcome!' %}/Welcome to BeekeepingIT!/\" \"\$ET\""
-expect_reject "blocktrans link msgid reworded" \
-  'sed -i "s/If that doesn.t work, copy and paste the following link in your browser: {{ url }}/Link: {{ url }}/" "$ET"'
 expect_reject "branded email template deleted" \
   'rm -f "$ET"'
 
+# --- the mails' words ------------------------------------------------------------------------------
+expect_reject "a mail no longer in our frame" \
+  'sed -i "1d" "$ET"'
+expect_reject "a comment before the extends tag (an error to Django)" \
+  'sed -i "1i {% comment %}notes{% endcomment %}" "$ET"'
+expect_reject "a mail without its text part" \
+  'rm -f "${ET%.html}.txt"'
+expect_reject "a mail names the sign-in server" \
+  'sed -i "s/BeekeepingIT account/authentik account/" "$ET"'
+expect_reject "a catalogue string back (its words are not ours)" \
+  'printf "{%% trans \"Welcome!\" %%}\n" >> "$ET"'
+expect_reject "a blocktrans block in a text part" \
+  'printf "{%% blocktrans %%}Hi{%% endblocktrans %%}\n" >> "$TX"'
+expect_reject "the confirmation mail loses its Portuguese" \
+  'sed -i "s/== \"pt\"/== \"xx\"/g" "$ET"'
+expect_reject "the reset text never reads the language (always English)" \
+  'sed -i "s/{% get_current_language as LANGUAGE_CODE %}//" "$TX"'
+expect_reject "a text part that escapes the link" \
+  'sed -i "s/{% autoescape off %}//; s/{% endautoescape %}//" "$TX"'
+expect_accept "the sign-in server named in a comment" \
+  'printf "{%% comment %%}\nauthentik sends this.\n{%% endcomment %%}\n" >> "$ET"'
+
+# --- the shared frame ------------------------------------------------------------------------------
+expect_reject "the Go frame drifts from the sign-in server's" \
+  'sed -i "s/max-width:520px/max-width:600px/" "$GF"'
+expect_reject "the frame loses its language" \
+  'sed -i "/<html /s/ lang=.* dir=/ dir=/" "$FR" "$GF"'
+expect_reject "the language is not repeated inside the body (webmail drops <html>)" \
+  'sed -i "/<div lang=/s/ lang=.* dir=/ dir=/" "$FR" "$GF"'
+expect_reject "the frame loses its title" \
+  'sed -i "/<title>/d" "$FR" "$GF"'
+expect_reject "the colour schemes are no longer declared" \
+  'sed -i "/name=\"color-scheme\"/d" "$FR" "$GF"'
+expect_reject "the dark rules are gone" \
+  'sed -i "s/prefers-color-scheme: dark/prefers-color-scheme: none/" "$FR" "$GF"'
+expect_reject "a button that differs from the others" \
+  'sed -i "s/mso-padding-alt:14px 28px;/mso-padding-alt:10px 20px;/" "$RT"'
+expect_reject "a heading that differs from the others in the invitation" \
+  'sed -i "s/<h1 style=\"margin:0 0 16px 0;/<h1 style=\"margin:0;/" "$GO"'
+
 # --- the mails' logo (#1079) ----------------------------------------------------------------------
-RT="${chart_rel}/files/email/password_reset.html"
 EC="${chart_rel}/templates/email-templates-configmap.yaml"
-expect_reject "the logo dropped from the confirmation mail" \
-  'sed -i "/<img /d" "$ET"'
-expect_reject "the logo of the reset mail carries a query (says who opened it)" \
-  'sed -i "s|email-logo\.png|email-logo.png?u={{ user.pk }}|" "$R/'"${RT}"'"'
-expect_reject "the logo of the reset mail loses its text alternative" \
-  'sed -i "s| alt=\"BeekeepingIT by Melargil\"||" "$R/'"${RT}"'"'
+expect_reject "the logo dropped from the frame" \
+  'sed -i "/<img /d" "$FR" "$GF"'
+expect_reject "the logo carries a query (says who opened the mail)" \
+  'sed -i "s|email-logo\.png|email-logo.png?u={{ user.pk }}|" "$FR"'
+expect_reject "the logo loses its text alternative" \
+  'sed -i "s| alt=\"BeekeepingIT by Melargil\"||" "$FR"'
 expect_reject "the logo sends a referrer" \
-  'sed -i "s| referrerpolicy=\"no-referrer\"||" "$ET"'
-expect_reject "a second image in a mail" \
+  'sed -i "s| referrerpolicy=\"no-referrer\"||" "$FR"'
+expect_reject "an image in a mail" \
   'printf "<img src=\"https://example.invalid/p.gif\">\n" >> "$ET"'
 expect_reject "the ConfigMap no longer fills in the app's address" \
   'sed -i "s/ | replace \"__APP_ORIGIN__\".*| nindent 2 }}/ | nindent 2 }}/" "$R/'"${EC}"'"'

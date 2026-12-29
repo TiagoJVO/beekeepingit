@@ -1,0 +1,16 @@
+{% load i18n %}{% autoescape off %}{% get_current_language as LANGUAGE_CODE %}{% if LANGUAGE_CODE|slice:":2" == "pt" %}Confirme o seu endereço de email
+
+Para utilizar a sua conta BeekeepingIT, confirme que este endereço de email é seu. Abra esta ligação:
+
+{{ url }}
+
+A ligação é válida durante {{ expires|timeuntil }}. Se não fez este pedido, pode ignorar esta mensagem.
+{% else %}Confirm your email address
+
+To use your BeekeepingIT account, confirm that this email address is yours. Open this link:
+
+{{ url }}
+
+The link is valid for {{ expires|timeuntil }}. If you did not ask for this, you can ignore this message.
+{% endif %}
+BeekeepingIT{% endautoescape %}

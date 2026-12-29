@@ -41,13 +41,12 @@
 #      of the tab icon are checked byte-for-byte against their sources: a chart cannot read
 #      files outside itself, so an unguarded duplicate drifts.
 #
-#   5. THE EMAIL OVERRIDE STAYS AN OVERRIDE, AND STAYS TRANSLATED. The branded
-#      account-confirmation template only takes effect because Django searches
+#   5. THE MAILS STAY OURS. Our templates only take effect because Django searches
 #      `TEMPLATES[0]["DIRS"]` — `[CONFIG.get("email.template_dir")]` — before the per-app
-#      loader; drop `AUTHENTIK_EMAIL__TEMPLATE_DIR` and the branded file is inert with no
-#      error anywhere. And the mail is translated only because every visible string is one
-#      of authentik's OWN msgids: a rewritten line is untranslated text in a message that
-#      pt_PT currently renders in full (NFR-I18N-1, D-34, #412).
+#      loader; drop `AUTHENTIK_EMAIL__TEMPLATE_DIR` and they are inert with no error
+#      anywhere. Every mail sits in one frame, has a text part, speaks its reader's language
+#      in our words and names no other product. The invitation the organizations service
+#      sends uses a copy of the frame, which must stay equal to the sign-in server's.
 #
 #   6. THE SENDER IS NAMED AND ITS ADDRESS IS DECLARED A PLACEHOLDER. Choosing a real
 #      sending domain belongs to #417, so this guard does not assert a domain — it asserts
@@ -85,14 +84,16 @@ set -euo pipefail
 # scripts/test-authentik-brand-posture.sh, which builds mutated copies of the handful of
 # files below in a temp dir. Same "fixture path" affordance the sibling guards expose, just
 # rooted a level higher because this posture spans the blueprint, the chart values, the
-# config Secret, the email template and two image files.
+# config Secret, the mails and two image files.
 repo_root="${1:-$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)}"
 chart="${repo_root}/infra/helm/beekeepingit/charts/authentik"
 blueprint="${chart}/files/beekeepingit.blueprint.yaml"
 chart_values="${chart}/values.yaml"
 config_secret="${chart}/templates/config-secret.yaml"
-email_template="${chart}/files/email/account_confirmation.html"
-reset_template="${chart}/files/email/password_reset.html"
+email_dir="${chart}/files/email"
+frame="${email_dir}/beekeepingit_frame.html"
+go_frame="${repo_root}/services/organizations/api/email_frame.html"
+go_mail="${repo_root}/services/organizations/api/invitation_email.go"
 email_configmap="${chart}/templates/email-templates-configmap.yaml"
 mark_chart="${chart}/files/beekeepingit-mark.png"
 mark_source="${repo_root}/client/web/icons/Icon-192.png"
@@ -109,9 +110,11 @@ fail() {
   exit 1
 }
 
-for f in "${blueprint}" "${chart_values}" "${config_secret}" "${email_template}" \
+for f in "${blueprint}" "${chart_values}" "${config_secret}" \
   "${mark_chart}" "${mark_source}" "${tokens}" "${media_configmap}" \
-  "${logo_chart}" "${logo_source}" "${reset_template}" "${email_configmap}"; do
+  "${logo_chart}" "${logo_source}" "${email_configmap}" "${frame}" "${go_frame}" "${go_mail}" \
+  "${email_dir}/account_confirmation.html" "${email_dir}/password_reset.html" \
+  "${email_dir}/source_linked.html"; do
   [ -f "${f}" ] || fail "missing file: ${f}"
 done
 
@@ -214,8 +217,8 @@ case "${primary_rule}" in
 esac
 
 # --- (3) no invented brand values: every hex is a token ------------------------------------
-# Both branded surfaces are checked with one loop — the flow CSS and the email templates.
-hexes="$(printf '%s\n%s\n' "${css}" "$(cat "${email_template}" "${reset_template}")" \
+# Every branded surface is checked with one loop — the flow CSS and the mails.
+hexes="$(printf '%s\n%s\n' "${css}" "$(cat "${email_dir}"/* "${go_frame}" "${go_mail}")" \
   | grep -oE '#[0-9A-Fa-f]{6}' | tr '[:lower:]' '[:upper:]' | sort -u)"
 [ -n "${hexes}" ] || fail "no colours found on the branded surfaces at all."
 while IFS= read -r hex; do
@@ -286,11 +289,11 @@ cmp -s "${mark_chart}" "${mark_source}" || fail \
   "unguarded copy means the sign-in tab keeps showing the OLD app icon after a rebrand." \
   "Re-copy it: cp client/web/icons/Icon-192.png ${mark_chart#"${repo_root}/"}"
 
-# --- (5) the email override is wired, and stays on authentik's msgids ---------------------
+# --- (5) the email override is wired, and the mails are ours ------------------------------
 grep -qE '^[[:space:]]*AUTHENTIK_EMAIL__TEMPLATE_DIR:' "${config_secret}" || fail \
   "config-secret.yaml no longer renders AUTHENTIK_EMAIL__TEMPLATE_DIR." \
-  "Without it Django never searches the mounted directory, the branded template is inert," \
-  "and authentik's own account-confirmation mail goes out with nothing to show for it."
+  "Without it Django never searches the mounted directory, our templates are inert," \
+  "and authentik's own mails go out with nothing to show for it."
 # The VALUE, not just the key. `/templates` is half of a CROSS-REPO contract: the Authentik
 # workload is an external Flux HelmRelease in beekeepingit-gitops (ADR-0012/ADR-0016), and
 # since #858 that release mounts `beekeepingit-authentik-email-templates` at
@@ -308,64 +311,85 @@ grep -qE '^[[:space:]]*templateDir:[[:space:]]*/templates[[:space:]]*$' "${chart
 
 # Django reads a tag on ONE line only. A `{#` that closes further down is no comment: its text
 # goes out in the mail and any tag inside it runs, which stopped every sign-up (#973).
-for template in "${chart}"/files/email/*.html; do
+for template in "${email_dir}"/*.html "${email_dir}"/*.txt; do
   open_tag="$(sed -E 's/\{(#[^}]*#|%[^}]*%|\{[^}]*\})\}//g' "${template}" | grep -nE '\{[#%{]' | head -1 || true)"
   [ -z "${open_tag}" ] || fail \
     "$(basename "${template}") opens a template tag that does not close on the same line: ${open_tag}" \
     "Use {% comment %} … {% endcomment %} for a comment of several lines."
 done
 
-# Byte-for-byte against the msgids in authentik's own template, which is what keeps the
-# pt_PT catalogue matching. Any rewording here ships untranslated English to a pt-PT user.
-while IFS= read -r msgid; do
-  grep -qF "${msgid}" "${email_template}" || fail \
-    "the branded email no longer carries authentik's msgid: ${msgid}" \
-    "Visible strings in this template MUST be authentik's own msgids — they are the only" \
-    "reason the shipped pt_PT catalogue translates this mail (#412, NFR-I18N-1, D-34)." \
-    "Rewriting one silently makes that line English for every Portuguese recipient."
-done <<'MSGIDS'
-{% trans 'Welcome!' %}
-{% trans "We're excited to have you get started. First, you need to confirm your account. Just press the button below."%}
-{% trans 'Confirm Account' %}
-MSGIDS
+# What a reader can get: every file without its comments.
+for template in "${email_dir}"/*; do
+  shown="$(sed -E 's/\{#[^}]*#\}//g; /\{% comment %\}/,/\{% endcomment %\}/d' "${template}")"
+  if grep -qi 'authentik' <<<"${shown}"; then
+    fail "$(basename "${template}") names authentik outside a comment: a reader knows BeekeepingIT only."
+  fi
+  if grep -qE '\{%[[:space:]]*(trans|blocktrans)' <<<"${shown}"; then
+    fail "$(basename "${template}") uses a catalogue string. The mails carry their own words in both" \
+      "languages: an unknown msgid is untranslated, and a known one is authentik's wording."
+  fi
+done
 
-# The `blocktrans` block is checked WHOLE, INDENTATION INCLUDED — a substring grep passes at
-# any indentation and this one is not indentation-independent. Django builds a blocktrans
-# msgid from the literal text between the tags (`BlockTranslateNode.render_token_list`
-# concatenates the raw tokens and trims only when `trimmed` is given), and the shipped
-# pt_PT catalogue's entry is upstream's `\n` + FOUR spaces + text + `\n` + four spaces. Nest
-# these three lines to match the surrounding HTML and the msgid becomes one no catalogue
-# has: gettext falls back to the msgid and the line is English for every pt-PT recipient,
-# with no warning anywhere. Found in review on the first draft of this template, which
-# indented them to 16.
-expected_blocktrans="$(printf '%s\n' \
-  "    {% blocktrans with url=url %}" \
-  "    If that doesn't work, copy and paste the following link in your browser: {{ url }}" \
-  "    {% endblocktrans %}")"
-# Pulled as three CONSECUTIVE lines (a substring grep would accept them scattered, and a
-# multi-line `grep -F` pattern is matched per line, never as a block).
-actual_blocktrans="$(awk '
-  /^    \{% blocktrans with url=url %\}$/ { n = 3 }
-  n-- > 0 { print }
-' "${email_template}")"
-if [ "${actual_blocktrans}" != "${expected_blocktrans}" ]; then
-  fail "the branded email's \`{% blocktrans %}\` block is not upstream's exact text AND indentation." \
-    "The msgid INCLUDES the surrounding whitespace, and the pt_PT catalogue carries the" \
-    "4-space-indented form. Re-indenting these three lines to sit neatly inside the table" \
-    "silently makes that line English for every Portuguese recipient. Expected, verbatim:" \
-    "${expected_blocktrans}"
-fi
+for mail in "${email_dir}"/*.html; do
+  [ "${mail}" = "${frame}" ] && continue
+  [ "$(head -n 1 "${mail}")" = '{% extends "email/beekeepingit_frame.html" %}' ] || fail \
+    "$(basename "${mail}") must start with {% extends \"email/beekeepingit_frame.html\" %}." \
+    "Django allows nothing before that tag, and without it the mail has no design."
+  [ -f "${mail%.html}.txt" ] || fail "$(basename "${mail}") has no .txt beside it: every mail has a text part."
+  if grep -qi '<img' "${mail}"; then
+    fail "$(basename "${mail}") holds a picture: the frame's logo is the only one."
+  fi
+done
 
-# The mails' logo (#1079): one constant address on this environment's app, no query, no
-# referrer, and a text alternative for a client that blocks images.
-for template in "${email_template}" "${reset_template}"; do
-  [ "$(grep -oE '<img [^>]*>' "${template}" | wc -l | tr -d '[:space:]')" = "1" ] || fail \
-    "$(basename "${template}") must have exactly one <img>: the logo."
-  img="$(grep -oE '<img [^>]*>' "${template}")"
-  for want in 'src="__APP_ORIGIN__/brand/email-logo.png"' 'alt="BeekeepingIT by Melargil"' \
-    'referrerpolicy="no-referrer"'; do
-    grep -qF -- "${want}" <<<"${img}" || fail "$(basename "${template}"): the logo lacks ${want}."
+for txt in "${email_dir}"/*.txt; do
+  grep -qF '{% autoescape off %}' "${txt}" && grep -qF '{% endautoescape %}' "${txt}" || fail \
+    "$(basename "${txt}") needs {% autoescape off %}: escaped, the link breaks at its first \`&\`."
+done
+pt_test='LANGUAGE_CODE|slice:":2" == "pt"'
+for name in account_confirmation password_reset; do
+  for template in "${email_dir}/${name}.html" "${email_dir}/${name}.txt"; do
+    grep -qF "${pt_test}" "${template}" || fail "$(basename "${template}") has no Portuguese."
   done
+  grep -qF '{% get_current_language as LANGUAGE_CODE %}' "${email_dir}/${name}.txt" || fail \
+    "${name}.txt never reads the language, so it is always English."
+done
+
+# The frame: one picture, the logo (#1079), at one constant address on this environment's app,
+# with no query, no referrer and a text alternative for a client that blocks images.
+[ "$(grep -oE '<img [^>]*>' "${frame}" | wc -l | tr -d '[:space:]')" = "1" ] || fail \
+  "the frame must have exactly one <img>: the logo."
+img="$(grep -oE '<img [^>]*>' "${frame}")"
+for want in 'src="__APP_ORIGIN__/brand/email-logo.png"' 'alt="BeekeepingIT by Melargil"' \
+  'referrerpolicy="no-referrer"'; do
+  grep -qF -- "${want}" <<<"${img}" || fail "the frame's logo lacks ${want}."
+done
+lang="{% if ${pt_test} %}pt-PT{% else %}en-GB{% endif %}"
+for want in "<html lang=\"${lang}\" dir=\"ltr\">" "<div lang=\"${lang}\" dir=\"ltr\">" '<title>' \
+  '<meta name="color-scheme" content="light dark">' \
+  '<meta name="supported-color-schemes" content="light dark">' \
+  '@media (prefers-color-scheme: dark)'; do
+  grep -qF -- "${want}" "${frame}" || fail "the frame lacks ${want}."
+done
+# The organizations service's copy differs only in how the two template languages spell a part.
+copy="$(sed "1d
+  s/${lang}/{{.Lang}}/g
+  s/{% block title %}{% endblock %}/{{.Title}}/
+  s/{% block content %}{% endblock %}/{{template \"content\" .}}/
+  s/{% block small %}{% endblock %}/{{template \"small\" .}}/
+  s/__APP_ORIGIN__/{{.AppOrigin}}/" "${frame}")"
+diff <(printf '%s\n' "${copy}") "${go_frame}" >&2 || fail \
+  "services/organizations/api/email_frame.html differs from files/email/beekeepingit_frame.html."
+# The heading and the button are written inside each mail's content, the same everywhere.
+h1="<h1 style=\"margin:0 0 16px 0;font-family:'Playfair Display',Georgia,'Times New Roman',serif;font-size:24px;line-height:32px;font-weight:700;\">"
+button='<td bgcolor="#FCAE1A" style="border-radius:10px;mso-padding-alt:14px 28px;">'
+for mail in "${email_dir}/account_confirmation.html" "${email_dir}/password_reset.html" \
+  "${email_dir}/source_linked.html" "${go_mail}"; do
+  headings="$(grep -oE '<h1[^>]*>' "${mail}" || true)"
+  [ -n "${headings}" ] && [ -z "$(grep -vxF "${h1}" <<<"${headings}")" ] || fail \
+    "$(basename "${mail}"): every <h1> must be ${h1}"
+  [ "${mail##*/}" = source_linked.html ] && continue
+  buttons="$(grep -oE '<td bgcolor="#FCAE1A"[^>]*>' "${mail}" || true)"
+  [ "${buttons}" = "${button}" ] || fail "$(basename "${mail}"): its button cell must be ${button}"
 done
 grep -qF '(.Files.Glob "files/email/*").AsConfig | replace "__APP_ORIGIN__" (required ' "${email_configmap}" || fail \
   "the email ConfigMap no longer fills in __APP_ORIGIN__, so the mails ask for a broken picture."
@@ -547,4 +571,4 @@ done <"${fonts}/SOURCES.txt"
 without_swap="$(grep -F '@font-face{' <<<"${css}" | grep -vF 'font-display:swap;' || true)"
 [ -z "${without_swap}" ] || fail "a @font-face has no \`font-display:swap\`, so text is hidden while it loads."
 
-printf '✓ [authentik-brand] flow pages + confirmation email carry BeekeepingIT branding, every hex is a brand token, sender stays split for #417\n'
+printf '✓ [authentik-brand] flow pages + mails carry BeekeepingIT branding, every hex is a brand token, sender stays split for #417\n'
