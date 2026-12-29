@@ -593,6 +593,10 @@
   "@apiariesSearchHint": {
     "description": "Placeholder text in the apiaries list search field (FR-AP-6, #36)"
   },
+  "apiariesSearchClearAction": "Clear search",
+  "@apiariesSearchClearAction": {
+    "description": "Tooltip of the button that empties the apiary search field (#1080)"
+  },
   "apiariesSearchNoResults": "No apiaries match your search.",
   "@apiariesSearchNoResults": {
     "description": "Empty state shown when a search query matches no apiaries (FR-AP-6, #36)"

@@ -7,6 +7,7 @@ import '../../core/widgets/option_row.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import '../apiaries/apiaries_repository.dart';
@@ -131,7 +132,7 @@ class _ApiaryMultiSelectFieldState
               return EmptyState(
                 key: const Key('journey-apiaries-empty'),
                 message: l10n.journeyApiariesNoneAvailable,
-                icon: Icons.hive_outlined,
+                icon: BrandIcons.apiary,
               );
             }
             final filtered = filterApiariesByQuery(apiaries, _query);

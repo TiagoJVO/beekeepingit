@@ -8,6 +8,7 @@ import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import '../activities/activities_repository.dart';
@@ -463,7 +464,7 @@ class _ApiaryStatsCard extends StatelessWidget {
           Row(
             children: [
               LeadingIconTile(
-                icon: Icons.hive_outlined,
+                icon: BrandIcons.apiary,
                 color: context.brand.cresta.color,
                 tint: context.brand.cresta.tint,
                 size: BrandDimens.sizeLeadingTileSmall,

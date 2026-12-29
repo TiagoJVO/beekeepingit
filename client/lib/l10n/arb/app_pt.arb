@@ -140,6 +140,7 @@
   "apiaryLoadError": "Não foi possível carregar o apiário.",
   "apiaryCountersLoadError": "Não foi possível carregar os contadores.",
   "apiariesSearchHint": "Pesquisar apiários por nome",
+  "apiariesSearchClearAction": "Limpar pesquisa",
   "apiariesSearchNoResults": "Nenhum apiário corresponde à pesquisa.",
   "apiariesLocationServicesDisabled": "Os serviços de localização estão desativados — a mostrar apiários por nome.",
   "apiariesLocationPermissionDenied": "Acesso à localização negado — a mostrar apiários por nome.",

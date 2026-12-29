@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../l10n/error_messages.dart';
 import 'tap_target.dart';
 
@@ -46,7 +47,7 @@ class LoadErrorView extends StatelessWidget {
         children: [
           if (!compact) ...[
             Icon(
-              Icons.error_outline,
+              BrandIcons.error,
               size: 40,
               color: theme.colorScheme.onSurfaceVariant,
             ),

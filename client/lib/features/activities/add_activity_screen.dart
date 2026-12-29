@@ -17,6 +17,7 @@ import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_widgets.dart';
 import '../apiaries/apiaries_repository.dart';
 import '../journeys/journey_matching.dart';
@@ -1092,7 +1093,7 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
                                   SecondaryActionButton(
                                     key: const Key('activity-delete-button'),
                                     label: l10n.deleteActivity,
-                                    icon: Icons.delete_outline,
+                                    icon: BrandIcons.delete,
                                     destructive: true,
                                     onPressed: _confirmDelete,
                                   ),
@@ -1399,7 +1400,7 @@ class DeleteActivityConfirmDialog extends StatelessWidget {
     final theme = Theme.of(context);
     return AlertDialog(
       key: const Key('activity-delete-confirm-dialog'),
-      icon: Icon(Icons.warning_amber_rounded, color: theme.colorScheme.error),
+      icon: Icon(BrandIcons.warning, color: theme.colorScheme.error),
       title: Text(l10n.deleteActivityConfirmTitle),
       content: Text(l10n.deleteActivityConfirmMessage),
       actions: [
@@ -1445,7 +1446,7 @@ class ClosedJourneyConfirmDialog extends StatelessWidget {
     final theme = Theme.of(context);
     return AlertDialog(
       key: const Key('activity-closed-journey-confirm-dialog'),
-      icon: Icon(Icons.warning_amber_rounded, color: theme.colorScheme.error),
+      icon: Icon(BrandIcons.warning, color: theme.colorScheme.error),
       title: Text(l10n.closedJourneyConfirmTitle),
       content: Text(l10n.closedJourneyConfirmMessage(journeyName)),
       actions: [
@@ -1504,7 +1505,7 @@ class JourneyRelinkConfirmDialog extends StatelessWidget {
     final theme = Theme.of(context);
     return AlertDialog(
       key: const Key('activity-journey-relink-confirm-dialog'),
-      icon: Icon(Icons.warning_amber_rounded, color: theme.colorScheme.error),
+      icon: Icon(BrandIcons.warning, color: theme.colorScheme.error),
       title: Text(l10n.journeyRelinkConfirmTitle),
       content: Text(
         l10n.journeyRelinkConfirmMessage(

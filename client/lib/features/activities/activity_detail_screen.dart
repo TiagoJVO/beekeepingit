@@ -14,6 +14,7 @@ import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import '../history/history_section.dart';
@@ -163,7 +164,7 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
             : () => context.go(
                 '/apiaries/${widget.apiaryId}/activities/${widget.activityId}/edit',
               ),
-        icon: const Icon(Icons.edit_outlined),
+        icon: const Icon(BrandIcons.edit),
         label: Text(l10n.editActivityAction),
       ),
     );
@@ -297,7 +298,7 @@ class _ActivityDetailBody extends ConsumerWidget {
                 SecondaryActionButton(
                   key: const Key('activity-detail-delete-button'),
                   label: l10n.deleteActivity,
-                  icon: Icons.delete_outline,
+                  icon: BrandIcons.delete,
                   destructive: true,
                   busy: busy,
                   onPressed: onDelete,

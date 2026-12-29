@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_widgets.dart';
 import 'todo_filters.dart';
 import 'todo_priority.dart';
@@ -272,7 +273,7 @@ class TodoFilterBar extends StatelessWidget {
                 const SizedBox(width: 4),
                 _FilterIconAction(
                   itemKey: const Key('todo-filter-clear-button'),
-                  icon: Icons.clear,
+                  icon: BrandIcons.close,
                   tooltip: l10n.todoFilterClearAction,
                   semanticsLabel: l10n.todoFilterClearAction,
                   onTap: onClearFilters,

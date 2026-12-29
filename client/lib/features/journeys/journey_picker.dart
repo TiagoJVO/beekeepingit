@@ -7,6 +7,7 @@ import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import '../organization/organization_repository.dart';
@@ -493,7 +494,7 @@ class _CreateJourneyTile extends StatelessWidget {
       child: ExcludeSemantics(
         child: _PickerRow(
           rowKey: const Key('journey-picker-create-new-option'),
-          icon: Icons.add_circle_outline,
+          icon: BrandIcons.create,
           iconColor: theme.colorScheme.tertiary,
           title: l10n.journeyPickerCreateNewAction,
           onTap: onTap,

@@ -14,6 +14,7 @@ import '../../core/widgets/tap_target.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_widgets.dart';
 import '../activities/activity_types.dart';
 import '../sync/save_time_validation.dart';
@@ -525,7 +526,7 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
                             SecondaryActionButton(
                               key: const Key('journey-delete-button'),
                               label: l10n.deleteJourney,
-                              icon: Icons.delete_outline,
+                              icon: BrandIcons.delete,
                               destructive: true,
                               busy: _busy,
                               onPressed: _confirmDelete,
@@ -602,7 +603,7 @@ class DeleteJourneyConfirmDialog extends StatelessWidget {
     final theme = Theme.of(context);
     return AlertDialog(
       key: const Key('journey-delete-confirm-dialog'),
-      icon: Icon(Icons.warning_amber_rounded, color: theme.colorScheme.error),
+      icon: Icon(BrandIcons.warning, color: theme.colorScheme.error),
       title: Text(l10n.deleteJourneyConfirmTitle),
       content: Text(l10n.deleteJourneyConfirmMessage),
       actions: [

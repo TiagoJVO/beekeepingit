@@ -16,6 +16,7 @@
 | `brand_theme.dart`   | `BrandTheme` `ThemeExtension` — look-and-feel roles Material's `ColorScheme` lacks (hero surface, eyebrow, notes, per-type accents). Read via `context.brand`. Brightness-aware. |
 | `app_theme.dart`     | Builds `ThemeData` from the above: colour scheme **plus** component themes (cards, inputs, buttons, chips, nav, FAB) so default widgets already look right.                      |
 | `brand_widgets.dart` | The shared building blocks screens compose (see below).                                                                                                                          |
+| `brand_icons.dart`   | One icon for each meaning (`docs/brand/icons.md`). A screen names the meaning, never the glyph.                                                                                  |
 
 Field-action buttons live in `core/widgets/field_action_button.dart`
 (`PrimaryActionButton` = honey 60px; `SecondaryActionButton` = outlined plum 56px,

@@ -8,6 +8,7 @@ import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import '../members/members_repository.dart';
@@ -34,10 +35,10 @@ ActivityTypeVisual activityTypeVisual(BuildContext context, String type) {
 
 /// The Material icon paired with [activityTypeVisual] for a given type.
 IconData activityTypeIcon(String type) => switch (type) {
-  activityTypeHarvest => Icons.hive_outlined,
-  activityTypeFeeding => Icons.restaurant_outlined,
-  activityTypeTreatment => Icons.healing_outlined,
-  _ => Icons.event_note_outlined,
+  activityTypeHarvest => BrandIcons.harvest,
+  activityTypeFeeding => BrandIcons.feeding,
+  activityTypeTreatment => BrandIcons.treatment,
+  _ => BrandIcons.otherActivity,
 };
 
 /// The type + date-range filter bar shared by #42's apiary-scoped section
@@ -128,7 +129,7 @@ class ActivityFilterBar extends StatelessWidget {
                     minWidth: kMinTapTarget,
                     minHeight: kMinTapTarget,
                   ),
-                  icon: const Icon(Icons.clear),
+                  icon: const Icon(BrandIcons.close),
                   onPressed: () {
                     onTypeChanged(null);
                     onDateRangeChanged(null);

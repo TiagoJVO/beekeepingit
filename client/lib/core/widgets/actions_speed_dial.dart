@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/gen/app_localizations.dart';
+import '../../theming/brand_icons.dart';
 
 /// One action revealed by an [ActionsSpeedDial] (#347, FR-UX-2's contextual
 /// quick-add). The list of these is the scope's available options — the caller
@@ -147,7 +148,7 @@ class _ActionsToggle extends StatelessWidget {
           key: const Key('actions-speed-dial-toggle'),
           heroTag: 'actions-speed-dial-toggle',
           onPressed: onPressed,
-          icon: Icon(expanded ? Icons.close : Icons.bolt),
+          icon: Icon(expanded ? BrandIcons.close : Icons.bolt),
           label: Text(label),
         ),
       ),

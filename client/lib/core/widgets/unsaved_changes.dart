@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
+import '../../theming/brand_icons.dart';
 import 'tap_target.dart';
 
 /// Shared unsaved-changes guard for edit/create screens (#345, FR-UX-1,
@@ -54,7 +55,7 @@ class DiscardChangesDialog extends StatelessWidget {
     final theme = Theme.of(context);
     return AlertDialog(
       key: const Key('discard-changes-dialog'),
-      icon: Icon(Icons.warning_amber_rounded, color: theme.colorScheme.error),
+      icon: Icon(BrandIcons.warning, color: theme.colorScheme.error),
       title: Text(l10n.discardChangesTitle),
       content: Text(l10n.discardChangesMessage),
       actions: [

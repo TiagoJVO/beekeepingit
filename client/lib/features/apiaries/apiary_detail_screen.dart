@@ -16,6 +16,7 @@ import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import '../activities/activity_filters.dart';
@@ -113,7 +114,7 @@ class ApiaryDetailScreen extends ConsumerWidget {
             SpeedDialAction(
               key: const Key('apiary-detail-add-todo-button'),
               label: l10n.addTodo,
-              icon: Icons.task_alt_outlined,
+              icon: BrandIcons.create,
               onPressed: () => context.go('/todos/new?apiaryId=${apiary.id}'),
             ),
           // Add-activity entry point (#39, FR-AC-2): the natural place to log
@@ -122,13 +123,13 @@ class ApiaryDetailScreen extends ConsumerWidget {
           SpeedDialAction(
             key: const Key('apiary-detail-add-activity-button'),
             label: l10n.addActivityAction,
-            icon: Icons.event_note_outlined,
+            icon: BrandIcons.create,
             onPressed: () => context.go('/apiaries/$apiaryId/activities/new'),
           ),
           SpeedDialAction(
             key: const Key('apiary-detail-edit-button'),
             label: l10n.editApiaryAction,
-            icon: Icons.edit_outlined,
+            icon: BrandIcons.edit,
             onPressed: () => context.go('/apiaries/$apiaryId/edit'),
           ),
         ],
@@ -699,7 +700,7 @@ class _CountersSectionState extends ConsumerState<_CountersSection> {
                 minimumSize: const Size(kMinTapTarget, kMinTapTarget),
               ),
               onPressed: () => _pickCounterToAdd(addable),
-              icon: const Icon(Icons.add),
+              icon: const Icon(BrandIcons.create),
               label: Text(l10n.apiaryAddCounterAction),
             ),
           ),
@@ -866,7 +867,7 @@ class _CounterEditor extends StatelessWidget {
               minHeight: kMinTapTarget,
             ),
             onPressed: saving ? null : onIncrement,
-            icon: Icon(Icons.add, color: brand.onHeroSurface),
+            icon: Icon(BrandIcons.create, color: brand.onHeroSurface),
           ),
           const SizedBox(width: 4),
           TextButton(

@@ -12,6 +12,7 @@ import '../../core/widgets/field_error.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_widgets.dart';
 import '../apiaries/apiaries_repository.dart';
 import '../organization/organization_repository.dart';
@@ -318,7 +319,7 @@ class _DeclarationRow extends ConsumerWidget {
         trailing: IconButton(
           key: Key('stock-declaration-delete-${declaration.id}'),
           tooltip: l10n.stockDeclarationDeleteAction,
-          icon: const Icon(Icons.delete_outline),
+          icon: const Icon(BrandIcons.delete),
           onPressed: () async {
             final repo = await ref.read(
               stockDeclarationsRepositoryProvider.future,

@@ -15,6 +15,7 @@ import '../../core/widgets/tap_target.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_widgets.dart';
 import '../sync/save_time_validation.dart';
 import 'todo_apiary_picker_field.dart';
@@ -561,7 +562,7 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
                             SecondaryActionButton(
                               key: const Key('todo-delete-button'),
                               label: l10n.deleteTodo,
-                              icon: Icons.delete_outline,
+                              icon: BrandIcons.delete,
                               destructive: true,
                               busy: _busy,
                               onPressed: _confirmDelete,
@@ -600,7 +601,7 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
                       minWidth: kMinTapTarget,
                       minHeight: kMinTapTarget,
                     ),
-                    icon: const Icon(Icons.clear),
+                    icon: const Icon(BrandIcons.close),
                     onPressed: _clearDueDate,
                   ),
           ),
@@ -627,7 +628,7 @@ class DeleteTodoConfirmDialog extends StatelessWidget {
     final theme = Theme.of(context);
     return AlertDialog(
       key: const Key('todo-delete-confirm-dialog'),
-      icon: Icon(Icons.warning_amber_rounded, color: theme.colorScheme.error),
+      icon: Icon(BrandIcons.warning, color: theme.colorScheme.error),
       title: Text(l10n.deleteTodoConfirmTitle),
       content: Text(l10n.deleteTodoConfirmMessage),
       actions: [

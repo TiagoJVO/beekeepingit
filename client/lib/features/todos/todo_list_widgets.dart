@@ -8,6 +8,7 @@ import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import 'todo_filters.dart';
@@ -38,10 +39,7 @@ class TodoListView extends ConsumerWidget {
       ),
       data: (vm) {
         if (!vm.hasAnyTodos) {
-          return EmptyState(
-            message: l10n.todosEmpty,
-            icon: Icons.checklist_outlined,
-          );
+          return EmptyState(message: l10n.todosEmpty, icon: BrandIcons.todo);
         }
         if (vm.filtered.isEmpty) {
           return EmptyState(message: l10n.todosFilterNoResults);
@@ -103,7 +101,7 @@ class _TodoTile extends StatelessWidget {
     final statusIcon = todo.isDone
         ? Icons.check_circle
         : overdue
-        ? Icons.warning_amber_outlined
+        ? BrandIcons.warning
         : Icons.radio_button_unchecked;
 
     // Composed from [BrandCard] in [BrandRowCard]'s exact shape (leading tile
@@ -218,7 +216,7 @@ class _OverdueBadge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Icons.warning_amber_outlined,
+            BrandIcons.warning,
             size: 14,
             color: theme.colorScheme.onErrorContainer,
           ),

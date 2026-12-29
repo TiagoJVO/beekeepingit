@@ -9,6 +9,7 @@ import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import '../activities/activities_repository.dart';
@@ -87,7 +88,7 @@ class JourneyDetailScreen extends ConsumerWidget {
             key: const Key('journey-detail-edit-button'),
             heroTag: 'journey-detail-edit-button',
             onPressed: () => context.go('/journeys/$journeyId/edit'),
-            icon: const Icon(Icons.edit_outlined),
+            icon: const Icon(BrandIcons.edit),
             label: Text(l10n.editJourneyAction),
           ),
         ),
@@ -466,7 +467,7 @@ class _ApiaryCard extends StatelessWidget {
           Row(
             children: [
               LeadingIconTile(
-                icon: Icons.hive_outlined,
+                icon: BrandIcons.apiary,
                 color: context.brand.cresta.color,
                 tint: context.brand.cresta.tint,
                 size: BrandDimens.sizeLeadingTileSmall,

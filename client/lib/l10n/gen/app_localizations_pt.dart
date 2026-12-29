@@ -509,6 +509,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get apiariesSearchHint => 'Pesquisar apiários por nome';
 
   @override
+  String get apiariesSearchClearAction => 'Limpar pesquisa';
+
+  @override
   String get apiariesSearchNoResults =>
       'Nenhum apiário corresponde à pesquisa.';
 

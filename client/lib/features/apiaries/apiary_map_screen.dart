@@ -13,6 +13,7 @@ import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_tokens.dart';
 import 'apiaries_repository.dart';
 import 'apiary_map_info_sheet.dart';
@@ -625,7 +626,11 @@ class _UserPin extends StatelessWidget {
               ),
             ),
           ),
-          Icon(Icons.my_location, color: theme.colorScheme.tertiary, size: 24),
+          Icon(
+            BrandIcons.youAreHere,
+            color: theme.colorScheme.tertiary,
+            size: 24,
+          ),
         ],
       ),
     );
@@ -671,8 +676,8 @@ class _MapLayerToggle extends StatelessWidget {
             ),
             _MapLayerToggleSegment(
               itemKey: const Key('apiary-map-layer-streets-button'),
-              icon: Icons.map_outlined,
-              selectedIcon: Icons.map,
+              icon: BrandIcons.map,
+              selectedIcon: BrandIcons.mapSelected,
               tooltip: l10n.apiaryMapLayerStreetsAction,
               selected: layer == MapLayer.streets,
               onTap: () => onChanged(MapLayer.streets),
@@ -793,8 +798,8 @@ class _MapRecenterButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       child: _MapLayerToggleSegment(
         itemKey: const Key('apiary-map-recenter-button'),
-        icon: Icons.my_location,
-        selectedIcon: Icons.my_location,
+        icon: BrandIcons.youAreHere,
+        selectedIcon: BrandIcons.youAreHere,
         tooltip: l10n.apiaryMapRecenterAction,
         selected: false,
         onTap: onTap,
@@ -925,7 +930,7 @@ class _MeasureOverlay extends StatelessWidget {
                 child: ActionChip(
                   key: const Key('apiary-map-measure-from-me'),
                   avatar: Icon(
-                    Icons.my_location,
+                    BrandIcons.youAreHere,
                     size: 16,
                     color: theme.colorScheme.primary,
                   ),

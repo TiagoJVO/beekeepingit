@@ -12,6 +12,7 @@ import '../../core/widgets/content_column.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_widgets.dart';
 import '../activities/activities_repository.dart';
 import '../activities/activity_display.dart';
@@ -413,7 +414,7 @@ class _RejectedTileState extends ConsumerState<_RejectedTile> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Icon(
-                    Icons.sync_problem_outlined,
+                    BrandIcons.rejected,
                     color: theme.colorScheme.error,
                     size: 22,
                   ),
@@ -481,14 +482,14 @@ class _RejectedTileState extends ConsumerState<_RejectedTile> {
                     FilledButton.tonalIcon(
                       key: Key('needs-fix-create-again-${op.id}'),
                       onPressed: _creating ? null : _createAgain,
-                      icon: const Icon(Icons.add, size: 18),
+                      icon: const Icon(BrandIcons.create, size: 18),
                       label: Text(l10n.syncNeedsFixCreateAgainAction),
                     ),
                   if (canFix)
                     FilledButton.tonalIcon(
                       key: Key('needs-fix-fix-${op.id}'),
                       onPressed: () => _navigateToFix(context, parent ?? op),
-                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      icon: const Icon(BrandIcons.edit, size: 18),
                       label: Text(l10n.syncNeedsFixFixAction),
                     ),
                 ],

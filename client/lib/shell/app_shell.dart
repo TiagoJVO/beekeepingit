@@ -16,6 +16,7 @@ import '../features/settings/notification_settings_repository.dart';
 import '../features/sync/sync_rejected_repository.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../theming/brand_dimens.dart';
+import '../theming/brand_icons.dart';
 import '../theming/brand_tokens.dart';
 import '../theming/brand_widgets.dart';
 import 'sync_status.dart';
@@ -34,12 +35,10 @@ class _FabAction {
     required this.key,
     required this.label,
     required this.onPressed,
-    this.icon = Icons.add,
   });
 
   final Key key;
   final String Function(AppLocalizations l10n) label;
-  final IconData icon;
   final void Function(BuildContext context) onPressed;
 }
 
@@ -78,7 +77,6 @@ const _fabConfigByTab = <String, _FabConfig>{
     secondary: _FabAction(
       key: Key('shell-fab-new-todo'),
       label: _todoFabLabel,
-      icon: Icons.task_alt_outlined,
       onPressed: _openNewTodo,
     ),
   ),
@@ -90,7 +88,6 @@ const _fabConfigByTab = <String, _FabConfig>{
     primary: _FabAction(
       key: Key('shell-fab'),
       label: _activityFabLabel,
-      icon: Icons.event_note_outlined,
       onPressed: _openNewActivity,
     ),
   ),
@@ -111,7 +108,6 @@ const _fabConfigByTab = <String, _FabConfig>{
     primary: _FabAction(
       key: Key('shell-fab'),
       label: _todoFabLabel,
-      icon: Icons.task_alt_outlined,
       onPressed: _openNewTodo,
     ),
   ),
@@ -171,32 +167,32 @@ class AppShell extends ConsumerWidget {
   static const tabs = [
     (
       route: 'apiaries',
-      icon: Icons.hive_outlined,
-      selectedIcon: Icons.hive,
+      icon: BrandIcons.apiary,
+      selectedIcon: BrandIcons.apiarySelected,
       label: _apiariesLabel,
     ),
     (
       route: 'activities',
-      icon: Icons.event_note_outlined,
-      selectedIcon: Icons.event_note,
+      icon: BrandIcons.activity,
+      selectedIcon: BrandIcons.activitySelected,
       label: _activitiesLabel,
     ),
     (
       route: 'home',
-      icon: Icons.home_outlined,
-      selectedIcon: Icons.home,
+      icon: BrandIcons.home,
+      selectedIcon: BrandIcons.homeSelected,
       label: _homeLabel,
     ),
     (
       route: 'journeys',
-      icon: Icons.route_outlined,
-      selectedIcon: Icons.route,
+      icon: BrandIcons.journey,
+      selectedIcon: BrandIcons.journeySelected,
       label: _journeysLabel,
     ),
     (
       route: 'todos',
-      icon: Icons.task_alt_outlined,
-      selectedIcon: Icons.task_alt,
+      icon: BrandIcons.todo,
+      selectedIcon: BrandIcons.todoSelected,
       label: _todosLabel,
     ),
   ];
@@ -731,7 +727,7 @@ class _ShellHeader extends ConsumerWidget implements PreferredSizeWidget {
                 textScaler: TextScaler.noScaling,
               ),
             ),
-            child: const Icon(Icons.account_circle_outlined),
+            child: const Icon(BrandIcons.account),
           ),
           tooltip: needsFixCount > 0
               ? l10n.syncNeedsFixCount(needsFixCount)
@@ -772,18 +768,18 @@ class _SyncStatusPill extends StatelessWidget {
         ? BrandTokens.online
         : BrandTokens.honey;
     final (label, icon) = status.syncing
-        ? (l10n.syncStatusSyncing, Icons.sync)
+        ? (l10n.syncStatusSyncing, BrandIcons.syncing)
         : status.hasError
-        ? (l10n.syncStatusError, Icons.error_outline)
+        ? (l10n.syncStatusError, BrandIcons.error)
         : status.isOnline
-        ? (l10n.syncStatusOnline, Icons.cloud_done_outlined)
+        ? (l10n.syncStatusOnline, BrandIcons.synced)
         : status.isWaitingForSignal
-        ? (l10n.syncStatusWaitingForSignal, Icons.hourglass_empty)
+        ? (l10n.syncStatusWaitingForSignal, BrandIcons.waitingForSignal)
         : (
             status.pendingCount > 0
                 ? l10n.syncStatusOfflinePending(status.pendingCount)
                 : l10n.syncStatusOffline,
-            Icons.cloud_off_outlined,
+            BrandIcons.offline,
           );
     final compact =
         MediaQuery.sizeOf(context).width <
@@ -875,7 +871,7 @@ class _OfflineBanner extends ConsumerWidget {
       child: Row(
         children: [
           Icon(
-            status.hasError ? Icons.error_outline : Icons.cloud_off,
+            status.hasError ? BrandIcons.error : BrandIcons.offline,
             size: 18,
             // Honey by name, not via `colorScheme.primary`: the banner ground
             // is plum 800, a ground honey reads on (#627).
@@ -926,7 +922,7 @@ class _NeedsFixBanner extends ConsumerWidget {
       child: Row(
         children: [
           const Icon(
-            Icons.sync_problem_outlined,
+            BrandIcons.rejected,
             size: 18,
             color: BrandTokens.dangerDark,
           ),
@@ -995,7 +991,7 @@ class _ShellFab extends ConsumerWidget {
           SpeedDialAction(
             key: action.key,
             label: action.label(l10n),
-            icon: action.icon,
+            icon: BrandIcons.create,
             onPressed: () => action.onPressed(context),
           ),
       ],

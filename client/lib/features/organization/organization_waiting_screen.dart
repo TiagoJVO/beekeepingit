@@ -9,6 +9,7 @@ import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_widgets.dart';
 import 'organization_repository.dart';
 
@@ -170,7 +171,7 @@ class _OrganizationWaitingScreenState
                 SecondaryActionButton(
                   key: const Key('organization-waiting-create-button'),
                   label: l10n.organizationWaitingCreateInsteadButton,
-                  icon: Icons.add_business_outlined,
+                  icon: BrandIcons.create,
                   onPressed: () => context.go('/organization/new'),
                 ),
                 const SizedBox(height: 12),

@@ -895,6 +895,12 @@ abstract class AppLocalizations {
   /// **'Search apiaries by name'**
   String get apiariesSearchHint;
 
+  /// Tooltip of the button that empties the apiary search field (#1080)
+  ///
+  /// In en, this message translates to:
+  /// **'Clear search'**
+  String get apiariesSearchClearAction;
+
   /// Empty state shown when a search query matches no apiaries (FR-AP-6, #36)
   ///
   /// In en, this message translates to:

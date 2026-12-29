@@ -4,6 +4,7 @@ import '../../core/l10n/locale_formatting.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../activities/activity_types.dart';
 import 'journey_filters.dart';
 import 'journey_status.dart';
@@ -155,7 +156,7 @@ class JourneyFilterBar extends StatelessWidget {
                     minWidth: kMinTapTarget,
                     minHeight: kMinTapTarget,
                   ),
-                  icon: const Icon(Icons.clear),
+                  icon: const Icon(BrandIcons.close),
                   onPressed: () {
                     onTypeChanged(null);
                     onStatusChanged(null);

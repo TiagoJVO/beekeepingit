@@ -5,6 +5,7 @@ import '../../core/auth/auth_controller.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/app_theme.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_tokens.dart';
 import '../../theming/brand_widgets.dart';
@@ -120,7 +121,7 @@ class LoginScreen extends ConsumerWidget {
                               Leaving.googleSignIn,
                               l10n.loginWithGoogleButton,
                             ),
-                            icon: Icons.account_circle_outlined,
+                            icon: BrandIcons.account,
                             busy: leaving == Leaving.googleSignIn,
                             onPressed: leaving != null
                                 ? null

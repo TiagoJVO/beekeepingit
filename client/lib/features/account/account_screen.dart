@@ -22,6 +22,7 @@ import '../../l10n/gen/app_localizations.dart';
 import '../../shell/sync_status.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_tokens.dart';
 import '../../theming/brand_widgets.dart';
 import '../members/member_display.dart';
@@ -411,7 +412,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                       SecondaryActionButton(
                         key: const Key('account-manage-members-button'),
                         label: l10n.manageMembers,
-                        icon: Icons.group_outlined,
+                        icon: BrandIcons.member,
                         onPressed: () => context.go('/organization/members'),
                       ),
                     ],
@@ -424,7 +425,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                     SecondaryActionButton(
                       key: const Key('account-stock-declarations-button'),
                       label: l10n.stockDeclarationsTitle,
-                      icon: Icons.fact_check_outlined,
+                      icon: BrandIcons.stockDeclaration,
                       onPressed: () => context.go('/stock-declarations'),
                     ),
                     const SizedBox(height: 32),
@@ -523,7 +524,7 @@ class _SyncSection extends ConsumerWidget {
           SecondaryActionButton(
             key: const Key('account-needs-fix-button'),
             label: l10n.syncNeedsFixCount(needsFixCount),
-            icon: Icons.sync_problem_outlined,
+            icon: BrandIcons.rejected,
             onPressed: () => context.go('/sync-needs-fix'),
           ),
         ],
@@ -531,7 +532,7 @@ class _SyncSection extends ConsumerWidget {
         SecondaryActionButton(
           key: const Key('account-sync-now-button'),
           label: l10n.accountSyncNowButton,
-          icon: Icons.sync,
+          icon: BrandIcons.syncing,
           busy: syncing,
           onPressed: onSyncNow,
         ),

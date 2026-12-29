@@ -2152,7 +2152,7 @@ void main() {
         final icon = tester.widget<Icon>(
           find.descendant(
             of: createNewOption,
-            matching: find.byIcon(Icons.add_circle_outline),
+            matching: find.byIcon(Icons.add),
           ),
         );
         expect(icon.color, scheme.tertiary);

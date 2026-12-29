@@ -7,6 +7,7 @@ import '../../core/widgets/content_column.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_widgets.dart';
 import '../activities/activities_repository.dart';
 import '../activities/activity_list_widgets.dart';
@@ -164,7 +165,7 @@ class _JourneysListScreenState extends ConsumerState<JourneysListScreen> {
                 if (!vm.hasAnyJourneys) {
                   return EmptyState(
                     message: l10n.journeysEmpty,
-                    icon: Icons.route_outlined,
+                    icon: BrandIcons.journey,
                   );
                 }
                 // The current filters matched nothing (#47 AC: "an empty

@@ -16,6 +16,7 @@ import '../../core/widgets/field_error.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_widgets.dart';
 import 'member_display.dart';
 import 'members_repository.dart';
@@ -637,7 +638,7 @@ class _InvitationTile extends StatelessWidget {
                           height: 20,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.close),
+                      : const Icon(BrandIcons.delete),
                   tooltip: l10n.membersRevokeButton,
                   onPressed: revoking ? null : onRevoke,
                 ),

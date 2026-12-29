@@ -502,6 +502,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get apiariesSearchHint => 'Search apiaries by name';
 
   @override
+  String get apiariesSearchClearAction => 'Clear search';
+
+  @override
   String get apiariesSearchNoResults => 'No apiaries match your search.';
 
   @override
