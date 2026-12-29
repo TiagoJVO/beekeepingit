@@ -314,15 +314,36 @@ class MembersController extends AsyncNotifier<MembersState> {
   Future<MembersState> build() async {
     final org = await ref.watch(organizationProvider.future);
     if (org == null) return const MembersState(members: [], invitations: []);
-    final repo = ref.watch(membersRepositoryProvider);
-    final membersPage = await repo.listMembers(org.id);
-    final invitationsPage = await repo.listInvitations(org.id);
+    return _firstPages(ref.watch(membersRepositoryProvider), org.id);
+  }
+
+  Future<MembersState> _firstPages(MembersRepository repo, String orgId) async {
+    final membersPage = await repo.listMembers(orgId);
+    final invitationsPage = await repo.listInvitations(orgId);
     return MembersState(
       members: membersPage.items,
       invitations: invitationsPage.items,
       membersNextCursor: membersPage.nextCursor,
       invitationsNextCursor: invitationsPage.nextCursor,
     );
+  }
+
+  /// Reads both lists again, keeping the ones loaded when that fails.
+  Future<void> refreshKeepingList() async {
+    try {
+      final fresh = await _firstPages(
+        ref.read(membersRepositoryProvider),
+        _requireOrgId(),
+      );
+      if (ref.mounted) state = AsyncData(fresh);
+    } on Exception catch (e, st) {
+      appLog(
+        'members reload failed',
+        name: 'members',
+        error: e,
+        stackTrace: st,
+      );
+    }
   }
 
   /// The caller's org id, or a thrown [StateError] if there is none.

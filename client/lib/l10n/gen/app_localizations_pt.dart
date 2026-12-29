@@ -2466,11 +2466,15 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get invitationRateLimited =>
-      'Foram enviados demasiados emails de convite. Tente mais tarde.';
+      'De momento não é possível enviar mais emails de convite. Tente novamente mais tarde.';
 
   @override
   String get invitationUnconfirmed =>
-      'Não foi possível confirmar se foi enviado. Verifique a lista.';
+      'Não foi possível confirmar se o convite foi enviado. Verifique a lista.';
+
+  @override
+  String get invitationUnconfirmedOffline =>
+      'Sem ligação ao servidor. Não foi possível confirmar se o convite foi enviado.';
 
   @override
   String get invitationAdminOnly => 'Só um administrador pode fazer isto.';

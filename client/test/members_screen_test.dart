@@ -74,8 +74,13 @@ class _FakeMembersController extends MembersController {
   final Future<void> Function()? onLoadMoreMembers;
   final Future<void> Function()? onLoadMoreInvitations;
 
+  int refreshes = 0;
+
   @override
   Future<MembersState> build() async => _initial;
+
+  @override
+  Future<void> refreshKeepingList() async => refreshes++;
 
   @override
   Future<Invitation> invite({
@@ -820,14 +825,23 @@ void main() {
       ('invite', refusal(409), l10n.invitationAlreadyPending),
       ('invite', refusal(404), '$send ${l10n.invitationOrganizationGone}'),
       ('invite', refusal(403), '$send ${l10n.invitationAdminOnly}'),
-      ('invite', refusal(429), '$send ${l10n.invitationRateLimited}'),
+      ('invite', refusal(429), l10n.invitationRateLimited),
       ('invite', refusal(500), l10n.invitationUnconfirmed),
-      ('invite', const ApiNetworkException(raw), l10n.invitationUnconfirmed),
+      (
+        'invite',
+        const ApiNetworkException(raw),
+        l10n.invitationUnconfirmedOffline,
+      ),
       ('invite', refusal(418), '$send ${l10n.errorTryAgain}'),
       ('resend', refusal(404), '$send ${l10n.invitationGone}'),
       ('resend', refusal(409), '$send ${l10n.invitationResendRefused}'),
-      ('resend', refusal(429), '$send ${l10n.invitationRateLimited}'),
+      ('resend', refusal(429), l10n.invitationRateLimited),
       ('resend', refusal(500), l10n.invitationUnconfirmed),
+      (
+        'resend',
+        const ApiNetworkException(raw),
+        l10n.invitationUnconfirmedOffline,
+      ),
       ('revoke', refusal(404), '$revoke ${l10n.invitationGone}'),
       ('revoke', refusal(403), '$revoke ${l10n.invitationAdminOnly}'),
       (
@@ -863,6 +877,12 @@ void main() {
 
         expect(find.text(expected), findsOneWidget);
         expect(find.textContaining(raw), findsNothing);
+        // Unconfirmed: the list is read again.
+        final unconfirmed =
+            action != 'revoke' &&
+            (error is ApiNetworkException ||
+                (error is ApiException && error.statusCode >= 500));
+        expect(controller.refreshes, unconfirmed ? 1 : 0);
       });
     }
   }

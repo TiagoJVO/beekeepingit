@@ -4085,14 +4085,20 @@ abstract class AppLocalizations {
   /// Invite or resend returned 429
   ///
   /// In en, this message translates to:
-  /// **'Too many invitation emails were sent. Try again later.'**
+  /// **'No more invitation emails can be sent right now. Try again later.'**
   String get invitationRateLimited;
+
+  /// Invite or resend got a server error
+  ///
+  /// In en, this message translates to:
+  /// **'We could not confirm whether the invitation was sent. Check the list.'**
+  String get invitationUnconfirmed;
 
   /// Invite or resend failed without an answer
   ///
   /// In en, this message translates to:
-  /// **'We could not confirm whether it was sent. Check the list.'**
-  String get invitationUnconfirmed;
+  /// **'No connection to the server. We could not confirm whether the invitation was sent.'**
+  String get invitationUnconfirmedOffline;
 
   /// An invitation action returned 403
   ///

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -165,9 +167,13 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
       ScaffoldMessenger.of(context),
       _invitationErrorMessage(l10n, action, error),
     );
-    if (error is ApiException &&
-        (error.statusCode == 404 || error.statusCode == 409)) {
+    final status = error is ApiException ? error.statusCode : null;
+    if (status == 404 || status == 409) {
       ref.invalidate(membersProvider);
+    } else if (action != _InvitationAction.revoke &&
+        (error is ApiNetworkException || (status != null && status >= 500))) {
+      // It may have been sent; offline, the list on screen has to stay.
+      unawaited(ref.read(membersProvider.notifier).refreshKeepingList());
     }
   }
 
@@ -394,8 +400,10 @@ String _invitationErrorMessage(
       : l10n.membersInviteError;
   final status = error is ApiException ? error.statusCode : null;
   final sends = action != _InvitationAction.revoke;
-  if (sends &&
-      (error is ApiNetworkException || (status != null && status >= 500))) {
+  if (sends && error is ApiNetworkException) {
+    return l10n.invitationUnconfirmedOffline;
+  }
+  if (sends && status != null && status >= 500) {
     return l10n.invitationUnconfirmed;
   }
   return switch ((action, status)) {
@@ -406,7 +414,7 @@ String _invitationErrorMessage(
     (_, 404) => '$failed ${l10n.invitationGone}',
     (_InvitationAction.resend, 409) =>
       '$failed ${l10n.invitationResendRefused}',
-    (_, 429) when sends => '$failed ${l10n.invitationRateLimited}',
+    (_, 429) when sends => l10n.invitationRateLimited,
     _ => actionErrorMessage(l10n, failed, error),
   };
 }

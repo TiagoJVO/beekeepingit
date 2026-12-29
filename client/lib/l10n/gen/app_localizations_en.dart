@@ -2428,11 +2428,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get invitationRateLimited =>
-      'Too many invitation emails were sent. Try again later.';
+      'No more invitation emails can be sent right now. Try again later.';
 
   @override
   String get invitationUnconfirmed =>
-      'We could not confirm whether it was sent. Check the list.';
+      'We could not confirm whether the invitation was sent. Check the list.';
+
+  @override
+  String get invitationUnconfirmedOffline =>
+      'No connection to the server. We could not confirm whether the invitation was sent.';
 
   @override
   String get invitationAdminOnly => 'Only an administrator can do this.';

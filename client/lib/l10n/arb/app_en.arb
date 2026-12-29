@@ -3050,12 +3050,16 @@
   "@invitationResendRefused": {
     "description": "Resend returned 409"
   },
-  "invitationRateLimited": "Too many invitation emails were sent. Try again later.",
+  "invitationRateLimited": "No more invitation emails can be sent right now. Try again later.",
   "@invitationRateLimited": {
     "description": "Invite or resend returned 429"
   },
-  "invitationUnconfirmed": "We could not confirm whether it was sent. Check the list.",
+  "invitationUnconfirmed": "We could not confirm whether the invitation was sent. Check the list.",
   "@invitationUnconfirmed": {
+    "description": "Invite or resend got a server error"
+  },
+  "invitationUnconfirmedOffline": "No connection to the server. We could not confirm whether the invitation was sent.",
+  "@invitationUnconfirmedOffline": {
     "description": "Invite or resend failed without an answer"
   },
   "invitationAdminOnly": "Only an administrator can do this.",

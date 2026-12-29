@@ -47,6 +47,46 @@ ProviderContainer _containerWithMockClient(
 }
 
 void main() {
+  test('an unconfirmed invitation reads the list again, and keeps the one '
+      'loaded when that fails (#1077)', () async {
+    var reads = 0;
+    var broken = false;
+    final mockClient = MockClient((request) async {
+      reads++;
+      if (broken) return http.Response('{"code":"internal.error"}', 500);
+      return http.Response(
+        jsonEncode({
+          'data': [],
+          'page': {'next_cursor': 'n$reads', 'limit': 50},
+        }),
+        200,
+      );
+    });
+    final container = ProviderContainer(
+      overrides: [
+        apiClientProvider.overrideWith(
+          (ref) => ApiClient(ref, httpClient: mockClient),
+        ),
+        organizationProvider.overrideWith(_OneOrganizationController.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    final subscription = container.listen(membersProvider, (_, _) {});
+    addTearDown(subscription.close);
+    await container.read(membersProvider.future);
+    final controller = container.read(membersProvider.notifier);
+
+    await controller.refreshKeepingList();
+    final refreshed = container.read(membersProvider).requireValue;
+    expect(refreshed.membersNextCursor, 'n3');
+
+    broken = true;
+    await controller.refreshKeepingList();
+    final state = container.read(membersProvider);
+    expect(state.hasError, isFalse);
+    expect(state.requireValue, same(refreshed));
+  });
+
   // #985: the server has made the change, so the screen must not be told it
   // failed because reading the list again did.
   test('a failed reload after a revoke is not a failed revoke', () async {
