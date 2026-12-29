@@ -110,6 +110,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
     // Leaving mid-save must not ask to discard what is being sent.
     clearUnsavedChanges();
     var saved = false;
+    // Its toasts are shown even if the person left: they are the only news.
+    final messenger = ScaffoldMessenger.of(context);
     setState(() {
       _saving = true;
       _fieldErrors = {};
@@ -119,11 +121,16 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
           .read(profileProvider.notifier)
           .submit(name: _nameController.text.trim(), locale: _locale);
       saved = true;
-      if (!mounted) return;
-      showAppToast(ScaffoldMessenger.of(context), l10n.profileSaveSuccess);
+      showAppToast(messenger, l10n.profileSaveSuccess);
     } on ApiException catch (e, st) {
       appLog('profile save failed', name: 'account', error: e, stackTrace: st);
-      if (!mounted) return;
+      if (!mounted) {
+        showAppToast(
+          messenger,
+          actionErrorMessage(l10n, l10n.profileSaveError, e),
+        );
+        return;
+      }
       setState(() {
         _fieldErrors = {
           for (final fe in e.fieldErrors)
@@ -132,15 +139,14 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
       });
       if (_fieldErrors.isEmpty) {
         showAppToast(
-          ScaffoldMessenger.of(context),
+          messenger,
           actionErrorMessage(l10n, l10n.profileSaveError, e),
         );
       }
     } catch (e, st) {
       appLog('profile save failed', name: 'account', error: e, stackTrace: st);
-      if (!mounted) return;
       showAppToast(
-        ScaffoldMessenger.of(context),
+        messenger,
         actionErrorMessage(l10n, l10n.profileSaveError, e),
       );
     } finally {
@@ -443,7 +449,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                     SecondaryActionButton(
                       key: const Key('account-licences-button'),
                       label: l10n.accountLicencesButton,
-                      icon: Icons.description_outlined,
                       onPressed: () => context.go('/account/licences'),
                     ),
                   ],

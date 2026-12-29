@@ -37,6 +37,9 @@ class _Store implements LocalStoreEngine {
   /// Holds every write until completed.
   Completer<void>? gate;
 
+  /// Holds the activities store from opening until completed.
+  Completer<void>? openGate;
+
   /// Holds every read by id until completed.
   Completer<void>? readGate;
 
@@ -113,11 +116,15 @@ Profile _profile(String name) => Profile(
 class _Profile extends ProfileController {
   bool failSave = false;
 
+  /// Holds a save until completed.
+  Completer<void>? gate;
+
   @override
   Future<Profile> build() async => _profile('Ana');
 
   @override
   Future<void> submit({String? name, String? email, String? locale}) async {
+    await gate?.future;
     if (failSave) throw Exception('offline');
     state = AsyncData(_profile(name!));
   }
@@ -333,9 +340,10 @@ Future<({_Organization organization, _Profile profile})> _start(
         apiariesRepositoryProvider.overrideWith(
           (ref) async => ApiariesRepository(local),
         ),
-        activitiesRepositoryProvider.overrideWith(
-          (ref) async => ActivitiesRepository(local),
-        ),
+        activitiesRepositoryProvider.overrideWith((ref) async {
+          await local.openGate?.future;
+          return ActivitiesRepository(local);
+        }),
         journeysRepositoryProvider.overrideWith(
           (ref) async => JourneysRepository(local),
         ),
@@ -891,6 +899,7 @@ void main() {
   }
 
   _unendingWriteTests();
+  _leftWhileSavingTests();
   _overlayTests();
   _otherScreenTests();
 }
@@ -1012,8 +1021,81 @@ void _unendingWriteTests() {
   });
 }
 
+/// The rest of the news of a form that was left while it saved (#1004).
+void _leftWhileSavingTests() {
+  testWidgets('activity: left by Back before the store opens, it is still '
+      'saved', (tester) async {
+    final store = _Store()..openGate = Completer<void>();
+    await _open(tester, _forms[2], store: store);
+    await _edit(tester, _forms[2]);
+    await tester.tap(find.byKey(_activitySave));
+    await _frames(tester);
+    await _outlastHold(tester);
+    await tester.tap(find.byKey(const Key('shell-back-button')));
+    await _frames(tester);
+    await tester.tap(find.byKey(_discard));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_honeySupers), findsNothing);
+
+    store.openGate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(store.writes, greaterThan(0));
+    expect(find.text('Activity saved.'), findsOneWidget);
+  });
+
+  testWidgets('account: a save that fails after leaving is announced', (
+    tester,
+  ) async {
+    final profile = (await _open(tester, _account)).profile
+      ..failSave = true
+      ..gate = Completer<void>();
+    await _edit(tester, _account);
+    await tester.tap(find.byKey(_accountSave));
+    await _frames(tester);
+    await _browserBack(tester);
+    await tester.pumpAndSettle();
+    expect(_location(tester), '/home');
+
+    profile.gate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Could not save'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
+
 /// #1004: browser Back closes what is open over a form, and stays on it.
 void _overlayTests() {
+  testWidgets('a journey whose sheet is closed while it saves is announced', (
+    tester,
+  ) async {
+    final store = _Store();
+    await _open(tester, _forms[2], store: store);
+    await tester.tap(find.byKey(const Key('activity-journey-change-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('journey-picker-create-new-option')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('journey-quick-create-name-field')),
+      'Spring',
+    );
+    store.gate = Completer<void>();
+    await tester.tap(find.byKey(const Key('journey-quick-create-save-button')));
+    await _frames(tester);
+
+    await _browserBack(tester);
+    // Still closing: a pop now would take the form below with it.
+    await tester.pump();
+    store.gate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byKey(_honeySupers), findsOneWidget);
+    expect(find.text('Journey saved.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   Future<void> backCloses(
     WidgetTester tester,
     _Form form,
@@ -1216,6 +1298,40 @@ void _otherScreenTests() {
     }
 
     final dialog = find.byKey(const Key('activity-delete-confirm-delete'));
+
+    testWidgets('$route: a delete that ends later leaves the next activity as '
+        'it is', (tester) async {
+      final store = _Store()..gate = Completer<void>();
+      await _start(
+        tester,
+        route,
+        store: store,
+        overrides: [
+          activityByIdProvider.overrideWith(
+            (ref, id) => Stream.value(activity),
+          ),
+        ],
+      );
+      final delete = find.byKey(const Key('activity-detail-delete-button'));
+      await tester.ensureVisible(delete);
+      await tester.tap(delete);
+      await tester.pumpAndSettle();
+      await tester.tap(dialog);
+      await _frames(tester);
+
+      final next = route.replaceFirst('x1', 'x2');
+      _router(tester).go(next);
+      await _frames(tester);
+      store.gate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(_location(tester), next);
+      final edit = tester.widget<FloatingActionButton>(
+        find.byKey(const Key('activity-detail-edit-button')),
+      );
+      expect(edit.onPressed, isNotNull);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('$route: browser back closes the dialog', (tester) async {
       await openDeleteDialog(tester);

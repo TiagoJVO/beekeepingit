@@ -156,14 +156,19 @@ class _JourneyQuickCreateSheetState
         apiaryIds: _apiaryIds.toList(),
         defaultAttributes: defaultAttributes,
       );
-      if (!mounted) return;
+      // Closed by browser Back while it was saving (#1004): the journey exists
+      // but is not attached, so this is the only news of it.
+      if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) {
+        showAppToast(messenger, l10n.journeySaveSuccess);
+        return;
+      }
       Navigator.of(context)
           .pop((id: id, name: name, defaultAttributes: defaultAttributes));
     } catch (e, st) {
       appLog('journey save failed', name: 'journeys', error: e, stackTrace: st);
+      showAppToast(messenger, l10n.journeySaveError);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.journeySaveError);
     }
   }
 

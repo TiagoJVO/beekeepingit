@@ -152,6 +152,11 @@ ExitCallback _closeOverlaysOnExit(
 ]) =>
     (context, state) => _mustLeave(ref) || !_closeOverlay(context, branch);
 
+/// The page key is the path template, so without this the screen of one activity
+/// would be reused for the next one, a delete still running included.
+Key _activityKey(GoRouterState state) =>
+    ValueKey(state.pathParameters['activityId']);
+
 /// `onExit` for the form routes (#829, #968): asks before unsaved edits are
 /// dropped, however the form is left. One instance serves all the routes, so
 /// there is one pending answer. Each time it lets a location go it counts it in
@@ -553,6 +558,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                         name: 'activityDetail',
                         onExit: _closeOverlaysOnExit(ref, _apiariesBranchKey),
                         builder: (context, state) => ActivityDetailScreen(
+                          key: _activityKey(state),
                           apiaryId: state.pathParameters['id']!,
                           activityId: state.pathParameters['activityId']!,
                         ),
@@ -730,6 +736,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                         name: 'homeJourneyActivityDetail',
                         onExit: _closeOverlaysOnExit(ref, _homeBranchKey),
                         builder: (context, state) => ActivityDetailScreen(
+                          key: _activityKey(state),
                           apiaryId: state.uri.queryParameters['apiaryId'] ?? '',
                           activityId: state.pathParameters['activityId']!,
                         ),
@@ -750,6 +757,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                         name: 'homeActivityDetail',
                         onExit: _closeOverlaysOnExit(ref, _homeBranchKey),
                         builder: (context, state) => ActivityDetailScreen(
+                          key: _activityKey(state),
                           apiaryId: state.pathParameters['id']!,
                           activityId: state.pathParameters['activityId']!,
                         ),
@@ -853,6 +861,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                         name: 'journeyActivityDetail',
                         onExit: _closeOverlaysOnExit(ref, _journeysBranchKey),
                         builder: (context, state) => ActivityDetailScreen(
+                          key: _activityKey(state),
                           apiaryId: state.uri.queryParameters['apiaryId'] ?? '',
                           activityId: state.pathParameters['activityId']!,
                         ),

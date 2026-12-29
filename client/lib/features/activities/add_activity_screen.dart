@@ -721,7 +721,7 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
         // cached matches list, so this never acts on stale data.
         final journeysRepo = await ref.read(journeysRepositoryProvider.future);
         final journey = await journeysRepo.getById(journeyId);
-        if (!mounted) return;
+        if (!mounted || !isLiveLocation(context)) return;
         _lastPrefilledJourneyId = journeyId;
         if (journey != null) {
           // #440/D-31: a journey picked from the relaxed "didn't plan this
@@ -739,7 +739,7 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
           initialApiaryId: widget.apiaryId,
           mainActivityType: _selectedType,
         );
-        if (!mounted || created == null) return;
+        if (!mounted || !isLiveLocation(context) || created == null) return;
         setState(() {
           _journeyTouch = _JourneyTouch.selected;
           _manualJourneyId = created.id;
@@ -823,6 +823,9 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
       if (confirmed != true) return;
     }
 
+    // Read now: the form may be gone when the write gets to them.
+    final occurredAt = _isoDate(_occurredAt);
+    final attributes = _buildAttributes();
     holdExit();
     setState(() => _busy = true);
     try {
@@ -847,16 +850,16 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
         await repo.update(
           widget.activityId!,
           type: _selectedType,
-          occurredAt: _isoDate(_occurredAt),
-          attributes: _buildAttributes(),
+          occurredAt: occurredAt,
+          attributes: attributes,
           journeyId: journeyIdToSave,
         );
       } else {
         await repo.create(
           apiaryId: widget.apiaryId,
           type: _selectedType,
-          occurredAt: _isoDate(_occurredAt),
-          attributes: _buildAttributes(),
+          occurredAt: occurredAt,
+          attributes: attributes,
           journeyId: journeyIdToSave,
         );
       }
