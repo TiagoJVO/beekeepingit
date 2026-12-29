@@ -399,10 +399,13 @@ abstract final class AppTheme {
       // more clearly outdoors, and the upgrade was not meant to restyle the
       // app (#909).
       dialogTheme: base.dialogTheme.copyWith(
+        // Dark: on plum 700 a field's border would be under 3:1.
+        backgroundColor: isLight ? null : scheme.surfaceContainer,
         barrierColor: _scrim,
         shape: _dialogShape,
       ),
       datePickerTheme: base.datePickerTheme.copyWith(
+        backgroundColor: isLight ? null : scheme.surfaceContainer,
         shape: _dialogShape,
         dayBackgroundColor: whenSelected(scheme.secondary),
         dayForegroundColor: whenSelected(scheme.onSecondary),
@@ -410,6 +413,11 @@ abstract final class AppTheme {
         todayForegroundColor: whenSelected(scheme.onSecondary),
         yearBackgroundColor: whenSelected(scheme.secondary),
         yearForegroundColor: whenSelected(scheme.onSecondary),
+        // The days between, whose text keeps its colour: the default plum hid
+        // it on the light theme.
+        rangeSelectionBackgroundColor: isLight
+            ? BrandTokens.trailingMuted
+            : scheme.secondaryContainer,
       ),
       timePickerTheme: base.timePickerTheme.copyWith(shape: _dialogShape),
       bottomSheetTheme: base.bottomSheetTheme.copyWith(

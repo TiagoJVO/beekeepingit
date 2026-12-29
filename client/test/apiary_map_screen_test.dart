@@ -287,6 +287,13 @@ void main() {
 
       expect(find.byKey(const Key('apiary-map')), findsOneWidget);
       expect(find.byKey(const Key('apiary-map-empty')), findsOneWidget);
+      // A notice over the map, not a cover for it.
+      expect(
+        tester.getSize(find.byKey(const Key('apiary-map-empty'))).height,
+        lessThan(
+          tester.getSize(find.byKey(const Key('apiary-map'))).height / 2,
+        ),
+      );
     },
   );
 
@@ -895,6 +902,38 @@ void main() {
       expect(ground(find.text('Your location')), BrandTokens.info);
       expect(tester.widget<Icon>(icon).color, BrandTokens.info);
       expect(ground(icon), BrandTokens.paper);
+    });
+
+    testWidgets('markers hold their text at 200% and keep their place', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _goToMap(
+        tester,
+        locationService: const _FakeDeviceLocationService(
+          DeviceLocationAvailable(lon: -8.6109, lat: 41.1496),
+        ),
+      );
+      double iconAt(Key marker) => tester
+          .getCenter(
+            find.descendant(
+              of: find.byKey(marker),
+              matching: find.byType(Icon),
+            ),
+          )
+          .dy;
+      // One marker against the other: larger text moves the map itself.
+      double apart() =>
+          iconAt(const Key('apiary-map-user-marker')) -
+          iconAt(Key('apiary-marker-${_serraNorte.id}'));
+      final before = apart();
+
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(apart(), moreOrLessEquals(before, epsilon: 1));
     });
   });
 

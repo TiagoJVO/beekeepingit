@@ -224,7 +224,7 @@ class HeroCard extends StatelessWidget {
 
 /// No tint stands out enough from a dark card, so on the dark theme a tile or a
 /// badge takes an edge (FR-AX-1).
-BoxBorder? _darkEdge(BuildContext context) {
+BoxBorder? darkEdge(BuildContext context) {
   final scheme = Theme.of(context).colorScheme;
   return scheme.brightness == Brightness.dark
       ? Border.all(color: scheme.outline)
@@ -236,7 +236,7 @@ BoxDecoration badgeDecoration(BuildContext context, Color background) =>
     BoxDecoration(
       color: background,
       borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
-      border: _darkEdge(context),
+      border: darkEdge(context),
     );
 
 /// A rounded leading icon tile (the sand/tinted square behind a row's icon).
@@ -262,7 +262,7 @@ class LeadingIconTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: tint,
         borderRadius: BrandDimens.borderTile,
-        border: _darkEdge(context),
+        border: darkEdge(context),
       ),
       child: Icon(icon, color: color, size: size * 0.54),
     );
@@ -540,7 +540,7 @@ class EmptyState extends StatelessWidget {
         ],
       ),
     );
-    if (compact) return Center(child: content);
+    if (compact) return Center(heightFactor: 1, child: content);
 
     // Centred when it fits, scrollable when it does not (#797, FR-AX-1).
     //

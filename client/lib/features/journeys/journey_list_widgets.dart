@@ -79,12 +79,18 @@ class JourneyFilterBar extends StatelessWidget {
                   items: [
                     DropdownMenuItem(
                       value: null,
-                      child: Text(l10n.journeyFilterTypeAll),
+                      child: Text(
+                        l10n.journeyFilterTypeAll,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     for (final t in knownActivityTypes)
                       DropdownMenuItem(
                         value: t,
-                        child: Text(activityTypeLabel(l10n, t) ?? t),
+                        child: Text(
+                          activityTypeLabel(l10n, t) ?? t,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                   ],
                   onChanged: onTypeChanged,
@@ -109,7 +115,10 @@ class JourneyFilterBar extends StatelessWidget {
                   items: [
                     DropdownMenuItem(
                       value: null,
-                      child: Text(l10n.journeyFilterStatusAll),
+                      child: Text(
+                        l10n.journeyFilterStatusAll,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     for (final s in knownJourneyStatuses)
                       DropdownMenuItem(

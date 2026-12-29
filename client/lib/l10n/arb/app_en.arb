@@ -1275,6 +1275,10 @@
   "@stockDeclarationsIntro": {
     "description": "Intro paragraph on the stock-declarations screen making explicit that everything there is advisory and nothing is submitted to any authority (FR-AP-10, D-19)"
   },
+  "stockDeclarationsNoApiaries": "Add an apiary, so that you can record a declaration.",
+  "@stockDeclarationsNoApiaries": {
+    "description": "Empty state of the stock-declaration log while the organization has no apiary (#1081)"
+  },
   "stockDeclarationsEmpty": "No declarations recorded yet.",
   "@stockDeclarationsEmpty": {
     "description": "Empty state of the stock-declaration log (#298)"

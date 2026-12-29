@@ -1047,6 +1047,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Optional record-keeping to help with your stock-declaration obligations. The app never files anything for you.';
 
   @override
+  String get stockDeclarationsNoApiaries =>
+      'Add an apiary, so that you can record a declaration.';
+
+  @override
   String get stockDeclarationsEmpty => 'No declarations recorded yet.';
 
   @override

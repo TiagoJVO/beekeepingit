@@ -1813,6 +1813,12 @@ abstract class AppLocalizations {
   /// **'Optional record-keeping to help with your stock-declaration obligations. The app never files anything for you.'**
   String get stockDeclarationsIntro;
 
+  /// Empty state of the stock-declaration log while the organization has no apiary (#1081)
+  ///
+  /// In en, this message translates to:
+  /// **'Add an apiary, so that you can record a declaration.'**
+  String get stockDeclarationsNoApiaries;
+
   /// Empty state of the stock-declaration log (#298)
   ///
   /// In en, this message translates to:

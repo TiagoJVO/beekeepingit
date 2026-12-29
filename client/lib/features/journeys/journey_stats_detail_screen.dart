@@ -429,6 +429,7 @@ class _SummaryRow extends StatelessWidget {
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerHighest,
         borderRadius: BrandDimens.borderField,
+        border: darkEdge(context),
       ),
       child: DefaultTextStyle(
         style:

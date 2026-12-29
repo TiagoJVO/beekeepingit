@@ -424,6 +424,9 @@ class _Map extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final points = _framedPoints;
+    // A marker holds one line of text, which grows with the person's text size.
+    final labelScaler = MediaQuery.textScalerOf(context);
+    final markerHeight = 44 + labelScaler.scale(16);
     // Extra top/bottom padding keeps the initial fit clear of this screen's
     // own overlays — the permission-denied banner (top, when shown) and the
     // bottom-anchored column (attribution + tap-to-measure card) — so a
@@ -486,8 +489,10 @@ class _Map extends StatelessWidget {
                 // the icon without overflowing the marker's bounds. Height
                 // shrunk from 82 (#383): the hive-count badge that used to
                 // sit above the icon is gone.
-                width: 132,
-                height: 60,
+                width: labelScaler.scale(132),
+                height: markerHeight,
+                // The name grows downwards, away from the pin.
+                alignment: Alignment(0, 1 - 60 / markerHeight),
                 child: _ApiaryPin(
                   apiary: apiary,
                   selected: _isSelected(apiary),
@@ -500,8 +505,10 @@ class _Map extends StatelessWidget {
                 key: const Key('apiary-map-user-marker'),
                 point: userLocation!,
                 // As wide as an apiary pin, for the label.
-                width: 132,
-                height: 60,
+                width: labelScaler.scale(132),
+                height: markerHeight,
+                // The label grows upwards, away from the disc.
+                alignment: Alignment(0, 60 / markerHeight - 1),
                 child: _UserPin(label: userLocationLabel),
               ),
           ],
@@ -570,7 +577,9 @@ class _ApiaryPin extends StatelessWidget {
             // when this apiary is part of the measure selection.
             Container(
               key: Key('apiary-marker-name-${apiary.id}'),
-              constraints: const BoxConstraints(maxWidth: 124),
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.textScalerOf(context).scale(124),
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
               decoration: BoxDecoration(
                 color: theme.colorScheme.surface,

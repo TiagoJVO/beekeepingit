@@ -38,7 +38,7 @@ class SpeedDialAction {
 ///     lone action behind an extra tap would be worse for a gloved field user,
 ///     and consolidation only matters when actions would otherwise stack.
 ///   - **Two or more** — a collapsed primary "Actions" toggle. Tapping it
-///     expands the options above it (each a tonal [FloatingActionButton
+///     expands the options above it (each an outlined [FloatingActionButton
 ///     .extended]); tapping the toggle again, or picking an option, collapses
 ///     it cleanly. The toggle carries an `expanded`/`collapsed` semantics state
 ///     (announced to screen readers) plus the localized "Actions" name, and

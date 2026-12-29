@@ -21,6 +21,7 @@ This list is **Settled by the product owner**. In the app each row is one consta
 | Member            | `group_outlined`          |
 | Account           | `account_circle_outlined` |
 | Stock declaration | `fact_check_outlined`     |
+| History           | `history`                 |
 
 ## Activity types
 

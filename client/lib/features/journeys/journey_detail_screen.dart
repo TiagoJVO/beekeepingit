@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/sync/powersync_schema.dart';
 import '../../core/sync/retry_load.dart';
-import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
@@ -411,13 +410,6 @@ class _ApiaryEntries extends StatelessWidget {
         message: l10n.journeyDetailApiariesEmpty,
         icon: BrandIcons.apiary,
         compact: true,
-        action: SecondaryActionButton(
-          key: const Key('journey-detail-apiaries-edit-button'),
-          fullWidth: false,
-          icon: BrandIcons.edit,
-          label: l10n.editJourneyAction,
-          onPressed: () => context.go('/journeys/$journeyId/edit'),
-        ),
       );
     }
 

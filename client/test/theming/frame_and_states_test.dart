@@ -153,6 +153,26 @@ void main() {
         }
       });
 
+      test('the days inside a picked range can be read', () {
+        expect(
+          contrastRatio(
+            scheme.onSurface,
+            theme.datePickerTheme.rangeSelectionBackgroundColor!,
+          ),
+          greaterThanOrEqualTo(4.5),
+        );
+      });
+
+      test('a field can be seen in a dialog', () {
+        expect(
+          contrastRatio(
+            scheme.outline,
+            theme.dialogTheme.backgroundColor ?? scheme.surfaceContainerHigh,
+          ),
+          greaterThanOrEqualTo(3),
+        );
+      });
+
       testWidgets('a row arrow can be seen on its card', (tester) async {
         await _pump(tester, theme, BrandRowCard(title: 'Row', onTap: () {}));
         final arrow = tester.widget<Icon>(find.byIcon(Icons.chevron_right));

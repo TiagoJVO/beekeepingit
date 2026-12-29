@@ -222,6 +222,8 @@ class _SecondaryActionButtonState extends State<SecondaryActionButton> {
               BrandDimens.heightSecondaryButton,
               BrandDimens.heightSecondaryButton,
             ),
+      // Vertical too, so that a label on two lines clears the border.
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       foregroundColor: widget.destructive ? errorColor : null,
       side: widget.destructive ? BorderSide(color: errorColor) : null,
     );

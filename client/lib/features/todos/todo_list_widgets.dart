@@ -211,10 +211,7 @@ class _OverdueBadge extends StatelessWidget {
     return Container(
       key: const Key('todo-overdue-badge'),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.errorContainer,
-        borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
-      ),
+      decoration: badgeDecoration(context, theme.colorScheme.errorContainer),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

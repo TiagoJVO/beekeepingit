@@ -155,7 +155,7 @@ class HistoryTimelineList extends ConsumerWidget {
       return EmptyState(
         key: const Key('history-empty'),
         message: l10n.historyEmpty,
-        icon: Icons.history,
+        icon: BrandIcons.history,
         compact: true,
       );
     }
@@ -311,6 +311,6 @@ class _HistoryEntryTile extends StatelessWidget {
     HistoryEventKind.updated => BrandIcons.edit,
     HistoryEventKind.deleted => BrandIcons.delete,
     HistoryEventKind.superseded => BrandIcons.replaced,
-    HistoryEventKind.unknown => Icons.history,
+    HistoryEventKind.unknown => BrandIcons.history,
   };
 }

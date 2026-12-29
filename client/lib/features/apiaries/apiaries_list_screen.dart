@@ -386,7 +386,7 @@ class _ApiariesListScreenState extends ConsumerState<ApiariesListScreen>
                                   ? l10n.hiveCountValue(apiary.hiveCount)
                                   : '${l10n.hiveCountValue(apiary.hiveCount)} · $distanceText',
                               leading: LeadingIconTile(
-                                icon: BrandIcons.apiarySelected,
+                                icon: BrandIcons.apiary,
                                 color: brand.cresta.color,
                                 tint: brand.cresta.tint,
                               ),

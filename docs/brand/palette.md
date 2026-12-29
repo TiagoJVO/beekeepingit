@@ -99,6 +99,8 @@ computed from the values above.
 | `plum500`       | `plum950`       | 4.41:1  | Large text, icons, borders         |
 | `plum500`       | `plum800`       | 3.13:1  | Large text, icons, borders         |
 | `trailingMuted` | `plum700`       | 4.17:1  | Large text, icons, borders         |
+| `plum950`       | `trailingMuted` | 7.74:1  | Text (the dark selection colour)   |
+| `ink`           | `trailingMuted` | 7.06:1  | Text (a range of days, light)      |
 | `stone`         | `cream`         | 3.43:1  | Large text, icons, borders         |
 | `feedingGreen`  | `feedingTint`   | 4.12:1  | Large text, icons, borders         |
 | `treatmentRed`  | `treatmentTint` | 3.93:1  | Large text, icons, borders         |

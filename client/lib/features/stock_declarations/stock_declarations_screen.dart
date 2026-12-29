@@ -153,7 +153,7 @@ class StockDeclarationsScreen extends ConsumerWidget {
       final l10n = AppLocalizations.of(context);
       return [
         EmptyState(
-          message: l10n.stockDeclarationsEmpty,
+          message: l10n.stockDeclarationsNoApiaries,
           icon: BrandIcons.stockDeclaration,
           compact: true,
           action: SecondaryActionButton(

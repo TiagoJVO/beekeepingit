@@ -273,7 +273,8 @@ screen.
   from a honey one.
 - **Two button styles** — `PrimaryActionButton` (or the FAB) and `SecondaryActionButton`
   (`fullWidth: false` inside a row or a dialog). No bare or tonal `FilledButton`. A `TextButton`
-  is for a dialog's actions and a link inside a sentence or banner only.
+  is for a dialog's actions, a link inside a sentence or banner, and a small action that belongs to
+  the content beside it ("View all", "Select all"), never for the action of a screen.
 - **An empty list** is an `EmptyState`: an icon of the thing (the search icon for "no results"),
   a sentence and, only where no button is near, an action. `compact:` inside a card or sheet.
 - **A badge** takes `badgeDecoration(context, ground)`, which gives it an edge on the dark

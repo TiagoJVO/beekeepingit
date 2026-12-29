@@ -1060,6 +1060,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'Registo opcional para apoiar as suas obrigações de declaração de existências. A aplicação nunca submete nada por si.';
 
   @override
+  String get stockDeclarationsNoApiaries =>
+      'Adicione um apiário para poder registar uma declaração.';
+
+  @override
   String get stockDeclarationsEmpty => 'Ainda não há declarações registadas.';
 
   @override
@@ -1485,13 +1489,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get journeyFilterTypeLabel => 'Tipo';
 
   @override
-  String get journeyFilterTypeAll => 'Todos os tipos';
+  String get journeyFilterTypeAll => 'Todos';
 
   @override
   String get journeyFilterStatusLabel => 'Estado';
 
   @override
-  String get journeyFilterStatusAll => 'Todos os estados';
+  String get journeyFilterStatusAll => 'Todos';
 
   @override
   String get journeyFilterDateRangeLabel => 'Intervalo de datas';

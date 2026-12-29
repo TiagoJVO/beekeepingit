@@ -364,7 +364,7 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
                 if (data.invitations.isEmpty)
                   EmptyState(
                     message: l10n.invitationsEmpty,
-                    icon: Icons.mail_outline,
+                    icon: BrandIcons.member,
                     compact: true,
                   )
                 else

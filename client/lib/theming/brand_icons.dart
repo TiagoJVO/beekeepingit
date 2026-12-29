@@ -8,6 +8,7 @@ abstract final class BrandIcons {
   static const IconData home = Icons.home_outlined;
   static const IconData homeSelected = Icons.home;
   static const IconData apiary = Icons.hive_outlined;
+  static const IconData history = Icons.history;
   static const IconData apiarySelected = Icons.hive;
   static const IconData activity = Icons.event_note_outlined;
   static const IconData activitySelected = Icons.event_note;

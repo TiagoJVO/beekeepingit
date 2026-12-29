@@ -59,7 +59,7 @@ onException:    any unmatched location → /home/not-found (#638; logs the attem
   swept too, or classified as a gate.
 StatefulShellRoute (AppShell, 5-tab bottom nav below BrandDimens.breakpointExpanded (840); a
   side NavigationRail at/above it (#650) — lib/shell/app_shell.dart; per-tab FAB config
-  in `_fabConfigByTab`, generalized #52 to a primary + optional secondary tonal FAB, an
+  in `_fabConfigByTab`, generalized #52 to a primary + optional secondary outlined FAB, an
   `onPressed(context)` action rather than only a route — Apiaries tab: primary "Add apiary"
   + secondary "Add todo" routing to /todos/new (#389), no pre-filled apiary)
   NOTE (#658, D-35, #650): `AppShell.tabs` is the SINGLE source for both chromes — the
@@ -117,7 +117,7 @@ StatefulShellRoute (AppShell, 5-tab bottom nav below BrandDimens.breakpointExpan
   │                        post-onboarding redirect target. Summary of what needs attention:
   │                        tasks overdue/due-soon, open journeys, apiaries not visited in
   │                        `apiaryVisitRecencyDays` (30). One of three exhaustive states —
-  │                        firstRun (one EmptyState + one 56px action → /apiaries/new),
+  │                        firstRun (one EmptyState + one 60px action → /apiaries/new),
   │                        allClear, needsAttention. Rows tap to the record; "view all" taps
   │                        to the filtered list. Reads NO clock: every badge rides on the
   │                        summary's single `now`. No FAB, no own Scaffold)
