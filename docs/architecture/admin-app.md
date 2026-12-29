@@ -342,10 +342,27 @@ for); selecting an organization drives the detail screens with **that** organiza
 "my organization"; the operator-context banner renders and persists across the selected
 organization's screens; and `jest-axe` on the picker, the banner, and the combined operator view.
 
-## 6. i18n & accessibility
+## 6. Look, phone layout, i18n & accessibility
+
+**Brand** (`D-18`, [#1086](https://github.com/TiagoJVO/beekeepingit/issues/1086), [brand guide](../brand/README.md)).
+`src/styles.css` holds the brand tokens and maps them to roles per theme, as the field app's theme
+does; rules use the roles. Archivo, Playfair Display and the product logo are imported by Vite from
+`client/fonts/` and `docs/brand/logos/`, so there is no copy to drift, and a change there reaches the
+admin app at its next build. The tab icon (`public/favicon.png`) is a copy of the field app's, held
+equal by a test. Honey fills one button per view: "Send invitation" in the shell, "Change role" in
+its dialog, the only action of the sign-in and retry screens.
+
+**Phone** ([#1087](https://github.com/TiagoJVO/beekeepingit/issues/1087)). Under 40rem each roster row
+is a block (name; role and status; actions). The table keeps explicit ARIA roles, because changing
+`display` drops the implicit ones in some browsers. The operator banner wraps, and stays at the top
+only in a window at least 30rem tall.
 
 All user-facing strings are externalized in `src/i18n/locales/{en-GB,pt-PT}.json` (NFR-I18N-1);
-react-i18next auto-detects the language with British English as the fallback.
+react-i18next auto-detects the language with British English as the fallback. The language chosen in
+the account then wins over the browser's (`useAccountLanguage`), for members and operators only,
+because reading the profile creates the record. A record nobody has edited (`updated_at` equal to
+`created_at`) holds only the server's default and changes nothing, as does a failed read.
+`<html lang>` and the tab's title follow the language.
 
 The locales are **region-qualified** — British English and European Portuguese, the only two the
 product ships ([D-34](../../requirements/decisions.md#d-34--supported-locales-are-european-portuguese-pt-pt-and-british-english-en-gb-units-are-metric),
@@ -357,11 +374,11 @@ cached in `localStorage` before the rename, both land on a bundle that exists (t
 rewritten canonically), while a language we do not ship is passed through for `supportedLngs` to
 reject. `src/i18n/formatting.ts` is the matching date/number helper: no screen formats a date or a
 grouped number yet, so it exists to keep the first one that does on the resolved locale, using
-D-34's named-month date pattern (`3 Sept 2026` / `3 set. 2026`) shared with the client. `<html lang>`
-follows the resolved locale (WCAG 3.1.1).
+D-34's named-month date pattern (`3 Sept 2026` / `3 set. 2026`) shared with the client.
 
 Screens use semantic landmarks/roles (`main`, `role="alert"`, `role="status"`), labelled controls,
-gloves-friendly 44px/56px tap targets (D-18), visible focus outlines, and light/dark theming.
+gloves-friendly tap targets of at least 44px (48px for the primary action, D-18), a focus ring and
+control borders of at least 3:1 (`src/styles.test.ts`), and light/dark theming.
 `jest-axe` asserts the admin shell has no automatically-detectable a11y violations.
 
 ## 7. Configuration & secrets

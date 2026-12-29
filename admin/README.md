@@ -21,6 +21,13 @@ browser calls are answered by the Go services' CORS middleware, which exposes `E
 `If-Match` edit path ([#449](https://github.com/TiagoJVO/beekeepingit/issues/449),
 [ADR-0020](../docs/adr/0020-admin-app-host-and-cross-origin-cors.md)).
 
+## Look and language
+
+The app follows the [brand guide](../docs/brand/README.md). It reads the fonts from `client/fonts/`
+and the logo from `docs/brand/logos/`, so build it from a full checkout. It shows the language chosen
+in the account, else the browser's. Details:
+[`admin-app.md` §6](../docs/architecture/admin-app.md#6-look-phone-layout-i18n--accessibility).
+
 ## Stack
 
 | Concern      | Choice                                                                             |
