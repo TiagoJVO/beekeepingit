@@ -18,7 +18,7 @@ export function profileQuery(client: ApiClient, subject: string | null) {
 }
 
 /**
- * Show the app in the language chosen in the account, over the browser's, as the field app does
+ * Show the app in the language chosen in the account, over the browser's
  * (#1087). A failure, or a language we do not ship, keeps the current one.
  *
  * `enabled` must be true only for a member or an operator: reading the profile creates the record.

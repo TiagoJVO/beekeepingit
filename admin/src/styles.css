@@ -89,8 +89,8 @@
     --on-error: var(--plum-950);
     --badge: var(--plum-700);
     --badge-text: var(--cream);
-    --disabled: var(--plum-700);
-    --disabled-text: var(--dark-on-surface-variant);
+    --disabled: var(--plum-950);
+    --disabled-text: var(--plum-500);
   }
 }
 
@@ -298,7 +298,7 @@ p {
 
   /* A control that takes focus is not left under the banner. */
   html:has(.operator-banner) {
-    scroll-padding-top: 12rem;
+    scroll-padding-top: 16rem;
   }
 }
 
@@ -506,6 +506,8 @@ code {
 .modal-backdrop {
   position: fixed;
   inset: 0;
+  /* Not the gap that .stack puts between its children. */
+  margin: 0;
   display: flex;
   align-items: center;
   justify-content: center;

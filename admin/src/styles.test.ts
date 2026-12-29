@@ -115,7 +115,6 @@ describe.each(Object.entries(themes))("contrast, %s theme (WCAG 2.2 AA)", (_name
     ["--on-primary", "--primary"],
     ["--on-primary", "--primary-hover"],
     ["--badge-text", "--badge"],
-    ["--disabled-text", "--disabled"],
   ];
   const boundaries: [string, string][] = [
     ["--control-border", "--ground"],
@@ -127,6 +126,8 @@ describe.each(Object.entries(themes))("contrast, %s theme (WCAG 2.2 AA)", (_name
     ["--on-header", "--header"],
     ["--header-border", "--header"],
     ["--on-banner", "--banner"],
+    // WCAG asks nothing of a disabled button; its dim label stays legible.
+    ["--disabled-text", "--disabled"],
   ];
 
   it.each(text)("text %s on %s reaches 4.5:1", (foreground, ground) => {
@@ -166,6 +167,7 @@ describe("the rules that use the roles (#1087)", () => {
     [".org-list", "margin", "1rem 0 0"],
     [".btn:disabled", "background", "var(--disabled)"],
     [".btn:disabled", "color", "var(--disabled-text)"],
+    [".modal-backdrop", "margin", "0"],
     [".btn:disabled", "cursor", "not-allowed"],
   ])("%s has %s: %s", (selector, property, value) => {
     expect(declared(selector, property)).toBe(value);
