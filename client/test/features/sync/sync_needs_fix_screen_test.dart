@@ -293,6 +293,7 @@ void main() {
             _row(
               id: 'r1',
               entityType: 'activity',
+              payload: '{"data":{"apiary_id":"apiary-7"}}',
               errorDetail:
                   '{"errors":[{"field":"data.$field","code":"not_found"}]}',
             ),
@@ -1162,22 +1163,49 @@ void main() {
       expect(find.text('edit todo todo-1'), findsOneWidget);
     });
 
-    testWidgets(
-      'an activity rejection\'s Fix routes to the Activities tab root '
-      '(no two-id activityEdit deep-link)',
-      (tester) async {
-        final store = _FakeRejectedStore([
-          _row(id: 'r1', entityType: 'activity', fixApiaryId: 'activity-1'),
-        ]);
-        await tester.pumpWidget(_harness(store));
-        await tester.pumpAndSettle();
+    testWidgets('an activity rejection\'s Fix opens the activity on its apiary '
+        '(#1014)', (tester) async {
+      final store = _FakeRejectedStore([
+        _row(
+          id: 'r1',
+          entityType: 'activity',
+          fixApiaryId: 'activity-1',
+          payload: '{"data":{"apiary_id":"apiary-7"}}',
+        ),
+      ]);
+      await tester.pumpWidget(_harness(store));
+      await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const Key('needs-fix-fix-r1')));
-        await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('needs-fix-fix-r1')));
+      await tester.pumpAndSettle();
 
-        expect(find.text('activities list'), findsOneWidget);
-      },
-    );
+      expect(find.text('edit activity activity-1 on apiary-7'), findsOneWidget);
+    });
+
+    testWidgets('no Fix for an activity whose apiary is not known', (
+      tester,
+    ) async {
+      final store = _FakeRejectedStore([
+        _row(id: 'r1', entityType: 'activity', fixApiaryId: 'activity-1'),
+      ]);
+      await tester.pumpWidget(_harness(store));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('needs-fix-fix-r1')), findsNothing);
+      expect(find.byKey(const Key('needs-fix-dismiss-r1')), findsOneWidget);
+    });
+
+    testWidgets('no Fix for a new stock declaration that has left the device', (
+      tester,
+    ) async {
+      final store = _FakeRejectedStore([
+        {..._row(id: 'r1', entityType: 'stock_declaration'), 'op': 'put'},
+      ]);
+      await tester.pumpWidget(_harness(store));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('needs-fix-fix-r1')), findsNothing);
+    });
 
     testWidgets(
       'a journey_plan_item rejection\'s Fix opens the owning journey\'s '
@@ -1317,6 +1345,16 @@ Widget _harness(_FakeRejectedStore store, {Locale? locale}) {
         name: 'todoEdit',
         builder: (context, state) =>
             Scaffold(body: Text('edit todo ${state.pathParameters['id']}')),
+      ),
+      GoRoute(
+        path: '/apiaries/:id/activities/:activityId',
+        name: 'activityEdit',
+        builder: (context, state) => Scaffold(
+          body: Text(
+            'edit activity ${state.pathParameters['activityId']} on '
+            '${state.pathParameters['id']}',
+          ),
+        ),
       ),
       GoRoute(
         path: '/activities',

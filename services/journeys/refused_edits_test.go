@@ -6,10 +6,14 @@ package main
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/TiagoJVO/beekeepingit/services/shared/devseed"
 )
 
 func (f *journeysFixture) refusedEditRows(t *testing.T) int {
@@ -163,4 +167,125 @@ func TestJourneysSync_ApplyWithLostReferenceFails(t *testing.T) {
 	id := uuid.NewString()
 	f.assertAccepted(t, journeyPutOp(id, "Journey", "harvest"))
 	f.assertApplyFails(t, planItemPutOp(uuid.NewString(), id, uuid.NewString()))
+}
+
+func TestJourneysSync_PutWithAnotherOrganizationsIDIsRefusedAsUnknown(t *testing.T) {
+	apiaryID := uuid.NewString()
+	f := newJourneysFixture(t, apiaryID)
+	journeyID, itemID := uuid.NewString(), uuid.NewString()
+	put := journeyPutOp(journeyID, "Journey", "harvest")
+	item := planItemPutOp(itemID, journeyID, apiaryID)
+	f.assertAccepted(t, put, item)
+	f.assertAccepted(t, put, item) // its own put still applies
+
+	// Org B's journey, which its plan item hangs from.
+	own := uuid.NewString()
+	if code, body := f.sync(t, otherOrgCaller(), "apply", journeyPutOp(own, "Org B", "harvest")); code != http.StatusOK {
+		t.Fatalf("apply = %d %s", code, body)
+	}
+	foreignItem := planItemPutOp(itemID, own, apiaryID)
+
+	wantCode, wantBody := f.sync(t, otherOrgCaller(), "validate", journeyStatusPatchOp(uuid.NewString(), "closed"))
+	// A plan item has no patch, so its refusal is spelled out.
+	const wantItem = `"errors":[{"field":"ops[0].id","code":"not_found","message":"id does not refer to a journey plan item in this organization"}]`
+	check := func(t *testing.T) {
+		t.Helper()
+		before := f.refusedEditRows(t)
+		if code, body := f.sync(t, otherOrgCaller(), "validate", put); code != wantCode || body != wantBody {
+			t.Fatalf("validate = %d %s, want %d %s", code, body, wantCode, wantBody)
+		}
+		if code, body := f.sync(t, otherOrgCaller(), "validate", foreignItem); code != http.StatusUnprocessableEntity || !strings.Contains(body, wantItem) {
+			t.Fatalf("validate = %d %s, want 422 %s", code, body, wantItem)
+		}
+		for _, op := range []map[string]any{put, foreignItem} {
+			if code, body := f.sync(t, otherOrgCaller(), "apply", op); code != http.StatusInternalServerError {
+				t.Fatalf("apply = %d %s, want 500", code, body)
+			}
+		}
+		if after := f.refusedEditRows(t); after != before {
+			t.Fatalf("rows = %d, want %d (nothing written)", after, before)
+		}
+	}
+	t.Run("live", check)
+	f.assertAccepted(t,
+		map[string]any{"op": "delete", "entity_type": "journey_plan_item", "id": itemID, "updated_at": "2026-07-16T12:00:00Z"},
+		map[string]any{"op": "delete", "entity_type": "journey", "id": journeyID, "updated_at": "2026-07-16T12:00:00Z"})
+	t.Run("deleted", check)
+}
+
+// REST answers a create with another organization's id as it answers one with
+// the caller's own deleted id.
+func TestJourneysRest_CreateWithAnotherOrganizationsIDAnswersAsOwnDeleted(t *testing.T) {
+	f := newJourneysFixture(t)
+	foreignID, deletedID := uuid.NewString(), uuid.NewString()
+	create := func(caller, id string) *httptest.ResponseRecorder {
+		return f.doAs(t, caller, http.MethodPost, "/v1/journeys", createBody(id, "Journey", "harvest", []string{}))
+	}
+	for _, id := range []string{foreignID, deletedID} {
+		if rec := create("", id); rec.Code != http.StatusCreated {
+			t.Fatalf("create = %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	if rec := f.do(t, http.MethodDelete, "/v1/journeys/"+deletedID, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete = %d %s", rec.Code, rec.Body.String())
+	}
+	foreign, deleted := create(otherOrgCaller(), foreignID), create("", deletedID)
+	if foreign.Code != http.StatusConflict || deleted.Code != http.StatusConflict || foreign.Body.String() != deleted.Body.String() {
+		t.Fatalf("foreign = %d %s, own deleted = %d %s, want the same 409", foreign.Code, foreign.Body.String(), deleted.Code, deleted.Body.String())
+	}
+}
+
+// A plan item that loses a race for its id to another organization fails the
+// apply, never "applied" with nothing saved, and the retry is refused (#1014).
+func TestJourneysSync_PlanItemThatLosesARaceForItsIDIsRefusedOnRetry(t *testing.T) {
+	apiaryID := uuid.NewString()
+	f := newJourneysFixture(t, apiaryID)
+	ctx := context.Background()
+	journeyID, own, itemID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	f.assertAccepted(t, journeyPutOp(journeyID, "Org A", "harvest"))
+	if code, body := f.sync(t, otherOrgCaller(), "apply", journeyPutOp(own, "Org B", "harvest")); code != http.StatusOK {
+		t.Fatalf("apply = %d %s", code, body)
+	}
+	item := planItemPutOp(itemID, own, apiaryID)
+
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `INSERT INTO journeys.journey_plan_items (id, organization_id, journey_id, apiary_id)
+		VALUES ($1, $2, $3, $4)`, itemID, devseed.OrganizationID, journeyID, apiaryID); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	type answer struct {
+		code int
+		body string
+	}
+	done := make(chan answer, 1)
+	go func() {
+		code, body := f.sync(t, otherOrgCaller(), "apply", item)
+		done <- answer{code, body}
+	}()
+	// Commit only once the apply waits on the uncommitted id.
+	for start := time.Now(); ; time.Sleep(20 * time.Millisecond) {
+		var waiting int
+		if err := f.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if time.Since(start) > 10*time.Second {
+			t.Fatal("apply never waited for the id")
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-done; got.code != http.StatusInternalServerError {
+		t.Fatalf("apply = %d %s, want 500", got.code, got.body)
+	}
+	if code, body := f.sync(t, otherOrgCaller(), "validate", item); code != http.StatusUnprocessableEntity {
+		t.Fatalf("retried validate = %d %s, want 422", code, body)
+	}
 }

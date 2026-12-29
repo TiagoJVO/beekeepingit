@@ -17,7 +17,8 @@ import (
 // and never an insert. The retry is then refused by validate (#990).
 var errMissingRecord = errors.New("edit of a record the server does not have")
 
-// refusedEdits refuses the patches of a todo that the organization has no live row for. Another
+// refusedEdits refuses the patches of a todo that the organization has no live
+// row for, and the puts of an id another organization uses. Another
 // organization's row, deleted or not, answers as an unknown id.
 func refusedEdits(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, batch Batch) ([]problem.FieldError, error) {
 	var refs []syncrefs.Ref
@@ -28,7 +29,9 @@ func refusedEdits(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, batc
 	}
 	refused, err := syncrefs.Refused(refs, syncrefs.Lookup(func(ids []pgtype.UUID) ([]sqlcgen.ListExistingTodoIDsRow, error) {
 		return q.ListExistingTodoIDs(ctx, sqlcgen.ListExistingTodoIDsParams{OrganizationID: org, Ids: ids})
-	}, func(row sqlcgen.ListExistingTodoIDsRow) (pgtype.UUID, bool) { return row.ID, row.Deleted }))
+	}, func(row sqlcgen.ListExistingTodoIDsRow) (pgtype.UUID, bool) { return row.ID, row.Deleted }), syncrefs.Taken(func(ids []pgtype.UUID) ([]pgtype.UUID, error) {
+		return q.ListTakenTodoIDs(ctx, sqlcgen.ListTakenTodoIDsParams{OrganizationID: org, Ids: ids})
+	}))
 	if err != nil {
 		return nil, err
 	}

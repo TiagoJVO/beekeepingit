@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -334,6 +335,7 @@ type stubOwner struct {
 	server         *httptest.Server
 	mu             sync.Mutex
 	validateStatus int
+	validateBody   string // the 422 body, when not the default one
 	applyStatus    int    // status the apply endpoint answers with (default 200)
 	applyResults   string // the {"results":[...]} body to answer apply with
 	validatedOps   []Op
@@ -380,12 +382,15 @@ func newStubOwner(t *testing.T) *stubOwner {
 		_ = json.NewDecoder(r.Body).Decode(&batch)
 		s.mu.Lock()
 		s.validatedOps = append(s.validatedOps, batch.Ops...)
-		vs := s.validateStatus
+		vs, problemBody := s.validateStatus, s.validateBody
 		s.mu.Unlock()
+		if problemBody == "" {
+			problemBody = `{"title":"Validation failed","status":422,"code":"validation.failed"}`
+		}
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(vs)
 		if vs == http.StatusUnprocessableEntity {
-			_, _ = w.Write([]byte(`{"title":"Validation failed","status":422,"code":"validation.failed"}`))
+			_, _ = w.Write([]byte(problemBody))
 		}
 	})
 	mux.HandleFunc("/internal/sync/apply", func(w http.ResponseWriter, r *http.Request) {
@@ -663,7 +668,7 @@ func TestGroupOpsByOwner_RoutesTodoEntityTypeToTodos(t *testing.T) {
 		{"op":"put","entity_type":"apiary","id":"apiary-1","updated_at":"2026-07-16T10:00:00Z","data":{}},
 		{"op":"put","entity_type":"todo","id":"todo-1","updated_at":"2026-07-16T10:00:00Z","data":{}}
 	]}`)
-	groups, order := groupOpsByOwner(body, "http://apiaries.internal.svc", map[string]string{
+	groups, order, _ := groupOpsByOwner(body, "http://apiaries.internal.svc", map[string]string{
 		activityEntityType: "http://activities.internal.svc",
 		todoEntityType:     "http://todos.internal.svc",
 	})
@@ -766,5 +771,54 @@ func TestCoordinator_Handle_TodoOnlyBatch_NeverCallsActivities(t *testing.T) {
 	}
 	if todos.appliedCount() != 1 || !todos.applied("todo-1") {
 		t.Fatalf("todos applied = %d op(s), want exactly the todo-1 op", todos.appliedCount())
+	}
+}
+
+// A refusal of one service's sub-batch names the op by its index in the batch
+// the client sent, not in the sub-batch (#1014).
+func TestCoordinator_Handle_MultiService_RefusalNamesTheClientsIndexes(t *testing.T) {
+	apiaries := newStubOwner(t)
+	activities := newStubOwner(t)
+	activities.validateStatus = http.StatusUnprocessableEntity
+	activities.validateBody = `{"title":"Validation failed","status":422,"code":"validation.failed","errors":[` +
+		`{"field":"ops[1].data.apiary_id","code":"not_found","message":"m"},` +
+		`{"field":"ops[0].id","code":"not_found","message":"m"},` +
+		`{"field":"ops","code":"too_many","message":"m"},` +
+		`{"field":"ops[7].id","code":"not_found","message":"m"}]}`
+	c, err := NewCoordinator(apiaries.server.URL, activities.server.URL, apiaries.server.URL, apiaries.server.URL)
+	if err != nil {
+		t.Fatalf("NewCoordinator: %v", err)
+	}
+
+	resp := c.handle(context.Background(), "Bearer tok", []byte(`{"ops":[
+		{"entity_type":"apiary","id":"a"},{"entity_type":"activity","id":"b"},
+		{"entity_type":"apiary","id":"c"},{"entity_type":"activity","id":"d"}]}`))
+	var got problem.Problem
+	if err := json.Unmarshal(resp.body, &got); err != nil || resp.status != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, body = %s, %v", resp.status, resp.body, err)
+	}
+	var fields []string
+	for _, e := range got.Errors {
+		fields = append(fields, e.Field)
+	}
+	// An index the sub-batch does not have names no op.
+	want := []string{"ops[3].data.apiary_id", "ops[1].id", "ops", "ops"}
+	if !slices.Equal(fields, want) || got.Code != "validation.failed" {
+		t.Fatalf("fields = %v, code %q, want %v", fields, got.Code, want)
+	}
+}
+
+// A single-service refusal is relayed byte for byte.
+func TestCoordinator_Handle_SingleService_RefusalIsUntouched(t *testing.T) {
+	apiaries := newStubOwner(t)
+	apiaries.validateStatus = http.StatusUnprocessableEntity
+	apiaries.validateBody = `{ "errors": [ {"field":"ops[0].id","code":"not_found"} ] }`
+	c, err := NewCoordinator(apiaries.server.URL, apiaries.server.URL, apiaries.server.URL, apiaries.server.URL)
+	if err != nil {
+		t.Fatalf("NewCoordinator: %v", err)
+	}
+	resp := c.handle(context.Background(), "Bearer tok", []byte(`{"ops":[{"entity_type":"apiary","id":"a"}]}`))
+	if string(resp.body) != apiaries.validateBody {
+		t.Fatalf("body = %s, want %s", resp.body, apiaries.validateBody)
 	}
 }

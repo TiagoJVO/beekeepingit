@@ -321,3 +321,9 @@ ORDER BY timeline.recorded_at, timeline.id;
 -- Locked, so that inside an apply no delete lands before the write.
 SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM apiaries.apiaries WHERE organization_id = $1 AND id = ANY(sqlc.arg(ids)::uuid[])
 ORDER BY id FOR NO KEY UPDATE;
+
+-- name: ListTakenApiaryIDs :many
+-- Which of these ids another organization has a row for, live or deleted, so
+-- that a put of one is refused (#1014). Ids only, and no row lock: a caller
+-- never locks another organization's rows.
+SELECT id FROM apiaries.apiaries WHERE organization_id <> $1 AND id = ANY(sqlc.arg(ids)::uuid[]);

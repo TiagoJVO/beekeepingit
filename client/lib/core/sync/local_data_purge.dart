@@ -47,10 +47,11 @@ final authPlatformProvider = Provider<AuthPlatform>(
 /// this app's existing offline-login persistence model (D-7, auth.md §6.1)
 /// rather than inventing a new one.
 ///
-/// **Moved to another organization** (#990): a durable marker
-/// ([kLocalStoreOrgKey]) also purges when the resolved organization is not the
-/// one the store was filled for, even across restarts. Keeping a slice per
-/// organization for a user in more than one is future scope (C-1).
+/// **Moved to another organization** (#990, #1014): a durable marker
+/// ([kLocalStoreOrgKey]) says which organization the store was filled for. When
+/// the resolved one differs, the store is reopened and wiped before anything
+/// reads it, also after a restart. Keeping a slice per organization for a user
+/// in more than one is future scope (C-1).
 ///
 /// **Pending-writes-at-purge policy:** same as `AuthController.logout()` —
 /// discarded, not blocked-and-warned. Unlike logout, this purge is not a
@@ -83,15 +84,14 @@ final membershipLossPurgeProvider = Provider<void>((ref) {
       final prefs = ref.read(localPrefsProvider);
       if (org != null) {
         platform.writeSession(_kLastOrgId, org.id);
-        // Another organization than the store was filled for: its rows and
-        // kept records must not show here (#990). The marker moves only once
-        // the store is clean, so an interrupted purge runs again.
-        void remember() => prefs.write(kLocalStoreOrgKey, org.id);
+        // Another organization than the store was filled for: reopen it, which
+        // wipes it before it is handed out again (#1014,
+        // `ensureLocalStoreIsOfOrganization`). Never wipe the live handle.
         final filledFor = prefs.read(kLocalStoreOrgKey);
-        if (filledFor == null || filledFor == org.id) {
-          remember();
-        } else {
-          _purge(ref, onCleared: remember);
+        if (filledFor == null) {
+          prefs.write(kLocalStoreOrgKey, org.id);
+        } else if (filledFor != org.id) {
+          ref.invalidate(powerSyncProvider);
         }
         return;
       }

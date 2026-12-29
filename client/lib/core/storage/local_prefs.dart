@@ -87,9 +87,11 @@ const kNotificationDedupStateKey = 'bk.notification_state';
 const kLocalStoreSubjectKey = 'bk.local_store_subject';
 
 /// The organization the on-device local store was filled for. Durable, so a
-/// move to another organization is seen across restarts
-/// (`local_data_purge.dart`, #990, FR-TEN-1). Not in [kPerUserPrefsKeys]: it
-/// names no person, and forgetting it would hide the next move.
+/// move to another organization is seen across restarts and the store is wiped
+/// before it is read (`local_store_owner.dart`, #990, #1014, FR-TEN-1). Not in
+/// [kPerUserPrefsKeys]: it names no person, and forgetting it would hide the
+/// next move. Only the purge that empties the store removes it, or the loss of
+/// the organization.
 const kLocalStoreOrgKey = 'bk.local_store_org';
 
 /// Every key above that belongs to **one signed-in user** rather than to the

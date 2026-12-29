@@ -1,5 +1,6 @@
 // Package syncrefs finds the ops of a sync batch that edit, or hang from, a
-// record the server does not have or has deleted (#990).
+// record the server does not have or has deleted (#990), and the puts of an id
+// the caller cannot use (#1014).
 package syncrefs
 
 import (
@@ -19,7 +20,8 @@ type Ref struct {
 	Deletes bool // a delete of the record itself
 }
 
-// Refusal is an op to refuse: the record has no row, or (Deleted) a deleted one.
+// Refusal is an op to refuse: the caller has no row for the record, or
+// (Deleted) a deleted one.
 type Refusal struct {
 	Op      int
 	Deleted bool
@@ -27,12 +29,28 @@ type Refusal struct {
 
 // Refused returns the ops to refuse. refs are in batch order, all of one kind; a
 // malformed id is left to structural validation. existing reports, for each id
-// that has a row, whether the row is deleted.
+// that has a row, whether the row is deleted. taken reports which ids another
+// organization has a row for: a put of one is refused, as an unknown id is, so
+// the answer says nothing about that row.
 //
 // Two ops are let through: one after a put of the record in the same batch, and
 // one on a deleted record that a later op of the batch deletes, which is a
 // person's own edit and delete sent again.
-func Refused(refs []Ref, existing func([]uuid.UUID) (map[uuid.UUID]bool, error)) ([]Refusal, error) {
+func Refused(refs []Ref, existing func([]uuid.UUID) (map[uuid.UUID]bool, error), taken func([]uuid.UUID) (map[uuid.UUID]bool, error)) ([]Refusal, error) {
+	var puts []uuid.UUID
+	for _, ref := range refs {
+		if id, err := uuid.Parse(ref.ID); err == nil && ref.Creates {
+			puts = append(puts, id)
+		}
+	}
+	var elsewhere map[uuid.UUID]bool
+	if len(puts) > 0 {
+		var err error
+		if elsewhere, err = taken(puts); err != nil {
+			return nil, err
+		}
+	}
+	var refused []Refusal
 	created := map[uuid.UUID]bool{}
 	lastDelete := map[uuid.UUID]int{}
 	var (
@@ -43,6 +61,8 @@ func Refused(refs []Ref, existing func([]uuid.UUID) (map[uuid.UUID]bool, error))
 		id, err := uuid.Parse(ref.ID)
 		switch {
 		case err != nil:
+		case ref.Creates && elsewhere[id]:
+			refused = append(refused, Refusal{Op: ref.Op})
 		case ref.Creates:
 			created[id] = true
 		case ref.Deletes:
@@ -53,13 +73,12 @@ func Refused(refs []Ref, existing func([]uuid.UUID) (map[uuid.UUID]bool, error))
 		}
 	}
 	if len(ids) == 0 {
-		return nil, nil
+		return refused, nil
 	}
 	deleted, err := existing(ids)
 	if err != nil {
 		return nil, err
 	}
-	var refused []Refusal
 	for i, id := range ids {
 		gone, found := deleted[id]
 		switch {
@@ -101,4 +120,9 @@ func Lookup[Row any](query func([]pgtype.UUID) ([]Row, error), read func(Row) (p
 		}
 		return deleted, nil
 	}
+}
+
+// Taken adapts a "which of these ids another organization has" query to Refused.
+func Taken(query func([]pgtype.UUID) ([]pgtype.UUID, error)) func([]uuid.UUID) (map[uuid.UUID]bool, error) {
+	return Lookup(query, func(id pgtype.UUID) (pgtype.UUID, bool) { return id, true })
 }

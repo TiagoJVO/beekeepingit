@@ -25,6 +25,7 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
   BeekeepingitConnector({
     required this.getAccessToken,
     required this.hasMembership,
+    this.checkStore,
     http.Client? client,
   }) : _http = client ?? http.Client();
 
@@ -42,6 +43,11 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
   /// fetch — a membership gained mid-session must take effect without
   /// rebuilding the connector.
   final bool Function() hasMembership;
+
+  /// Throws when the store is no longer of the organization it was opened for
+  /// (#1014). Asked before each upload and before its result is written: the
+  /// upload then stays queued and nothing changes on the device.
+  final void Function()? checkStore;
   final http.Client _http;
   static const _uuid = Uuid();
 
@@ -133,11 +139,24 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
   Future<void> uploadData(PowerSyncDatabase database) async {
     final tx = await database.getNextCrudTransaction();
     if (tx == null) return;
+    checkStore?.call();
 
     final ops = <Map<String, dynamic>>[
       for (final e in tx.crud) await _toOp(database, e),
     ];
     await _completeRefusedCreates(PowerSyncLocalStore(database), ops);
+    await _addHeldChildren(PowerSyncLocalStore(database), ops);
+
+    // No client builds such a transaction today (D-12); one that does must not
+    // hold back, or overwrite, what another service accepts (#1014).
+    if (ops.map(_serviceFor).toSet().length > 1) {
+      await _uploadInRounds(
+        ops,
+        PowerSyncLocalStore(database),
+        () => tx.complete(),
+      );
+      return;
+    }
 
     // Validation parity (FR-OF-2, D-12, sync.md §9): re-check the queued edits
     // against the shared description of the server's own rules BEFORE spending
@@ -146,6 +165,7 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
     // offline rather than coming back as a post-hoc rejection.
     final parityErrors = validateSyncOps(ops);
     if (parityErrors.isNotEmpty) {
+      checkStore?.call();
       await handleLocalValidationFailure(
         ops: ops,
         errors: parityErrors,
@@ -155,17 +175,9 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
       return;
     }
 
-    final token = await getAccessToken();
-    if (token == null) return; // will retry once authenticated
-
-    final resp = await _http.post(
-      Uri.parse(AppConfig.syncBatchUrl),
-      headers: {
-        'Authorization': 'Bearer $token',
-        'Content-Type': 'application/json',
-      },
-      body: jsonEncode({'ops': ops}),
-    );
+    final resp = await _push(ops);
+    if (resp == null) return; // will retry once authenticated
+    checkStore?.call();
 
     await handleUploadResponse(
       status: resp.statusCode,
@@ -174,6 +186,98 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
       store: PowerSyncLocalStore(database),
       complete: () => tx.complete(),
     );
+  }
+
+  /// Posts [ops], or null while there is no session.
+  Future<http.Response?> _push(List<Map<String, dynamic>> ops) async {
+    final token = await getAccessToken();
+    if (token == null) return null;
+    checkStore?.call();
+    return _http.post(
+      Uri.parse(AppConfig.syncBatchUrl),
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({'ops': ops}),
+    );
+  }
+
+  /// The service that owns an op, as services/sync's coordinator routes it.
+  String _serviceFor(Map<String, dynamic> op) => switch (op['entity_type']) {
+    activityEntityType => 'activities',
+    journeyEntityType || journeyPlanItemEntityType => 'journeys',
+    todoEntityType => 'todos',
+    _ => 'apiaries',
+  };
+
+  /// Uploads a transaction that spans services. A refusal keeps only the ops it
+  /// names, and the rest go again until the server takes them or none are left:
+  /// applying twice is safe, and what hangs from a refused record is refused in
+  /// the next round. The refusals are written last, so a failure on the way
+  /// keeps the whole transaction queued and nothing on the device changed.
+  Future<void> _uploadInRounds(
+    List<Map<String, dynamic>> ops,
+    LocalStoreEngine store,
+    Future<void> Function() complete,
+  ) async {
+    var pending = ops;
+    final refusals = <(List<Map<String, dynamic>>, RejectedProblem)>[];
+    while (pending.isNotEmpty) {
+      final errors = validateSyncOps(pending);
+      RejectedProblem problem;
+      if (errors.isNotEmpty) {
+        problem = localValidationProblem(errors);
+      } else {
+        final resp = await _push(pending);
+        if (resp == null) return;
+        checkStore?.call();
+        final outcome = classifyUploadOutcome(resp.statusCode, resp.body);
+        if (outcome.disposition == UploadDisposition.retry) {
+          throw http.ClientException('sync batch failed: ${resp.statusCode}');
+        }
+        if (outcome.disposition == UploadDisposition.completed) {
+          _notifySuperseded(resp.body);
+          await _clearResolved(store, pending);
+          break;
+        }
+        problem = outcome.problem!;
+      }
+      final named = {
+        for (final e in problem.fieldErrors)
+          if (e.opIndex case final i? when i < pending.length) i,
+      }.toList()..sort();
+      if (named.isEmpty) {
+        refusals.add((pending, problem));
+        break;
+      }
+      refusals.add((
+        [for (final i in named) pending[i]],
+        RejectedProblem(
+          code: problem.code,
+          detail: problem.detail,
+          fieldErrors: [
+            for (final e in problem.fieldErrors)
+              if (named.indexOf(e.opIndex ?? -1) case final i when i >= 0)
+                RejectedFieldError(
+                  opIndex: i,
+                  field: e.field,
+                  code: e.code,
+                  message: e.message,
+                ),
+          ],
+        ),
+      ));
+      pending = [
+        for (var i = 0; i < pending.length; i++)
+          if (!named.contains(i)) pending[i],
+      ];
+    }
+    checkStore?.call();
+    for (final (refused, problem) in refusals) {
+      await _retainRejected(store, refused, problem);
+    }
+    await complete();
   }
 
   /// Decides what to do with the batch-apply response and acts on it —
@@ -270,6 +374,73 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
     }
   }
 
+  /// Adds what is held under a new apiary or journey of this upload: a refused
+  /// create took its counters or plan items with it, and nothing else sends
+  /// them again (#1014). Only those refused for no fault of their own, and only
+  /// as many as one upload takes; same service as the parent.
+  Future<void> _addHeldChildren(
+    LocalStoreEngine store,
+    List<Map<String, dynamic>> ops,
+  ) async {
+    final queued = {for (final op in ops) _dedupKeyFor(op)};
+    final parents = [
+      for (final op in ops)
+        if (op['op'] == 'put' &&
+            (op['entity_type'] == apiaryEntityType ||
+                op['entity_type'] == journeyEntityType))
+          op,
+    ];
+    for (final parent in parents) {
+      final isApiary = parent['entity_type'] == apiaryEntityType;
+      final parentField = isApiary ? 'data.apiary_id' : 'data.journey_id';
+      final rows = await store.getAll(
+        'SELECT $dedupKeyColumn, payload, error_detail FROM $rejectedOpsTable '
+        'WHERE entity_type = ?',
+        [isApiary ? apiaryCounterEntityType : journeyPlanItemEntityType],
+      );
+      for (final row in rows) {
+        if (ops.length >= _maxOps) return;
+        final held =
+            jsonDecode(row['payload'] as String) as Map<String, dynamic>;
+        final data = _dataOf(held);
+        if (held['op'] == 'delete' ||
+            data?[isApiary ? 'apiary_id' : 'journey_id'] != parent['id'] ||
+            queued.contains(row[dedupKeyColumn]) ||
+            !_onlyMissingParent(row['error_detail'] as String?, parentField)) {
+          continue;
+        }
+        final child = {
+          for (final key in const [
+            'op',
+            'entity_type',
+            'id',
+            'data',
+            'updated_at',
+          ])
+            key: held[key],
+        };
+        if (validateSyncOps([child]).isNotEmpty) continue;
+        ops.add(child);
+        queued.add(row[dedupKeyColumn] as String);
+      }
+    }
+  }
+
+  /// The server's limit on the ops of one upload.
+  static const _maxOps = 500;
+
+  /// Whether an entry's errors say at most that its parent was not there.
+  bool _onlyMissingParent(String? detail, String parentField) {
+    final errors =
+        (jsonDecode(detail ?? '{}') as Map<String, dynamic>)['errors']
+            as List<dynamic>?;
+    return (errors ?? const []).every(
+      (e) =>
+          (e as Map<String, dynamic>)['field'] == parentField &&
+          e['code'] == 'not_found',
+    );
+  }
+
   /// The op the dead-letter already holds under [dedupKey], or null.
   Future<Map<String, dynamic>?> _retained(
     LocalStoreEngine store,
@@ -326,12 +497,20 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
       }
     }
     if (held == null && record == null) return op;
+    final older = {...?record, ...?_dataOf(held)};
+    // A put is the whole record: of what is older only what it never carries
+    // stays, or text the person cleared would come back (#1014).
+    if (op['op'] == 'put') {
+      older.removeWhere(
+        (column, _) => column != 'organization_id' && column != 'created_at',
+      );
+    }
     return {
       ...op,
       'op': held?['op'] == 'put' ? 'put' : op['op'],
       // What is held wins over the row, which the server may have reverted;
       // the change being refused wins over both.
-      'data': {...?record, ...?_dataOf(held), ...?_dataOf(op)},
+      'data': {...older, ...?_dataOf(op)},
       if (record != null || held?[wholeRecordKey] == true) wholeRecordKey: true,
       keptCountersKey: ?counters,
     };

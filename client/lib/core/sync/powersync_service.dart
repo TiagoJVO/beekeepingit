@@ -75,6 +75,12 @@ Future<PowerSyncDatabase> _openDatabase() async {
 /// snapshots keep constructing theirs directly.
 final localPrefsProvider = Provider<LocalPrefs>((ref) => createLocalPrefs());
 
+/// Empties the store of another organization's records; a test makes it fail.
+final storeWipeProvider = Provider<Future<void> Function(PowerSyncDatabase)>(
+  (ref) =>
+      (db) => PowerSyncLocalStore(db).clear(),
+);
+
 /// Who the local store belongs to this session — the input to #664/D-38's
 /// ownership check, read by [powerSyncProvider] before it opens anything.
 ///
@@ -201,7 +207,7 @@ Future<void> ensureStoreOwnershipOrTeardown({
   required Future<void> Function() closeDb,
   bool Function()? stillCurrent,
 }) async {
-  try {
+  await _closingOnFailure(guard: guard, closeDb: closeDb, () async {
     final purged = await ensureLocalStoreBelongsTo(
       owner: owner,
       prefs: prefs,
@@ -219,13 +225,25 @@ Future<void> ensureStoreOwnershipOrTeardown({
         name: 'sync',
       );
     }
+  });
+}
+
+/// Runs a check of the opened store. When it throws, the handle is queued to be
+/// closed and the failure propagates: the store is not handed out.
+Future<void> _closingOnFailure(
+  Future<void> Function() check, {
+  required TeardownGuard guard,
+  required Future<void> Function() closeDb,
+}) async {
+  try {
+    await check();
   } on Object {
     guard.registerTeardown(() async {
       try {
         await closeDb();
       } on Object catch (e, st) {
         appLog(
-          'closing the store after a failed ownership check also failed',
+          'closing the store after a failed check also failed',
           name: 'sync',
           level: LogLevel.error,
           error: e,
@@ -259,6 +277,7 @@ Future<PowerSyncDatabase> _openOwnedDatabase(
   LocalPrefs prefs, {
   required bool Function() disposed,
   required bool Function() stillCurrent,
+  required Future<void> Function(PowerSyncDatabase) wipe,
 }) async {
   final db = await _openDatabase();
   // The session may have ended during the open, and the store on this disk may
@@ -286,6 +305,8 @@ Future<PowerSyncDatabase> _openOwnedDatabase(
       // `db.disconnectAndClear()` directly, so it uses the same NFR-ARC-2 seam
       // (#55) the other two purge sites do.
       await PowerSyncLocalStore(db).clear();
+      // Empty now, so filled for no organization.
+      prefs.remove(kLocalStoreOrgKey);
       if (!stillCurrent()) return;
       // ...and the sibling `localStorage` caches, which are just as much the
       // previous user's: `bk.profile`/`bk.organization` are read as
@@ -298,6 +319,15 @@ Future<PowerSyncDatabase> _openOwnedDatabase(
     closeDb: db.close,
     stillCurrent: stillCurrent,
   );
+  // And it may belong to the person's previous organization (#1014).
+  if (!disposed() && stillCurrent()) {
+    await _closingOnFailure(
+      guard: _teardownGuard,
+      closeDb: db.close,
+      () =>
+          ensureLocalStoreIsOfOrganization(prefs: prefs, wipe: () => wipe(db)),
+    );
+  }
   return db;
 }
 
@@ -399,6 +429,7 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
     prefs,
     disposed: () => disposed,
     stillCurrent: stillCurrent,
+    wipe: ref.read(storeWipeProvider),
   );
   final db = await pending;
   // Never hand out a store whose owner was not checked.
@@ -419,6 +450,39 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
   // subscription in the synchronous half of `ref.onDispose`.)
   var hasMembership = ref.read(hasOrganizationProvider);
 
+  // An organization answered before the store was open left no marker when the
+  // store was emptied on the way; only if already there, so this asks nothing.
+  if (prefs.read(kLocalStoreOrgKey) == null &&
+      ref.read(organizationProvider.exists)) {
+    final organization = ref.read(organizationProvider);
+    final answered = organization.value;
+    if (!organization.isLoading && answered != null && !answered.fromCache) {
+      prefs.write(kLocalStoreOrgKey, answered.id);
+    }
+  }
+  final filledFor = StoreOrganization(prefs);
+  // In a browser every tab uploads through one of them (powersync's shared
+  // sync worker), so a tab left open for the old organization would hold back
+  // what the others queued. It asks again and reopens the store, once; outside
+  // the upload, which the reopening closes the database under.
+  var reopening = false;
+  void checkStore() {
+    try {
+      filledFor.check();
+    } on StoreOrganizationChanged {
+      if (!reopening && ref.mounted) {
+        reopening = true;
+        Timer.run(() {
+          if (!ref.mounted) return;
+          // Through the container: `ref` would report a circular dependency.
+          ref.container.invalidate(organizationProvider);
+          ref.invalidateSelf();
+        });
+      }
+      rethrow;
+    }
+  }
+
   final connector = BeekeepingitConnector(
     // Session-scoped rather than a bare `ref.read` (#675): the connector can
     // still be asked for credentials after this provider is disposed, and
@@ -431,6 +495,7 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
           ref.read(authControllerProvider.notifier).accessToken(),
     ),
     hasMembership: () => hasMembership,
+    checkStore: checkStore,
   );
   final probe = HttpConnectivityProbe();
 
