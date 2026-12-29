@@ -52,9 +52,20 @@ Nothing in the database catches a reused folder, and reusing one can spoil what 
 
 ## Set up an environment, once
 
-1. With your own Scaleway key (`scw init`) and `gh` signed in:
-   `mise exec -- infra/cluster/scw-backup-setup.sh <env>`. It ends by saying that the key can write
-   and cannot delete.
+1. With your own Scaleway key (`scw init`; a user's key, not an application's) and `gh` signed in:
+   `mise exec -- infra/cluster/scw-backup-setup.sh <env>`. It makes the bucket and its policy, the
+   cluster's key, which cannot delete, and the key of [the watch](#the-watch), which can only list.
+
+   If it stops because your own key is refused on the bucket, the bucket's policy no longer names
+   you. The owner of the Scaleway organization can still remove the policy (not tried). Remove it,
+   with the project's id in `<project id>`, and run the script again at once:
+
+   ```bash
+   printf 'user = "%s@%s:%s"\n' "$(scw config get access-key)" <project id> "$(scw config get secret-key)" |
+     curl -sS -K - --aws-sigv4 aws:amz:fr-par:s3 -X DELETE \
+       "https://s3.fr-par.scw.cloud/beekeepingit-backups-<env>?policy="
+   ```
+
 2. Run `cluster-ops` `up`. With the key set, it installs the plugin and writes the cluster's Secret.
 3. Make both database volumes at least 10Gi in gitops (`postgres.storageSize` and
    `postgres.authentikDatabase.storageSize` under `spec.values`) and wait for Flux. A volume cannot
@@ -72,20 +83,63 @@ off-hours.
 4. The first time, also remove the hold on new major versions of Postgres in `renovate.json`: an
    update then follows [its own steps](maintenance.md#move-postgres-to-a-new-major-version).
 
-Nothing watches the backups yet (`#1024`). Look now and then:
-
-```bash
-kubectl -n <ns> get backups.postgresql.cnpg.io
-for pod in beekeepingit-postgres-1 authentik-db-1; do
-  kubectl -n <ns> exec "$pod" -c postgres -- \
-    psql -U postgres -c 'SELECT last_archived_time, last_failed_time FROM pg_stat_archiver'
-done
-```
-
-A failing archive keeps the WAL on the volume until it is full, and then that database stops.
+[The watch](#the-watch) reports late backups from then on.
 
 While an environment is paused (`scale-down`) nothing is backed up, and pausing takes no last full
 backup.
+
+## The watch
+
+[`backup-watch.yml`](../../.github/workflows/backup-watch.yml) looks at each bucket from outside the
+cluster, every hour. For an environment with backups on, or restoring, it opens one issue when:
+
+- there is no watch key, or the bucket cannot be listed;
+- the watch key can read a file;
+- a key ends within 30 days, or has no end date;
+- the newest finished base backup of a database is older than 26 hours;
+- the newest WAL file of a database is older than 60 minutes.
+
+**It can be late.** GitHub starts scheduled runs late in this repository, by hours: the daily ones
+started 6 to 11 hours after their time. So a failing backup can go unnoticed for hours, longer than
+the 1 hour of data we aim to lose at most. Run it by hand in the Actions tab when it matters.
+
+The times are not checked while the cluster is paused. Both count from when gitops got today's
+`backups` value, so there is nothing to report in the first hour (WAL) and day (base backup) after
+it, and in the first 4 hours of a restore. After a pause the WAL gets its 60 minutes again. A base
+backup gets as much more time as the pause lasted, and CloudNativePG takes a night it missed right
+after the resume. The run summary says until when a grace lasts, and names any other folders in the
+bucket.
+
+`maintenance.yml` opens an issue when the watch [stops running](maintenance.md#the-backup-watch-does-not-run).
+
+## When the watch reports a problem
+
+The issue names the environment and what is wrong. It closes itself at the next good run.
+
+- **No watch key, or no end date for a key.** Run the setup script. For a missing date, first delete
+  one secret of that key, as in [Replace the key](#replace-the-key).
+- **Listing the bucket failed.** The watch key has ended or was removed, or the bucket's policy
+  changed: [replace the watch key](#replace-the-key). `no answer` or `HTTP 5xx`: look at
+  Scaleway's status page.
+- **The watch key is not refused a read.** Run the setup script, which sets the bucket's policy
+  again. If it stays, somebody changed what the key may do: [replace it](#replace-the-key).
+- **A key ends.** [Replace it](#replace-the-key).
+- **A base backup or a WAL file is late.** [Reach the cluster](#reach-the-cluster) and look:
+
+  ```bash
+  kubectl -n <ns> get backups.postgresql.cnpg.io
+  for pod in beekeepingit-postgres-1 authentik-db-1; do
+    kubectl -n <ns> exec "$pod" -c postgres -- \
+      psql -U postgres -c 'SELECT last_archived_time, last_failed_time FROM pg_stat_archiver'
+    kubectl -n <ns> logs "$pod" -c plugin-barman-cloud --tail=50
+  done
+  ```
+
+  A failing archive keeps the WAL on the volume until it is full, and then that database stops.
+  After fixing the cause, `scw-backup-switch.sh <env> first-backup` takes a base backup at once.
+
+- **The backup watch is broken.** Open the latest `backup-watch` run: the log of `look at the
+backups` says which environment it could not check.
 
 ## Switch off
 
@@ -95,14 +149,22 @@ versions stay as long again, so the files are gone after 14 days (staging) or 28
 
 ## Replace the key
 
-In this order, or the database is left with a key that no longer works:
+There are two, and both end 400 days after they are made. The watch warns 30 days before.
+
+The cluster's key, in this order, or the database is left with a key that no longer works. The
+watch's issue about this key closes after step 1, while the cluster still has the old one: go on to
+step 2.
 
 1. Delete one of the two secrets (`gh secret delete BACKUP_ACCESS_KEY --env <env>-gate`;
    `production-gate` for prod), then run the setup script again. It makes a new key.
 2. Run `cluster-ops` `up`, which puts the new key into the cluster.
 3. Delete the old key in the Scaleway console (IAM application `beekeepingit-backups-<env>`).
 
-After a leak of the key, follow [After a leak](#after-a-leak) too.
+The watch's key: `gh secret delete <ENV>_WATCH_ACCESS_KEY --env backup-watch` (`STAGING` or `PROD`),
+run the setup script, then delete the old key in the console (IAM application
+`beekeepingit-backups-<env>-watch`).
+
+After a leak of the cluster's key, follow [After a leak](#after-a-leak) too.
 
 ## After a leak
 
@@ -110,7 +172,8 @@ Whoever held the storage key could **read both databases**: the files are compre
 by us, and one key serves both (`#1035`). So treat everything in them as known: password hashes,
 second-factor secrets, Authentik's signing key and tokens, the Google client secret, and all personal
 data (which may have to be reported under GDPR). The key could also overwrite files: the earlier
-versions stay in the bucket for 7 or 14 days, so get them back with your own key before then.
+versions stay in the bucket for 7 or 14 days, so
+[get them back](#get-back-overwritten-files) before then.
 
 If the cluster's Secrets or a kubeconfig may have leaked too, also
 [replace the cluster's passwords](#replace-the-clusters-passwords): before these steps, or right after
@@ -180,6 +243,39 @@ below saved as that file.
    sign-in: do that at once ([the order](../../infra/README.md#the-platform-operator-account-899)).
    Do **not** end the sessions again after this: that would delete the links. Then check a Google
    sign-in, and only then delete the old Google secret in Google Cloud.
+
+### Get back overwritten files
+
+Where the leaked key may have changed files, do not restore from the folder as it is. rclone can read
+a bucket as it was at a time: copy each database's folder, as it was just before the leak, into a new
+folder, and restore from that one. Nothing is overwritten or deleted. It needs your own key, and the
+old key already replaced. Run it in one shell, started with `mise exec -- bash`:
+
+```bash
+env=<env>
+from=<folder> # the one the databases wrote to
+project="$(scw account project list name=beekeepingit-backups-$env -o json | jq -er '.[0].id')"
+export RCLONE_CONFIG_OLD_TYPE=s3 RCLONE_CONFIG_NEW_TYPE=s3
+export RCLONE_S3_PROVIDER=Scaleway RCLONE_S3_ENDPOINT=s3.fr-par.scw.cloud RCLONE_S3_REGION=fr-par
+export RCLONE_S3_NO_CHECK_BUCKET=true
+export RCLONE_S3_ACCESS_KEY_ID="$(scw config get access-key)@$project"
+export RCLONE_S3_SECRET_ACCESS_KEY="$(scw config get secret-key)"
+export RCLONE_CONFIG_OLD_VERSION_AT=<time> # just before the leak, in UTC: 2026-01-02T03:04:05Z
+checked=0
+for database in app authentik; do
+  path="beekeepingit-backups-$env/$env/$database"
+  rclone copy -v "OLD:$path/$from" "NEW:$path/$from-clean" || break
+  rclone check "OLD:$path/$from" "NEW:$path/$from-clean" || break
+  checked=$((checked + 1))
+done
+unset RCLONE_S3_ACCESS_KEY_ID RCLONE_S3_SECRET_ACCESS_KEY
+[ "$checked" = 2 ] && echo "both copies are good" || echo "stop: a copy failed"
+```
+
+Go on only when it says that both copies are good. Then [restore](#restore) with
+`from: "<folder>-clean"` and another new `folder`. Choose a `targetTime` at least **10 minutes
+before** the time you gave rclone: the WAL up to it must be in the copy. The copy expires after 7 or
+14 days like any other file. Not tried against Scaleway.
 
 ## Replace the cluster's passwords
 

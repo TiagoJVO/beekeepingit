@@ -1,0 +1,85 @@
+# Hourly: are the database backups still arriving where they are kept (#1024, D-40)? It reads the
+# bucket from outside the cluster and opens a GitHub issue for an environment with backups on whose
+# base backup or WAL is late, or whose keys end soon. See docs/operations/backups.md.
+#
+# The job with the keys cannot write, and the job that writes has no key. The keys can list their
+# bucket and cannot read it. GitHub starts scheduled runs late, so an alert can take hours.
+# maintenance.yml reports when this stops running.
+name: backup-watch
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# One at a time, so that two runs cannot open two issues.
+concurrency:
+  group: backup-watch
+  cancel-in-progress: false
+
+jobs:
+  look:
+    name: look at the backups
+    runs-on: ubuntu-latest
+    # For its secrets and variables only. scw-backup-setup.sh lets only `main` use it.
+    environment:
+      name: backup-watch
+      deployment: false
+    timeout-minutes: 10
+    permissions:
+      actions: read # the cluster-ops runs say whether a cluster is paused
+      contents: read
+    outputs:
+      problems: ${{ steps.look.outputs.problems }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The whole history: since when gitops has today's backup settings.
+      - name: Check out what each environment runs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: TiagoJVO/beekeepingit-gitops
+          path: gitops
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: look
+        name: Look at the backups
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_WATCH_ACCESS_KEY: ${{ secrets.STAGING_WATCH_ACCESS_KEY }}
+          STAGING_WATCH_SECRET_KEY: ${{ secrets.STAGING_WATCH_SECRET_KEY }}
+          STAGING_CLUSTER_KEY_EXPIRES: ${{ vars.STAGING_CLUSTER_KEY_EXPIRES }}
+          STAGING_WATCH_KEY_EXPIRES: ${{ vars.STAGING_WATCH_KEY_EXPIRES }}
+          PROD_WATCH_ACCESS_KEY: ${{ secrets.PROD_WATCH_ACCESS_KEY }}
+          PROD_WATCH_SECRET_KEY: ${{ secrets.PROD_WATCH_SECRET_KEY }}
+          PROD_CLUSTER_KEY_EXPIRES: ${{ vars.PROD_CLUSTER_KEY_EXPIRES }}
+          PROD_WATCH_KEY_EXPIRES: ${{ vars.PROD_WATCH_KEY_EXPIRES }}
+        run: python3 scripts/backup-watch.py look gitops
+
+  report:
+    name: open and close the issues
+    needs: look
+    # Also when it broke: that must reach someone too.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open and close the issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PROBLEMS: ${{ needs.look.outputs.problems }}
+          LOOK_RESULT: ${{ needs.look.result }}
+        run: python3 scripts/backup-watch.py report
