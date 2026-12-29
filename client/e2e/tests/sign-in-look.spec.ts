@@ -309,14 +309,13 @@ for (const fontSize of [24, 32]) {
         await page.waitForTimeout(500);
         await page.screenshot({ path: join(PICTURES, `${name}.png`) });
         await expectLogoClearOfLanguageIcon(page, name);
+        // The language button's box and the longest button must not make the page wider.
+        const extra = await page
+          .locator(".ak-v2-c-drawer__content")
+          .first()
+          .evaluate((box) => box.scrollWidth - box.clientWidth);
+        expect.soft(extra, `${name} scrolls sideways`).toBeLessThanOrEqual(0);
       }
-      // The language button's box grows with the text; it must not make the page wider.
-      await page.setViewportSize(PHONE);
-      const extra = await page
-        .locator(".ak-v2-c-drawer__content")
-        .first()
-        .evaluate((box) => box.scrollWidth - box.clientWidth);
-      expect.soft(extra, `text ${fontSize}px scrolls sideways`).toBeLessThanOrEqual(0);
     } finally {
       await browser.close();
     }
