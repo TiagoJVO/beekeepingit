@@ -28,18 +28,11 @@ spec:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
       automountServiceAccountToken: false
-      # Hardened pod/container security context, partial (EPIC-14 #89,
-      # NFR-SEC-1, trivy-config KSV-0014/KSV-0118). `journeyapps/
-      # powersync-service` is a third-party image with no in-repo Dockerfile
-      # to inspect — its runtime user and whether it writes to its own root
-      # filesystem (e.g. Node/npm caches) aren't verified against a live
-      # cluster here (no live cluster in CI, #89's constraint). Applying
-      # `runAsNonRoot`/`readOnlyRootFilesystem` unverified risks a silent
-      # crash-loop (wrong UID / a write it needs rejected) that only a real
-      # deploy would catch. So this sets only the parts safe regardless of
-      # the image's internals; `runAsNonRoot`/`readOnlyRootFilesystem` are
-      # deferred to a follow-up once validated against a real rollout (see
-      # issue #89).
+      # 901 is the image's own user.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 901
+        runAsGroup: 901
       containers:
         - name: powersync
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -47,6 +40,7 @@ spec:
           # own entrypoint script (SP-1 spike's k8s gotcha note).
           args: ["start", "-r", "unified"]
           securityContext:
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
@@ -76,6 +70,9 @@ spec:
           volumeMounts:
             - name: config
               mountPath: /config
+            # The only path the service writes to: marker files about its own health.
+            - name: probes
+              mountPath: /app/.probes
           # Same liveness endpoint as the reference self-host-demo's
           # docker-compose healthcheck, translated to k8s probes — without
           # these, a crashing config/replication/storage connection still
@@ -105,4 +102,7 @@ spec:
         - name: config
           configMap:
             name: {{ include "powersync.fullname" . }}-config
+        - name: probes
+          emptyDir:
+            sizeLimit: 16Mi
 {{- end }}
