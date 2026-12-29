@@ -390,7 +390,7 @@ class ApiariesRepository {
   }) async {
     final current = await _currentForWrite(id);
     if (current == null) {
-      await saveHeldCreate(
+      final saved = await saveHeldCreate(
         _store,
         entityType: apiaryEntityType,
         id: id,
@@ -404,7 +404,7 @@ class ApiariesRepository {
           if (locationProvided) 'location_lat': locationLat,
         },
       );
-      if (hiveCount != null) {
+      if (saved && hiveCount != null) {
         await _upsertCounter(id, counterTypeHive, hiveCount);
       }
       return;
