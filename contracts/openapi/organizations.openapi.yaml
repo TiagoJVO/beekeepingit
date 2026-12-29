@@ -500,6 +500,7 @@ paths:
           schema:
             type: string
             format: email
+            maxLength: 320
         - name: user_id
           in: query
           description: The person's user id (mutually exclusive with email).
@@ -552,6 +553,7 @@ components:
               maxLength: 200
             address:
               type: [string, "null"]
+              maxLength: 500
             registration_number:
               type: [string, "null"]
               maxLength: 50
@@ -627,6 +629,7 @@ components:
           maxLength: 200
         address:
           type: string
+          maxLength: 500
       required: [id, name]
 
     OrganizationUpdate:
@@ -638,6 +641,7 @@ components:
           maxLength: 200
         address:
           type: [string, "null"]
+          maxLength: 500
         registration_number:
           type: [string, "null"]
           maxLength: 50
@@ -721,6 +725,7 @@ components:
             email:
               type: string
               format: email
+              maxLength: 320
             role:
               $ref: '#/components/schemas/Role'
             status:
@@ -764,6 +769,7 @@ components:
         email:
           type: string
           format: email
+          maxLength: 320
         role:
           $ref: '#/components/schemas/Role'
       required: [email]
