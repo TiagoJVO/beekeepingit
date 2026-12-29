@@ -66,9 +66,9 @@ async function renderGuard({ settle = true } = {}): Promise<RenderResult> {
   return view;
 }
 
-const ensureProfile = vi.spyOn(profile, "ensureProfile");
+const getProfile = vi.spyOn(profile, "getProfile");
 beforeEach(() => {
-  ensureProfile.mockResolvedValue(undefined);
+  getProfile.mockResolvedValue({ locale: null });
   vi.spyOn(members, "listMemberNames").mockResolvedValue({
     data: [],
     page: { next_cursor: null, limit: 50 },
@@ -151,7 +151,7 @@ describe("AdminGuard", () => {
     await renderGuard();
 
     expect(await screen.findByText(/not a member of any organisation/i)).toBeInTheDocument();
-    expect(ensureProfile).not.toHaveBeenCalled();
+    expect(getProfile).not.toHaveBeenCalled();
   });
 
   describe("platform operator (#469, D-32)", () => {
@@ -225,11 +225,13 @@ describe("AdminGuard", () => {
       );
       vi.spyOn(organizations, "listOrganizations").mockResolvedValue(operatorOrgs());
       let finish = (): void => undefined;
-      ensureProfile.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+      getProfile.mockReturnValue(
+        new Promise((resolve) => (finish = () => resolve({ locale: null }))),
+      );
 
       await renderGuard({ settle: false });
 
-      await waitFor(() => expect(ensureProfile).toHaveBeenCalledOnce());
+      await waitFor(() => expect(getProfile).toHaveBeenCalledOnce());
       expect(screen.queryByRole("button", { name: /apiário alfa/i })).not.toBeInTheDocument();
       finish();
       expect(await screen.findByRole("button", { name: /apiário alfa/i })).toBeInTheDocument();
@@ -241,14 +243,14 @@ describe("AdminGuard", () => {
         new ApiError("not-found", 404, "no membership"),
       );
       vi.spyOn(organizations, "listOrganizations").mockResolvedValue(operatorOrgs());
-      ensureProfile.mockRejectedValueOnce(new ApiError("network", 0, "offline"));
+      getProfile.mockRejectedValueOnce(new ApiError("network", 0, "offline"));
 
       await renderGuard();
 
       await userEvent.click(await screen.findByRole("button", { name: /try again|retry/i }));
       await settle();
       expect(await screen.findByRole("button", { name: /apiário alfa/i })).toBeInTheDocument();
-      expect(ensureProfile).toHaveBeenCalledTimes(2);
+      expect(getProfile).toHaveBeenCalledTimes(2);
     });
 
     it("switching organizations returns the operator to the picker", async () => {
@@ -460,5 +462,84 @@ describe("AdminGuard", () => {
     await screen.findByRole("heading", { name: /organisation details/i });
 
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  describe("the account's language (#1087, D-34)", () => {
+    function signedInAsAdmin(): void {
+      useAuthMock.mockReturnValue(authenticatedWith({ sub: "u1", name: "Ana Admin" }));
+      vi.spyOn(organizations, "getMyOrganization").mockResolvedValue({
+        id: "o1",
+        name: "Org",
+        role: "admin",
+      });
+      vi.spyOn(organizations, "getOrganization").mockResolvedValue({
+        data: { id: "o1", name: "Org", address: "1 Main St", role: "admin" },
+        etag: '"v1"',
+      });
+      vi.spyOn(members, "listMembers").mockResolvedValue({
+        data: [],
+        page: { next_cursor: null, limit: 50 },
+      });
+    }
+
+    it("wins over the browser's, on the screen and in the tab's title", async () => {
+      signedInAsAdmin();
+      getProfile.mockResolvedValue({ locale: "pt-PT" });
+
+      await renderGuard();
+
+      expect(
+        await screen.findByRole("heading", { name: "Dados da organização" }),
+      ).toBeInTheDocument();
+      expect(document.documentElement.lang).toBe("pt-PT");
+      expect(document.title).toBe("Administração BeekeepingIT");
+    });
+
+    it.each([
+      ["the record was never edited", null],
+      ["it is one the app does not ship", "fr-FR"],
+    ])("leaves the browser's when %s", async (_case, locale) => {
+      signedInAsAdmin();
+      getProfile.mockResolvedValue({ locale });
+      await i18n.changeLanguage("pt-PT");
+
+      await renderGuard();
+
+      expect(
+        await screen.findByRole("heading", { name: "Dados da organização" }),
+      ).toBeInTheDocument();
+    });
+
+    it("leaves the shell usable when the profile cannot be read", async () => {
+      signedInAsAdmin();
+      getProfile.mockRejectedValue(new ApiError("network", 0, "offline"));
+
+      await renderGuard();
+
+      expect(getProfile).toHaveBeenCalled();
+      expect(
+        await screen.findByRole("heading", { name: /organisation details/i }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("is applied for an operator too, from the one profile request", async () => {
+      useAuthMock.mockReturnValue(authenticatedWith({ sub: "u1", name: "Opal Operator" }));
+      vi.spyOn(organizations, "getMyOrganization").mockRejectedValue(
+        new ApiError("not-found", 404, "no membership"),
+      );
+      vi.spyOn(organizations, "listOrganizations").mockResolvedValue({
+        data: [{ id: "org-a", name: "Apiário Alfa", member_count: 3 }],
+        page: { next_cursor: null, limit: 50 },
+      });
+      getProfile.mockResolvedValue({ locale: "pt-PT" });
+
+      await renderGuard();
+
+      expect(
+        await screen.findByRole("heading", { name: "Escolha uma organização para administrar" }),
+      ).toBeInTheDocument();
+      expect(getProfile).toHaveBeenCalledOnce();
+    });
   });
 });

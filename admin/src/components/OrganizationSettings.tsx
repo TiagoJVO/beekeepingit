@@ -308,12 +308,12 @@ export function OrganizationSettings({ config, orgId }: OrganizationSettingsProp
       )}
 
       <div className="nav-actions">
-        <button type="submit" className="btn btn-primary" disabled={saving || !dirty}>
+        <button type="submit" className="btn btn-secondary" disabled={saving || !dirty}>
           {saving ? t("orgSettings.saving") : t("orgSettings.save")}
         </button>
         <button
           type="button"
-          className="btn btn-secondary"
+          className="btn btn-quiet"
           onClick={handleDiscard}
           disabled={saving || !dirty}
         >

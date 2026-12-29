@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { BrandPage } from "./BrandPage";
 
 interface AccessDeniedProps {
   reason: "not-admin" | "no-org";
@@ -8,7 +9,7 @@ interface AccessDeniedProps {
 export function AccessDenied({ reason, onSignOut }: AccessDeniedProps) {
   const { t } = useTranslation();
   return (
-    <main className="page">
+    <BrandPage>
       <div className="card stack" role="alert">
         <h1>{t("denied.heading")}</h1>
         <p>{reason === "no-org" ? t("denied.noOrg") : t("denied.body")}</p>
@@ -16,6 +17,6 @@ export function AccessDenied({ reason, onSignOut }: AccessDeniedProps) {
           {t("denied.signOut")}
         </button>
       </div>
-    </main>
+    </BrandPage>
   );
 }

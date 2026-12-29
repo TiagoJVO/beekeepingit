@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { BrandPage } from "./BrandPage";
 
 interface ErrorScreenProps {
   heading: string;
@@ -9,7 +10,7 @@ interface ErrorScreenProps {
 export function ErrorScreen({ heading, message, onRetry }: ErrorScreenProps) {
   const { t } = useTranslation();
   return (
-    <main className="page">
+    <BrandPage>
       <div className="card stack" role="alert">
         <h1>{heading}</h1>
         <p>{message}</p>
@@ -19,6 +20,6 @@ export function ErrorScreen({ heading, message, onRetry }: ErrorScreenProps) {
           </button>
         )}
       </div>
-    </main>
+    </BrandPage>
   );
 }

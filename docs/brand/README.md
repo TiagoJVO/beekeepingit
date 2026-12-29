@@ -76,7 +76,8 @@ redraw the PNGs.
 **Proposed**
 
 - "by Melargil" comes with the product logo. It stays out of app headers, the browser tab and the
-  name under the installed icon.
+  name under the installed icon. The admin app's header is the exception: it shows the whole product
+  logo ([#1086](https://github.com/TiagoJVO/beekeepingit/issues/1086)).
 - Clear space: a quarter of the mark's width on every side.
 - Smallest size: 16 px for the favicon, 24 px for the mark anywhere else, 190 px wide for the product
   logo. Below that, use the mark or the wordmark alone.
@@ -134,14 +135,14 @@ All three are Proposed:
 
 ## Rules per surface
 
-| Surface                       | Must show                                                                                                                               | Built in                                                                                                |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| App                           | Full system, light and dark; logo on sign-in, start-up and crash screens; bee in the header                                             | [`client/lib/theming/`](../../client/lib/theming/)                                                      |
-| Installed app, browser tab    | Bee mark on honey, plum theme colour, product name                                                                                      | [`client/web/`](../../client/web/)                                                                      |
-| Sign-in and sign-up           | Product logo on plum 700, the app's sign-in ground, honey primary button, nothing from the provider's own brand                         | [Authentik blueprint](../../infra/helm/beekeepingit/charts/authentik/files/beekeepingit.blueprint.yaml) |
-| Email from the sign-in server | Product logo with its text alternative, cream ground, white card, honey button                                                          | [`files/email/`](../../infra/helm/beekeepingit/charts/authentik/files/email/)                           |
-| Email from our services       | The same frame as above — Proposed                                                                                                      | [`invitation_email.go`](../../services/organizations/api/invitation_email.go)                           |
-| Admin app                     | The same palette, faces, icons and logo as the app — Settled by the product owner, not built yet. A denser layout is allowed — Proposed | [`admin/src/styles.css`](../../admin/src/styles.css)                                                    |
+| Surface                       | Must show                                                                                                                | Built in                                                                                                |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| App                           | Full system, light and dark; logo on sign-in, start-up and crash screens; bee in the header                              | [`client/lib/theming/`](../../client/lib/theming/)                                                      |
+| Installed app, browser tab    | Bee mark on honey, plum theme colour, product name                                                                       | [`client/web/`](../../client/web/)                                                                      |
+| Sign-in and sign-up           | Product logo on plum 700, the app's sign-in ground, honey primary button, nothing from the provider's own brand          | [Authentik blueprint](../../infra/helm/beekeepingit/charts/authentik/files/beekeepingit.blueprint.yaml) |
+| Email from the sign-in server | Product logo with its text alternative, cream ground, white card, honey button                                           | [`files/email/`](../../infra/helm/beekeepingit/charts/authentik/files/email/)                           |
+| Email from our services       | The same frame as above — Proposed                                                                                       | [`invitation_email.go`](../../services/organizations/api/invitation_email.go)                           |
+| Admin app                     | The same palette, faces, icons and logo as the app — Settled by the product owner. A denser layout is allowed — Proposed | [`admin/src/styles.css`](../../admin/src/styles.css)                                                    |
 
 Proposed: every email also needs a plain-text part, the sender name "BeekeepingIT" and wording that makes sense
 with images and fonts blocked.

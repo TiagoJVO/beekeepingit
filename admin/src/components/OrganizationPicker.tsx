@@ -5,7 +5,9 @@ import { errorText } from "../i18n/errorText";
 import { LoadError } from "./LoadError";
 import type { OrganizationSummary } from "../api/organizations";
 import type { useOrganizations } from "../hooks/useOrganizations";
+import { Icon } from "./Icon";
 import { isolated } from "./memberIdentity";
+import { TopBar } from "./TopBar";
 
 type OrganizationsQuery = ReturnType<typeof useOrganizations>["query"];
 
@@ -50,16 +52,13 @@ export function OrganizationPicker({
 
   return (
     <div>
-      <header className="topbar">
-        <strong>{t("app.title")}</strong>
-        <nav aria-label={t("app.title")} className="nav-actions">
-          <button type="button" className="btn btn-secondary" onClick={onSignOut}>
-            {t("app.signOut")}
-          </button>
-        </nav>
-      </header>
+      <TopBar>
+        <button type="button" className="btn btn-secondary" onClick={onSignOut}>
+          {t("app.signOut")}
+        </button>
+      </TopBar>
       <main className="page page-top">
-        <div className="stack" style={{ maxWidth: "40rem", width: "100%" }}>
+        <div className="column stack">
           <div className="card stack" aria-labelledby="org-picker-heading">
             <h1 id="org-picker-heading">{t("orgPicker.heading")}</h1>
             <p className="muted">{t("orgPicker.intro", { name: isolated(userName) })}</p>
@@ -77,6 +76,7 @@ export function OrganizationPicker({
               </div>
               <div className="nav-actions">
                 <button type="submit" className="btn btn-secondary">
+                  <Icon name="search" />
                   {t("orgPicker.search")}
                 </button>
               </div>

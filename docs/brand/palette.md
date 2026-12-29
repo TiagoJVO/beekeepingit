@@ -6,6 +6,10 @@ The colours of **BeekeepingIT by Melargil**, taken from the approved
 - **Settled by the product owner:** the product follows the Melargil colours, in the exact shades below,
   which [`brand_tokens.dart`](../../client/lib/theming/brand_tokens.dart) holds.
 
+The admin app cannot read that file, so
+[`admin/src/styles.css`](../../admin/src/styles.css) repeats the values it uses, under the same names
+in CSS form (`--plum-700`), and `admin/src/styles.test.ts` compares them with `brand_tokens.dart`.
+
 The amber is read from the approved logo. The plum is the one in the logo set from the same designer; the
 approved file has no ground of its own.
 
