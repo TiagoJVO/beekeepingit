@@ -31,6 +31,15 @@ WHERE email <> '' AND lower(email) = lower(sqlc.arg(email))
 ORDER BY created_at
 LIMIT 1;
 
+-- name: GetUserEmailByID :one
+-- The stored address of one user, for GET /internal/users/by-id/{id}/email
+-- (#970): organizations needs it to withdraw a removed member's invitation.
+-- The one security-related use of this cache, allowed because it may only
+-- WITHDRAW an invitation, never match or grant one.
+SELECT email
+FROM identity.users
+WHERE id = $1;
+
 -- name: GetUsersByNames :many
 -- Batch resolve app user_ids -> display name, backing the internal
 -- GET /internal/users/names endpoint the organizations service composes to
