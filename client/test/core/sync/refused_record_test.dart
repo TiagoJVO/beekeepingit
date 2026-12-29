@@ -407,10 +407,281 @@ void main() {
       expect(jsonDecode(row['attributes'] as String), {'honey_kg': 4});
     });
   });
+
+  group('what hangs from a fixed new record (#1014)', () {
+    const nameTooLong =
+        'UPDATE $apiariesTable SET name = ?, updated_at = ? '
+        'WHERE id = ?';
+
+    test('an apiary goes out with its held counter, last, and both entries '
+        'clear', () async {
+      await db.writeTransaction((tx) async {
+        await tx.execute(
+          'INSERT INTO $apiariesTable (id, name, location_lon, location_lat, '
+          'updated_at) VALUES (?, ?, ?, ?, ?)',
+          [_id, 'x' * 201, -8.6, 41.1, '2026-07-14T09:00:00.000Z'],
+        );
+        await tx.execute(
+          'INSERT INTO $apiaryCountersTable (id, apiary_id, counter_type, '
+          'value, updated_at) VALUES (?, ?, ?, ?, ?)',
+          [_counterId, _id, 'hive', 12, '2026-07-14T09:00:00.000Z'],
+        );
+      });
+      await uploadAll();
+      expect(await repo.watchAll().first, hasLength(2));
+      await db.execute(nameTooLong, ['Serra', '2026-07-14T10:00:00.000Z', _id]);
+      answers.add(http.Response('{"results":[]}', 200));
+
+      await uploadAll();
+
+      final ops = pushed.single;
+      expect(ops.map((o) => o['entity_type']), ['apiary', 'apiary_counter']);
+      expect(ops.last['data'], containsPair('value', 12));
+      expect(ops.last['updated_at'], '2026-07-14T09:00:00.000Z');
+      expect(ops.last.keys, ['op', 'entity_type', 'id', 'data', 'updated_at']);
+      expect(await repo.watchAll().first, isEmpty);
+    });
+
+    test(
+      'a bad plan item does not stop the fixed journey, and stays',
+      () async {
+        await db.writeTransaction((tx) async {
+          await tx.execute(
+            'INSERT INTO $journeysTable (id, name, main_activity_type, status, '
+            'updated_at) VALUES (?, ?, ?, ?, ?)',
+            [_id, 'x' * 201, 'harvest', 'open', '2026-07-14T09:00:00.000Z'],
+          );
+          for (final (item, apiary) in [(_counterId, _id), (_itemId, 'nope')]) {
+            await tx.execute(
+              'INSERT INTO $journeyPlanItemsTable (id, journey_id, apiary_id) '
+              'VALUES (?, ?, ?)',
+              [item, _id, apiary],
+            );
+          }
+        });
+        await uploadAll();
+        await db.execute(
+          'UPDATE $journeysTable SET name = ?, updated_at = ? WHERE id = ?',
+          ['Spring', '2026-07-14T10:00:00.000Z', _id],
+        );
+        answers.add(http.Response('{"results":[]}', 200));
+
+        await uploadAll();
+
+        expect(pushed.single.map((o) => o['id']), [_id, _counterId]);
+        expect((await entry()).recordId, _itemId);
+      },
+    );
+
+    /// A dead-letter row, as a refused upload left it.
+    Future<void> held(
+      String id,
+      Map<String, dynamic> data, {
+      List<(String, String)> errors = const [],
+    }) => db.execute(
+      'INSERT INTO $rejectedOpsTable (id, entity_type, $dedupKeyColumn, '
+      'fix_apiary_id, op, payload, error_detail) VALUES (uuid(), ?, ?, ?, ?, '
+      '?, ?)',
+      [
+        apiaryCounterEntityType,
+        '$_id:${data['counter_type']}',
+        _id,
+        'put',
+        jsonEncode({
+          'op': 'put',
+          'entity_type': apiaryCounterEntityType,
+          'id': id,
+          'data': {'apiary_id': _id, ...data},
+          'updated_at': '2026-07-14T09:00:00.000Z',
+        }),
+        jsonEncode({
+          'errors': [
+            for (final (field, code) in errors) {'field': field, 'code': code},
+          ],
+        }),
+      ],
+    );
+
+    test('only a child refused for its parent is sent with it', () async {
+      await held(
+        _counterId,
+        {'counter_type': 'hive', 'value': 3},
+        errors: [('data.apiary_id', 'not_found')],
+      );
+      await held(
+        _itemId,
+        {'counter_type': 'nuc', 'value': 4},
+        errors: [('data.value', 'too_large')],
+      );
+      await db.execute(
+        'INSERT INTO $apiariesTable (id, name, location_lon, location_lat, '
+        'updated_at) VALUES (?, ?, ?, ?, ?)',
+        [_id, 'Serra', -8.6, 41.1, '2026-07-14T10:00:00.000Z'],
+      );
+      answers.add(http.Response('{"results":[]}', 200));
+
+      await uploadAll();
+
+      expect(pushed.single.map((o) => o['id']), [_id, _counterId]);
+      expect((await entry()).recordId, _itemId);
+    });
+
+    test('the children sent with it keep the upload within 500 ops', () async {
+      for (var i = 0; i < 502; i++) {
+        final id = '00000000-0000-4000-8000-${'$i'.padLeft(12, '0')}';
+        await held(id, {'counter_type': 't$i', 'value': 1});
+      }
+      await db.execute(
+        'INSERT INTO $apiariesTable (id, name, location_lon, location_lat, '
+        'updated_at) VALUES (?, ?, ?, ?, ?)',
+        [_id, 'Serra', -8.6, 41.1, '2026-07-14T10:00:00.000Z'],
+      );
+      answers.add(http.Response('{"results":[]}', 200));
+
+      await uploadAll();
+
+      expect(pushed.single, hasLength(500));
+      expect(await repo.watchAll().first, hasLength(3));
+    });
+  });
+
+  group('one upload for several services (#1014)', () {
+    /// An apiary and an activity on it, in one transaction.
+    Future<void> apiaryAndActivity({String type = 'harvest'}) =>
+        db.writeTransaction((tx) async {
+          await tx.execute(
+            'INSERT INTO $apiariesTable (id, name, location_lon, '
+            'location_lat, updated_at) VALUES (?, ?, ?, ?, ?)',
+            [_id, 'Serra', -8.6, 41.1, '2026-07-14T09:00:00.000Z'],
+          );
+          await tx.execute(
+            'INSERT INTO $activitiesTable (id, apiary_id, type, occurred_at, '
+            'updated_at) VALUES (?, ?, ?, ?, ?)',
+            [_itemId, _id, type, '2026-07-14', '2026-07-14T09:00:00.000Z'],
+          );
+        });
+
+    List<List<Object?>> sent() => [
+      for (final ops in pushed) [for (final op in ops) op['id']],
+    ];
+
+    test('a refusal keeps only the ops it names; the rest go again', () async {
+      await apiaryAndActivity();
+      answers.addAll([
+        refused('data.type', 'invalid', op: 1),
+        http.Response('{"results":[]}', 200),
+      ]);
+
+      await uploadAll();
+
+      expect(sent(), [
+        [_id, _itemId],
+        [_id],
+      ]);
+      expect((await entry()).recordId, _itemId);
+      expect((await entry()).fieldIssues.single.field, 'data.type');
+      expect(await db.getNextCrudTransaction(), isNull);
+    });
+
+    test(
+      'what hangs from a refused record is refused in the next round',
+      () async {
+        await apiaryAndActivity();
+        answers.addAll([
+          refused('id', 'not_found'),
+          refused('data.apiary_id', 'not_found'),
+        ]);
+
+        await uploadAll();
+
+        expect(sent(), [
+          [_id, _itemId],
+          [_itemId],
+        ]);
+        final kept = await repo.watchAll().first;
+        expect(
+          {for (final k in kept) k.recordId: k.fieldIssues.single.field},
+          {_id: 'id', _itemId: 'data.apiary_id'},
+        );
+        expect(await db.getNextCrudTransaction(), isNull);
+      },
+    );
+
+    test('a refusal that names no op keeps everything', () async {
+      await apiaryAndActivity();
+      answers.add(refused('id', 'not_found', op: 7));
+
+      await uploadAll();
+
+      expect(pushed, hasLength(1));
+      expect(await repo.watchAll().first, hasLength(2));
+      expect(await db.getNextCrudTransaction(), isNull);
+    });
+
+    test('a failure in a later round keeps the whole upload queued and writes '
+        'nothing', () async {
+      await apiaryAndActivity();
+      answers.addAll([
+        refused('data.type', 'invalid', op: 1),
+        http.Response('{}', 502),
+      ]);
+
+      await expectLater(connector.uploadData(db), throwsException);
+
+      expect(await repo.watchAll().first, isEmpty);
+      expect((await db.getNextCrudTransaction())!.crud, hasLength(2));
+    });
+
+    test('an op the app itself refuses leaves the others to go', () async {
+      await apiaryAndActivity(type: '');
+      answers.add(http.Response('{"results":[]}', 200));
+
+      await uploadAll();
+
+      expect(sent(), [
+        [_id],
+      ]);
+      expect((await entry()).recordId, _itemId);
+    });
+  });
+
+  test('after a put refused because the id is taken, the record is created '
+      'again with a new one', () async {
+    await db.writeTransaction((tx) async {
+      await tx.execute(
+        'INSERT INTO $apiariesTable (id, name, location_lon, location_lat, '
+        'updated_at) VALUES (?, ?, ?, ?, ?)',
+        [_id, 'Serra', -8.6, 41.1, '2026-07-14T09:00:00.000Z'],
+      );
+      await tx.execute(
+        'INSERT INTO $apiaryCountersTable (id, apiary_id, counter_type, value, '
+        'updated_at) VALUES (?, ?, ?, ?, ?)',
+        [_counterId, _id, 'hive', 12, '2026-07-14T09:00:00.000Z'],
+      );
+    });
+    answers.add(refused('id', 'not_found'));
+    await uploadAll();
+
+    await repo.createAgain(
+      (await repo.watchAll().first).singleWhere(
+        (o) => o.entityType == apiaryEntityType,
+      ),
+    );
+
+    final row = (await apiaries()).single;
+    expect(row['id'], isNot(_id));
+    final queued = (await db.getNextCrudTransaction())!.crud;
+    expect(queued.where((e) => e.id == _id).map((e) => e.op), [
+      UpdateType.delete,
+    ]);
+    expect(queued.where((e) => e.id == _counterId), isEmpty);
+    expect(queued.last.opData, containsPair('apiary_id', row['id']));
+  });
 }
 
 const _id = '11111111-1111-4111-8111-111111111111';
 const _counterId = '22222222-2222-4222-8222-222222222222';
+const _itemId = '33333333-3333-4333-8333-333333333333';
 
 /// A store whose app is closed after the first write of a transaction.
 class _ClosedHalfWay extends PowerSyncLocalStore {

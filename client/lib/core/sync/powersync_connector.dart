@@ -138,6 +138,18 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
       for (final e in tx.crud) await _toOp(database, e),
     ];
     await _completeRefusedCreates(PowerSyncLocalStore(database), ops);
+    await _addHeldChildren(PowerSyncLocalStore(database), ops);
+
+    // No client builds such a transaction today (D-12); one that does must not
+    // hold back, or overwrite, what another service accepts (#1014).
+    if (ops.map(_serviceFor).toSet().length > 1) {
+      await _uploadInRounds(
+        ops,
+        PowerSyncLocalStore(database),
+        () => tx.complete(),
+      );
+      return;
+    }
 
     // Validation parity (FR-OF-2, D-12, sync.md §9): re-check the queued edits
     // against the shared description of the server's own rules BEFORE spending
@@ -155,17 +167,8 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
       return;
     }
 
-    final token = await getAccessToken();
-    if (token == null) return; // will retry once authenticated
-
-    final resp = await _http.post(
-      Uri.parse(AppConfig.syncBatchUrl),
-      headers: {
-        'Authorization': 'Bearer $token',
-        'Content-Type': 'application/json',
-      },
-      body: jsonEncode({'ops': ops}),
-    );
+    final resp = await _push(ops);
+    if (resp == null) return; // will retry once authenticated
 
     await handleUploadResponse(
       status: resp.statusCode,
@@ -174,6 +177,95 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
       store: PowerSyncLocalStore(database),
       complete: () => tx.complete(),
     );
+  }
+
+  /// Posts [ops], or null while there is no session.
+  Future<http.Response?> _push(List<Map<String, dynamic>> ops) async {
+    final token = await getAccessToken();
+    if (token == null) return null;
+    return _http.post(
+      Uri.parse(AppConfig.syncBatchUrl),
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({'ops': ops}),
+    );
+  }
+
+  /// The service that owns an op, as services/sync's coordinator routes it.
+  String _serviceFor(Map<String, dynamic> op) => switch (op['entity_type']) {
+    activityEntityType => 'activities',
+    journeyEntityType || journeyPlanItemEntityType => 'journeys',
+    todoEntityType => 'todos',
+    _ => 'apiaries',
+  };
+
+  /// Uploads a transaction that spans services. A refusal keeps only the ops it
+  /// names, and the rest go again until the server takes them or none are left:
+  /// applying twice is safe, and what hangs from a refused record is refused in
+  /// the next round. The refusals are written last, so a failure on the way
+  /// keeps the whole transaction queued and nothing on the device changed.
+  Future<void> _uploadInRounds(
+    List<Map<String, dynamic>> ops,
+    LocalStoreEngine store,
+    Future<void> Function() complete,
+  ) async {
+    var pending = ops;
+    final refusals = <(List<Map<String, dynamic>>, RejectedProblem)>[];
+    while (pending.isNotEmpty) {
+      final errors = validateSyncOps(pending);
+      RejectedProblem problem;
+      if (errors.isNotEmpty) {
+        problem = localValidationProblem(errors);
+      } else {
+        final resp = await _push(pending);
+        if (resp == null) return;
+        final outcome = classifyUploadOutcome(resp.statusCode, resp.body);
+        if (outcome.disposition == UploadDisposition.retry) {
+          throw http.ClientException('sync batch failed: ${resp.statusCode}');
+        }
+        if (outcome.disposition == UploadDisposition.completed) {
+          _notifySuperseded(resp.body);
+          await _clearResolved(store, pending);
+          break;
+        }
+        problem = outcome.problem!;
+      }
+      final named = {
+        for (final e in problem.fieldErrors)
+          if (e.opIndex case final i? when i < pending.length) i,
+      }.toList()..sort();
+      if (named.isEmpty) {
+        refusals.add((pending, problem));
+        break;
+      }
+      refusals.add((
+        [for (final i in named) pending[i]],
+        RejectedProblem(
+          code: problem.code,
+          detail: problem.detail,
+          fieldErrors: [
+            for (final e in problem.fieldErrors)
+              if (named.indexOf(e.opIndex ?? -1) case final i when i >= 0)
+                RejectedFieldError(
+                  opIndex: i,
+                  field: e.field,
+                  code: e.code,
+                  message: e.message,
+                ),
+          ],
+        ),
+      ));
+      pending = [
+        for (var i = 0; i < pending.length; i++)
+          if (!named.contains(i)) pending[i],
+      ];
+    }
+    for (final (refused, problem) in refusals) {
+      await _retainRejected(store, refused, problem);
+    }
+    await complete();
   }
 
   /// Decides what to do with the batch-apply response and acts on it —
@@ -268,6 +360,73 @@ class BeekeepingitConnector extends PowerSyncBackendConnector {
         'data': {...?_dataOf(held), ...?_dataOf(op)},
       };
     }
+  }
+
+  /// Adds what is held under a new apiary or journey of this upload: a refused
+  /// create took its counters or plan items with it, and nothing else sends
+  /// them again (#1014). Only those refused for no fault of their own, and only
+  /// as many as one upload takes; same service as the parent.
+  Future<void> _addHeldChildren(
+    LocalStoreEngine store,
+    List<Map<String, dynamic>> ops,
+  ) async {
+    final queued = {for (final op in ops) _dedupKeyFor(op)};
+    final parents = [
+      for (final op in ops)
+        if (op['op'] == 'put' &&
+            (op['entity_type'] == apiaryEntityType ||
+                op['entity_type'] == journeyEntityType))
+          op,
+    ];
+    for (final parent in parents) {
+      final isApiary = parent['entity_type'] == apiaryEntityType;
+      final parentField = isApiary ? 'data.apiary_id' : 'data.journey_id';
+      final rows = await store.getAll(
+        'SELECT $dedupKeyColumn, payload, error_detail FROM $rejectedOpsTable '
+        'WHERE entity_type = ?',
+        [isApiary ? apiaryCounterEntityType : journeyPlanItemEntityType],
+      );
+      for (final row in rows) {
+        if (ops.length >= _maxOps) return;
+        final held =
+            jsonDecode(row['payload'] as String) as Map<String, dynamic>;
+        final data = _dataOf(held);
+        if (held['op'] == 'delete' ||
+            data?[isApiary ? 'apiary_id' : 'journey_id'] != parent['id'] ||
+            queued.contains(row[dedupKeyColumn]) ||
+            !_onlyMissingParent(row['error_detail'] as String?, parentField)) {
+          continue;
+        }
+        final child = {
+          for (final key in const [
+            'op',
+            'entity_type',
+            'id',
+            'data',
+            'updated_at',
+          ])
+            key: held[key],
+        };
+        if (validateSyncOps([child]).isNotEmpty) continue;
+        ops.add(child);
+        queued.add(row[dedupKeyColumn] as String);
+      }
+    }
+  }
+
+  /// The server's limit on the ops of one upload.
+  static const _maxOps = 500;
+
+  /// Whether an entry's errors say at most that its parent was not there.
+  bool _onlyMissingParent(String? detail, String parentField) {
+    final errors =
+        (jsonDecode(detail ?? '{}') as Map<String, dynamic>)['errors']
+            as List<dynamic>?;
+    return (errors ?? const []).every(
+      (e) =>
+          (e as Map<String, dynamic>)['field'] == parentField &&
+          e['code'] == 'not_found',
+    );
   }
 
   /// The op the dead-letter already holds under [dedupKey], or null.

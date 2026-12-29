@@ -159,6 +159,13 @@ class RejectedOp {
   bool get isDeleted =>
       fieldIssues.any((i) => i.field == 'id' && i.code == 'deleted');
 
+  /// The record's id cannot be used again: it was deleted, or the server
+  /// refused to create it under that id (#1014).
+  bool get needsNewId =>
+      isDeleted ||
+      (op == 'put' &&
+          fieldIssues.any((i) => i.field == 'id' && i.code == 'not_found'));
+
   /// The counter's apiary or the plan item's journey was deleted.
   bool get parentDeleted => fieldIssues.any(
     (i) =>
@@ -230,13 +237,14 @@ class SyncRejectedRepository {
 
   /// Writes the kept record back into the local store, which queues it as a
   /// full `put` and shows it at once, offline too, with an apiary's counters
-  /// after it. A deleted record gets a new id and its old local row goes. All
+  /// after it. A record whose id cannot be used again gets a new one and its
+  /// old local row goes. All
   /// in one transaction. Only ever on the person's tap.
   Future<void> createAgain(RejectedOp op) async {
     if (op.otherOrganization) return;
     final table = keptRecordTables[op.entityType]!;
     final now = DateTime.now().toUtc().toIso8601String();
-    final id = op.isDeleted ? const Uuid().v4() : op.recordId;
+    final id = op.needsNewId ? const Uuid().v4() : op.recordId;
     await (_store as AtomicLocalStore).transaction((write, read) async {
       // A second tap: the first one already took the entry.
       final held = await read('SELECT id FROM $rejectedOpsTable WHERE id = ?', [
@@ -246,7 +254,7 @@ class SyncRejectedRepository {
       final counters = op.entityType == apiaryEntityType
           ? await _newestCounters(read, op)
           : op.counters;
-      if (op.isDeleted) {
+      if (op.needsNewId) {
         // lww_delete.dart's shape: a delete that carries its own time.
         await write(
           'UPDATE $table SET _deleted = TRUE, _metadata = ? WHERE id = ?',
@@ -258,7 +266,7 @@ class SyncRejectedRepository {
         await _insert(
           write,
           apiaryCountersTable,
-          op.isDeleted || counter['id'] == null
+          op.needsNewId || counter['id'] == null
               ? const Uuid().v4()
               : counter['id'] as String,
           {
