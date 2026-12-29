@@ -721,8 +721,9 @@ admin-only routes and one accept-on-login step:
     not decide access, with this one exception: it may **withdraw** an invitation, never match or
     grant one. It may be empty or differ from the invited address, and then only the date check
     above applies (also to invitations left by removals made before #970). An empty address or
-    `404` lets the removal go on, with a warning in the log. No answer from `identity` is a
-    `502` with nothing written, because a repeated removal is a `404` and could not retry.
+    `identity`'s own `404` lets the removal go on, with a warning in the log. Anything else,
+    such as an `identity` older than this route during a rollout, is a `502` with nothing
+    written, because a repeated removal is a `404` and could not retry.
   - **The caller is checked again under the organization lock.** Creating, resending and
     revoking an invitation, changing a role, removing a member and editing the organization all
     re-read the caller's membership inside the transaction: an admin removed or demoted while

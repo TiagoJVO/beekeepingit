@@ -25,6 +25,7 @@ import (
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/config"
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/contracttest"
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/health"
+	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/problem"
 	"github.com/TiagoJVO/beekeepingit/services/shared/dbaccess"
 )
 
@@ -54,7 +55,8 @@ type stubIdentity struct {
 	srv   *httptest.Server
 	users map[string]stubUser // sub -> user
 	// emailLookup breaks the by-id address lookup (#970): "404", "empty",
-	// "500", "malformed" or "timeout". Unset, it answers from users.
+	// "500", "malformed", "timeout" or "no route" (an identity older than the
+	// route). Unset, it answers from users.
 	emailLookup string
 }
 
@@ -129,7 +131,10 @@ func newStubIdentity(t *testing.T, users map[string]stubUser) *stubIdentity {
 func (s *stubIdentity) emailByID(w http.ResponseWriter, r *http.Request, id string) {
 	switch s.emailLookup {
 	case "404":
-		w.WriteHeader(http.StatusNotFound)
+		problem.Write(w, r, problem.NotFound("no user for the given id"))
+		return
+	case "no route":
+		http.NotFound(w, r)
 		return
 	case "empty":
 		_ = json.NewEncoder(w).Encode(map[string]string{"email": ""})
@@ -150,7 +155,7 @@ func (s *stubIdentity) emailByID(w http.ResponseWriter, r *http.Request, id stri
 			return
 		}
 	}
-	w.WriteHeader(http.StatusNotFound)
+	problem.Write(w, r, problem.NotFound("no user for the given id"))
 }
 
 // lockedBuffer collects the service's log lines from concurrent requests.

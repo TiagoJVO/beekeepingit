@@ -203,7 +203,8 @@ type UserResolver interface {
 	ResolveByEmail(ctx context.Context, bearer, email string) (ResolvedUser, error)
 	// ResolveEmailByID returns the address identity stores for a user id (#970).
 	// It may be empty or out of date, so it may only WITHDRAW an invitation,
-	// never match or grant one. Returns ErrUnknownUser on identity's 404.
+	// never match or grant one. Returns ErrUnknownUser on identity's own
+	// 404.
 	ResolveEmailByID(ctx context.Context, bearer, userID string) (string, error)
 }
 
@@ -307,7 +308,12 @@ func (h *HTTPUserResolver) ResolveEmailByID(ctx context.Context, bearer, userID 
 		return "", fmt.Errorf("resolve email by id: call identity: %w", err)
 	}
 	if status == http.StatusNotFound {
-		return "", ErrUnknownUser
+		// Only identity's own 404 means "no such user". An identity older than
+		// this route also answers 404, during a rollout.
+		var p problem.Problem
+		if json.Unmarshal(body, &p) == nil && p.Code == problem.NotFound("").Code {
+			return "", ErrUnknownUser
+		}
 	}
 	if status != http.StatusOK {
 		return "", fmt.Errorf("resolve email by id: identity responded %d", status)

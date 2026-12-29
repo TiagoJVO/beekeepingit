@@ -134,7 +134,7 @@ func assertWarnedAboutUnknownAddress(t *testing.T, rf *reinviteFixture) {
 
 // identity does not answer: nothing is written, so the removal can be retried.
 func TestRemoveMember_IdentityUnavailable(t *testing.T) {
-	for _, mode := range []string{"500", "timeout", "malformed"} {
+	for _, mode := range []string{"500", "timeout", "malformed", "no route"} {
 		t.Run(mode, func(t *testing.T) {
 			rf := newReinviteFixture(t)
 			addAcceptedMember(t, rf.f, rf.adminBearer, rf.memberBearer, rf.orgID, rf.memberEmail, "user")

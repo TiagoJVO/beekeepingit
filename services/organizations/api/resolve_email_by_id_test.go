@@ -20,7 +20,8 @@ func TestHTTPUserResolver_ResolveEmailByID(t *testing.T) {
 	}{
 		{name: "address", status: http.StatusOK, body: `{"email":"a@example.com"}`, want: "a@example.com"},
 		{name: "empty", status: http.StatusOK, body: `{"email":""}`},
-		{name: "unknown user", status: http.StatusNotFound, wantUnknown: true, wantErr: true},
+		{name: "unknown user", status: http.StatusNotFound, body: `{"code":"resource.not_found"}`, wantUnknown: true, wantErr: true},
+		{name: "identity without the route", status: http.StatusNotFound, body: "404 page not found\n", wantErr: true},
 		{name: "server error", status: http.StatusInternalServerError, wantErr: true},
 		{name: "not JSON", status: http.StatusOK, body: "<html>", wantErr: true},
 		{name: "no email field", status: http.StatusOK, body: `{}`, wantErr: true},
