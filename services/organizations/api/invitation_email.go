@@ -30,8 +30,12 @@
 //     at the boundary where it must never get through);
 //   - the HTML part -- html/template's contextual auto-escaping;
 //   - the text part -- no escaping needed (a body cannot inject a header once
-//     the mailer encodes it), only the same control-character scrub so a name
-//     cannot forge extra lines of message text.
+//     the mailer encodes it), only the same scrub so a name cannot forge extra
+//     lines of message text.
+//
+// A name may be written right to left (#971). Nothing adds a direction mark:
+// each name ends a line that starts with our own words, the HTML also isolates
+// it, and the scrub removes the marks a typed name carries.
 //
 // The link is built from server configuration alone (APP_BASE_URL + a fixed
 // path), never from anything in the request, so there is no open-redirect or
@@ -40,6 +44,7 @@ package api
 
 import (
 	"bytes"
+	_ "embed" // the HTML frame
 	"fmt"
 	htmltemplate "html/template"
 	"strings"
@@ -66,7 +71,7 @@ const (
 const maxSubjectNameRunes = 80
 
 // invitationEmailData is everything the templates below interpolate. Every
-// string field except SignUpURL originates from user input -- see the package
+// string field except SignUpURL and AppOrigin originates from user input -- see the package
 // comment for how each sink handles that.
 type invitationEmailData struct {
 	OrganizationName string
@@ -76,6 +81,8 @@ type invitationEmailData struct {
 	InviterName  string
 	InviteeEmail string
 	SignUpURL    string
+	// AppOrigin is where the logo is fetched from: the app's configured base URL.
+	AppOrigin string
 }
 
 // normalizeLocale maps a stored or resolved locale onto one this service can
@@ -92,8 +99,9 @@ func normalizeLocale(locale string) string {
 }
 
 // sanitizeHeaderText scrubs user-typed text destined for a header or a plain
-// text body: every Unicode control character (CR and LF included) becomes a
-// space, runs of whitespace collapse to one, and the result is trimmed. This
+// text body: direction marks are dropped, every Unicode control character (CR
+// and LF included) becomes a space, runs of whitespace collapse to one, and the
+// result is trimmed. This
 // is the SANITIZING half of the two-layer defense described in the package
 // comment -- services/shared/mail still rejects a CR/LF that reaches it, so a
 // bug here fails the send rather than injecting a header.
@@ -101,6 +109,9 @@ func sanitizeHeaderText(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for _, r := range s {
+		if unicode.Is(unicode.Bidi_Control, r) {
+			continue
+		}
 		if unicode.IsControl(r) {
 			b.WriteRune(' ')
 			continue
@@ -145,22 +156,29 @@ func signUpURL(appBaseURL string) string {
 // mail.Message ready to send: subject sanitized and capped, a text/plain part
 // and an HTML part.
 func invitationEmail(locale string, d invitationEmailData) (mail.Message, error) {
-	t := invitationTexts[normalizeLocale(locale)]
+	lang := normalizeLocale(locale)
+	t := invitationTexts[lang]
 
 	orgName := truncateRunes(sanitizeHeaderText(d.OrganizationName), maxSubjectNameRunes)
 	inviterName := truncateRunes(sanitizeHeaderText(d.InviterName), maxSubjectNameRunes)
 
 	view := struct {
+		Lang             string
+		Title            string
 		OrganizationName string
 		InviterName      string
 		InviteeEmail     string
 		SignUpURL        string
+		AppOrigin        string
 		HasInviter       bool
 	}{
+		Lang:             lang,
+		Title:            t.title,
 		OrganizationName: orgName,
 		InviterName:      inviterName,
 		InviteeEmail:     d.InviteeEmail,
 		SignUpURL:        d.SignUpURL,
+		AppOrigin:        d.AppOrigin,
 		HasInviter:       inviterName != "",
 	}
 
@@ -197,13 +215,25 @@ func renderText(tpl string, view any) (string, error) {
 	return buf.String(), nil
 }
 
-// renderHTML uses html/template (never text/template) so the user-typed
-// organization and inviter names are contextually auto-escaped -- an org
-// literally named `<script>alert(1)</script>` renders as text in the mail
-// client, not as markup.
-func renderHTML(tpl string, view any) (string, error) {
-	t, err := htmltemplate.New("m").Parse(tpl)
+// emailFrame is the shell of the HTML part: the same as the sign-in server's
+// files/email/beekeepingit_frame.html, which check-authentik-brand-posture.sh
+// compares it with.
+//
+//go:embed email_frame.html
+var emailFrame string
+
+var frameTemplate = htmltemplate.Must(htmltemplate.New("frame").Parse(emailFrame))
+
+// renderHTML puts the content of one language into the frame. It uses
+// html/template (never text/template) so the user-typed organization and
+// inviter names are contextually auto-escaped -- an org literally named
+// `<script>alert(1)</script>` renders as text in the mail client, not as markup.
+func renderHTML(content string, view any) (string, error) {
+	t, err := frameTemplate.Clone()
 	if err != nil {
+		return "", fmt.Errorf("copy frame: %w", err)
+	}
+	if _, err := t.Parse(content); err != nil {
 		return "", fmt.Errorf("parse template: %w", err)
 	}
 	var buf bytes.Buffer
@@ -214,15 +244,34 @@ func renderHTML(tpl string, view any) (string, error) {
 }
 
 type invitationText struct {
+	title   string
 	subject string
 	text    string
-	html    string
+	html    string // defines the frame's "content" and "small"
+}
+
+// invitationHTML is the layout both languages fill. The arguments are, in order:
+// heading, organization label, inviter label, how to accept, button, address
+// label, what happens then, if unexpected, and the line under the card.
+func invitationHTML(w ...any) string {
+	return fmt.Sprintf(`{{define "content"}}
+<h1 style="margin:0 0 16px 0;font-family:'Playfair Display',Georgia,'Times New Roman',serif;font-size:24px;line-height:32px;font-weight:700;">%s</h1>
+<p style="margin:0;overflow-wrap:break-word;">%s <strong><span dir="auto">{{.OrganizationName}}</span></strong></p>
+{{if .HasInviter}}<p style="margin:0;overflow-wrap:break-word;">%s <strong><span dir="auto">{{.InviterName}}</span></strong></p>
+{{end}}<p style="margin:16px 0 24px 0;">%s</p>
+<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;">
+<tr><td bgcolor="#FCAE1A" style="border-radius:10px;mso-padding-alt:14px 28px;"><a href="{{.SignUpURL}}" rel="noopener noreferrer" target="_blank" style="display:inline-block;padding:14px 28px;color:#3A2E14;font-size:16px;font-weight:600;text-decoration:none;border-radius:10px;">%s</a></td></tr>
+</table>
+<p style="margin:24px 0 0 0;overflow-wrap:break-word;">%s <strong>{{.InviteeEmail}}</strong></p>
+<p style="margin:0;">%s</p>
+<p style="margin:16px 0 0 0;">%s</p>
+{{end}}{{define "small"}}%s <span style="word-break:break-all;">{{.SignUpURL}}</span>{{end}}`, w...)
 }
 
 // invitationTexts holds the EN/PT catalogs. They are Go templates rather than
 // gen-l10n ARB entries on purpose: ARB is the Flutter client's catalog, and
 // this message is composed server-side, in a service that has no Flutter
-// runtime. Keeping the two strings side by side here is what makes it obvious
+// runtime. Keeping the two languages side by side here is what makes it obvious
 // when one language is edited and the other is not.
 //
 // Deliberate content choices, both of them #641 acceptance criteria:
@@ -234,63 +283,69 @@ type invitationText struct {
 //     known and an unknown address, so the mail cannot be used to probe whether
 //     someone has a BeekeepingIT account (account-enumeration, #641 security
 //     review).
+//
+// Portuguese guesses nobody's gender (#1085).
 var invitationTexts = map[string]invitationText{
 	localeEN: {
-		subject: `You have been invited to join {{.OrganizationName}} on BeekeepingIT`,
-		text: `{{if .HasInviter}}{{.InviterName}} has invited you{{else}}You have been invited{{end}}` +
-			` to join the organisation "{{.OrganizationName}}" on BeekeepingIT.
+		title:   "Invitation to BeekeepingIT",
+		subject: `Invitation to join {{.OrganizationName}}`,
+		text: `Invitation to BeekeepingIT
 
-To accept, open BeekeepingIT and sign in — or create an account if you do not
-have one yet:
+Organisation: {{.OrganizationName}}
+{{if .HasInviter}}Invited by: {{.InviterName}}
+{{end}}
+To accept, open BeekeepingIT and sign in, or create an account if you do not have one yet.
 
-    {{.SignUpURL}}
+{{.SignUpURL}}
 
 Use this email address: {{.InviteeEmail}}
-You will join "{{.OrganizationName}}" automatically the first time you sign in
-with that address; there is nothing else to click here.
+You join the organisation the first time you sign in with that address. There is nothing else to do here.
 
-If you were not expecting this invitation, you can ignore this message. Nothing
-happens until you sign in yourself.
+If you were not expecting this invitation, you can ignore this message. Nothing happens until you sign in.
 
-— BeekeepingIT
+BeekeepingIT
 `,
-		html: `<!-- BeekeepingIT organization invitation (#641, FR-ONB-3) -->
-<p>{{if .HasInviter}}<strong>{{.InviterName}}</strong> has invited you{{else}}You have been invited{{end}} to join the organisation <strong>{{.OrganizationName}}</strong> on BeekeepingIT.</p>
-<p>To accept, open BeekeepingIT and sign in — or create an account if you do not have one yet:</p>
-<p><a href="{{.SignUpURL}}">{{.SignUpURL}}</a></p>
-<p>Use this email address: <strong>{{.InviteeEmail}}</strong><br>
-You will join &quot;{{.OrganizationName}}&quot; automatically the first time you sign in with that address; there is nothing else to click here.</p>
-<p>If you were not expecting this invitation, you can ignore this message. Nothing happens until you sign in yourself.</p>
-<p>— BeekeepingIT</p>
-`,
+		html: invitationHTML(
+			"Invitation to BeekeepingIT",
+			"Organisation:",
+			"Invited by:",
+			"To accept, open BeekeepingIT and sign in, or create an account if you do not have one yet.",
+			"Open BeekeepingIT",
+			"Use this email address:",
+			"You join the organisation the first time you sign in with that address. There is nothing else to do here.",
+			"If you were not expecting this invitation, you can ignore this message. Nothing happens until you sign in.",
+			"If the button does not work, copy this link into your browser:",
+		),
 	},
 	localePT: {
-		subject: `Foi convidado para a organização {{.OrganizationName}} no BeekeepingIT`,
-		text: `{{if .HasInviter}}{{.InviterName}} convidou-o{{else}}Foi convidado{{end}}` +
-			` para se juntar à organização "{{.OrganizationName}}" no BeekeepingIT.
+		title:   "Convite para o BeekeepingIT",
+		subject: `Convite para a organização {{.OrganizationName}}`,
+		text: `Convite para o BeekeepingIT
 
-Para aceitar, abra o BeekeepingIT e inicie sessão — ou crie uma conta, caso
-ainda não tenha:
+Organização: {{.OrganizationName}}
+{{if .HasInviter}}Convite enviado por: {{.InviterName}}
+{{end}}
+Para aceitar, abra o BeekeepingIT e inicie sessão, ou crie uma conta, caso ainda não tenha.
 
-    {{.SignUpURL}}
+{{.SignUpURL}}
 
 Utilize este endereço de email: {{.InviteeEmail}}
-Passará a fazer parte de "{{.OrganizationName}}" automaticamente na primeira vez
-que iniciar sessão com esse endereço; não há mais nada a fazer aqui.
+Passa a fazer parte da organização na primeira vez que iniciar sessão com esse endereço. Não há mais nada a fazer aqui.
 
-Se não estava à espera deste convite, pode ignorar esta mensagem. Nada acontece
-enquanto não iniciar sessão.
+Se não estava à espera deste convite, pode ignorar esta mensagem. Nada acontece enquanto não iniciar sessão.
 
-— BeekeepingIT
+BeekeepingIT
 `,
-		html: `<!-- Convite para organização BeekeepingIT (#641, FR-ONB-3) -->
-<p>{{if .HasInviter}}<strong>{{.InviterName}}</strong> convidou-o{{else}}Foi convidado{{end}} para se juntar à organização <strong>{{.OrganizationName}}</strong> no BeekeepingIT.</p>
-<p>Para aceitar, abra o BeekeepingIT e inicie sessão — ou crie uma conta, caso ainda não tenha:</p>
-<p><a href="{{.SignUpURL}}">{{.SignUpURL}}</a></p>
-<p>Utilize este endereço de email: <strong>{{.InviteeEmail}}</strong><br>
-Passará a fazer parte de &quot;{{.OrganizationName}}&quot; automaticamente na primeira vez que iniciar sessão com esse endereço; não há mais nada a fazer aqui.</p>
-<p>Se não estava à espera deste convite, pode ignorar esta mensagem. Nada acontece enquanto não iniciar sessão.</p>
-<p>— BeekeepingIT</p>
-`,
+		html: invitationHTML(
+			"Convite para o BeekeepingIT",
+			"Organização:",
+			"Convite enviado por:",
+			"Para aceitar, abra o BeekeepingIT e inicie sessão, ou crie uma conta, caso ainda não tenha.",
+			"Abrir o BeekeepingIT",
+			"Utilize este endereço de email:",
+			"Passa a fazer parte da organização na primeira vez que iniciar sessão com esse endereço. Não há mais nada a fazer aqui.",
+			"Se não estava à espera deste convite, pode ignorar esta mensagem. Nada acontece enquanto não iniciar sessão.",
+			"Se o botão não funcionar, copie esta ligação para o navegador:",
+		),
 	},
 }
