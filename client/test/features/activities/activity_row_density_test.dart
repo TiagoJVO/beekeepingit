@@ -185,6 +185,7 @@ Widget _buildList({
   // The embedded-preview shape (#42/#308): built up front inside an outer
   // scroll view, the way the apiary and journey detail pages mount it.
   bool shrinkWrap = false,
+  Map<String, String> memberNames = const {},
 }) {
   final list = ActivityListView(
     onRetry: () {},
@@ -199,7 +200,7 @@ Widget _buildList({
   return ProviderScope(
     overrides: [
       profileProvider.overrideWith(_StubProfileController.new),
-      memberNamesProvider.overrideWith((ref) async => const {}),
+      memberNamesProvider.overrideWith((ref) async => memberNames),
     ],
     child: MaterialApp(
       locale: locale,
@@ -659,6 +660,31 @@ void main() {
         findsOneWidget,
       );
       expect(tester.getSize(_row('a1')).height, lessThan(_wideHeightBudget));
+    });
+
+    testWidgets('a long member name leaves room for what was done', (
+      tester,
+    ) async {
+      _useViewport(tester, _wideViewport);
+      await tester.pumpWidget(
+        _buildList(
+          locale: const Locale('en', 'GB'),
+          rowWidth: 620,
+          activities: [_activity(performedBy: 'someone')],
+          memberNames: {'someone': 'Maria ' * 14},
+          apiaryNameOf: (_) =>
+              'An apiary with a deliberately very long name indeed',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getRect(find.text(' · Honey harvest')).right,
+        lessThan(
+          tester.getRect(find.byKey(const Key('activity-attribution'))).left,
+        ),
+      );
     });
 
     testWidgets('at 1280px Portuguese keeps the same wide layout', (

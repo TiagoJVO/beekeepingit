@@ -533,14 +533,19 @@ class _ActivityTile extends StatelessWidget {
               : Semantics(
                   label: l10n.activityPerformedBySemanticLabel(attribution),
                   child: ExcludeSemantics(
-                    child: Chip(
-                      key: const Key('activity-attribution'),
-                      visualDensity: VisualDensity.compact,
-                      avatar: const Icon(Icons.person_outline, size: 16),
-                      label: Text(
-                        attribution,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth / 3,
+                      ),
+                      child: Chip(
+                        key: const Key('activity-attribution'),
+                        visualDensity: VisualDensity.compact,
+                        avatar: const Icon(Icons.person_outline, size: 16),
+                        label: Text(
+                          attribution,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                   ),
