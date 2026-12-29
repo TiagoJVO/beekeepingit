@@ -25,16 +25,11 @@ export const DEFAULT_LOCALE: SupportedLocale = SUPPORTED_LOCALES[0];
 /**
  * The supported locale `raw` means, or `null` if it means none of them.
  *
- * This is the whole of #659's migration story, and it runs on every read rather
- * than as a one-shot rewrite, so it also holds for a value written by an older
- * build of the app:
+ * It runs on every read, for what the browser reports and what the account holds:
  *
  * - `en-GB` / `pt-PT` — already canonical.
- * - `en` / `pt` — what `localStorage` holds for anyone who used the admin app
- *   before this change, and what a browser may still report. Mapped to the
- *   country variant of the same language, so an existing user keeps the
- *   language they had and gains the right conventions instead of landing on a
- *   bundle that no longer exists.
+ * - `en` / `pt` — what a browser may report. Mapped to the country variant of
+ *   the same language.
  * - `en-US` / `pt-BR` — a supported *language* in a region we do not ship maps
  *   to the region we do. Portugal is the only in-scope market (C-2), and
  *   answering "Portuguese" with European Portuguese beats not matching at all.

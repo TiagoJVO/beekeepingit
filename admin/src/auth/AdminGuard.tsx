@@ -5,6 +5,7 @@ import { ApiError } from "../api/client";
 import { errorText } from "../i18n/errorText";
 import type { AppConfig } from "../config/env";
 import type { OrganizationSummary } from "../api/organizations";
+import { useAccountLanguage } from "../hooks/useAccountLanguage";
 import { useMembershipRole } from "../hooks/useMembershipRole";
 import { useOrganizations } from "../hooks/useOrganizations";
 import { decideAccess } from "./access";
@@ -82,6 +83,9 @@ export function AdminGuard({ config }: AdminGuardProps) {
     enabled: noOrgMembership,
     search: orgSearch,
   });
+
+  // Only for a member or an operator, so that nobody else gets a user record.
+  useAccountLanguage(config, { enabled: roleQuery.isSuccess || organizationsQuery.isSuccess });
 
   const onSwitchOrganization = useCallback(() => {
     setSelectedOrg(null);

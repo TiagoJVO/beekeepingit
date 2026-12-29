@@ -1,6 +1,8 @@
 {
   "app": {
     "title": "BeekeepingIT Admin",
+    "area": "Admin",
+    "logoAlt": "BeekeepingIT by Melargil",
     "signOut": "Sign out",
     "manageAccount": "Manage account",
     "unnamedAccount": "unnamed account"

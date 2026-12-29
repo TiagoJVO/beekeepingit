@@ -68,7 +68,7 @@ let queryClient: QueryClient;
 const settle = () => settleQueries(queryClient);
 
 async function renderPicker(onSelect = vi.fn(), onSignOut = vi.fn()) {
-  vi.spyOn(profile, "ensureProfile").mockResolvedValue(undefined);
+  vi.spyOn(profile, "getProfile").mockResolvedValue({ locale: null });
   useAuthMock.mockReturnValue(authenticated());
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
@@ -135,7 +135,7 @@ describe("OrganizationPicker", () => {
     );
     // The operator's user record is ensured once, not on every search (#899).
     await screen.findByRole("button", { name: /apiário alfa/i });
-    expect(profile.ensureProfile).toHaveBeenCalledOnce();
+    expect(profile.getProfile).toHaveBeenCalledOnce();
   });
 
   it("loads the next page on demand (cursor pagination)", async () => {

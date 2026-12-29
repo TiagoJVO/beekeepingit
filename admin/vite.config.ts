@@ -7,6 +7,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5174,
+    // The fonts and the logo stay where the field app and the brand guide keep them.
+    fs: { allow: [".", "../client/fonts", "../docs/brand/logos"] },
   },
   test: {
     environment: "jsdom",

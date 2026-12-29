@@ -1,6 +1,6 @@
 # The Vite production bundle is built ahead of `docker build` — by the CI build step
 # (.github/workflows/build-publish.yml) and any local deploy — via `npm run build`
-# (admin/ has no cross-module deps, so this is straightforward). This image just serves
+# (from a full checkout: it reads fonts from client/ and the logo from docs/). This image just serves
 # the static bundle with SPA fallback for client-side routes.
 #
 #   npm ci && npm run build            # produces admin/dist/

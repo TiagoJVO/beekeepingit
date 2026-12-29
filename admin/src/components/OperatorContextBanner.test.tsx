@@ -16,7 +16,7 @@ describe("OperatorContextBanner (#469, D-32 — safety-critical operator-context
   it("does not rely on colour alone — an icon (decorative) plus explicit text carry the meaning", () => {
     render(<OperatorContextBanner orgName="Apiário Beta" onSwitchOrganization={vi.fn()} />);
 
-    const icon = screen.getByText("⚠");
+    const icon = screen.getByRole("status").querySelector("svg");
     expect(icon).toHaveAttribute("aria-hidden", "true");
     // The banner's own text (not the icon) is what assistive tech announces.
     expect(screen.getByRole("status")).toHaveTextContent(/you are administering/i);

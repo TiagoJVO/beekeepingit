@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { BrandPage } from "./BrandPage";
 
 interface ConfigErrorProps {
   missing: string[];
@@ -8,7 +9,7 @@ interface ConfigErrorProps {
 export function ConfigError({ missing }: ConfigErrorProps) {
   const { t } = useTranslation();
   return (
-    <main className="page">
+    <BrandPage>
       <div className="card stack" role="alert">
         <h1>{t("config.heading")}</h1>
         <p>{t("config.body")}</p>
@@ -21,6 +22,6 @@ export function ConfigError({ missing }: ConfigErrorProps) {
         </ul>
         <p className="muted">{t("config.seeExample")}</p>
       </div>
-    </main>
+    </BrandPage>
   );
 }
