@@ -332,7 +332,10 @@ do about both, and the checks after a release, are in
 [infra/README.md](../../infra/README.md#changing-what-devices-download-1056).
 
 `client/e2e/tests/slice.spec.ts` ("a sync config change keeps unsent work") changes the config
-under two devices with unsent work, on the CI cluster.
+under two devices with unsent work, on the CI cluster. That covers a config change in general. The
+move itself (from the Sync Rules form, with two such devices) and a refused config were each run
+once on the CI cluster in #1138
+([run](https://github.com/TiagoJVO/beekeepingit/actions/runs/52604593024)).
 
 ---
 

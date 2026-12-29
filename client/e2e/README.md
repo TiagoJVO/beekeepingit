@@ -124,8 +124,8 @@ The `sync config change` test in the same file (#1056, FR-OF-1) changes the depl
 config and back while two devices hold an apiary they could not send. It needs
 `E2E_KUBE_NAMESPACE`, `kubectl` and `helm`, and leaves the released config in place:
 `E2E_KUBE_NAMESPACE=beekeepingit-dev npx playwright test slice.spec.ts --grep "sync config change"`.
-CI runs it when something that can change the answer moved. For now the other config is
-`tests/previous-sync-config.yaml`, the one from before #1056.
+CI runs it when something that can change the answer moved. The other config is the released one
+without its last query.
 
 **`tests/phone-look.spec.ts`** (#1081, FR-UX-1, FR-AX-1, NFR-I18N-1, D-18) opens every main screen as
 two phones show it (a Pixel 7 and a 360 by 800 Android), light and dark, in English and Portuguese, at

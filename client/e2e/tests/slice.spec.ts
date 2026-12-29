@@ -1,9 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
-import { parse } from "yaml";
+import { parse, stringify } from "yaml";
 import { test, expect } from "./fixtures";
 import {
   APP_ORIGIN_RE,
@@ -620,12 +619,6 @@ test("ending every session refuses the old refresh token and keeps unsent work (
 const POWERSYNC = "deployment/beekeepingit-powersync";
 const SYNC_CONFIG = "beekeepingit-powersync-config";
 
-// Another config than the release's, for the test below to change to and back from. For this
-// run it is the one from before #1056, so that the real change is crossed once.
-function otherSyncConfig(): string {
-  return readFileSync(join(__dirname, "previous-sync-config.yaml"), "utf8");
-}
-
 function kubectl(namespace: string, ...args: string[]): string {
   return execFileSync("kubectl", ["-n", namespace, ...args], { encoding: "utf8" });
 }
@@ -644,52 +637,30 @@ function releasedSyncConfig(namespace: string): string {
   return (parse(found) as { data: Record<string, string> }).data["sync-config.yaml"];
 }
 
+// Another config than the release's, for the test below to change to and back from: the
+// released one without its last query.
+function otherSyncConfig(released: string): string {
+  const config = parse(released) as {
+    streams: { organization_data: { queries: string[] } };
+  };
+  const { queries } = config.streams.organization_data;
+  expect(queries.length).toBeGreaterThan(1);
+  queries.pop();
+  return stringify(config, { lineWidth: 0 });
+}
+
 const deployedSyncConfig = (namespace: string) =>
   kubectl(namespace, "get", "configmap", SYNC_CONFIG, "-o", "jsonpath={.data.sync-config\\.yaml}");
 
-/** Puts `text` in the ConfigMap and starts a rolling update, without waiting for it. */
-function startSyncConfig(namespace: string, text: string) {
+/** What a release with another sync config does to PowerSync: new file, then a rolling update. */
+function deploySyncConfig(namespace: string, text: string) {
   kubectl(
     namespace,
     ...["patch", "configmap", SYNC_CONFIG, "--type", "merge"],
     ...["-p", JSON.stringify({ data: { "sync-config.yaml": text } })],
   );
   kubectl(namespace, "rollout", "restart", POWERSYNC);
-}
-
-/** What a release with another sync config does to PowerSync: new file, then a rolling update. */
-function deploySyncConfig(namespace: string, text: string) {
-  startSyncConfig(namespace, text);
   kubectl(namespace, "rollout", "status", POWERSYNC, "--timeout=180s");
-}
-
-// One-off for the first CI run: goes with previous-sync-config.yaml.
-interface PodStatus {
-  name: string;
-  restarts: number;
-  waiting?: string;
-}
-
-// One-off for the first CI run: goes with previous-sync-config.yaml.
-function powersyncPods(namespace: string): PodStatus[] {
-  const list = JSON.parse(
-    kubectl(namespace, "get", "pod", "-l", "app.kubernetes.io/name=powersync", "-o", "json"),
-  ) as {
-    items: Array<{
-      metadata: { name: string };
-      status: {
-        containerStatuses?: Array<{
-          restartCount: number;
-          state: { waiting?: { reason: string } };
-        }>;
-      };
-    }>;
-  };
-  return list.items.map((pod) => ({
-    name: pod.metadata.name,
-    restarts: pod.status.containerStatuses?.[0]?.restartCount ?? 0,
-    waiting: pod.status.containerStatuses?.[0]?.state.waiting?.reason,
-  }));
 }
 
 /** One line per replication slot of PowerSync, on the primary database. */
@@ -750,8 +721,7 @@ test("a sync config change keeps unsent work (#1056, FR-OF-1)", async ({
 }) => {
   const namespace = process.env.E2E_KUBE_NAMESPACE;
   test.skip(!namespace, "E2E_KUBE_NAMESPACE not set — no cluster to change the sync config in");
-  // 720s for the one-off refused config below; 600s without it.
-  test.setTimeout(720_000);
+  test.setTimeout(600_000);
   const ns = namespace!;
   const run = Date.now();
   const names = {
@@ -761,7 +731,7 @@ test("a sync config change keeps unsent work (#1056, FR-OF-1)", async ({
     after: `After ${run}`,
   };
   const released = releasedSyncConfig(ns);
-  const other = otherSyncConfig();
+  const other = otherSyncConfig(released);
   // An attempt that could not restore leaves another config behind.
   if (deployedSyncConfig(ns).trim() !== released.trim()) deploySyncConfig(ns, released);
 
@@ -823,33 +793,6 @@ test("a sync config change keeps unsent work (#1056, FR-OF-1)", async ({
     }
     const underOther = (await downloadSync(api, token)).rows.find((row) => row.id === beforeId);
     expect(underOther).toBeDefined();
-
-    // ── One-off for the first CI run: goes with previous-sync-config.yaml ──
-    // A config that PowerSync refuses (seen in the 1.32.4 image: Sync config error, exit 1)
-    // must leave the old pod serving.
-    const oldPods = powersyncPods(ns).map((pod) => pod.name);
-    startSyncConfig(
-      ns,
-      `${released.trimEnd()}\nbucket_definitions:\n  by_organization:\n    data:\n` +
-        "      - SELECT * FROM todos.todos\n",
-    );
-    await page.waitForTimeout(60_000);
-    const pods = powersyncPods(ns);
-    console.log("PowerSync pods with a refused config:", JSON.stringify(pods));
-    expect(
-      kubectl(ns, "get", POWERSYNC, "-o", "jsonpath={.status.availableReplicas}"),
-      "available PowerSync pods",
-    ).toBe("1");
-    const crashed = pods.filter(
-      (pod) =>
-        !oldPods.includes(pod.name) && (pod.restarts > 0 || pod.waiting === "CrashLoopBackOff"),
-    );
-    expect(crashed, "new pods that keep failing").not.toEqual([]);
-    await expect(async () => {
-      expect(await bucketNames()).toEqual(otherBuckets);
-    }).toPass({ timeout: 30_000, intervals: [2_000] });
-    deploySyncConfig(ns, other);
-    // ── End of the one-off ──
 
     // ── 3. Each makes an apiary that it cannot send ──
     // `open` keeps its page open through the change. Playwright's setOffline does not reach
