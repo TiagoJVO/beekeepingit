@@ -377,7 +377,7 @@ grouped number yet, so it exists to keep the first one that does on the resolved
 D-34's named-month date pattern (`3 Sept 2026` / `3 set. 2026`) shared with the client.
 
 Screens use semantic landmarks/roles (`main`, `role="alert"`, `role="status"`), labelled controls,
-gloves-friendly tap targets of at least 44px (48px for the primary action, D-18), a focus ring and
+gloves-friendly tap targets of at least 44px (56px for the primary action, D-18), a focus ring and
 control borders of at least 3:1 (`src/styles.test.ts`), and light/dark theming.
 `jest-axe` asserts the admin shell has no automatically-detectable a11y violations.
 

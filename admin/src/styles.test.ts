@@ -145,6 +145,8 @@ describe("the rules that use the roles (#1087)", () => {
     [".btn-secondary", "border-color", "var(--action-border)"],
     [".btn-secondary", "color", "var(--action-text)"],
     [".btn-primary", "background", "var(--primary)"],
+    // D-18: the one primary action of a screen.
+    [".btn-primary", "min-height", "56px"],
     [".btn-danger", "background", "var(--error)"],
     [".btn-danger", "color", "var(--on-error)"],
     [":focus-visible", "outline", "3px solid var(--focus)"],

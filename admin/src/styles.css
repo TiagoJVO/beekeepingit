@@ -211,7 +211,7 @@ p {
 
 /* Honey is the one primary action of a view (docs/brand/README.md). */
 .btn-primary {
-  min-height: 48px;
+  min-height: 56px;
   background: var(--primary);
   color: var(--on-primary);
 }
