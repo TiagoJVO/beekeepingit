@@ -946,7 +946,7 @@ makes the claim mean something and revives that gate.
   login attempt re-sends a fresh link.) Instead the default
   authentication flow gains an **email stage** (order 40) + **user_write stage** (order 45), both
   policy-gated at stage time: an unverified, non-superuser login is held on an emailed one-time
-  link (Authentik's built-in account-confirmation template, 30-min token), and the write stage
+  link (our account-confirmation template, §8.19, 30-min token), and the write stage
   stamps `attributes.email_verified: true` — **only** when the plan carries the restored
   flow-token evidence (`is_restored`) that the link was actually used, so no partial failure can
   mark an address verified without inbox control. Superusers bypass the stage (operator-lockout

@@ -1319,7 +1319,7 @@ entries:
     identifiers: { slug: beekeepingit-enrollment }
     attrs:
       name: beekeepingit-enrollment
-      # Untranslated DB string, like the authentication flow's "Sign in" above.
+      # The English title; Portuguese is set per request (see "Page titles in Portuguese").
       title: Create your account
       designation: enrollment
       # Somebody still signed in is signed out first, by the stage at order 0 below (#856).

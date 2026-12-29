@@ -404,9 +404,9 @@ optional.
   [#412](https://github.com/TiagoJVO/beekeepingit/issues/412); the Portuguese
   page titles, which a policy sets through `parser_context["view"].flow` before
   `format_flow_title` reads it — [auth.md §8.27](auth.md); the flow-executor **web**
-  catalogs similarly ship `pt-BR` but no `pt-PT`, so the enrollment UI renders English for a
-  pt-PT browser) — the **bindings of authentik's own that our policies hang on** (password and MFA in
-  `default-authentication-flow`, #416; the prompt in `default-password-change`, #941): if a release
+  catalogs similarly ship `pt-BR` but no `pt-PT`, so Authentik's own page texts are Brazilian for a
+  pt-PT browser, [#1083](https://github.com/TiagoJVO/beekeepingit/issues/1083)) — the **bindings of authentik's own that our policies hang on** (password and MFA in
+  `default-authentication-flow`, #416, and its identification, #860; the prompt in `default-password-change`, #941): if a release
   changes the `order` of one, or renames its stage, an upgraded database keeps the old row next to the
   new one, and the new one has no policy. A fresh CI cluster cannot show that, so compare those
   upstream blueprint files on every bump — the **paths of authentik's own files that our blueprint
