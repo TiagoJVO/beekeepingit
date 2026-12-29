@@ -989,7 +989,9 @@ entries:
         .pf-c-page{--ak-user-interface--slant-m-dark:var(--bkit-ground)!important;--ak-user-interface--slant-m-light:var(--bkit-ground)!important}
         .pf-c-page__header-brand .pf-c-brand{height:36px!important;width:auto}
         @media (max-width:600px){ak-form-element-horizontal::part(form-group){grid-template-columns:[label control] 1fr}}
-        @media (max-width:360px) and (max-height:760px){.pf-c-login__main-header.pf-c-brand{padding-left:56px}}
+        ak-locale-select{max-width:calc(100% - 2rem)}
+        @media (max-width:22.5em) and (max-height:47.5em){.pf-c-login__main-header.pf-c-brand{padding-left:3.5rem}}
+        @media (max-width:19.99em){.pf-c-login__main-header.pf-c-brand{padding-left:0;padding-right:0;margin-top:3rem}}
   # --- Email verification at login (#361, NFR-SEC-1, NFR-I18N-1) ---
   # Built when accounts were exclusively invite/admin-provisioned (registration
   # disabled), so verification couldn't ride an enrollment flow — it's injected
