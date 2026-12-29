@@ -845,7 +845,9 @@ again. If they differ, every phone does. Two shortcuts are worse:
 
 - PowerSync's own `migrate down` goes further back than needed and stops halfway with an error.
 - Dropping the database makes every phone download everything again, and leaves a replication slot
-  that keeps the WAL until the disk is full.
+  that keeps WAL up to the limit (`max_slot_wal_keep_size`). It then ends `lost`, and has to be
+  dropped before the next Postgres major version
+  ([steps](../docs/operations/maintenance.md#powersync-stopped-replicating)).
 
 For another pair of versions, compare the files in
 `modules/module-postgres-storage/src/migrations/scripts` of the two upstream tags.
