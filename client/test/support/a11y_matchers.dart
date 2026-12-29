@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:beekeepingit_client/core/widgets/load_error_view.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -422,3 +423,8 @@ List<String> captureAnnouncements(WidgetTester tester) {
   );
   return announced;
 }
+
+/// The icon, message and button of the one [LoadErrorView] on screen.
+Finder loadErrorContent() => find
+    .descendant(of: find.byType(LoadErrorView), matching: find.byType(Column))
+    .first;

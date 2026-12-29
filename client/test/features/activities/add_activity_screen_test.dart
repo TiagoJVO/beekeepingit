@@ -96,7 +96,7 @@ class _FakeActivitiesRepository extends ActivitiesRepository {
   final bool throwOnCreate;
   final bool throwOnUpdate;
   final bool throwOnDelete;
-  final bool throwOnGetById;
+  bool throwOnGetById;
   final Activity? existing;
 
   final List<_CreatedActivity> created = [];
@@ -1209,7 +1209,7 @@ void main() {
         expect(find.byKey(const Key('activity-save-button')), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(
-          find.textContaining("Couldn't save the activity"),
+          find.textContaining('Could not save the activity'),
           findsOneWidget,
         );
       },
@@ -2319,7 +2319,7 @@ void main() {
         );
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(
-          find.textContaining("Couldn't save the journey"),
+          find.textContaining('Could not save the journey'),
           findsOneWidget,
         );
       },
@@ -2743,6 +2743,37 @@ void main() {
       },
     );
 
+    testWidgets('no form when the record cannot be read, and Try again '
+        'loads it (#1077)', (tester) async {
+      final repo = _FakeActivitiesRepository(throwOnGetById: true);
+      await goToEditForm(tester, repo);
+
+      expect(find.byKey(const Key('activity-save-button')), findsNothing);
+      expect(find.byKey(const Key('activity-save-button')), findsNothing);
+
+      repo.throwOnGetById = false;
+      await tester.tap(find.byKey(const Key('load-error-retry')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Could not load the activity.'), findsNothing);
+    });
+
+    testWidgets('no form for a record that is not on this device (#1077)', (
+      tester,
+    ) async {
+      final repo = _FakeActivitiesRepository();
+      await goToEditForm(tester, repo);
+
+      expect(
+        find.text(
+          'This record is not on this device. It may not have synced yet.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('activity-save-button')), findsNothing);
+      expect(find.byKey(const Key('activity-save-button')), findsNothing);
+    });
+
     testWidgets(
       'a failing load resets busy and shows an error, not an indefinite spinner',
       (tester) async {
@@ -2751,7 +2782,7 @@ void main() {
 
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(
-          find.textContaining("Couldn't load the activity"),
+          find.textContaining('Could not load the activity'),
           findsOneWidget,
         );
       },
@@ -2781,7 +2812,7 @@ void main() {
         expect(find.byKey(const Key('activity-save-button')), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(
-          find.textContaining("Couldn't save the activity"),
+          find.textContaining('Could not save the activity'),
           findsOneWidget,
         );
       },
@@ -3151,7 +3182,7 @@ void main() {
         expect(find.byKey(const Key('activity-delete-button')), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(
-          find.textContaining("Couldn't delete the activity"),
+          find.textContaining('Could not delete the activity'),
           findsOneWidget,
         );
       },

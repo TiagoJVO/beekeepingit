@@ -120,6 +120,11 @@ class _FakeLocalPrefs implements LocalPrefs {
   void remove(String key) => _store.remove(key);
 }
 
+class _FailingOrganizationController extends _FakeOrganizationController {
+  @override
+  Future<Organization?> build() async => throw StateError('boom');
+}
+
 Widget _buildScreen(_FakeOrganizationController controller) {
   return ProviderScope(
     overrides: [organizationProvider.overrideWith(() => controller)],
@@ -171,6 +176,24 @@ const _numberField = Key('organization-details-registration-number-field');
 const _saveButton = Key('organization-details-save-button');
 
 void main() {
+  // #1077: a failed load used to tell an admin that only admins may edit.
+  testWidgets('a failed load says so, not that only admins can edit', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildScreen(_FailingOrganizationController()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Could not load your organisation.'), findsOneWidget);
+    expect(
+      find.byKey(const Key('organization-details-admin-only-note')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const Key('organization-details-name-field')),
+      findsNothing,
+    );
+  });
+
   // Typing stops at the limit, but a word still being composed can run over it
   // (#1030). Set directly for that reason.
   testWidgets(

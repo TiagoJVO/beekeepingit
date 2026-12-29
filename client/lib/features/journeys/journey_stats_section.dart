@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/locale_formatting.dart';
+import '../../core/sync/retry_load.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
@@ -48,7 +50,6 @@ class JourneyStatsSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
     final statsAsync = ref.watch(journeyStatsProvider(journeyId));
 
     final brand = context.brand;
@@ -67,16 +68,22 @@ class JourneyStatsSection extends ConsumerWidget {
           SectionHeader(l10n.journeyStatsSectionTitle),
           const SizedBox(height: 12),
           statsAsync.when(
+            skipLoadingOnRefresh: !statsAsync.hasError,
             loading: () => const Center(
               child: Padding(
                 padding: EdgeInsets.all(16),
                 child: CircularProgressIndicator(),
               ),
             ),
-            error: (err, _) => Text(
-              l10n.journeyStatsError('$err'),
+            error: (err, _) => LoadErrorView(
               key: const Key('journey-stats-error'),
-              style: TextStyle(color: theme.colorScheme.error),
+              compact: true,
+              message: l10n.journeyStatsError,
+              error: err,
+              onRetry: () => retryLoad(ref, [
+                journeysRepositoryProvider,
+                journeyStatsProvider(journeyId),
+              ]),
             ),
             data: (stats) => _JourneyStatsBody(
               journeyId: journeyId,

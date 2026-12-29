@@ -8,6 +8,7 @@ import '../../core/sync/local_store.dart';
 import '../../core/sync/powersync_local_store.dart';
 import '../../core/sync/powersync_schema.dart';
 import '../../core/sync/powersync_service.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/validation/sync_op_validator.dart';
 import '../organization/organization_repository.dart';
 import 'sync_rejection_messages.dart';
@@ -459,13 +460,13 @@ final syncRejectedRepositoryProvider = FutureProvider<SyncRejectedRepository>((
     PowerSyncLocalStore(session.db),
     organizationId: ref.watch(organizationProvider).value?.id,
   );
-});
+}, retry: localReadRetry);
 
 /// Live list of offline writes that need fixing (the needs-fix screen).
 final syncRejectedOpsProvider = StreamProvider<List<RejectedOp>>((ref) async* {
   final repo = await ref.watch(syncRejectedRepositoryProvider.future);
   yield* repo.watchAll();
-});
+}, retry: localReadRetry);
 
 /// Live count of rejections — the header badge and the account-screen entry
 /// watch this. Defaults to 0 while the sync engine is still opening (or on
@@ -473,4 +474,4 @@ final syncRejectedOpsProvider = StreamProvider<List<RejectedOp>>((ref) async* {
 final syncNeedsFixCountProvider = StreamProvider<int>((ref) async* {
   final repo = await ref.watch(syncRejectedRepositoryProvider.future);
   yield* repo.watchCount();
-});
+}, retry: localReadRetry);

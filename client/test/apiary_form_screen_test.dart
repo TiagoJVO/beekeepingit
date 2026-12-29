@@ -78,7 +78,7 @@ class _FakeApiariesRepository extends ApiariesRepository {
   final bool throwOnCreate;
   final bool throwOnUpdate;
   final bool throwOnDelete;
-  final bool throwOnGetById;
+  bool throwOnGetById;
   final Apiary? existing;
 
   final List<Apiary> created = [];
@@ -1635,6 +1635,21 @@ void main() {
 
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.textContaining('Could not load the apiary'), findsOneWidget);
+      // No form to save blanks over the record with (#1077).
+      expect(find.byKey(const Key('apiary-name-field')), findsNothing);
+      expect(find.byKey(const Key('apiary-save-button')), findsNothing);
+
+      repo.throwOnGetById = false;
+      await tester.tap(find.byKey(const Key('load-error-retry')));
+      await tester.pumpAndSettle();
+      // Read again, and this repository has no such record.
+      expect(
+        find.text(
+          'This record is not on this device. It may not have synced yet.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('apiary-name-field')), findsNothing);
     });
   });
 

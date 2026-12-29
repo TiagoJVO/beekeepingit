@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/sync/powersync_schema.dart';
+import '../../core/sync/retry_load.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
 import '../../theming/app_theme.dart';
@@ -44,12 +46,15 @@ class JourneyDetailScreen extends ConsumerWidget {
 
     return Scaffold(
       body: journeyAsync.when(
+        skipLoadingOnRefresh: !journeyAsync.hasError,
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(l10n.journeysError('$err')),
-          ),
+        error: (err, _) => LoadErrorView(
+          message: l10n.journeysError,
+          error: err,
+          onRetry: () => retryLoad(ref, [
+            journeysRepositoryProvider,
+            journeyByIdProvider(journeyId),
+          ]),
         ),
         data: (journey) {
           if (journey == null) {
@@ -310,7 +315,6 @@ class _JourneyApiariesSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
     final brand = context.brand;
     final plannedApiaryIds =
         ref.watch(journeyPlanApiariesByJourneyProvider).value?[journey.id] ??
@@ -336,16 +340,22 @@ class _JourneyApiariesSection extends ConsumerWidget {
           SectionHeader(l10n.journeyDetailApiariesTitle),
           const SizedBox(height: 12),
           activitiesAsync.when(
+            skipLoadingOnRefresh: !activitiesAsync.hasError,
             loading: () => const Center(
               child: Padding(
                 padding: EdgeInsets.all(16),
                 child: CircularProgressIndicator(),
               ),
             ),
-            error: (err, _) => Text(
-              l10n.journeysError('$err'),
+            error: (err, _) => LoadErrorView(
               key: const Key('journey-detail-apiaries-error'),
-              style: TextStyle(color: theme.colorScheme.error),
+              compact: true,
+              message: l10n.journeysError,
+              error: err,
+              onRetry: () => retryLoad(ref, [
+                activitiesRepositoryProvider,
+                activitiesByJourneyProvider(journey.id),
+              ]),
             ),
             data: (activities) => _ApiaryEntries(
               plannedApiaryIds: plannedApiaryIds,
@@ -491,6 +501,7 @@ class _ApiaryCard extends StatelessWidget {
               // non-empty, so [ActivityListView] never hits its own empty
               // state.
               emptyText: '',
+              onRetry: () {},
               shrinkWrap: true,
               // #384's "keep a tap on this journey's own activity inside the
               // Journeys branch" is no longer this caller's to ask for: #666

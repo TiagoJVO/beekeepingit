@@ -74,6 +74,36 @@ Widget _buildScreen({
 void main() {
   _recordFlowTests();
 
+  // #1077: a failed load must not say nothing was ever declared.
+  testWidgets('a failed load says so, not that there are none', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          organizationProvider.overrideWith(
+            () => _FakeOrganizationController(
+              registrationNumber: '',
+              role: 'admin',
+            ),
+          ),
+          apiariesStreamProvider.overrideWith((ref) => Stream.value(const [])),
+          stockDeclarationsStreamProvider.overrideWith(
+            (ref) => Stream<List<StockDeclaration>>.error(StateError('boom')),
+          ),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: kSupportedLocales,
+          home: StockDeclarationsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Could not load the declarations.'), findsOneWidget);
+    expect(find.text('No declarations recorded yet.'), findsNothing);
+    expect(find.textContaining('boom'), findsNothing);
+  });
+
   testWidgets(
     "states up front that nothing is filed on the beekeeper's behalf — "
     'everything here is advisory (D-19 §7)',

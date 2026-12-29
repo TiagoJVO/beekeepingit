@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/locale_formatting.dart';
 import '../../core/sync/powersync_schema.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/content_column.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
@@ -45,6 +47,15 @@ class StockDeclarationDetailScreen extends ConsumerWidget {
       body: ContentColumn(
         child: declarations.isLoading && !declarations.hasValue
             ? const Center(child: CircularProgressIndicator())
+            : declaration == null && declarations.hasError
+            ? LoadErrorView(
+                message: l10n.stockDeclarationsLoadError,
+                error: declarations.error,
+                onRetry: () => retryLoad(ref, [
+                  stockDeclarationsRepositoryProvider,
+                  stockDeclarationsStreamProvider,
+                ]),
+              )
             : declaration == null
             ? EmptyState(
                 key: const Key('stock-declaration-missing'),

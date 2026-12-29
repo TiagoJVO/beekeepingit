@@ -6,10 +6,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/diagnostics/log.dart';
 import '../../core/l10n/locale_formatting.dart';
 import '../../core/l10n/localized_number_input.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -92,6 +94,11 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
   String _selectedType = activityTypeHarvest;
   DateTime _occurredAt = DateTime.now();
   bool _busy = false;
+
+  /// Set when the record to edit could not be shown. There is then no form:
+  /// saving an empty one would write blanks over the record (#1077).
+  Object? _loadError;
+  bool _notOnDevice = false;
 
   // --- Journey attachment (#46/#387, FR-JO-1, D-21) — rendered in BOTH
   // create and edit mode as of #387: linking/moving/removing an activity's
@@ -253,12 +260,18 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
   Future<void> _loadExisting() => loadWithoutMarkingDirty(_loadExistingInner);
 
   Future<void> _loadExistingInner() async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _loadError = null;
+      _notOnDevice = false;
+    });
     try {
       final repo = await ref.read(activitiesRepositoryProvider.future);
       final existing = await repo.getById(widget.activityId!);
       if (!mounted) return;
-      if (existing != null) {
+      if (existing == null) {
+        _notOnDevice = true;
+      } else {
         _selectedType = existing.type;
         _occurredAt = DateTime.tryParse(existing.occurredAt) ?? DateTime.now();
         _populateFromAttributes(existing.type, existing.attributes);
@@ -270,18 +283,33 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
             ? _JourneyTouch.selected
             : _JourneyTouch.deselected;
         if (existing.journeyId != null) {
-          final journeysRepo = await ref.read(
-            journeysRepositoryProvider.future,
-          );
-          final journey = await journeysRepo.getById(existing.journeyId!);
-          if (!mounted) return;
-          _originalJourneyName = journey?.name;
+          // Only a label: failing to read it must not block the form.
+          try {
+            final journeysRepo = await ref.read(
+              journeysRepositoryProvider.future,
+            );
+            final journey = await journeysRepo.getById(existing.journeyId!);
+            if (!mounted) return;
+            _originalJourneyName = journey?.name;
+          } on Exception catch (e, st) {
+            appLog(
+              'journey name lookup failed',
+              name: 'activities',
+              error: e,
+              stackTrace: st,
+            );
+          }
         }
       }
-    } catch (e) {
+    } catch (e, st) {
+      appLog(
+        'activity load failed',
+        name: 'activities',
+        error: e,
+        stackTrace: st,
+      );
       if (!mounted) return;
-      final l10n = AppLocalizations.of(context);
-      showAppToast(ScaffoldMessenger.of(context), l10n.activityLoadError('$e'));
+      _loadError = e;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -819,11 +847,17 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
       clearUnsavedChanges();
       context.go(widget.effectiveReturnLocation);
       showAppToast(messenger, l10n.activitySaveSuccess);
-    } catch (e) {
+    } catch (e, st) {
+      appLog(
+        'activity save failed',
+        name: 'activities',
+        error: e,
+        stackTrace: st,
+      );
       releaseExit();
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.activitySaveError('$e'));
+      showAppToast(messenger, l10n.activitySaveError);
     }
   }
 
@@ -853,11 +887,17 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
       clearUnsavedChanges();
       context.go(widget.effectiveReturnLocation);
       showAppToast(messenger, l10n.activityDeleteSuccess);
-    } catch (e) {
+    } catch (e, st) {
+      appLog(
+        'activity delete failed',
+        name: 'activities',
+        error: e,
+        stackTrace: st,
+      );
       releaseExit();
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.activityDeleteError('$e'));
+      showAppToast(messenger, l10n.activityDeleteError);
     }
   }
 
@@ -868,6 +908,16 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
 
+    if (_loadError != null || _notOnDevice) {
+      return LoadErrorView(
+        message: _notOnDevice ? l10n.errorNotOnDevice : l10n.activityLoadError,
+        error: _loadError,
+        onRetry: () {
+          retryLoad(ref, [activitiesRepositoryProvider]);
+          _loadExisting();
+        },
+      );
+    }
     return _busy
         ? const Center(child: CircularProgressIndicator())
         // Still a `Center`, not the `Align(topCenter)` #630/#769 gave the

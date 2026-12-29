@@ -45,11 +45,11 @@ class _ApiaryMapInfoSheet extends ConsumerWidget {
     final openTodosAsync = ref.watch(openTodoCountForApiaryProvider(apiary.id));
     // Loading/error both render gracefully (this provider's own doc comment
     // — never crash the sheet over a still-resolving or errored count): an
-    // ellipsis while the derivation is still catching up, zero on error
-    // rather than surfacing the underlying exception in a glance sheet.
+    // ellipsis while the derivation is still catching up. A failed count says
+    // so, rather than claiming there are none.
     final openTodosText = switch (openTodosAsync) {
       AsyncData(:final value) => l10n.apiaryMapInfoOpenTodos(value),
-      AsyncError() => l10n.apiaryMapInfoOpenTodos(0),
+      AsyncError() => l10n.todosError,
       _ => '…',
     };
 

@@ -8,7 +8,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/geo/device_location.dart';
 import '../../core/geo/haversine.dart';
 import '../../core/l10n/locale_formatting.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_tokens.dart';
@@ -219,12 +221,15 @@ class _ApiaryMapScreenState extends ConsumerState<ApiaryMapScreen> {
     };
 
     return apiariesAsync.when(
+      skipLoadingOnRefresh: !apiariesAsync.hasError,
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (err, _) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(l10n.apiariesError('$err')),
-        ),
+      error: (err, _) => LoadErrorView(
+        message: l10n.apiariesError,
+        error: err,
+        onRetry: () => retryLoad(ref, [
+          apiariesRepositoryProvider,
+          apiariesStreamProvider,
+        ]),
       ),
       data: (apiaries) {
         final located = apiaries.where((a) => a.hasLocation).toList();

@@ -307,21 +307,19 @@ void main() {
     await tester.tap(find.byKey(const Key('organization-save-button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('name must be at most 200 characters'), findsOneWidget);
+    expect(find.text('This text is too long.'), findsOneWidget);
 
     // Spoken once, and kept on the field's own node (#801, #802).
-    expect(announced, ['name must be at most 200 characters']);
+    expect(announced, ['This text is too long.']);
     expect(
       tester
           .getSemantics(find.byKey(const Key('organization-name-field')))
           .hint,
-      'name must be at most 200 characters',
+      'This text is too long.',
     );
     expect(
-      tester
-          .getSemantics(find.text('name must be at most 200 characters'))
-          .label,
-      'name must be at most 200 characters',
+      tester.getSemantics(find.text('This text is too long.')).label,
+      'This text is too long.',
     );
     // ...and the field must READ as failing, not just look it. Only
     // `forceErrorText` sets `FormFieldState._errorText`, which is what
@@ -379,13 +377,13 @@ void main() {
     await tester.tap(find.byKey(const Key('organization-save-button')));
     await tester.pumpAndSettle();
     expect(submissions, 1);
-    expect(find.text('that name is reserved'), findsOneWidget);
+    expect(find.text('This value is not valid.'), findsOneWidget);
 
     // Same value, second tap: the client already knows the answer.
     await tester.tap(find.byKey(const Key('organization-save-button')));
     await tester.pumpAndSettle();
     expect(submissions, 1);
-    expect(find.text('that name is reserved'), findsOneWidget);
+    expect(find.text('This value is not valid.'), findsOneWidget);
 
     // Edit it, and the block is released — the user is never stuck.
     await tester.enterText(
@@ -393,7 +391,7 @@ void main() {
       'Dev Apiary Cooperative',
     );
     await tester.pumpAndSettle();
-    expect(find.text('that name is reserved'), findsNothing);
+    expect(find.text('This value is not valid.'), findsNothing);
 
     await tester.tap(find.byKey(const Key('organization-save-button')));
     await tester.pumpAndSettle();
@@ -458,8 +456,8 @@ void main() {
           fieldErrors: [
             ApiFieldError(
               field: 'name',
-              code: 'too_long',
-              message: 'name must be at most 200 characters',
+              code: 'required',
+              message: 'name must not be empty',
             ),
             ApiFieldError(
               field: 'address',
@@ -479,7 +477,7 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('organization-save-button')));
     await tester.pumpAndSettle();
-    expect(find.text('address must be at most 500 characters'), findsOneWidget);
+    expect(find.text('This text is too long.'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const Key('organization-name-field')),
@@ -487,9 +485,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('address must be at most 500 characters'), findsOneWidget);
+    expect(find.text('This text is too long.'), findsOneWidget);
     // ...and the name's own server verdict goes, because that value changed.
-    expect(find.text('name must be at most 200 characters'), findsNothing);
+    expect(find.text('Fill in this field.'), findsNothing);
   });
 
   // The other half of #649: a save-time verdict from the server is just as
@@ -525,7 +523,7 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('organization-save-button')));
     await tester.pumpAndSettle();
-    expect(find.text('address must be at most 500 characters'), findsOneWidget);
+    expect(find.text('This text is too long.'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const Key('organization-address-field')),
@@ -533,7 +531,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('address must be at most 500 characters'), findsNothing);
+    expect(find.text('This text is too long.'), findsNothing);
   });
 
   group('layout at 375x812 (#630, FR-UX-1)', () {

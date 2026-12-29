@@ -184,8 +184,8 @@ abstract class AppLocalizations {
   /// Error state on the apiaries list
   ///
   /// In en, this message translates to:
-  /// **'Could not load apiaries: {error}'**
-  String apiariesError(String error);
+  /// **'Could not load apiaries.'**
+  String get apiariesError;
 
   /// Floating action button to create an apiary
   ///
@@ -388,14 +388,8 @@ abstract class AppLocalizations {
   /// Error shown after a failed profile save that isn't a field-level validation error
   ///
   /// In en, this message translates to:
-  /// **'Could not save your profile: {error}'**
-  String profileSaveError(String error);
-
-  /// Fixed, non-interpolated message shown when the profile fails to load, or a save fails with something other than a structured ApiException — never the raw exception text (avoids leaking internal error details to the field user)
-  ///
-  /// In en, this message translates to:
-  /// **'Something went wrong. Please try again.'**
-  String get profileGenericError;
+  /// **'Could not save your profile.'**
+  String get profileSaveError;
 
   /// Label for the read-only account email on the profile screen.
   ///
@@ -466,8 +460,8 @@ abstract class AppLocalizations {
   /// Error shown after a failed organization save that isn't a field-level validation error
   ///
   /// In en, this message translates to:
-  /// **'Could not create your organisation: {error}'**
-  String organizationSaveError(String error);
+  /// **'Could not create your organisation.'**
+  String get organizationSaveError;
 
   /// Title of the waiting-for-an-invitation onboarding screen.
   ///
@@ -538,8 +532,8 @@ abstract class AppLocalizations {
   /// Error state on the members screen
   ///
   /// In en, this message translates to:
-  /// **'Could not load members: {error}'**
-  String membersLoadError(String error);
+  /// **'Could not load members.'**
+  String get membersLoadError;
 
   /// Invite-by-email field label
   ///
@@ -574,8 +568,8 @@ abstract class AppLocalizations {
   /// Error shown after a failed invite/revoke action that isn't a field-level validation error
   ///
   /// In en, this message translates to:
-  /// **'Could not complete the request: {error}'**
-  String membersInviteError(String error);
+  /// **'Could not send the invitation.'**
+  String get membersInviteError;
 
   /// Heading above the members list
   ///
@@ -862,20 +856,20 @@ abstract class AppLocalizations {
   /// Toast shown after a failed apiary create/update — resets the form's busy state rather than leaving an indefinite spinner
   ///
   /// In en, this message translates to:
-  /// **'Could not save the apiary: {error}'**
-  String apiarySaveError(String error);
+  /// **'Could not save the apiary. Try again.'**
+  String get apiarySaveError;
 
   /// Toast shown after a failed apiary delete — resets the form's busy state rather than leaving an indefinite spinner
   ///
   /// In en, this message translates to:
-  /// **'Could not delete the apiary: {error}'**
-  String apiaryDeleteError(String error);
+  /// **'Could not delete the apiary. Try again.'**
+  String get apiaryDeleteError;
 
   /// Toast shown when the edit form's initial load of the existing apiary fails — resets the form's busy state rather than leaving an indefinite spinner
   ///
   /// In en, this message translates to:
-  /// **'Could not load the apiary: {error}'**
-  String apiaryLoadError(String error);
+  /// **'Could not load the apiary.'**
+  String get apiaryLoadError;
 
   /// Placeholder text in the apiaries list search field (FR-AP-6, #36)
   ///
@@ -982,8 +976,8 @@ abstract class AppLocalizations {
   /// Error state of the needs-fix list when the local read fails
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t load the changes to fix: {error}'**
-  String syncNeedsFixLoadError(String error);
+  /// **'Could not load the changes to fix.'**
+  String get syncNeedsFixLoadError;
 
   /// Count of offline writes awaiting a fix — the account-screen entry, header account-badge tooltip, and needs-fix link label (D-12 notify-and-fix)
   ///
@@ -1438,8 +1432,8 @@ abstract class AppLocalizations {
   /// Toast shown when a manual sync attempt fails immediately (#58)
   ///
   /// In en, this message translates to:
-  /// **'Could not sync right now: {error}'**
-  String accountSyncNowError(String error);
+  /// **'Could not sync right now. Try again.'**
+  String get accountSyncNowError;
 
   /// Sync-settings toggle on the account screen's Sync section (FR-ST-1, FR-OF-3, #81)
   ///
@@ -2278,8 +2272,8 @@ abstract class AppLocalizations {
   /// Error toast when saving a new activity throws (#39)
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t save the activity: {error}'**
-  String activitySaveError(String error);
+  /// **'Could not save the activity. Try again.'**
+  String get activitySaveError;
 
   /// Empty state on the apiary detail page's activities section when the apiary has no activities at all yet (#42, FR-AC-5)
   ///
@@ -2326,8 +2320,8 @@ abstract class AppLocalizations {
   /// Error state on an activities list (#42/#43)
   ///
   /// In en, this message translates to:
-  /// **'Could not load activities: {error}'**
-  String activitiesError(String error);
+  /// **'Could not load activities.'**
+  String get activitiesError;
 
   /// Field label for the activity-type filter dropdown (#42/#43, FR-AC-5/FR-AC-6)
   ///
@@ -2416,8 +2410,8 @@ abstract class AppLocalizations {
   /// Error toast when loading an existing activity for editing throws (#40)
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t load the activity: {error}'**
-  String activityLoadError(String error);
+  /// **'Could not load the activity.'**
+  String get activityLoadError;
 
   /// Destructive button on the edit-activity form that opens the delete confirmation dialog (#41, FR-AC-4)
   ///
@@ -2434,8 +2428,8 @@ abstract class AppLocalizations {
   /// Error toast when deleting an activity throws (#41)
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t delete the activity: {error}'**
-  String activityDeleteError(String error);
+  /// **'Could not delete the activity. Try again.'**
+  String get activityDeleteError;
 
   /// Title of the confirmation dialog shown before deleting an activity (#41 AC: a confirmation step to prevent accidental deletion)
   ///
@@ -2488,8 +2482,8 @@ abstract class AppLocalizations {
   /// Error state on the Journeys tab (#45)
   ///
   /// In en, this message translates to:
-  /// **'Could not load journeys: {error}'**
-  String journeysError(String error);
+  /// **'Could not load journeys.'**
+  String get journeysError;
 
   /// Shown instead of the plain empty state when date-range/activity-type filters are active but match nothing (#47 AC: combined filters + empty/no-results state)
   ///
@@ -2614,8 +2608,8 @@ abstract class AppLocalizations {
   /// Error toast when loading an existing journey for editing throws (#45)
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t load the journey: {error}'**
-  String journeyLoadError(String error);
+  /// **'Could not load the journey.'**
+  String get journeyLoadError;
 
   /// Success toast after creating or updating a journey (#45)
   ///
@@ -2626,8 +2620,8 @@ abstract class AppLocalizations {
   /// Error toast when saving a journey throws (#45)
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t save the journey: {error}'**
-  String journeySaveError(String error);
+  /// **'Could not save the journey. Try again.'**
+  String get journeySaveError;
 
   /// Button on the edit-journey form that closes an open journey (#45, D-21)
   ///
@@ -2644,8 +2638,8 @@ abstract class AppLocalizations {
   /// Error toast when closing a journey throws (#45, D-21)
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t close the journey: {error}'**
-  String journeyCloseError(String error);
+  /// **'Could not close the journey. Try again.'**
+  String get journeyCloseError;
 
   /// Title of the dialog that confirms closing a journey (#752)
   ///
@@ -2680,8 +2674,8 @@ abstract class AppLocalizations {
   /// Toast shown when reopening a journey fails
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t reopen the journey: {error}'**
-  String journeyReopenError(String error);
+  /// **'Could not reopen the journey. Try again.'**
+  String get journeyReopenError;
 
   /// Display label for a journey's open status (#45, D-21)
   ///
@@ -2716,8 +2710,8 @@ abstract class AppLocalizations {
   /// Error toast when deleting a journey throws (#45)
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t delete the journey: {error}'**
-  String journeyDeleteError(String error);
+  /// **'Could not delete the journey. Try again.'**
+  String get journeyDeleteError;
 
   /// Title of the confirmation dialog shown before deleting a journey (#45, mirrors deleteActivityConfirmTitle)
   ///
@@ -2782,8 +2776,8 @@ abstract class AppLocalizations {
   /// Error state inside the journey picker bottom sheet (#46)
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t load journeys: {error}'**
-  String journeyPickerError(String error);
+  /// **'Could not load journeys.'**
+  String get journeyPickerError;
 
   /// The explicit "no journey" option, always the first row in the journey picker (#46 AC: the user can deselect the pre-filled journey)
   ///
@@ -2905,8 +2899,8 @@ abstract class AppLocalizations {
   /// Error state when loading a journey's aggregated stats throws (#49)
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t load journey stats: {error}'**
-  String journeyStatsError(String error);
+  /// **'Could not load journey stats.'**
+  String get journeyStatsError;
 
   /// Stat card label for the apiaries-visited-vs-planned metric (#49, FR-JO-1), matching the Melargil prototype's "apiários visitados" card
   ///
@@ -3175,8 +3169,8 @@ abstract class AppLocalizations {
   /// Error state on the main Todos tab (#53)
   ///
   /// In en, this message translates to:
-  /// **'Could not load todos: {error}'**
-  String todosError(String error);
+  /// **'Could not load todos.'**
+  String get todosError;
 
   /// Field label for the Todos tab's status filter dropdown (#53, FR-TD-1)
   ///
@@ -3493,8 +3487,8 @@ abstract class AppLocalizations {
   /// Error toast when completing a todo fails (#293)
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t update the todo: {error}'**
-  String todoCompleteError(String error);
+  /// **'Could not update the todo. Try again.'**
+  String get todoCompleteError;
 
   /// Success toast after reopening a todo via the toggle (#293)
   ///
@@ -3505,8 +3499,8 @@ abstract class AppLocalizations {
   /// Error toast when reopening a todo fails (#293)
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t update the todo: {error}'**
-  String todoReopenError(String error);
+  /// **'Could not update the todo. Try again.'**
+  String get todoReopenError;
 
   /// Success toast after creating or editing a todo (#293, mirrors activitySaveSuccess's own create-and-update-share-one-message precedent)
   ///
@@ -3517,14 +3511,14 @@ abstract class AppLocalizations {
   /// Error toast when creating or editing a todo fails (#293)
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t save the todo: {error}'**
-  String todoSaveError(String error);
+  /// **'Could not save the todo. Try again.'**
+  String get todoSaveError;
 
   /// Error toast when the edit form's initial load of an existing todo fails (#293)
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t load the todo: {error}'**
-  String todoLoadError(String error);
+  /// **'Could not load the todo.'**
+  String get todoLoadError;
 
   /// Label of the delete button on the todo form (#293 AC: delete the todo from the form)
   ///
@@ -3541,8 +3535,8 @@ abstract class AppLocalizations {
   /// Error toast when deleting a todo fails (#293)
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t delete the todo: {error}'**
-  String todoDeleteError(String error);
+  /// **'Could not delete the todo. Try again.'**
+  String get todoDeleteError;
 
   /// Title of the delete-confirmation dialog on the todo form (#293)
   ///
@@ -3589,8 +3583,8 @@ abstract class AppLocalizations {
   /// Error state of the history timeline (#60)
   ///
   /// In en, this message translates to:
-  /// **'Could not load history: {error}'**
-  String historyError(String error);
+  /// **'Could not load history.'**
+  String get historyError;
 
   /// Link from the capped history section on a detail screen to the full history screen (#60) — mirrors the activities section's own view-all affordance (#42)
   ///
@@ -3943,6 +3937,192 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Continue'**
   String get linkKeptSessionContinue;
+
+  /// Why a request failed: the server was not reached
+  ///
+  /// In en, this message translates to:
+  /// **'No connection to the server. Check your internet connection.'**
+  String get errorNetwork;
+
+  /// Why a request failed: auth.unauthorized
+  ///
+  /// In en, this message translates to:
+  /// **'Your session has ended. Sign in again.'**
+  String get errorUnauthorized;
+
+  /// Why a request failed: auth.forbidden
+  ///
+  /// In en, this message translates to:
+  /// **'You do not have permission to do this.'**
+  String get errorForbidden;
+
+  /// Why a request failed: resource.not_found
+  ///
+  /// In en, this message translates to:
+  /// **'This no longer exists.'**
+  String get errorNotFound;
+
+  /// Why a request failed: resource.conflict
+  ///
+  /// In en, this message translates to:
+  /// **'It was changed in the meantime. Check the current values.'**
+  String get errorConflict;
+
+  /// Why a request failed: rate.limited
+  ///
+  /// In en, this message translates to:
+  /// **'Too many requests. Wait a moment.'**
+  String get errorRateLimited;
+
+  /// Why a request failed: validation.failed
+  ///
+  /// In en, this message translates to:
+  /// **'Some values were not accepted. Check them.'**
+  String get errorValidation;
+
+  /// Why a request failed: a server error
+  ///
+  /// In en, this message translates to:
+  /// **'The server had a problem. Try again later.'**
+  String get errorServer;
+
+  /// A failure the app cannot explain
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong. Try again.'**
+  String get errorGeneric;
+
+  /// Follows a "Could not ..." sentence when the reason is not known
+  ///
+  /// In en, this message translates to:
+  /// **'Try again.'**
+  String get errorTryAgain;
+
+  /// Button that loads again after a failed load
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get errorRetryAction;
+
+  /// An edit form whose record is not in the local store
+  ///
+  /// In en, this message translates to:
+  /// **'This record is not on this device. It may not have synced yet.'**
+  String get errorNotOnDevice;
+
+  /// The profile failed to load
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load your profile.'**
+  String get profileLoadError;
+
+  /// The organisation failed to load
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load your organisation.'**
+  String get organizationLoadError;
+
+  /// Stock declarations failed to load
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the declarations.'**
+  String get stockDeclarationsLoadError;
+
+  /// The assignee roster failed to load
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the list of members.'**
+  String get todoAssigneeLoadError;
+
+  /// Server field error: required
+  ///
+  /// In en, this message translates to:
+  /// **'Fill in this field.'**
+  String get fieldErrorRequired;
+
+  /// Server field error: too_long
+  ///
+  /// In en, this message translates to:
+  /// **'This text is too long.'**
+  String get fieldErrorTooLong;
+
+  /// Server field error: any other code
+  ///
+  /// In en, this message translates to:
+  /// **'This value is not valid.'**
+  String get fieldErrorInvalid;
+
+  /// Inviting an address that is already invited (409)
+  ///
+  /// In en, this message translates to:
+  /// **'That person already has a pending invitation.'**
+  String get invitationAlreadyPending;
+
+  /// Inviting returned 404
+  ///
+  /// In en, this message translates to:
+  /// **'You may no longer belong to this organisation.'**
+  String get invitationOrganizationGone;
+
+  /// Resend or revoke returned 404
+  ///
+  /// In en, this message translates to:
+  /// **'This invitation is no longer available.'**
+  String get invitationGone;
+
+  /// Resend returned 409
+  ///
+  /// In en, this message translates to:
+  /// **'It may have been answered already, or sent too many times. If it is still pending, revoke it and invite again.'**
+  String get invitationResendRefused;
+
+  /// Invite or resend returned 429
+  ///
+  /// In en, this message translates to:
+  /// **'Too many invitation emails were sent. Try again later.'**
+  String get invitationRateLimited;
+
+  /// Invite or resend failed without an answer
+  ///
+  /// In en, this message translates to:
+  /// **'We could not confirm whether it was sent. Check the list.'**
+  String get invitationUnconfirmed;
+
+  /// An invitation action returned 403
+  ///
+  /// In en, this message translates to:
+  /// **'Only an administrator can do this.'**
+  String get invitationAdminOnly;
+
+  /// Followed by the reason or errorTryAgain
+  ///
+  /// In en, this message translates to:
+  /// **'Could not revoke the invitation.'**
+  String get membersRevokeError;
+
+  /// Followed by the reason or errorTryAgain
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load more.'**
+  String get membersLoadMoreError;
+
+  /// A role or status this version of the app does not know
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown'**
+  String get membersUnknownValue;
+
+  /// Creating an organisation returned 403
+  ///
+  /// In en, this message translates to:
+  /// **'Check that your email address is confirmed, then try again.'**
+  String get organizationEmailUnconfirmed;
+
+  /// Creating an organisation returned 409
+  ///
+  /// In en, this message translates to:
+  /// **'You already belong to an organisation.'**
+  String get organizationAlreadyMember;
 }
 
 class _AppLocalizationsDelegate

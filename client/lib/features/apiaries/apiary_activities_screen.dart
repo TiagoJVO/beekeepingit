@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/content_column.dart';
+import '../../features/activities/activities_repository.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../activities/activity_filters.dart';
 import '../activities/activity_list_widgets.dart';
@@ -64,6 +66,10 @@ class ApiaryActivitiesScreen extends ConsumerWidget {
             Expanded(
               child: ActivityListView(
                 viewModel: viewModel,
+                onRetry: () => retryLoad(ref, [
+                  activitiesRepositoryProvider,
+                  activitiesByApiaryProvider(apiaryId),
+                ]),
                 emptyText: l10n.apiaryActivitiesEmpty,
               ),
             ),

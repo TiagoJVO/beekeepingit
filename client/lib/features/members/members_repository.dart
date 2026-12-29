@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/diagnostics/log.dart';
+import '../../core/sync/retry_load.dart';
 import '../organization/organization_repository.dart';
 import 'member_display.dart';
 
@@ -274,21 +276,15 @@ final membersRepositoryProvider = Provider<MembersRepository>((ref) {
 /// the first successful fetch, this resolves to an empty map and attribution
 /// degrades to a short id fragment rather than erroring.
 ///
-/// Best-effort by design: a not-yet-onboarded (`null` org) state or any fetch
-/// failure yields an empty map, so a name-lookup problem never turns the
-/// offline-first activities list into an error screen — attribution simply
-/// falls back. Re-fetched when the org changes (e.g. after onboarding).
+/// Best-effort: every reader takes `.value ?? {}`, so a failure never turns
+/// the offline-first activities list into an error screen; attribution simply
+/// falls back. Not retried: offline is the normal case. Re-fetched when the
+/// org changes (e.g. after onboarding).
 final memberNamesProvider = FutureProvider<Map<String, String>>((ref) async {
   final org = await ref.watch(organizationProvider.future);
   if (org == null) return const {};
-  try {
-    return await ref.watch(membersRepositoryProvider).listMemberNames(org.id);
-  } on ApiException {
-    return const {};
-  } on ApiNetworkException {
-    return const {};
-  }
-});
+  return ref.watch(membersRepositoryProvider).listMemberNames(org.id);
+}, retry: (_, _) => null);
 
 /// Members + invitations for the caller's own organization, refetched
 /// together since the admin screen shows both lists. `null` org (not yet
@@ -345,6 +341,22 @@ class MembersController extends AsyncNotifier<MembersState> {
     return org.id;
   }
 
+  /// Reloads after a change the server has already made: a failed reload is
+  /// shown by the screen's own error view, not reported as a failed action.
+  Future<void> _reload() async {
+    ref.invalidateSelf();
+    try {
+      await future;
+    } on Exception catch (e, st) {
+      appLog(
+        'members reload failed',
+        name: 'members',
+        error: e,
+        stackTrace: st,
+      );
+    }
+  }
+
   /// Invites [email] and refreshes both lists (first page) with the
   /// server's state. Rethrows on failure (e.g. [ApiException] for a
   /// 422/409) so the screen can surface the error.
@@ -361,8 +373,7 @@ class MembersController extends AsyncNotifier<MembersState> {
     final orgId = _requireOrgId();
     final repo = ref.read(membersRepositoryProvider);
     final created = await repo.invite(orgId, email: email, role: role);
-    ref.invalidateSelf();
-    await future;
+    await _reload();
     return created;
   }
 
@@ -371,8 +382,7 @@ class MembersController extends AsyncNotifier<MembersState> {
     final orgId = _requireOrgId();
     final repo = ref.read(membersRepositoryProvider);
     await repo.revokeInvitation(orgId, invitationId);
-    ref.invalidateSelf();
-    await future;
+    await _reload();
   }
 
   /// Retries the invitation email and refreshes both lists so the row shows
@@ -385,8 +395,7 @@ class MembersController extends AsyncNotifier<MembersState> {
     final orgId = _requireOrgId();
     final repo = ref.read(membersRepositoryProvider);
     final updated = await repo.resendInvitation(orgId, invitationId);
-    ref.invalidateSelf();
-    await future;
+    await _reload();
     return updated;
   }
 
@@ -436,4 +445,5 @@ class MembersController extends AsyncNotifier<MembersState> {
 
 final membersProvider = AsyncNotifierProvider<MembersController, MembersState>(
   MembersController.new,
+  retry: localReadRetry,
 );

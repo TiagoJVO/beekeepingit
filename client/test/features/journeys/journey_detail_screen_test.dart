@@ -630,7 +630,7 @@ void _layoutTests() {
 
       expectVerticallyCentredIn(
         tester,
-        find.textContaining('boom'),
+        loadErrorContent(),
         region: tester.getRect(find.byType(StatefulNavigationShell)),
         label: 'a lone error message',
       );

@@ -5,11 +5,14 @@ import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart' as ll;
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/diagnostics/log.dart';
 import '../../core/geo/device_location.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -123,6 +126,11 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
   final _pickerMapController = MapController();
   bool _busy = false;
 
+  /// Set when the record to edit could not be shown. There is then no form:
+  /// saving an empty one would write blanks over the record (#1077).
+  Object? _loadError;
+  bool _notOnDevice = false;
+
   /// The pin's current position, or null when no location is set — mirrors
   /// [Apiary.hasLocation]'s "both or neither" convention. Editable/clearable
   /// per #252's AC via [_LocationPicker]'s tap handler, the "use current
@@ -211,7 +219,11 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
   Future<void> _loadExisting() => loadWithoutMarkingDirty(_loadExistingInner);
 
   Future<void> _loadExistingInner() async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _loadError = null;
+      _notOnDevice = false;
+    });
     // HIGH finding: this used to have no error handling at all — a thrown
     // repository/lookup failure left `_busy` stuck true forever (an
     // indefinite spinner, no way out) with no message. l10n/messenger are
@@ -234,7 +246,9 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
         organizationId: org?.id,
       );
       if (!mounted) return;
-      if (existing != null) {
+      if (existing == null) {
+        _notOnDevice = true;
+      } else {
         _nameController.text = existing.name;
         _notesController.text = existing.notes ?? '';
         _placeLabelController.text = existing.placeLabel ?? '';
@@ -248,10 +262,10 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
           _mapPickerExpanded = true;
         }
       }
-    } catch (e) {
+    } catch (e, st) {
+      appLog('apiary load failed', name: 'apiaries', error: e, stackTrace: st);
       if (!mounted) return;
-      final l10n = AppLocalizations.of(context);
-      showAppToast(ScaffoldMessenger.of(context), l10n.apiaryLoadError('$e'));
+      _loadError = e;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -445,11 +459,12 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
         context.go('/apiaries');
       }
       showAppToast(messenger, l10n.apiarySaveSuccess);
-    } catch (e) {
+    } catch (e, st) {
+      appLog('apiary save failed', name: 'apiaries', error: e, stackTrace: st);
       releaseExit();
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.apiarySaveError('$e'));
+      showAppToast(messenger, l10n.apiarySaveError);
     }
   }
 
@@ -493,11 +508,17 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
       clearUnsavedChanges();
       context.go('/apiaries');
       showAppToast(messenger, l10n.apiaryDeleteSuccess);
-    } catch (e) {
+    } catch (e, st) {
+      appLog(
+        'apiary delete failed',
+        name: 'apiaries',
+        error: e,
+        stackTrace: st,
+      );
       releaseExit();
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.apiaryDeleteError('$e'));
+      showAppToast(messenger, l10n.apiaryDeleteError);
     }
   }
 
@@ -508,6 +529,16 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
     // pushed inside the app shell's Apiaries tab (FR-UX-2, #197), which
     // already renders the contextual back button + screen title in its own
     // header — a second AppBar here would double up that chrome.
+    if (_loadError != null || _notOnDevice) {
+      return LoadErrorView(
+        message: _notOnDevice ? l10n.errorNotOnDevice : l10n.apiaryLoadError,
+        error: _loadError,
+        onRetry: () {
+          retryLoad(ref, [apiariesRepositoryProvider]);
+          _loadExisting();
+        },
+      );
+    }
     return _busy
         ? const Center(child: CircularProgressIndicator())
         // Still a `Center`, not the `Align(topCenter)` #630/#769 gave the

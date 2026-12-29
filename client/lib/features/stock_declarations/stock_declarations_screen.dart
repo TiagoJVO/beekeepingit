@@ -4,10 +4,12 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/locale_formatting.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/content_column.dart';
 import '../../core/widgets/field_error.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
@@ -86,7 +88,17 @@ class StockDeclarationsScreen extends ConsumerWidget {
                 declarations: value,
                 apiaries: apiaries.value ?? const [],
               ),
-              AsyncError() => [Text(l10n.stockDeclarationsEmpty)],
+              AsyncError(:final error) => [
+                LoadErrorView(
+                  compact: true,
+                  message: l10n.stockDeclarationsLoadError,
+                  error: error,
+                  onRetry: () => retryLoad(ref, [
+                    stockDeclarationsRepositoryProvider,
+                    stockDeclarationsStreamProvider,
+                  ]),
+                ),
+              ],
               _ => const [
                 Padding(
                   padding: EdgeInsets.symmetric(vertical: 24),

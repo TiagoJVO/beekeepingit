@@ -61,14 +61,9 @@
   "@apiariesEmpty": {
     "description": "Empty state on the apiaries list. Describes the action instead of naming a control (#636, FR-UX-1): the Apiaries tab has two quick actions (#52), so the shell collapses them behind the “Actions” speed dial (#347) — “Add apiary” is not a label the user can see until that toggle is expanded."
   },
-  "apiariesError": "Could not load apiaries: {error}",
+  "apiariesError": "Could not load apiaries.",
   "@apiariesError": {
-    "description": "Error state on the apiaries list",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error state on the apiaries list"
   },
   "addApiary": "Add apiary",
   "@addApiary": {
@@ -226,18 +221,9 @@
   "@profileSaveSuccess": {
     "description": "Snackbar shown after a successful profile save"
   },
-  "profileSaveError": "Could not save your profile: {error}",
+  "profileSaveError": "Could not save your profile.",
   "@profileSaveError": {
-    "description": "Error shown after a failed profile save that isn't a field-level validation error",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "profileGenericError": "Something went wrong. Please try again.",
-  "@profileGenericError": {
-    "description": "Fixed, non-interpolated message shown when the profile fails to load, or a save fails with something other than a structured ApiException — never the raw exception text (avoids leaking internal error details to the field user)"
+    "description": "Error shown after a failed profile save that isn't a field-level validation error"
   },
   "profileAccountEmailLabel": "Account email",
   "@profileAccountEmailLabel": {
@@ -288,14 +274,9 @@
   "@organizationSaveSuccess": {
     "description": "Snackbar shown after successfully creating an organization"
   },
-  "organizationSaveError": "Could not create your organisation: {error}",
+  "organizationSaveError": "Could not create your organisation.",
   "@organizationSaveError": {
-    "description": "Error shown after a failed organization save that isn't a field-level validation error",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error shown after a failed organization save that isn't a field-level validation error"
   },
   "organizationWaitingTitle": "Join an organisation",
   "@organizationWaitingTitle": {
@@ -341,14 +322,9 @@
   "@membersTitle": {
     "description": "Members/invitations management screen app bar title"
   },
-  "membersLoadError": "Could not load members: {error}",
+  "membersLoadError": "Could not load members.",
   "@membersLoadError": {
-    "description": "Error state on the members screen",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error state on the members screen"
   },
   "membersInviteEmailLabel": "Email to invite",
   "@membersInviteEmailLabel": {
@@ -370,14 +346,9 @@
   "@membersInviteSuccess": {
     "description": "Snackbar shown after successfully sending an invitation"
   },
-  "membersInviteError": "Could not complete the request: {error}",
+  "membersInviteError": "Could not send the invitation.",
   "@membersInviteError": {
-    "description": "Error shown after a failed invite/revoke action that isn't a field-level validation error",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error shown after a failed invite/revoke action that isn't a field-level validation error"
   },
   "membersSectionTitle": "Members",
   "@membersSectionTitle": {
@@ -597,32 +568,17 @@
   "@apiaryDeleteSuccess": {
     "description": "Toast shown after successfully deleting an apiary (#197)"
   },
-  "apiarySaveError": "Could not save the apiary: {error}",
+  "apiarySaveError": "Could not save the apiary. Try again.",
   "@apiarySaveError": {
-    "description": "Toast shown after a failed apiary create/update — resets the form's busy state rather than leaving an indefinite spinner",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Toast shown after a failed apiary create/update — resets the form's busy state rather than leaving an indefinite spinner"
   },
-  "apiaryDeleteError": "Could not delete the apiary: {error}",
+  "apiaryDeleteError": "Could not delete the apiary. Try again.",
   "@apiaryDeleteError": {
-    "description": "Toast shown after a failed apiary delete — resets the form's busy state rather than leaving an indefinite spinner",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Toast shown after a failed apiary delete — resets the form's busy state rather than leaving an indefinite spinner"
   },
-  "apiaryLoadError": "Could not load the apiary: {error}",
+  "apiaryLoadError": "Could not load the apiary.",
   "@apiaryLoadError": {
-    "description": "Toast shown when the edit form's initial load of the existing apiary fails — resets the form's busy state rather than leaving an indefinite spinner",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Toast shown when the edit form's initial load of the existing apiary fails — resets the form's busy state rather than leaving an indefinite spinner"
   },
   "apiariesSearchHint": "Search apiaries by name",
   "@apiariesSearchHint": {
@@ -692,14 +648,9 @@
   "@syncNeedsFixEmpty": {
     "description": "Empty state of the needs-fix list when there are no rejected offline writes"
   },
-  "syncNeedsFixLoadError": "Couldn't load the changes to fix: {error}",
+  "syncNeedsFixLoadError": "Could not load the changes to fix.",
   "@syncNeedsFixLoadError": {
-    "description": "Error state of the needs-fix list when the local read fails",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error state of the needs-fix list when the local read fails"
   },
   "syncNeedsFixCount": "{count, plural, =1{1 change needs fixing} other{{count} changes need fixing}}",
   "@syncNeedsFixCount": {
@@ -1042,14 +993,9 @@
   "@accountSyncNowTriggered": {
     "description": "Toast shown after tapping “Sync now” (#58)"
   },
-  "accountSyncNowError": "Could not sync right now: {error}",
+  "accountSyncNowError": "Could not sync right now. Try again.",
   "@accountSyncNowError": {
-    "description": "Toast shown when a manual sync attempt fails immediately (#58)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Toast shown when a manual sync attempt fails immediately (#58)"
   },
   "settingsAutoSyncLabel": "Auto-sync",
   "@settingsAutoSyncLabel": {
@@ -1667,14 +1613,9 @@
   "@activitySaveSuccess": {
     "description": "Confirmation toast after successfully saving a new activity, offline or online (#39, FR-OF-1)"
   },
-  "activitySaveError": "Couldn't save the activity: {error}",
+  "activitySaveError": "Could not save the activity. Try again.",
   "@activitySaveError": {
-    "description": "Error toast when saving a new activity throws (#39)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error toast when saving a new activity throws (#39)"
   },
   "apiaryActivitiesEmpty": "No activities logged for this apiary yet.",
   "@apiaryActivitiesEmpty": {
@@ -1709,14 +1650,9 @@
   "@activitiesFilterNoResults": {
     "description": "Shown instead of the plain empty state when type/date-range filters are active but match nothing (#42/#43 AC: combined filters + empty/no-results state)"
   },
-  "activitiesError": "Could not load activities: {error}",
+  "activitiesError": "Could not load activities.",
   "@activitiesError": {
-    "description": "Error state on an activities list (#42/#43)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error state on an activities list (#42/#43)"
   },
   "activityFilterTypeLabel": "Type",
   "@activityFilterTypeLabel": {
@@ -1797,14 +1733,9 @@
   "@activityHeadlineFeedAmountLabel": {
     "description": "Deliberately short label for the feed amount in the COMPACT (phone) activity row headline (#632). The long form is activityFeedAmountLabel."
   },
-  "activityLoadError": "Couldn't load the activity: {error}",
+  "activityLoadError": "Could not load the activity.",
   "@activityLoadError": {
-    "description": "Error toast when loading an existing activity for editing throws (#40)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error toast when loading an existing activity for editing throws (#40)"
   },
   "deleteActivity": "Delete activity",
   "@deleteActivity": {
@@ -1814,14 +1745,9 @@
   "@activityDeleteSuccess": {
     "description": "Confirmation toast after successfully deleting an activity, offline or online (#41, FR-OF-1)"
   },
-  "activityDeleteError": "Couldn't delete the activity: {error}",
+  "activityDeleteError": "Could not delete the activity. Try again.",
   "@activityDeleteError": {
-    "description": "Error toast when deleting an activity throws (#41)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error toast when deleting an activity throws (#41)"
   },
   "deleteActivityConfirmTitle": "Delete activity?",
   "@deleteActivityConfirmTitle": {
@@ -1855,14 +1781,9 @@
   "@journeysEmpty": {
     "description": "Empty state on the main Journeys tab when the organization has no journeys at all yet (#45, FR-JO-4)"
   },
-  "journeysError": "Could not load journeys: {error}",
+  "journeysError": "Could not load journeys.",
   "@journeysError": {
-    "description": "Error state on the Journeys tab (#45)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error state on the Journeys tab (#45)"
   },
   "journeysFilterNoResults": "No journeys match your filters.",
   "@journeysFilterNoResults": {
@@ -1965,27 +1886,17 @@
   "@journeyDefaultsNotSetOption": {
     "description": "Dropdown option that clears an optional journey default-attribute field (#385)"
   },
-  "journeyLoadError": "Couldn't load the journey: {error}",
+  "journeyLoadError": "Could not load the journey.",
   "@journeyLoadError": {
-    "description": "Error toast when loading an existing journey for editing throws (#45)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error toast when loading an existing journey for editing throws (#45)"
   },
   "journeySaveSuccess": "Journey saved",
   "@journeySaveSuccess": {
     "description": "Success toast after creating or updating a journey (#45)"
   },
-  "journeySaveError": "Couldn't save the journey: {error}",
+  "journeySaveError": "Could not save the journey. Try again.",
   "@journeySaveError": {
-    "description": "Error toast when saving a journey throws (#45)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error toast when saving a journey throws (#45)"
   },
   "closeJourneyAction": "Close journey",
   "@closeJourneyAction": {
@@ -1995,14 +1906,9 @@
   "@journeyCloseSuccess": {
     "description": "Success toast after closing a journey (#45, D-21)"
   },
-  "journeyCloseError": "Couldn't close the journey: {error}",
+  "journeyCloseError": "Could not close the journey. Try again.",
   "@journeyCloseError": {
-    "description": "Error toast when closing a journey throws (#45, D-21)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error toast when closing a journey throws (#45, D-21)"
   },
   "closeJourneyConfirmTitle": "Close journey?",
   "@closeJourneyConfirmTitle": {
@@ -2024,14 +1930,9 @@
   "@journeyReopenSuccess": {
     "description": "Toast shown after a journey is reopened"
   },
-  "journeyReopenError": "Couldn't reopen the journey: {error}",
+  "journeyReopenError": "Could not reopen the journey. Try again.",
   "@journeyReopenError": {
-    "description": "Toast shown when reopening a journey fails",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Toast shown when reopening a journey fails"
   },
   "journeyStatusOpenLabel": "Open",
   "@journeyStatusOpenLabel": {
@@ -2058,14 +1959,9 @@
   "@journeyDeleteSuccess": {
     "description": "Success toast after deleting a journey (#45)"
   },
-  "journeyDeleteError": "Couldn't delete the journey: {error}",
+  "journeyDeleteError": "Could not delete the journey. Try again.",
   "@journeyDeleteError": {
-    "description": "Error toast when deleting a journey throws (#45)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error toast when deleting a journey throws (#45)"
   },
   "deleteJourneyConfirmTitle": "Delete journey?",
   "@deleteJourneyConfirmTitle": {
@@ -2107,14 +2003,9 @@
   "@journeyPickerTitle": {
     "description": "Title of the journey picker bottom sheet (#46)"
   },
-  "journeyPickerError": "Couldn't load journeys: {error}",
+  "journeyPickerError": "Could not load journeys.",
   "@journeyPickerError": {
-    "description": "Error state inside the journey picker bottom sheet (#46)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error state inside the journey picker bottom sheet (#46)"
   },
   "journeyPickerNoneOption": "No journey",
   "@journeyPickerNoneOption": {
@@ -2215,14 +2106,9 @@
   "@journeyStatsSectionTitle": {
     "description": "Heading above the journey stats section (#49, FR-JO-1) — apiaries visited, hives harvested, honey collected, média alças/colmeia"
   },
-  "journeyStatsError": "Couldn't load journey stats: {error}",
+  "journeyStatsError": "Could not load journey stats.",
   "@journeyStatsError": {
-    "description": "Error state when loading a journey's aggregated stats throws (#49)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error state when loading a journey's aggregated stats throws (#49)"
   },
   "journeyStatsApiariesVisitedLabel": "Apiaries visited",
   "@journeyStatsApiariesVisitedLabel": {
@@ -2450,14 +2336,9 @@
   "@todosFilterNoResults": {
     "description": "Shown instead of the plain empty state when status/priority/due-date filters are active but match nothing (#53 AC: combined filters + empty/no-results state)"
   },
-  "todosError": "Could not load todos: {error}",
+  "todosError": "Could not load todos.",
   "@todosError": {
-    "description": "Error state on the main Todos tab (#53)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error state on the main Todos tab (#53)"
   },
   "todoFilterStatusLabel": "Status",
   "@todoFilterStatusLabel": {
@@ -2690,49 +2571,29 @@
   "@todoCompleteSuccess": {
     "description": "Success toast after completing a todo via the toggle (#293)"
   },
-  "todoCompleteError": "Couldn't update the todo: {error}",
+  "todoCompleteError": "Could not update the todo. Try again.",
   "@todoCompleteError": {
-    "description": "Error toast when completing a todo fails (#293)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error toast when completing a todo fails (#293)"
   },
   "todoReopenSuccess": "Todo reopened",
   "@todoReopenSuccess": {
     "description": "Success toast after reopening a todo via the toggle (#293)"
   },
-  "todoReopenError": "Couldn't update the todo: {error}",
+  "todoReopenError": "Could not update the todo. Try again.",
   "@todoReopenError": {
-    "description": "Error toast when reopening a todo fails (#293)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error toast when reopening a todo fails (#293)"
   },
   "todoSaveSuccess": "Todo saved",
   "@todoSaveSuccess": {
     "description": "Success toast after creating or editing a todo (#293, mirrors activitySaveSuccess's own create-and-update-share-one-message precedent)"
   },
-  "todoSaveError": "Couldn't save the todo: {error}",
+  "todoSaveError": "Could not save the todo. Try again.",
   "@todoSaveError": {
-    "description": "Error toast when creating or editing a todo fails (#293)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error toast when creating or editing a todo fails (#293)"
   },
-  "todoLoadError": "Couldn't load the todo: {error}",
+  "todoLoadError": "Could not load the todo.",
   "@todoLoadError": {
-    "description": "Error toast when the edit form's initial load of an existing todo fails (#293)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error toast when the edit form's initial load of an existing todo fails (#293)"
   },
   "deleteTodo": "Delete todo",
   "@deleteTodo": {
@@ -2742,14 +2603,9 @@
   "@todoDeleteSuccess": {
     "description": "Success toast after deleting a todo (#293)"
   },
-  "todoDeleteError": "Couldn't delete the todo: {error}",
+  "todoDeleteError": "Could not delete the todo. Try again.",
   "@todoDeleteError": {
-    "description": "Error toast when deleting a todo fails (#293)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error toast when deleting a todo fails (#293)"
   },
   "deleteTodoConfirmTitle": "Delete todo?",
   "@deleteTodoConfirmTitle": {
@@ -2779,14 +2635,9 @@
   "@historyEmpty": {
     "description": "Empty state of the history timeline (#60) — also what an offline device with no synced history slice shows, which is a legitimate empty result, not an error"
   },
-  "historyError": "Could not load history: {error}",
+  "historyError": "Could not load history.",
   "@historyError": {
-    "description": "Error state of the history timeline (#60)",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Error state of the history timeline (#60)"
   },
   "historyViewAllAction": "View all",
   "@historyViewAllAction": {
@@ -3105,5 +2956,129 @@
   "linkKeptSessionContinue": "Continue",
   "@linkKeptSessionContinue": {
     "description": "Closes that message and stays signed in"
+  },
+  "errorNetwork": "No connection to the server. Check your internet connection.",
+  "@errorNetwork": {
+    "description": "Why a request failed: the server was not reached"
+  },
+  "errorUnauthorized": "Your session has ended. Sign in again.",
+  "@errorUnauthorized": {
+    "description": "Why a request failed: auth.unauthorized"
+  },
+  "errorForbidden": "You do not have permission to do this.",
+  "@errorForbidden": {
+    "description": "Why a request failed: auth.forbidden"
+  },
+  "errorNotFound": "This no longer exists.",
+  "@errorNotFound": {
+    "description": "Why a request failed: resource.not_found"
+  },
+  "errorConflict": "It was changed in the meantime. Check the current values.",
+  "@errorConflict": {
+    "description": "Why a request failed: resource.conflict"
+  },
+  "errorRateLimited": "Too many requests. Wait a moment.",
+  "@errorRateLimited": {
+    "description": "Why a request failed: rate.limited"
+  },
+  "errorValidation": "Some values were not accepted. Check them.",
+  "@errorValidation": {
+    "description": "Why a request failed: validation.failed"
+  },
+  "errorServer": "The server had a problem. Try again later.",
+  "@errorServer": {
+    "description": "Why a request failed: a server error"
+  },
+  "errorGeneric": "Something went wrong. Try again.",
+  "@errorGeneric": {
+    "description": "A failure the app cannot explain"
+  },
+  "errorTryAgain": "Try again.",
+  "@errorTryAgain": {
+    "description": "Follows a \"Could not ...\" sentence when the reason is not known"
+  },
+  "errorRetryAction": "Try again",
+  "@errorRetryAction": {
+    "description": "Button that loads again after a failed load"
+  },
+  "errorNotOnDevice": "This record is not on this device. It may not have synced yet.",
+  "@errorNotOnDevice": {
+    "description": "An edit form whose record is not in the local store"
+  },
+  "profileLoadError": "Could not load your profile.",
+  "@profileLoadError": {
+    "description": "The profile failed to load"
+  },
+  "organizationLoadError": "Could not load your organisation.",
+  "@organizationLoadError": {
+    "description": "The organisation failed to load"
+  },
+  "stockDeclarationsLoadError": "Could not load the declarations.",
+  "@stockDeclarationsLoadError": {
+    "description": "Stock declarations failed to load"
+  },
+  "todoAssigneeLoadError": "Could not load the list of members.",
+  "@todoAssigneeLoadError": {
+    "description": "The assignee roster failed to load"
+  },
+  "fieldErrorRequired": "Fill in this field.",
+  "@fieldErrorRequired": {
+    "description": "Server field error: required"
+  },
+  "fieldErrorTooLong": "This text is too long.",
+  "@fieldErrorTooLong": {
+    "description": "Server field error: too_long"
+  },
+  "fieldErrorInvalid": "This value is not valid.",
+  "@fieldErrorInvalid": {
+    "description": "Server field error: any other code"
+  },
+  "invitationAlreadyPending": "That person already has a pending invitation.",
+  "@invitationAlreadyPending": {
+    "description": "Inviting an address that is already invited (409)"
+  },
+  "invitationOrganizationGone": "You may no longer belong to this organisation.",
+  "@invitationOrganizationGone": {
+    "description": "Inviting returned 404"
+  },
+  "invitationGone": "This invitation is no longer available.",
+  "@invitationGone": {
+    "description": "Resend or revoke returned 404"
+  },
+  "invitationResendRefused": "It may have been answered already, or sent too many times. If it is still pending, revoke it and invite again.",
+  "@invitationResendRefused": {
+    "description": "Resend returned 409"
+  },
+  "invitationRateLimited": "Too many invitation emails were sent. Try again later.",
+  "@invitationRateLimited": {
+    "description": "Invite or resend returned 429"
+  },
+  "invitationUnconfirmed": "We could not confirm whether it was sent. Check the list.",
+  "@invitationUnconfirmed": {
+    "description": "Invite or resend failed without an answer"
+  },
+  "invitationAdminOnly": "Only an administrator can do this.",
+  "@invitationAdminOnly": {
+    "description": "An invitation action returned 403"
+  },
+  "membersRevokeError": "Could not revoke the invitation.",
+  "@membersRevokeError": {
+    "description": "Followed by the reason or errorTryAgain"
+  },
+  "membersLoadMoreError": "Could not load more.",
+  "@membersLoadMoreError": {
+    "description": "Followed by the reason or errorTryAgain"
+  },
+  "membersUnknownValue": "Unknown",
+  "@membersUnknownValue": {
+    "description": "A role or status this version of the app does not know"
+  },
+  "organizationEmailUnconfirmed": "Check that your email address is confirmed, then try again.",
+  "@organizationEmailUnconfirmed": {
+    "description": "Creating an organisation returned 403"
+  },
+  "organizationAlreadyMember": "You already belong to an organisation.",
+  "@organizationAlreadyMember": {
+    "description": "Creating an organisation returned 409"
   }
 }

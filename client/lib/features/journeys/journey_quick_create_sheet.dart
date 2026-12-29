@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/diagnostics/log.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
@@ -158,10 +159,11 @@ class _JourneyQuickCreateSheetState
       if (!mounted) return;
       Navigator.of(context)
           .pop((id: id, name: name, defaultAttributes: defaultAttributes));
-    } catch (e) {
+    } catch (e, st) {
+      appLog('journey save failed', name: 'journeys', error: e, stackTrace: st);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.journeySaveError('$e'));
+      showAppToast(messenger, l10n.journeySaveError);
     }
   }
 

@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/locale_formatting.dart';
+import '../../core/sync/retry_load.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
@@ -55,12 +57,15 @@ class _JourneyStatsDetailScreenState
     final journeyAsync = ref.watch(journeyByIdProvider(widget.journeyId));
 
     return journeyAsync.when(
+      skipLoadingOnRefresh: !journeyAsync.hasError,
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (err, _) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(l10n.journeysError('$err')),
-        ),
+      error: (err, _) => LoadErrorView(
+        message: l10n.journeysError,
+        error: err,
+        onRetry: () => retryLoad(ref, [
+          journeysRepositoryProvider,
+          journeyByIdProvider(widget.journeyId),
+        ]),
       ),
       data: (journey) {
         if (journey == null) {
@@ -158,17 +163,15 @@ class _JourneyStatsDetailBody extends ConsumerWidget {
     // or error message still belongs in the middle. One shared wrapper
     // couldn't give the three branches different vertical alignments.
     return activitiesAsync.when(
+      skipLoadingOnRefresh: !activitiesAsync.hasError,
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (err, _) => Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            maxWidth: BrandDimens.maxWidthContent,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(l10n.journeysError('$err')),
-          ),
-        ),
+      error: (err, _) => LoadErrorView(
+        message: l10n.journeysError,
+        error: err,
+        onRetry: () => retryLoad(ref, [
+          activitiesRepositoryProvider,
+          activitiesByJourneyProvider(journey.id),
+        ]),
       ),
       data: (activities) {
         final records = [

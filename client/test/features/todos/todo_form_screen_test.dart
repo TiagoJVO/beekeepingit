@@ -95,7 +95,7 @@ class _FakeTodosRepository extends TodosRepository {
   final bool throwOnCreate;
   final bool throwOnUpdate;
   final bool throwOnDelete;
-  final bool throwOnGetById;
+  bool throwOnGetById;
   final bool throwOnComplete;
   final bool throwOnReopen;
   final Todo? existing;
@@ -464,7 +464,11 @@ void main() {
 
         expect(find.byKey(const Key('todo-title-field')), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
-        expect(find.textContaining('boom-create'), findsOneWidget);
+        expect(
+          find.text('Could not save the todo. Try again.'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('boom'), findsNothing);
       },
     );
 
@@ -697,9 +701,44 @@ void main() {
 
         expect(find.byKey(const Key('todo-title-field')), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
-        expect(find.textContaining('boom-update'), findsOneWidget);
+        expect(
+          find.text('Could not save the todo. Try again.'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('boom'), findsNothing);
       },
     );
+
+    testWidgets('no form when the record cannot be read, and Try again '
+        'loads it (#1077)', (tester) async {
+      final repo = _FakeTodosRepository(throwOnGetById: true);
+      await _goToEditForm(tester, repo: repo);
+
+      expect(find.byKey(const Key('todo-title-field')), findsNothing);
+      expect(find.byKey(const Key('todo-save-button')), findsNothing);
+
+      repo.throwOnGetById = false;
+      await tester.tap(find.byKey(const Key('load-error-retry')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Could not load the todo.'), findsNothing);
+    });
+
+    testWidgets('no form for a record that is not on this device (#1077)', (
+      tester,
+    ) async {
+      final repo = _FakeTodosRepository();
+      await _goToEditForm(tester, repo: repo);
+
+      expect(
+        find.text(
+          'This record is not on this device. It may not have synced yet.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('todo-title-field')), findsNothing);
+      expect(find.byKey(const Key('todo-save-button')), findsNothing);
+    });
 
     testWidgets(
       'a failing load resets busy and shows an error, not an indefinite '
@@ -709,7 +748,8 @@ void main() {
         await _goToEditForm(tester, repo: repo);
 
         expect(find.byType(CircularProgressIndicator), findsNothing);
-        expect(find.textContaining('boom-load'), findsOneWidget);
+        expect(find.text('Could not load the todo.'), findsOneWidget);
+        expect(find.textContaining('boom'), findsNothing);
       },
     );
 
@@ -808,7 +848,11 @@ void main() {
         await tester.tap(find.byKey(const Key('todo-complete-toggle-button')));
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('boom-complete'), findsOneWidget);
+        expect(
+          find.text('Could not update the todo. Try again.'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('boom'), findsNothing);
         expect(find.byKey(const Key('todo-title-field')), findsOneWidget);
       });
 
@@ -829,7 +873,11 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          expect(find.textContaining('boom-reopen'), findsOneWidget);
+          expect(
+            find.text('Could not update the todo. Try again.'),
+            findsOneWidget,
+          );
+          expect(find.textContaining('boom'), findsNothing);
           expect(find.byKey(const Key('todo-title-field')), findsOneWidget);
         },
       );
@@ -885,7 +933,11 @@ void main() {
         await tester.tap(find.byKey(const Key('todo-delete-confirm-delete')));
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('boom-delete'), findsOneWidget);
+        expect(
+          find.text('Could not delete the todo. Try again.'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('boom'), findsNothing);
         expect(find.byKey(const Key('todo-title-field')), findsOneWidget);
       });
     });

@@ -1,3 +1,4 @@
+import 'package:beekeepingit_client/core/api/api_client.dart';
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/features/members/members_repository.dart';
 import 'package:beekeepingit_client/features/todos/todo_assignee_picker_field.dart';
@@ -66,6 +67,36 @@ Icon _trailingIcon(WidgetTester tester, Key key) => tester.widget<Icon>(
 );
 
 void main() {
+  // #1077: offline, the roster is not empty, it could not be read.
+  testWidgets('a roster that fails to load says so and keeps the list', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          memberNamesProvider.overrideWith(
+            (ref) async => throw const ApiNetworkException('x'),
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: kSupportedLocales,
+          home: Scaffold(
+            body: TodoAssigneePickerField(
+              selectedAssigneeId: null,
+              onChanged: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Could not load the list of members.'), findsOneWidget);
+    expect(find.byKey(const Key('todo-assignee-option-none')), findsOneWidget);
+    expect(find.byKey(const Key('todo-assignee-empty')), findsNothing);
+  });
+
   group('TodoAssigneePickerField (#293, FR-TD-1)', () {
     testWidgets('lists every org member as a selectable row', (tester) async {
       await tester.pumpWidget(_Harness(initial: null, onChanged: (_) {}));

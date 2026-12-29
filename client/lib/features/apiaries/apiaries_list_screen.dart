@@ -8,7 +8,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/geo/device_location.dart';
 import '../../core/geo/haversine.dart';
 import '../../core/l10n/locale_formatting.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/content_column.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
@@ -314,13 +316,16 @@ class _ApiariesListScreenState extends ConsumerState<ApiariesListScreen>
             children: [
               ContentColumn(
                 child: viewModel.when(
+                  skipLoadingOnRefresh: !viewModel.hasError,
                   loading: () =>
                       const Center(child: CircularProgressIndicator()),
-                  error: (err, _) => Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(l10n.apiariesError('$err')),
-                    ),
+                  error: (err, _) => LoadErrorView(
+                    message: l10n.apiariesError,
+                    error: err,
+                    onRetry: () => retryLoad(ref, [
+                      apiariesRepositoryProvider,
+                      apiariesStreamProvider,
+                    ]),
                   ),
                   data: (vm) {
                     if (!vm.hasAnyApiaries) {

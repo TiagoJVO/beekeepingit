@@ -3,10 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/diagnostics/log.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -72,6 +75,11 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
   Set<String> _apiaryIds = {};
   bool _busy = false;
 
+  /// Set when the record to edit could not be shown. There is then no form:
+  /// saving an empty one would write blanks over the record (#1077).
+  Object? _loadError;
+  bool _notOnDevice = false;
+
   // Journey-level subtype attribute defaults (#385) — see
   // journey_default_attributes_section.dart's own doc comment.
   final _defaultAttributes = JourneyDefaultAttributesController();
@@ -105,12 +113,18 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
   Future<void> _loadExisting() => loadWithoutMarkingDirty(_loadExistingInner);
 
   Future<void> _loadExistingInner() async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _loadError = null;
+      _notOnDevice = false;
+    });
     try {
       final repo = await ref.read(journeysRepositoryProvider.future);
       final existing = await repo.getById(widget.journeyId!);
       if (!mounted) return;
-      if (existing != null) {
+      if (existing == null) {
+        _notOnDevice = true;
+      } else {
         _nameController.text = existing.name;
         _mainActivityType = existing.mainActivityType;
         _status = existing.status;
@@ -120,10 +134,10 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
           existing.defaultAttributes,
         );
       }
-    } catch (e) {
+    } catch (e, st) {
+      appLog('journey load failed', name: 'journeys', error: e, stackTrace: st);
       if (!mounted) return;
-      final l10n = AppLocalizations.of(context);
-      showAppToast(ScaffoldMessenger.of(context), l10n.journeyLoadError('$e'));
+      _loadError = e;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -177,11 +191,12 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
       clearUnsavedChanges();
       context.go('/journeys');
       showAppToast(messenger, l10n.journeySaveSuccess);
-    } catch (e) {
+    } catch (e, st) {
+      appLog('journey save failed', name: 'journeys', error: e, stackTrace: st);
       releaseExit();
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.journeySaveError('$e'));
+      showAppToast(messenger, l10n.journeySaveError);
     }
   }
 
@@ -222,7 +237,7 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
     Future<void> Function(JourneysRepository repo) write, {
     required String status,
     required String success,
-    required String Function(String error) failure,
+    required String failure,
   }) async {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
@@ -235,10 +250,16 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
         _busy = false;
       });
       showAppToast(messenger, success);
-    } catch (e) {
+    } catch (e, st) {
+      appLog(
+        'journey status change failed',
+        name: 'journeys',
+        error: e,
+        stackTrace: st,
+      );
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, failure('$e'));
+      showAppToast(messenger, failure);
     }
   }
 
@@ -267,11 +288,17 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
       clearUnsavedChanges();
       context.go('/journeys');
       showAppToast(messenger, l10n.journeyDeleteSuccess);
-    } catch (e) {
+    } catch (e, st) {
+      appLog(
+        'journey delete failed',
+        name: 'journeys',
+        error: e,
+        stackTrace: st,
+      );
       releaseExit();
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.journeyDeleteError('$e'));
+      showAppToast(messenger, l10n.journeyDeleteError);
     }
   }
 
@@ -280,6 +307,16 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
     final l10n = AppLocalizations.of(context);
     final isClosed = _status == journeyStatusClosed;
 
+    if (_loadError != null || _notOnDevice) {
+      return LoadErrorView(
+        message: _notOnDevice ? l10n.errorNotOnDevice : l10n.journeyLoadError,
+        error: _loadError,
+        onRetry: () {
+          retryLoad(ref, [journeysRepositoryProvider]);
+          _loadExisting();
+        },
+      );
+    }
     if (_busy && widget.isEdit && _nameController.text.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }

@@ -57,9 +57,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'No apiaries yet. Create your first apiary to get started.';
 
   @override
-  String apiariesError(String error) {
-    return 'Could not load apiaries: $error';
-  }
+  String get apiariesError => 'Could not load apiaries.';
 
   @override
   String get addApiary => 'Add apiary';
@@ -214,12 +212,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profileSaveSuccess => 'Profile saved.';
 
   @override
-  String profileSaveError(String error) {
-    return 'Could not save your profile: $error';
-  }
-
-  @override
-  String get profileGenericError => 'Something went wrong. Please try again.';
+  String get profileSaveError => 'Could not save your profile.';
 
   @override
   String get profileAccountEmailLabel => 'Account email';
@@ -259,9 +252,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get organizationSaveSuccess => 'Organisation created.';
 
   @override
-  String organizationSaveError(String error) {
-    return 'Could not create your organisation: $error';
-  }
+  String get organizationSaveError => 'Could not create your organisation.';
 
   @override
   String get organizationWaitingTitle => 'Join an organisation';
@@ -303,9 +294,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get membersTitle => 'Members & invitations';
 
   @override
-  String membersLoadError(String error) {
-    return 'Could not load members: $error';
-  }
+  String get membersLoadError => 'Could not load members.';
 
   @override
   String get membersInviteEmailLabel => 'Email to invite';
@@ -323,9 +312,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get membersInviteSuccess => 'Invitation sent.';
 
   @override
-  String membersInviteError(String error) {
-    return 'Could not complete the request: $error';
-  }
+  String get membersInviteError => 'Could not send the invitation.';
 
   @override
   String get membersSectionTitle => 'Members';
@@ -494,19 +481,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get apiaryDeleteSuccess => 'Apiary deleted.';
 
   @override
-  String apiarySaveError(String error) {
-    return 'Could not save the apiary: $error';
-  }
+  String get apiarySaveError => 'Could not save the apiary. Try again.';
 
   @override
-  String apiaryDeleteError(String error) {
-    return 'Could not delete the apiary: $error';
-  }
+  String get apiaryDeleteError => 'Could not delete the apiary. Try again.';
 
   @override
-  String apiaryLoadError(String error) {
-    return 'Could not load the apiary: $error';
-  }
+  String get apiaryLoadError => 'Could not load the apiary.';
 
   @override
   String get apiariesSearchHint => 'Search apiaries by name';
@@ -566,9 +547,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncNeedsFixEmpty => 'No changes need fixing.';
 
   @override
-  String syncNeedsFixLoadError(String error) {
-    return 'Couldn\'t load the changes to fix: $error';
-  }
+  String get syncNeedsFixLoadError => 'Could not load the changes to fix.';
 
   @override
   String syncNeedsFixCount(int count) {
@@ -845,9 +824,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountSyncNowTriggered => 'Sync requested.';
 
   @override
-  String accountSyncNowError(String error) {
-    return 'Could not sync right now: $error';
-  }
+  String get accountSyncNowError => 'Could not sync right now. Try again.';
 
   @override
   String get settingsAutoSyncLabel => 'Auto-sync';
@@ -1341,9 +1318,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activitySaveSuccess => 'Activity saved';
 
   @override
-  String activitySaveError(String error) {
-    return 'Couldn\'t save the activity: $error';
-  }
+  String get activitySaveError => 'Could not save the activity. Try again.';
 
   @override
   String get apiaryActivitiesEmpty =>
@@ -1373,9 +1348,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activitiesFilterNoResults => 'No activities match your filters.';
 
   @override
-  String activitiesError(String error) {
-    return 'Could not load activities: $error';
-  }
+  String get activitiesError => 'Could not load activities.';
 
   @override
   String get activityFilterTypeLabel => 'Type';
@@ -1428,9 +1401,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityHeadlineFeedAmountLabel => 'Amount';
 
   @override
-  String activityLoadError(String error) {
-    return 'Couldn\'t load the activity: $error';
-  }
+  String get activityLoadError => 'Could not load the activity.';
 
   @override
   String get deleteActivity => 'Delete activity';
@@ -1439,9 +1410,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityDeleteSuccess => 'Activity deleted';
 
   @override
-  String activityDeleteError(String error) {
-    return 'Couldn\'t delete the activity: $error';
-  }
+  String get activityDeleteError => 'Could not delete the activity. Try again.';
 
   @override
   String get deleteActivityConfirmTitle => 'Delete activity?';
@@ -1470,9 +1439,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'No journeys yet. Tap “New journey” to create one.';
 
   @override
-  String journeysError(String error) {
-    return 'Could not load journeys: $error';
-  }
+  String get journeysError => 'Could not load journeys.';
 
   @override
   String get journeysFilterNoResults => 'No journeys match your filters.';
@@ -1549,17 +1516,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get journeyDefaultsNotSetOption => 'Not set';
 
   @override
-  String journeyLoadError(String error) {
-    return 'Couldn\'t load the journey: $error';
-  }
+  String get journeyLoadError => 'Could not load the journey.';
 
   @override
   String get journeySaveSuccess => 'Journey saved';
 
   @override
-  String journeySaveError(String error) {
-    return 'Couldn\'t save the journey: $error';
-  }
+  String get journeySaveError => 'Could not save the journey. Try again.';
 
   @override
   String get closeJourneyAction => 'Close journey';
@@ -1568,9 +1531,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get journeyCloseSuccess => 'Journey closed';
 
   @override
-  String journeyCloseError(String error) {
-    return 'Couldn\'t close the journey: $error';
-  }
+  String get journeyCloseError => 'Could not close the journey. Try again.';
 
   @override
   String get closeJourneyConfirmTitle => 'Close journey?';
@@ -1589,9 +1550,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get journeyReopenSuccess => 'Journey reopened';
 
   @override
-  String journeyReopenError(String error) {
-    return 'Couldn\'t reopen the journey: $error';
-  }
+  String get journeyReopenError => 'Could not reopen the journey. Try again.';
 
   @override
   String get journeyStatusOpenLabel => 'Open';
@@ -1611,9 +1570,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get journeyDeleteSuccess => 'Journey deleted';
 
   @override
-  String journeyDeleteError(String error) {
-    return 'Couldn\'t delete the journey: $error';
-  }
+  String get journeyDeleteError => 'Could not delete the journey. Try again.';
 
   @override
   String get deleteJourneyConfirmTitle => 'Delete journey?';
@@ -1648,9 +1605,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get journeyPickerTitle => 'Choose a journey';
 
   @override
-  String journeyPickerError(String error) {
-    return 'Couldn\'t load journeys: $error';
-  }
+  String get journeyPickerError => 'Could not load journeys.';
 
   @override
   String get journeyPickerNoneOption => 'No journey';
@@ -1723,9 +1678,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get journeyStatsSectionTitle => 'Journey stats';
 
   @override
-  String journeyStatsError(String error) {
-    return 'Couldn\'t load journey stats: $error';
-  }
+  String get journeyStatsError => 'Could not load journey stats.';
 
   @override
   String get journeyStatsApiariesVisitedLabel => 'Apiaries visited';
@@ -1904,9 +1857,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get todosFilterNoResults => 'No todos match your filters.';
 
   @override
-  String todosError(String error) {
-    return 'Could not load todos: $error';
-  }
+  String get todosError => 'Could not load todos.';
 
   @override
   String get todoFilterStatusLabel => 'Status';
@@ -2073,30 +2024,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get todoCompleteSuccess => 'Todo marked complete';
 
   @override
-  String todoCompleteError(String error) {
-    return 'Couldn\'t update the todo: $error';
-  }
+  String get todoCompleteError => 'Could not update the todo. Try again.';
 
   @override
   String get todoReopenSuccess => 'Todo reopened';
 
   @override
-  String todoReopenError(String error) {
-    return 'Couldn\'t update the todo: $error';
-  }
+  String get todoReopenError => 'Could not update the todo. Try again.';
 
   @override
   String get todoSaveSuccess => 'Todo saved';
 
   @override
-  String todoSaveError(String error) {
-    return 'Couldn\'t save the todo: $error';
-  }
+  String get todoSaveError => 'Could not save the todo. Try again.';
 
   @override
-  String todoLoadError(String error) {
-    return 'Couldn\'t load the todo: $error';
-  }
+  String get todoLoadError => 'Could not load the todo.';
 
   @override
   String get deleteTodo => 'Delete todo';
@@ -2105,9 +2048,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get todoDeleteSuccess => 'Todo deleted';
 
   @override
-  String todoDeleteError(String error) {
-    return 'Couldn\'t delete the todo: $error';
-  }
+  String get todoDeleteError => 'Could not delete the todo. Try again.';
 
   @override
   String get deleteTodoConfirmTitle => 'Delete todo?';
@@ -2132,9 +2073,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get historyEmpty => 'No changes recorded yet';
 
   @override
-  String historyError(String error) {
-    return 'Could not load history: $error';
-  }
+  String get historyError => 'Could not load history.';
 
   @override
   String get historyViewAllAction => 'View all';
@@ -2408,6 +2347,109 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linkKeptSessionContinue => 'Continue';
+
+  @override
+  String get errorNetwork =>
+      'No connection to the server. Check your internet connection.';
+
+  @override
+  String get errorUnauthorized => 'Your session has ended. Sign in again.';
+
+  @override
+  String get errorForbidden => 'You do not have permission to do this.';
+
+  @override
+  String get errorNotFound => 'This no longer exists.';
+
+  @override
+  String get errorConflict =>
+      'It was changed in the meantime. Check the current values.';
+
+  @override
+  String get errorRateLimited => 'Too many requests. Wait a moment.';
+
+  @override
+  String get errorValidation => 'Some values were not accepted. Check them.';
+
+  @override
+  String get errorServer => 'The server had a problem. Try again later.';
+
+  @override
+  String get errorGeneric => 'Something went wrong. Try again.';
+
+  @override
+  String get errorTryAgain => 'Try again.';
+
+  @override
+  String get errorRetryAction => 'Try again';
+
+  @override
+  String get errorNotOnDevice =>
+      'This record is not on this device. It may not have synced yet.';
+
+  @override
+  String get profileLoadError => 'Could not load your profile.';
+
+  @override
+  String get organizationLoadError => 'Could not load your organisation.';
+
+  @override
+  String get stockDeclarationsLoadError => 'Could not load the declarations.';
+
+  @override
+  String get todoAssigneeLoadError => 'Could not load the list of members.';
+
+  @override
+  String get fieldErrorRequired => 'Fill in this field.';
+
+  @override
+  String get fieldErrorTooLong => 'This text is too long.';
+
+  @override
+  String get fieldErrorInvalid => 'This value is not valid.';
+
+  @override
+  String get invitationAlreadyPending =>
+      'That person already has a pending invitation.';
+
+  @override
+  String get invitationOrganizationGone =>
+      'You may no longer belong to this organisation.';
+
+  @override
+  String get invitationGone => 'This invitation is no longer available.';
+
+  @override
+  String get invitationResendRefused =>
+      'It may have been answered already, or sent too many times. If it is still pending, revoke it and invite again.';
+
+  @override
+  String get invitationRateLimited =>
+      'Too many invitation emails were sent. Try again later.';
+
+  @override
+  String get invitationUnconfirmed =>
+      'We could not confirm whether it was sent. Check the list.';
+
+  @override
+  String get invitationAdminOnly => 'Only an administrator can do this.';
+
+  @override
+  String get membersRevokeError => 'Could not revoke the invitation.';
+
+  @override
+  String get membersLoadMoreError => 'Could not load more.';
+
+  @override
+  String get membersUnknownValue => 'Unknown';
+
+  @override
+  String get organizationEmailUnconfirmed =>
+      'Check that your email address is confirmed, then try again.';
+
+  @override
+  String get organizationAlreadyMember =>
+      'You already belong to an organisation.';
 }
 
 /// The translations for English, as used in the United Kingdom (`en_GB`).

@@ -3,11 +3,15 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/diagnostics/log.dart';
+import '../../core/l10n/error_messages.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/validation/email.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/content_column.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
@@ -76,25 +80,21 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
                 _deliveryErrorLabel(l10n, created.deliveryError),
               ),
       );
-    } on ApiException catch (e) {
+    } on ApiException catch (e, st) {
+      appLog('invite failed', name: 'members', error: e, stackTrace: st);
       if (!mounted) return;
-      final fieldErrors = {
-        for (final fe in e.fieldErrors) fe.field: fe.message,
-      };
-      if (fieldErrors.containsKey('email')) {
-        setState(() => _emailError = fieldErrors['email']);
+      final emailError = e.fieldErrors
+          .where((fe) => fe.field == 'email')
+          .firstOrNull;
+      if (emailError != null) {
+        setState(() => _emailError = serverFieldErrorMessage(l10n, emailError));
       } else {
-        showAppToast(
-          ScaffoldMessenger.of(context),
-          l10n.membersInviteError(e.detail),
-        );
+        _reportInvitationFailure(l10n, _InvitationAction.create, e);
       }
-    } catch (e) {
+    } catch (e, st) {
+      appLog('invite failed', name: 'members', error: e, stackTrace: st);
       if (!mounted) return;
-      showAppToast(
-        ScaffoldMessenger.of(context),
-        l10n.membersInviteError('$e'),
-      );
+      _reportInvitationFailure(l10n, _InvitationAction.create, e);
     } finally {
       if (mounted) setState(() => _inviting = false);
     }
@@ -107,12 +107,15 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
       await ref.read(membersProvider.notifier).revokeInvitation(invitationId);
       if (!mounted) return;
       showAppToast(ScaffoldMessenger.of(context), l10n.membersRevokeSuccess);
-    } catch (e) {
-      if (!mounted) return;
-      showAppToast(
-        ScaffoldMessenger.of(context),
-        l10n.membersInviteError('$e'),
+    } catch (e, st) {
+      appLog(
+        'invitation revoke failed',
+        name: 'members',
+        error: e,
+        stackTrace: st,
       );
+      if (!mounted) return;
+      _reportInvitationFailure(l10n, _InvitationAction.revoke, e);
     } finally {
       if (mounted) setState(() => _revokingIds.remove(invitationId));
     }
@@ -138,20 +141,33 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
                 _deliveryErrorLabel(l10n, updated.deliveryError),
               ),
       );
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      showAppToast(
-        ScaffoldMessenger.of(context),
-        l10n.membersInviteError(e.detail),
+    } catch (e, st) {
+      appLog(
+        'invitation resend failed',
+        name: 'members',
+        error: e,
+        stackTrace: st,
       );
-    } catch (e) {
       if (!mounted) return;
-      showAppToast(
-        ScaffoldMessenger.of(context),
-        l10n.membersInviteError('$e'),
-      );
+      _reportInvitationFailure(l10n, _InvitationAction.resend, e);
     } finally {
       if (mounted) setState(() => _resendingIds.remove(invitationId));
+    }
+  }
+
+  /// Says why, and reloads the list when the answer shows it is out of date.
+  void _reportInvitationFailure(
+    AppLocalizations l10n,
+    _InvitationAction action,
+    Object error,
+  ) {
+    showAppToast(
+      ScaffoldMessenger.of(context),
+      _invitationErrorMessage(l10n, action, error),
+    );
+    if (error is ApiException &&
+        (error.statusCode == 404 || error.statusCode == 409)) {
+      ref.invalidate(membersProvider);
     }
   }
 
@@ -159,11 +175,12 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
     setState(() => _loadingMoreMembers = true);
     try {
       await ref.read(membersProvider.notifier).loadMoreMembers();
-    } catch (e) {
+    } catch (e, st) {
+      appLog('load more failed', name: 'members', error: e, stackTrace: st);
       if (!mounted) return;
       showAppToast(
         ScaffoldMessenger.of(context),
-        l10n.membersInviteError('$e'),
+        actionErrorMessage(l10n, l10n.membersLoadMoreError, e),
       );
     } finally {
       if (mounted) setState(() => _loadingMoreMembers = false);
@@ -174,11 +191,12 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
     setState(() => _loadingMoreInvitations = true);
     try {
       await ref.read(membersProvider.notifier).loadMoreInvitations();
-    } catch (e) {
+    } catch (e, st) {
+      appLog('load more failed', name: 'members', error: e, stackTrace: st);
       if (!mounted) return;
       showAppToast(
         ScaffoldMessenger.of(context),
-        l10n.membersInviteError('$e'),
+        actionErrorMessage(l10n, l10n.membersLoadMoreError, e),
       );
     } finally {
       if (mounted) setState(() => _loadingMoreInvitations = false);
@@ -221,12 +239,12 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
       // stretching them across the window.
       body: ContentColumn(
         child: state.when(
+          skipLoadingOnRefresh: !state.hasError,
           loading: () => const Center(child: CircularProgressIndicator()),
-          error: (err, _) => Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(l10n.membersLoadError('$err')),
-            ),
+          error: (err, _) => LoadErrorView(
+            message: l10n.membersLoadError,
+            error: err,
+            onRetry: () => retryLoad(ref, [membersProvider]),
           ),
           data: (data) => SingleChildScrollView(
             // The bottom gutter is the chrome band, not a gutter (#773): this
@@ -362,6 +380,37 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
   }
 }
 
+enum _InvitationAction { create, resend, revoke }
+
+/// The server's codes are generic (#985), so what happened is read from the
+/// status of each action.
+String _invitationErrorMessage(
+  AppLocalizations l10n,
+  _InvitationAction action,
+  Object error,
+) {
+  final failed = action == _InvitationAction.revoke
+      ? l10n.membersRevokeError
+      : l10n.membersInviteError;
+  final status = error is ApiException ? error.statusCode : null;
+  final sends = action != _InvitationAction.revoke;
+  if (sends &&
+      (error is ApiNetworkException || (status != null && status >= 500))) {
+    return l10n.invitationUnconfirmed;
+  }
+  return switch ((action, status)) {
+    (_InvitationAction.create, 409) => l10n.invitationAlreadyPending,
+    (_InvitationAction.create, 404) =>
+      '$failed ${l10n.invitationOrganizationGone}',
+    (_, 403) => '$failed ${l10n.invitationAdminOnly}',
+    (_, 404) => '$failed ${l10n.invitationGone}',
+    (_InvitationAction.resend, 409) =>
+      '$failed ${l10n.invitationResendRefused}',
+    (_, 429) when sends => '$failed ${l10n.invitationRateLimited}',
+    _ => actionErrorMessage(l10n, failed, error),
+  };
+}
+
 /// Maps a raw membership/invitation `role` value (organizations migrations
 /// 00001/00002: `role IN ('admin', 'user')`, shared by both) to its
 /// localized display label. An unrecognized value falls back to the raw
@@ -370,7 +419,7 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
 String _roleLabel(AppLocalizations l10n, String role) => switch (role) {
   'admin' => l10n.memberRoleAdmin,
   'user' => l10n.memberRoleUser,
-  _ => role,
+  _ => l10n.membersUnknownValue,
 };
 
 /// Maps a raw membership `status` value (organizations migration 00001:
@@ -380,7 +429,7 @@ String _memberStatusLabel(AppLocalizations l10n, String status) =>
       'active' => l10n.memberStatusActive,
       'invited' => l10n.memberStatusInvited,
       'removed' => l10n.memberStatusRemoved,
-      _ => status,
+      _ => l10n.membersUnknownValue,
     };
 
 /// The one honest label for an invitation's state (#641).
@@ -402,7 +451,7 @@ String _invitationStateLabel(AppLocalizations l10n, Invitation invitation) {
       'accepted' => l10n.invitationStatusAccepted,
       'expired' => l10n.invitationStatusExpired,
       'revoked' => l10n.invitationStatusRevoked,
-      _ => invitation.status,
+      _ => l10n.membersUnknownValue,
     };
   }
   return switch (invitation.deliveryStatus) {

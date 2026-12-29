@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/diagnostics/log.dart';
+import '../../core/l10n/error_messages.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
@@ -78,22 +80,39 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
       // organization is exactly the case a task list can't answer: it has no
       // tasks yet, so Home's first-run state greets it instead.
       context.go('/home');
-    } on ApiException catch (e) {
+    } on ApiException catch (e, st) {
+      appLog(
+        'organisation create failed',
+        name: 'organization',
+        error: e,
+        stackTrace: st,
+      );
       if (!mounted) return;
       setState(() {
-        _fieldErrors = {for (final fe in e.fieldErrors) fe.field: fe.message};
+        _fieldErrors = {
+          for (final fe in e.fieldErrors)
+            fe.field: serverFieldErrorMessage(l10n, fe),
+        };
       });
       if (_fieldErrors.isEmpty) {
-        showAppToast(
-          ScaffoldMessenger.of(context),
-          l10n.organizationSaveError(e.detail),
-        );
+        final failed = l10n.organizationSaveError;
+        showAppToast(ScaffoldMessenger.of(context), switch (e.statusCode) {
+          403 => '$failed ${l10n.organizationEmailUnconfirmed}',
+          409 => '$failed ${l10n.organizationAlreadyMember}',
+          _ => actionErrorMessage(l10n, failed, e),
+        });
       }
-    } catch (e) {
+    } catch (e, st) {
+      appLog(
+        'organisation create failed',
+        name: 'organization',
+        error: e,
+        stackTrace: st,
+      );
       if (!mounted) return;
       showAppToast(
         ScaffoldMessenger.of(context),
-        l10n.organizationSaveError('$e'),
+        actionErrorMessage(l10n, l10n.organizationSaveError, e),
       );
     } finally {
       if (mounted) setState(() => _saving = false);

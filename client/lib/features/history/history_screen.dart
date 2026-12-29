@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/content_column.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import 'history_repository.dart';
 import 'history_section.dart';
@@ -48,17 +50,19 @@ class HistoryScreen extends ConsumerWidget {
       // window.
       body: ContentColumn(
         child: historyAsync.when(
+          skipLoadingOnRefresh: !historyAsync.hasError,
           loading: () =>
               const Center(child: CircularProgressIndicator.adaptive()),
-          error: (err, _) => Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(
-                l10n.historyError('$err'),
-                key: const Key('history-screen-error'),
-                textAlign: TextAlign.center,
+          error: (err, _) => LoadErrorView(
+            key: const Key('history-screen-error'),
+            message: l10n.historyError,
+            error: err,
+            onRetry: () => retryLoad(ref, [
+              historyRepositoryProvider,
+              entityHistoryProvider(
+                HistoryTarget(entityType: entityType, entityId: entityId),
               ),
-            ),
+            ]),
           ),
           data: (entries) => HistoryTimelineList(entries: entries),
         ),

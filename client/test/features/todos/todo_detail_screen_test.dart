@@ -345,7 +345,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('boom-complete'), findsOneWidget);
+        expect(
+          find.text('Could not update the todo. Try again.'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('boom'), findsNothing);
         expect(find.byKey(const Key('todo-detail-header')), findsOneWidget);
       });
 
@@ -363,7 +367,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('boom-reopen'), findsOneWidget);
+        expect(
+          find.text('Could not update the todo. Try again.'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('boom'), findsNothing);
         expect(find.byKey(const Key('todo-detail-header')), findsOneWidget);
       });
     });
@@ -679,7 +687,7 @@ void _layoutTests() {
 
       expectVerticallyCentredIn(
         tester,
-        find.textContaining('boom'),
+        loadErrorContent(),
         region: tester.getRect(find.byType(StatefulNavigationShell)),
         label: 'a lone error message',
       );

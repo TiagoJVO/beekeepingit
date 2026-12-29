@@ -413,17 +413,17 @@ void main() {
     await tester.tap(find.byKey(const Key('account-save-button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('name must not be empty'), findsOneWidget);
+    expect(find.text('This value is not valid.'), findsOneWidget);
 
     // Spoken once, and kept on the field's own node (#801, #802).
-    expect(announced, ['name must not be empty']);
+    expect(announced, ['This value is not valid.']);
     expect(
       tester.getSemantics(find.byKey(const Key('account-name-field'))).hint,
-      'name must not be empty',
+      'This value is not valid.',
     );
     expect(
-      tester.getSemantics(find.text('name must not be empty')).label,
-      'name must not be empty',
+      tester.getSemantics(find.text('This value is not valid.')).label,
+      'This value is not valid.',
     );
     // And the field has to READ as failing. Only `forceErrorText` sets
     // `FormFieldState._errorText`, which is what `validationResult` is
@@ -477,11 +477,11 @@ void main() {
     await tester.tap(find.byKey(const Key('account-save-button')));
     await tester.pumpAndSettle();
     expect(submissions, 1);
-    expect(find.text('that name is reserved'), findsOneWidget);
+    expect(find.text('This value is not valid.'), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('account-name-field')), 'Ana');
     await tester.pumpAndSettle();
-    expect(find.text('that name is reserved'), findsNothing);
+    expect(find.text('This value is not valid.'), findsNothing);
 
     await tester.tap(find.byKey(const Key('account-save-button')));
     await tester.pumpAndSettle();
@@ -962,8 +962,8 @@ void main() {
       await tester.pumpWidget(_buildScreen(_FailingProfileController()));
       await tester.pumpAndSettle();
 
-      final message = find.textContaining('boom');
-      expect(message, findsOneWidget);
+      expect(find.textContaining('boom'), findsNothing);
+      final message = loadErrorContent();
 
       final headerBottom = tester.getRect(find.byType(AppBar)).bottom;
       final viewportHeight =
@@ -1054,16 +1054,26 @@ void main() {
     }
   });
 
-  // #813 (FR-UX-2, FR-AX-1, D-18): the `_fieldErrors.isEmpty` branch of
-  // `_save()` still built a bare `SnackBar(content: Text(...))` around
-  // `l10n.profileSaveError(e.detail)`. RFC 9457's `detail` is free-text and
-  // server-controlled with no length bound (see the doc comment on
-  // `ApiException.detail` in core/api/api_client.dart), so a realistic
-  // validation sentence from the server could grow that toast arbitrarily
-  // tall — exactly the #790/appToast bound this screen's other toasts
-  // already respect.
-  group('unbounded server detail on the error-path toast (#813, FR-UX-2, '
-      'FR-AX-1, D-18)', () {
+  // #813, #1077: the save-error toast is the app's own bounded copy, whatever
+  // the server's `detail` holds.
+  // #1077: a failed load says so, and does not claim a failed save.
+  for (final (locale, message) in const [
+    (Locale('en', 'GB'), 'Could not load your profile.'),
+    (Locale('pt', 'PT'), 'Não foi possível carregar o seu perfil.'),
+  ]) {
+    testWidgets('${locale.languageCode}: a profile that fails to load says '
+        'so', (tester) async {
+      tester.platformDispatcher.localesTestValue = [locale];
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      await tester.pumpWidget(_buildScreen(_FailingProfileController()));
+      await tester.pumpAndSettle();
+
+      expect(find.text(message), findsOneWidget);
+      expect(find.textContaining('boom'), findsNothing);
+    });
+  }
+
+  group('the error-path toast (#813, #1077, FR-UX-2, FR-AX-1, D-18)', () {
     // FIXTURE standing in for server-controlled copy: RFC 9457 `detail` is
     // free-text with no length bound, so this is a plausible server
     // validation message, not real backend copy.
@@ -1122,28 +1132,16 @@ void main() {
       );
     });
 
-    testWidgets(
-      'still makes the full detail reachable via the Details affordance',
-      (tester) async {
-        useBareFieldPhone(tester, textScale: 2);
+    testWidgets('never shows the server detail', (tester) async {
+      useBareFieldPhone(tester);
 
-        await pumpAndSave(tester);
+      await pumpAndSave(tester);
 
-        expect(find.byKey(const Key('toast-details-action')), findsOneWidget);
-
-        await tester.tap(find.byKey(const Key('toast-details-action')));
-        await tester.pumpAndSettle();
-
-        expect(find.byKey(const Key('toast-details-dialog')), findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byKey(const Key('toast-details-dialog')),
-            matching: find.textContaining(longDetail),
-          ),
-          findsOneWidget,
-          reason: 'the dialog must show the interpolated message in full',
-        );
-      },
-    );
+      expect(find.textContaining('control characters'), findsNothing);
+      expect(
+        find.textContaining('Could not save your profile.'),
+        findsOneWidget,
+      );
+    });
   });
 }

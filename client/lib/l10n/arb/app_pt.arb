@@ -14,7 +14,7 @@
   "logout": "Terminar sessão",
   "apiariesTitle": "Apiários",
   "apiariesEmpty": "Ainda não há apiários. Crie o seu primeiro apiário para começar.",
-  "apiariesError": "Não foi possível carregar os apiários: {error}",
+  "apiariesError": "Não foi possível carregar os apiários.",
   "addApiary": "Adicionar apiário",
   "actionsMenuLabel": "Ações",
   "hiveCountValue": "{count, plural, =0{Sem colmeias} =1{1 colmeia} other{{count} colmeias}}",
@@ -48,8 +48,7 @@
   "profileLocaleLabel": "Idioma preferido",
   "profileSaveButton": "Guardar perfil",
   "profileSaveSuccess": "Perfil guardado.",
-  "profileSaveError": "Não foi possível guardar o seu perfil: {error}",
-  "profileGenericError": "Ocorreu um erro. Tente novamente.",
+  "profileSaveError": "Não foi possível guardar o seu perfil.",
   "profileAccountEmailLabel": "Email da conta",
   "profileAccountEmailHint": "É o email com que iniciou sessão. Altere-o junto do nosso fornecedor de login, numa nova aba.",
   "profileManageAccountButton": "Gerir conta",
@@ -61,7 +60,7 @@
   "organizationAddressLabel": "Morada (opcional)",
   "organizationSaveButton": "Criar organização",
   "organizationSaveSuccess": "Organização criada.",
-  "organizationSaveError": "Não foi possível criar a sua organização: {error}",
+  "organizationSaveError": "Não foi possível criar a sua organização.",
   "organizationWaitingTitle": "Juntar-se a uma organização",
   "organizationWaitingIntro": "Se alguém o está a convidar para a organização dele, não precisa de criar uma. Verifique novamente assim que o convite tiver sido enviado.",
   "organizationWaitingHint": "O convite tem de ser enviado para o email com que iniciou sessão. Peça ao administrador da organização para convidar esse endereço.",
@@ -73,13 +72,13 @@
   "organizationJoinInsteadButton": "Estou à espera de um convite",
   "organizationCreateBlocksInvitationWarning": "Se criar uma organização, deixa de poder aceitar um convite para outra mais tarde. Se está à espera de um convite, aguarde por ele.",
   "membersTitle": "Membros e convites",
-  "membersLoadError": "Não foi possível carregar os membros: {error}",
+  "membersLoadError": "Não foi possível carregar os membros.",
   "membersInviteEmailLabel": "Email a convidar",
   "membersInviteEmailRequired": "Introduza um endereço de email.",
   "membersInviteEmailInvalid": "Introduza um endereço de email válido.",
   "membersInviteButton": "Convidar",
   "membersInviteSuccess": "Convite enviado.",
-  "membersInviteError": "Não foi possível concluir o pedido: {error}",
+  "membersInviteError": "Não foi possível enviar o convite.",
   "membersSectionTitle": "Membros",
   "membersEmpty": "Ainda não há membros.",
   "invitationsSectionTitle": "Convites",
@@ -134,9 +133,9 @@
   "offlineBannerMessage": "{count, plural, =0{Sem ligação — alterações guardadas localmente} =1{Sem ligação — alterações guardadas localmente (1 por sincronizar)} other{Sem ligação — alterações guardadas localmente ({count} por sincronizar)}}",
   "apiarySaveSuccess": "Apiário guardado.",
   "apiaryDeleteSuccess": "Apiário eliminado.",
-  "apiarySaveError": "Não foi possível guardar o apiário: {error}",
-  "apiaryDeleteError": "Não foi possível eliminar o apiário: {error}",
-  "apiaryLoadError": "Não foi possível carregar o apiário: {error}",
+  "apiarySaveError": "Não foi possível guardar o apiário. Tente novamente.",
+  "apiaryDeleteError": "Não foi possível eliminar o apiário. Tente novamente.",
+  "apiaryLoadError": "Não foi possível carregar o apiário.",
   "apiariesSearchHint": "Pesquisar apiários por nome",
   "apiariesSearchNoResults": "Nenhum apiário corresponde à pesquisa.",
   "apiariesLocationServicesDisabled": "Os serviços de localização estão desativados — a mostrar apiários por nome.",
@@ -154,7 +153,7 @@
   "syncRejectedNotice": "Uma das suas alterações foi rejeitada e precisa de correção.",
   "syncNeedsFixTitle": "Alterações a corrigir",
   "syncNeedsFixEmpty": "Não há alterações a corrigir.",
-  "syncNeedsFixLoadError": "Não foi possível carregar as alterações a corrigir: {error}",
+  "syncNeedsFixLoadError": "Não foi possível carregar as alterações a corrigir.",
   "syncNeedsFixCount": "{count, plural, =1{1 alteração a corrigir} other{{count} alterações a corrigir}}",
   "syncNeedsFixApiaryLabel": "Alteração de apiário",
   "syncNeedsFixCounterLabel": "Alteração de nº de colmeias",
@@ -230,7 +229,7 @@
   "accountSyncNeedsFixStatus": "{count, plural, =1{1 alteração foi rejeitada e precisa de correção.} other{{count} alterações foram rejeitadas e precisam de correção.}}",
   "accountSyncNowButton": "Sincronizar agora",
   "accountSyncNowTriggered": "Sincronização pedida.",
-  "accountSyncNowError": "Não foi possível sincronizar agora: {error}",
+  "accountSyncNowError": "Não foi possível sincronizar agora. Tente novamente.",
   "settingsAutoSyncLabel": "Sincronização automática",
   "settingsAutoSyncHint": "Sincronizar automaticamente com uma boa ligação. Desative para sincronizar apenas ao tocar em “Sincronizar agora”.",
   "accountNotificationsSectionTitle": "Notificações",
@@ -421,14 +420,8 @@
   "activityFieldTooLong": "Este texto é demasiado longo",
   "activityFieldInvalid": "Este valor não é válido",
   "activitySaveSuccess": "Atividade guardada",
-  "activitySaveError": "Não foi possível guardar a atividade: {error}",
-  "@activitySaveError": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
+  "activitySaveError": "Não foi possível guardar a atividade. Tente novamente.",
+  "@activitySaveError": {},
   "apiaryActivitiesEmpty": "Ainda não há atividades registadas para este apiário.",
   "apiaryActivitiesViewAll": "Ver todas as {count} atividades",
   "activitiesEmpty": "Ainda não há atividades. Registe a sua primeira atividade com o botão abaixo.",
@@ -436,14 +429,8 @@
   "newActivityApiaryPrompt": "Escolha o apiário a que esta atividade pertence.",
   "newActivityNoApiaries": "Uma atividade é sempre registada num apiário e ainda não tem nenhum. Crie o seu primeiro apiário para começar.",
   "activitiesFilterNoResults": "Nenhuma atividade corresponde aos filtros.",
-  "activitiesError": "Não foi possível carregar as atividades: {error}",
-  "@activitiesError": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
+  "activitiesError": "Não foi possível carregar as atividades.",
+  "@activitiesError": {},
   "activityFilterTypeLabel": "Tipo",
   "activityFilterTypeAll": "Todos os tipos",
   "activityFilterDateRangeLabel": "Intervalo de datas",
@@ -489,10 +476,10 @@
     }
   },
   "activityHeadlineFeedAmountLabel": "Quantidade",
-  "activityLoadError": "Não foi possível carregar a atividade: {error}",
+  "activityLoadError": "Não foi possível carregar a atividade.",
   "deleteActivity": "Eliminar atividade",
   "activityDeleteSuccess": "Atividade eliminada",
-  "activityDeleteError": "Não foi possível eliminar a atividade: {error}",
+  "activityDeleteError": "Não foi possível eliminar a atividade. Tente novamente.",
   "deleteActivityConfirmTitle": "Eliminar atividade?",
   "deleteActivityConfirmMessage": "Isto elimina permanentemente esta atividade. Esta ação não pode ser desfeita.",
   "deleteActivityConfirmAction": "Eliminar",
@@ -501,7 +488,7 @@
   "newJourneyTitle": "Nova jornada",
   "editJourneyTitle": "Editar jornada",
   "journeysEmpty": "Ainda não há jornadas. Toque em “Nova jornada” para criar uma.",
-  "journeysError": "Não foi possível carregar as jornadas: {error}",
+  "journeysError": "Não foi possível carregar as jornadas.",
   "journeysFilterNoResults": "Nenhuma jornada corresponde aos filtros.",
   "journeyFilterTypeLabel": "Tipo",
   "journeyFilterTypeAll": "Todos os tipos",
@@ -522,24 +509,24 @@
   "journeyApiariesSelectedCount": "{count, plural, =0{Nenhum apiário selecionado} =1{1 apiário selecionado} other{{count} apiários selecionados}}",
   "journeyDefaultAttributesSectionLabel": "Predefinições para atividades",
   "journeyDefaultsNotSetOption": "Não definido",
-  "journeyLoadError": "Não foi possível carregar a jornada: {error}",
+  "journeyLoadError": "Não foi possível carregar a jornada.",
   "journeySaveSuccess": "Jornada guardada",
-  "journeySaveError": "Não foi possível guardar a jornada: {error}",
+  "journeySaveError": "Não foi possível guardar a jornada. Tente novamente.",
   "closeJourneyAction": "Fechar jornada",
   "journeyCloseSuccess": "Jornada fechada",
-  "journeyCloseError": "Não foi possível fechar a jornada: {error}",
+  "journeyCloseError": "Não foi possível fechar a jornada. Tente novamente.",
   "closeJourneyConfirmTitle": "Fechar jornada?",
   "closeJourneyConfirmMessage": "Deixa de aparecer por predefinição ao registar uma atividade. Pode reabri-la mais tarde.",
   "closeJourneyCancelAction": "Cancelar",
   "reopenJourneyAction": "Reabrir jornada",
   "journeyReopenSuccess": "Jornada reaberta",
-  "journeyReopenError": "Não foi possível reabrir a jornada: {error}",
+  "journeyReopenError": "Não foi possível reabrir a jornada. Tente novamente.",
   "journeyStatusOpenLabel": "Aberta",
   "journeyStatusClosedLabel": "Fechada",
   "journeyStatusSemanticLabel": "Estado: {label}",
   "deleteJourney": "Eliminar jornada",
   "journeyDeleteSuccess": "Jornada eliminada",
-  "journeyDeleteError": "Não foi possível eliminar a jornada: {error}",
+  "journeyDeleteError": "Não foi possível eliminar a jornada. Tente novamente.",
   "deleteJourneyConfirmTitle": "Eliminar jornada?",
   "deleteJourneyConfirmMessage": "Isto elimina permanentemente esta jornada. Esta ação não pode ser desfeita.",
   "deleteJourneyConfirmAction": "Eliminar",
@@ -550,7 +537,7 @@
   "journeyAttachmentChangeAction": "Alterar",
   "journeyAttachmentRemoveAction": "Remover",
   "journeyPickerTitle": "Escolher uma jornada",
-  "journeyPickerError": "Não foi possível carregar as jornadas: {error}",
+  "journeyPickerError": "Não foi possível carregar as jornadas.",
   "journeyPickerNoneOption": "Nenhuma jornada",
   "journeyPickerNoOpenMatches": "Ainda não há jornadas abertas correspondentes a este apiário e tipo de atividade.",
   "journeyPickerShowHiddenToggle": "Mostrar jornadas ocultas",
@@ -570,7 +557,7 @@
   "journeyRelinkConfirmCancelAction": "Cancelar",
   "journeyRelinkConfirmConfirmAction": "Confirmar",
   "journeyStatsSectionTitle": "Estatísticas da jornada",
-  "journeyStatsError": "Não foi possível carregar as estatísticas da jornada: {error}",
+  "journeyStatsError": "Não foi possível carregar as estatísticas da jornada.",
   "journeyStatsApiariesVisitedLabel": "Apiários visitados",
   "journeyStatsApiariesVisitedValue": "{done}/{planned}",
   "journeyStatsHivesHarvestedLabel": "Colmeias trabalhadas",
@@ -615,7 +602,7 @@
   "journeyDetailApiariesEmpty": "Ainda não há apiários nesta jornada.",
   "todosEmpty": "Ainda não há tarefas.",
   "todosFilterNoResults": "Nenhuma tarefa corresponde aos filtros.",
-  "todosError": "Não foi possível carregar as tarefas: {error}",
+  "todosError": "Não foi possível carregar as tarefas.",
   "todoFilterStatusLabel": "Estado",
   "todoFilterStatusAll": "Todas",
   "todoFilterStatusOpen": "Em aberto",
@@ -685,40 +672,22 @@
   "todoCompleteAction": "Marcar como concluída",
   "todoReopenAction": "Reabrir",
   "todoCompleteSuccess": "Tarefa concluída",
-  "todoCompleteError": "Não foi possível atualizar a tarefa: {error}",
+  "todoCompleteError": "Não foi possível atualizar a tarefa. Tente novamente.",
   "todoReopenSuccess": "Tarefa reaberta",
-  "todoReopenError": "Não foi possível atualizar a tarefa: {error}",
+  "todoReopenError": "Não foi possível atualizar a tarefa. Tente novamente.",
   "todoSaveSuccess": "Tarefa guardada",
-  "todoSaveError": "Não foi possível guardar a tarefa: {error}",
-  "todoLoadError": "Não foi possível carregar a tarefa: {error}",
+  "todoSaveError": "Não foi possível guardar a tarefa. Tente novamente.",
+  "todoLoadError": "Não foi possível carregar a tarefa.",
   "deleteTodo": "Eliminar tarefa",
   "todoDeleteSuccess": "Tarefa eliminada",
-  "todoDeleteError": "Não foi possível eliminar a tarefa: {error}",
+  "todoDeleteError": "Não foi possível eliminar a tarefa. Tente novamente.",
   "deleteTodoConfirmTitle": "Eliminar tarefa?",
   "deleteTodoConfirmMessage": "Isto elimina permanentemente esta tarefa. Esta ação não pode ser desfeita.",
   "deleteTodoConfirmAction": "Eliminar",
   "deleteTodoCancelAction": "Cancelar",
-  "@activityLoadError": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "@activityDeleteError": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "@todosError": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
+  "@activityLoadError": {},
+  "@activityDeleteError": {},
+  "@todosError": {},
   "@todoStatusSemanticLabel": {
     "placeholders": {
       "status": {
@@ -733,52 +702,16 @@
       }
     }
   },
-  "@todoCompleteError": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "@todoReopenError": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "@todoSaveError": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "@todoLoadError": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "@todoDeleteError": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
+  "@todoCompleteError": {},
+  "@todoReopenError": {},
+  "@todoSaveError": {},
+  "@todoLoadError": {},
+  "@todoDeleteError": {},
   "historySectionTitle": "Histórico",
   "historyScreenTitle": "Histórico",
   "historyEmpty": "Ainda não há alterações registadas",
-  "historyError": "Não foi possível carregar o histórico: {error}",
-  "@historyError": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
+  "historyError": "Não foi possível carregar o histórico.",
+  "@historyError": {},
   "historyViewAllAction": "Ver tudo",
   "historyEventCreated": "Criado",
   "historyEventUpdated": "Atualizado",
@@ -918,5 +851,36 @@
   "linkKeptSessionContinue": "Continuar",
   "@linkKeptSessionContinue": {
     "description": "Closes that message and stays signed in"
-  }
+  },
+  "errorNetwork": "Sem ligação ao servidor. Verifique a ligação à Internet.",
+  "errorUnauthorized": "A sessão terminou. Inicie sessão novamente.",
+  "errorForbidden": "Não tem permissão para fazer isto.",
+  "errorNotFound": "Isto já não existe.",
+  "errorConflict": "Foi alterado entretanto. Verifique os valores atuais.",
+  "errorRateLimited": "Demasiados pedidos. Aguarde um momento.",
+  "errorValidation": "Alguns valores não foram aceites. Verifique-os.",
+  "errorServer": "Ocorreu um problema no servidor. Tente mais tarde.",
+  "errorGeneric": "Ocorreu um erro. Tente novamente.",
+  "errorTryAgain": "Tente novamente.",
+  "errorRetryAction": "Tentar novamente",
+  "errorNotOnDevice": "Este registo não está neste dispositivo. Pode ainda não ter sido sincronizado.",
+  "profileLoadError": "Não foi possível carregar o seu perfil.",
+  "organizationLoadError": "Não foi possível carregar a sua organização.",
+  "stockDeclarationsLoadError": "Não foi possível carregar as declarações.",
+  "todoAssigneeLoadError": "Não foi possível carregar a lista de membros.",
+  "fieldErrorRequired": "Preencha este campo.",
+  "fieldErrorTooLong": "Este texto é demasiado longo.",
+  "fieldErrorInvalid": "Este valor não é válido.",
+  "invitationAlreadyPending": "Essa pessoa já tem um convite pendente.",
+  "invitationOrganizationGone": "Pode já não pertencer a esta organização.",
+  "invitationGone": "Este convite já não está disponível.",
+  "invitationResendRefused": "Pode já ter tido resposta ou ter sido enviado demasiadas vezes. Se continuar pendente, revogue-o e convide novamente.",
+  "invitationRateLimited": "Foram enviados demasiados e-mails de convite. Tente mais tarde.",
+  "invitationUnconfirmed": "Não foi possível confirmar se foi enviado. Verifique a lista.",
+  "invitationAdminOnly": "Só um administrador pode fazer isto.",
+  "membersRevokeError": "Não foi possível revogar o convite.",
+  "membersLoadMoreError": "Não foi possível carregar mais.",
+  "membersUnknownValue": "Desconhecido",
+  "organizationEmailUnconfirmed": "Verifique se o seu endereço de e-mail está confirmado e tente novamente.",
+  "organizationAlreadyMember": "Já pertence a uma organização."
 }

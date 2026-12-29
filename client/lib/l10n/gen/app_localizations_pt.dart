@@ -57,9 +57,7 @@ class AppLocalizationsPt extends AppLocalizations {
       'Ainda não há apiários. Crie o seu primeiro apiário para começar.';
 
   @override
-  String apiariesError(String error) {
-    return 'Não foi possível carregar os apiários: $error';
-  }
+  String get apiariesError => 'Não foi possível carregar os apiários.';
 
   @override
   String get addApiary => 'Adicionar apiário';
@@ -215,12 +213,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get profileSaveSuccess => 'Perfil guardado.';
 
   @override
-  String profileSaveError(String error) {
-    return 'Não foi possível guardar o seu perfil: $error';
-  }
-
-  @override
-  String get profileGenericError => 'Ocorreu um erro. Tente novamente.';
+  String get profileSaveError => 'Não foi possível guardar o seu perfil.';
 
   @override
   String get profileAccountEmailLabel => 'Email da conta';
@@ -260,9 +253,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get organizationSaveSuccess => 'Organização criada.';
 
   @override
-  String organizationSaveError(String error) {
-    return 'Não foi possível criar a sua organização: $error';
-  }
+  String get organizationSaveError =>
+      'Não foi possível criar a sua organização.';
 
   @override
   String get organizationWaitingTitle => 'Juntar-se a uma organização';
@@ -303,9 +295,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get membersTitle => 'Membros e convites';
 
   @override
-  String membersLoadError(String error) {
-    return 'Não foi possível carregar os membros: $error';
-  }
+  String get membersLoadError => 'Não foi possível carregar os membros.';
 
   @override
   String get membersInviteEmailLabel => 'Email a convidar';
@@ -324,9 +314,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get membersInviteSuccess => 'Convite enviado.';
 
   @override
-  String membersInviteError(String error) {
-    return 'Não foi possível concluir o pedido: $error';
-  }
+  String get membersInviteError => 'Não foi possível enviar o convite.';
 
   @override
   String get membersSectionTitle => 'Membros';
@@ -497,19 +485,15 @@ class AppLocalizationsPt extends AppLocalizations {
   String get apiaryDeleteSuccess => 'Apiário eliminado.';
 
   @override
-  String apiarySaveError(String error) {
-    return 'Não foi possível guardar o apiário: $error';
-  }
+  String get apiarySaveError =>
+      'Não foi possível guardar o apiário. Tente novamente.';
 
   @override
-  String apiaryDeleteError(String error) {
-    return 'Não foi possível eliminar o apiário: $error';
-  }
+  String get apiaryDeleteError =>
+      'Não foi possível eliminar o apiário. Tente novamente.';
 
   @override
-  String apiaryLoadError(String error) {
-    return 'Não foi possível carregar o apiário: $error';
-  }
+  String get apiaryLoadError => 'Não foi possível carregar o apiário.';
 
   @override
   String get apiariesSearchHint => 'Pesquisar apiários por nome';
@@ -570,9 +554,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get syncNeedsFixEmpty => 'Não há alterações a corrigir.';
 
   @override
-  String syncNeedsFixLoadError(String error) {
-    return 'Não foi possível carregar as alterações a corrigir: $error';
-  }
+  String get syncNeedsFixLoadError =>
+      'Não foi possível carregar as alterações a corrigir.';
 
   @override
   String syncNeedsFixCount(int count) {
@@ -852,9 +835,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get accountSyncNowTriggered => 'Sincronização pedida.';
 
   @override
-  String accountSyncNowError(String error) {
-    return 'Não foi possível sincronizar agora: $error';
-  }
+  String get accountSyncNowError =>
+      'Não foi possível sincronizar agora. Tente novamente.';
 
   @override
   String get settingsAutoSyncLabel => 'Sincronização automática';
@@ -1350,9 +1332,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get activitySaveSuccess => 'Atividade guardada';
 
   @override
-  String activitySaveError(String error) {
-    return 'Não foi possível guardar a atividade: $error';
-  }
+  String get activitySaveError =>
+      'Não foi possível guardar a atividade. Tente novamente.';
 
   @override
   String get apiaryActivitiesEmpty =>
@@ -1383,9 +1364,7 @@ class AppLocalizationsPt extends AppLocalizations {
       'Nenhuma atividade corresponde aos filtros.';
 
   @override
-  String activitiesError(String error) {
-    return 'Não foi possível carregar as atividades: $error';
-  }
+  String get activitiesError => 'Não foi possível carregar as atividades.';
 
   @override
   String get activityFilterTypeLabel => 'Tipo';
@@ -1438,9 +1417,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get activityHeadlineFeedAmountLabel => 'Quantidade';
 
   @override
-  String activityLoadError(String error) {
-    return 'Não foi possível carregar a atividade: $error';
-  }
+  String get activityLoadError => 'Não foi possível carregar a atividade.';
 
   @override
   String get deleteActivity => 'Eliminar atividade';
@@ -1449,9 +1426,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get activityDeleteSuccess => 'Atividade eliminada';
 
   @override
-  String activityDeleteError(String error) {
-    return 'Não foi possível eliminar a atividade: $error';
-  }
+  String get activityDeleteError =>
+      'Não foi possível eliminar a atividade. Tente novamente.';
 
   @override
   String get deleteActivityConfirmTitle => 'Eliminar atividade?';
@@ -1480,9 +1456,7 @@ class AppLocalizationsPt extends AppLocalizations {
       'Ainda não há jornadas. Toque em “Nova jornada” para criar uma.';
 
   @override
-  String journeysError(String error) {
-    return 'Não foi possível carregar as jornadas: $error';
-  }
+  String get journeysError => 'Não foi possível carregar as jornadas.';
 
   @override
   String get journeysFilterNoResults =>
@@ -1561,17 +1535,14 @@ class AppLocalizationsPt extends AppLocalizations {
   String get journeyDefaultsNotSetOption => 'Não definido';
 
   @override
-  String journeyLoadError(String error) {
-    return 'Não foi possível carregar a jornada: $error';
-  }
+  String get journeyLoadError => 'Não foi possível carregar a jornada.';
 
   @override
   String get journeySaveSuccess => 'Jornada guardada';
 
   @override
-  String journeySaveError(String error) {
-    return 'Não foi possível guardar a jornada: $error';
-  }
+  String get journeySaveError =>
+      'Não foi possível guardar a jornada. Tente novamente.';
 
   @override
   String get closeJourneyAction => 'Fechar jornada';
@@ -1580,9 +1551,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get journeyCloseSuccess => 'Jornada fechada';
 
   @override
-  String journeyCloseError(String error) {
-    return 'Não foi possível fechar a jornada: $error';
-  }
+  String get journeyCloseError =>
+      'Não foi possível fechar a jornada. Tente novamente.';
 
   @override
   String get closeJourneyConfirmTitle => 'Fechar jornada?';
@@ -1601,9 +1571,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get journeyReopenSuccess => 'Jornada reaberta';
 
   @override
-  String journeyReopenError(String error) {
-    return 'Não foi possível reabrir a jornada: $error';
-  }
+  String get journeyReopenError =>
+      'Não foi possível reabrir a jornada. Tente novamente.';
 
   @override
   String get journeyStatusOpenLabel => 'Aberta';
@@ -1623,9 +1592,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get journeyDeleteSuccess => 'Jornada eliminada';
 
   @override
-  String journeyDeleteError(String error) {
-    return 'Não foi possível eliminar a jornada: $error';
-  }
+  String get journeyDeleteError =>
+      'Não foi possível eliminar a jornada. Tente novamente.';
 
   @override
   String get deleteJourneyConfirmTitle => 'Eliminar jornada?';
@@ -1660,9 +1628,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get journeyPickerTitle => 'Escolher uma jornada';
 
   @override
-  String journeyPickerError(String error) {
-    return 'Não foi possível carregar as jornadas: $error';
-  }
+  String get journeyPickerError => 'Não foi possível carregar as jornadas.';
 
   @override
   String get journeyPickerNoneOption => 'Nenhuma jornada';
@@ -1735,9 +1701,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get journeyStatsSectionTitle => 'Estatísticas da jornada';
 
   @override
-  String journeyStatsError(String error) {
-    return 'Não foi possível carregar as estatísticas da jornada: $error';
-  }
+  String get journeyStatsError =>
+      'Não foi possível carregar as estatísticas da jornada.';
 
   @override
   String get journeyStatsApiariesVisitedLabel => 'Apiários visitados';
@@ -1918,9 +1883,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get todosFilterNoResults => 'Nenhuma tarefa corresponde aos filtros.';
 
   @override
-  String todosError(String error) {
-    return 'Não foi possível carregar as tarefas: $error';
-  }
+  String get todosError => 'Não foi possível carregar as tarefas.';
 
   @override
   String get todoFilterStatusLabel => 'Estado';
@@ -2087,30 +2050,25 @@ class AppLocalizationsPt extends AppLocalizations {
   String get todoCompleteSuccess => 'Tarefa concluída';
 
   @override
-  String todoCompleteError(String error) {
-    return 'Não foi possível atualizar a tarefa: $error';
-  }
+  String get todoCompleteError =>
+      'Não foi possível atualizar a tarefa. Tente novamente.';
 
   @override
   String get todoReopenSuccess => 'Tarefa reaberta';
 
   @override
-  String todoReopenError(String error) {
-    return 'Não foi possível atualizar a tarefa: $error';
-  }
+  String get todoReopenError =>
+      'Não foi possível atualizar a tarefa. Tente novamente.';
 
   @override
   String get todoSaveSuccess => 'Tarefa guardada';
 
   @override
-  String todoSaveError(String error) {
-    return 'Não foi possível guardar a tarefa: $error';
-  }
+  String get todoSaveError =>
+      'Não foi possível guardar a tarefa. Tente novamente.';
 
   @override
-  String todoLoadError(String error) {
-    return 'Não foi possível carregar a tarefa: $error';
-  }
+  String get todoLoadError => 'Não foi possível carregar a tarefa.';
 
   @override
   String get deleteTodo => 'Eliminar tarefa';
@@ -2119,9 +2077,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get todoDeleteSuccess => 'Tarefa eliminada';
 
   @override
-  String todoDeleteError(String error) {
-    return 'Não foi possível eliminar a tarefa: $error';
-  }
+  String get todoDeleteError =>
+      'Não foi possível eliminar a tarefa. Tente novamente.';
 
   @override
   String get deleteTodoConfirmTitle => 'Eliminar tarefa?';
@@ -2146,9 +2103,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get historyEmpty => 'Ainda não há alterações registadas';
 
   @override
-  String historyError(String error) {
-    return 'Não foi possível carregar o histórico: $error';
-  }
+  String get historyError => 'Não foi possível carregar o histórico.';
 
   @override
   String get historyViewAllAction => 'Ver tudo';
@@ -2424,6 +2379,113 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get linkKeptSessionContinue => 'Continuar';
+
+  @override
+  String get errorNetwork =>
+      'Sem ligação ao servidor. Verifique a ligação à Internet.';
+
+  @override
+  String get errorUnauthorized => 'A sessão terminou. Inicie sessão novamente.';
+
+  @override
+  String get errorForbidden => 'Não tem permissão para fazer isto.';
+
+  @override
+  String get errorNotFound => 'Isto já não existe.';
+
+  @override
+  String get errorConflict =>
+      'Foi alterado entretanto. Verifique os valores atuais.';
+
+  @override
+  String get errorRateLimited => 'Demasiados pedidos. Aguarde um momento.';
+
+  @override
+  String get errorValidation =>
+      'Alguns valores não foram aceites. Verifique-os.';
+
+  @override
+  String get errorServer =>
+      'Ocorreu um problema no servidor. Tente mais tarde.';
+
+  @override
+  String get errorGeneric => 'Ocorreu um erro. Tente novamente.';
+
+  @override
+  String get errorTryAgain => 'Tente novamente.';
+
+  @override
+  String get errorRetryAction => 'Tentar novamente';
+
+  @override
+  String get errorNotOnDevice =>
+      'Este registo não está neste dispositivo. Pode ainda não ter sido sincronizado.';
+
+  @override
+  String get profileLoadError => 'Não foi possível carregar o seu perfil.';
+
+  @override
+  String get organizationLoadError =>
+      'Não foi possível carregar a sua organização.';
+
+  @override
+  String get stockDeclarationsLoadError =>
+      'Não foi possível carregar as declarações.';
+
+  @override
+  String get todoAssigneeLoadError =>
+      'Não foi possível carregar a lista de membros.';
+
+  @override
+  String get fieldErrorRequired => 'Preencha este campo.';
+
+  @override
+  String get fieldErrorTooLong => 'Este texto é demasiado longo.';
+
+  @override
+  String get fieldErrorInvalid => 'Este valor não é válido.';
+
+  @override
+  String get invitationAlreadyPending =>
+      'Essa pessoa já tem um convite pendente.';
+
+  @override
+  String get invitationOrganizationGone =>
+      'Pode já não pertencer a esta organização.';
+
+  @override
+  String get invitationGone => 'Este convite já não está disponível.';
+
+  @override
+  String get invitationResendRefused =>
+      'Pode já ter tido resposta ou ter sido enviado demasiadas vezes. Se continuar pendente, revogue-o e convide novamente.';
+
+  @override
+  String get invitationRateLimited =>
+      'Foram enviados demasiados e-mails de convite. Tente mais tarde.';
+
+  @override
+  String get invitationUnconfirmed =>
+      'Não foi possível confirmar se foi enviado. Verifique a lista.';
+
+  @override
+  String get invitationAdminOnly => 'Só um administrador pode fazer isto.';
+
+  @override
+  String get membersRevokeError => 'Não foi possível revogar o convite.';
+
+  @override
+  String get membersLoadMoreError => 'Não foi possível carregar mais.';
+
+  @override
+  String get membersUnknownValue => 'Desconhecido';
+
+  @override
+  String get organizationEmailUnconfirmed =>
+      'Verifique se o seu endereço de e-mail está confirmado e tente novamente.';
+
+  @override
+  String get organizationAlreadyMember => 'Já pertence a uma organização.';
 }
 
 /// The translations for Portuguese, as used in Portugal (`pt_PT`).

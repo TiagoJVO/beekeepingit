@@ -29,7 +29,7 @@ void main() {
       expect(en.hiveCountValue(0), 'No hives');
       expect(en.hiveCountValue(1), '1 hive');
       expect(en.hiveCountValue(5), '5 hives');
-      expect(en.apiariesError('timeout'), 'Could not load apiaries: timeout');
+      expect(en.apiariesError, 'Could not load apiaries.');
     });
 
     test('Portuguese renders plain keys and the ICU plural for every case', () {
@@ -41,10 +41,7 @@ void main() {
       expect(pt.hiveCountValue(0), 'Sem colmeias');
       expect(pt.hiveCountValue(1), '1 colmeia');
       expect(pt.hiveCountValue(5), '5 colmeias');
-      expect(
-        pt.apiariesError('timeout'),
-        'Não foi possível carregar os apiários: timeout',
-      );
+      expect(pt.apiariesError, 'Não foi possível carregar os apiários.');
     });
 
     // #624 (NFR-I18N-1, C-2): a counter plural embeds a number, and that

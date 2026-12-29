@@ -8,6 +8,7 @@ import '../../core/sync/lww_delete.dart';
 import '../../core/sync/powersync_local_store.dart';
 import '../../core/sync/powersync_schema.dart';
 import '../../core/sync/powersync_service.dart';
+import '../../core/sync/retry_load.dart';
 import '../organization/organization_repository.dart';
 
 /// A local activity row (#38/#39, read by #42/#43/#44 — FR-AC-1/FR-AC-5/
@@ -318,7 +319,7 @@ final activitiesRepositoryProvider = FutureProvider<ActivitiesRepository>((
 ) async {
   final session = await ref.watch(powerSyncProvider.future);
   return ActivitiesRepository(PowerSyncLocalStore(session.db));
-});
+}, retry: localReadRetry);
 
 /// Live single activity by id (#40/#41) — the edit screen's read path,
 /// mirroring [apiaryByIdProvider]'s family + autoDispose pattern
@@ -327,7 +328,7 @@ final activityByIdProvider = StreamProvider.autoDispose
     .family<Activity?, String>((ref, activityId) async* {
       final repo = await ref.watch(activitiesRepositoryProvider.future);
       yield* repo.watchById(activityId);
-    });
+    }, retry: localReadRetry);
 
 /// One apiary's live activities (#42) — family-keyed + autoDispose, mirroring
 /// apiaries_repository.dart's apiaryCountersProvider/apiaryByIdProvider
@@ -337,7 +338,7 @@ final activitiesByApiaryProvider = StreamProvider.autoDispose
     .family<List<Activity>, String>((ref, apiaryId) async* {
       final repo = await ref.watch(activitiesRepositoryProvider.future);
       yield* repo.watchByApiary(apiaryId);
-    });
+    }, retry: localReadRetry);
 
 /// Every activity across the org (#43), live from local SQLite
 /// (offline-first) — depends on [organizationProvider] so it naturally
@@ -349,7 +350,7 @@ final activitiesStreamProvider = StreamProvider.autoDispose<List<Activity>>((
   final repo = await ref.watch(activitiesRepositoryProvider.future);
   final org = await ref.watch(organizationProvider.future);
   yield* repo.watchAll(organizationId: org?.id);
-});
+}, retry: localReadRetry);
 
 /// One journey's live activities (#48, FR-JO-3) — family-keyed + autoDispose,
 /// mirroring [activitiesByApiaryProvider]'s own per-id convention: a write
@@ -358,4 +359,4 @@ final activitiesByJourneyProvider = StreamProvider.autoDispose
     .family<List<Activity>, String>((ref, journeyId) async* {
       final repo = await ref.watch(activitiesRepositoryProvider.future);
       yield* repo.watchByJourney(journeyId);
-    });
+    }, retry: localReadRetry);

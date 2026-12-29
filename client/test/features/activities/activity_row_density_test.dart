@@ -197,6 +197,7 @@ Widget _buildList({
   bool shrinkWrap = false,
 }) {
   final list = ActivityListView(
+    onRetry: () {},
     viewModel: AsyncValue.data(
       ActivitiesViewModel(hasAnyActivities: true, filtered: activities),
     ),
