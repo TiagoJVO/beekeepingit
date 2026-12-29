@@ -42,6 +42,9 @@ HAS_PASSWORD = "policy-has-password"
 PORTUGUESE = "policy-portuguese-prompt"
 RESERVED = "policy-enrollment-reserved-username"
 PAGE_TITLE = "policy-page-title"
+MAIL_SUBJECT = "policy-mail-subject"
+# The steps that send a mail.
+MAILS = ("binding-auth-email-verification", "binding-enrollment-email", "binding-recovery-email")
 # The pages whose title only PAGE_TITLE sets. The two forms with a Portuguese twin and the
 # new-password page are titled by the only policy bound there.
 TITLED = (
@@ -251,7 +254,7 @@ def page_title_problems(text, by_id, bound, require, live):
     targets = sorted(t for (p, t) in bound if p == PAGE_TITLE)
     if targets != sorted(TITLED):
         found.append(f"{PAGE_TITLE} must be bound to exactly {sorted(TITLED)}, not {targets}")
-    silent = (LOCKOUT, THROTTLE, SEND, PAGE_TITLE)
+    silent = (LOCKOUT, THROTTLE, SEND, PAGE_TITLE, MAIL_SUBJECT)
     for target in TITLED:
         require(PAGE_TITLE, target)
         # Any mode: a binding whose policies all answer False skips its stage.
@@ -268,6 +271,30 @@ def page_title_problems(text, by_id, bound, require, live):
         or field(claim, "order") is not None
     ):
         found.append("binding-auth-identification must claim authentik's row, with no `order`")
+    return found
+
+
+def mail_subject_problems(text, by_id, bound, require, live):
+    """The mail's subject in the reader's Portuguese: it changes the subject and decides nothing."""
+    if MAIL_SUBJECT not in by_id or not live(by_id[MAIL_SUBJECT]):
+        return [f"{MAIL_SUBJECT} is missing"]
+    found = []
+    code = expression(text, MAIL_SUBJECT)
+    returns = [x.strip() for x in code.splitlines() if re.search(r"\breturn\b", x)]
+    if not returns or set(returns) != {"return False"}:
+        found.append(f"{MAIL_SUBJECT} must never vote: every return is `return False`")
+    # What it may set: the subject, and names of its own.
+    for changed in re.findall(r"^\s*([\w.\[\]\"']*[.\]][\w\"']*)\s*=[^=]", code, flags=re.M):
+        if changed != "stage.subject":
+            found.append(f"{MAIL_SUBJECT} must not change `{changed}`")
+    for word in (".save(", ".update(", ".delete(", ".pop(", "objects.", "setattr"):
+        if word in code:
+            found.append(f"{MAIL_SUBJECT} must not use `{word}`")
+    targets = sorted(t for (p, t) in bound if p == MAIL_SUBJECT)
+    if targets != sorted(MAILS):
+        found.append(f"{MAIL_SUBJECT} must be bound to exactly {sorted(MAILS)}, not {targets}")
+    for target in MAILS:
+        require(MAIL_SUBJECT, target)
     return found
 
 
@@ -320,7 +347,7 @@ def problems(text):
             continue
         require(THROTTLE, ident)
         others = [p for (p, t), e in bound.items() if t == ident and live(e)]
-        if not set(others) - {THROTTLE, PAGE_TITLE}:
+        if not set(others) - {THROTTLE, PAGE_TITLE, MAIL_SUBJECT}:
             found.append(f"{ident}: with no other policy, the throttle SKIPS the email stage")
     # Registration must ALWAYS verify, so its companion policy may not depend on anything.
     require(ALWAYS, "binding-enrollment-email")
@@ -377,6 +404,7 @@ def problems(text):
     found += current_password_problems(by_id, bound, require, live)
     found += portuguese_problems(by_id, bound, require, live)
     found += page_title_problems(text, by_id, bound, require, live)
+    found += mail_subject_problems(text, by_id, bound, require, live)
     # The login stage after an emailed link: the only policy there, and it fails closed.
     for target in ("binding-auth-login", "binding-enrollment-user-login"):
         require(OWN_ACCOUNT, target)
@@ -387,7 +415,7 @@ def problems(text):
             if field(bound.get((OWN_ACCOUNT, target), ""), flag) == "true":
                 found.append(f"{OWN_ACCOUNT} -> {target} must not set {flag}: true")
     # And none of these policies may ever decide that a stage runs.
-    never_decide = (LOCKOUT, THROTTLE, ALWAYS, USER_TYPE, NEVER, SEND, PAGE_TITLE)
+    never_decide = (LOCKOUT, THROTTLE, ALWAYS, USER_TYPE, NEVER, SEND, PAGE_TITLE, MAIL_SUBJECT)
     for (policy, target), entry in bound.items():
         for flag in ("negate", "failure_result"):
             if policy in never_decide and field(entry, flag) == "true":
@@ -520,9 +548,14 @@ class PromptStage(types.SimpleNamespace):
             return PromptStage(name=name)
 
 
+# The languages the policies switched the request to.
+LANGUAGES = []
+
+
 def install_stubs():
     modules = {
         "django.utils.timezone": {"now": lambda: NOW},
+        "django.utils.translation": {"activate": LANGUAGES.append},
         "authentik.events.models": {"Event": Obj(objects=EVENTS)},
         "authentik.flows.models": {"FlowToken": Obj(objects=TOKENS)},
         "authentik.stages.deny.models": {"DenyStage": DenyStage},
@@ -550,7 +583,7 @@ class PolicyCase(unittest.TestCase):
 
     def setUp(self):
         install_stubs()
-        for rows in (EVENTS, TOKENS, USERS, DELETED, DEVICES, APP_PASSWORDS):
+        for rows in (EVENTS, TOKENS, USERS, DELETED, DEVICES, APP_PASSWORDS, LANGUAGES):
             rows.clear()
 
     daily_ceiling = 0
@@ -1117,18 +1150,64 @@ class PageTitle(PolicyCase):
             for lang in ("pt", "pt-pt"):
                 with self.subTest(slug=slug, lang=lang):
                     self.assertEqual(self.title(view_of(slug), lang), title)
+        self.assertEqual(set(LANGUAGES), {"pt-pt"})
+
+    def test_the_language_authentiks_page_asks_for(self):
+        self.title(view_of("default-authentication-flow"), "pt-br")
+        self.assertEqual(LANGUAGES, ["pt-pt"])
 
     def test_english_and_other_flows_keep_the_row_title(self):
         for slug in TITLES:
             for lang in ("en", None):
                 with self.subTest(slug=slug, lang=lang):
                     self.assertEqual(self.title(view_of(slug), lang), "English title")
+        self.assertEqual(LANGUAGES, [])
         self.assertEqual(self.title(view_of("default-user-settings-flow")), "English title")
 
     def test_nothing_is_raised(self):
         self.title(None)  # a plain request has no parser_context
         self.title(BrokenView())
         self.title(None, no_http=True)
+
+
+class MailSubject(PolicyCase):
+    """The subject follows the reader; the stage and the vote do not change."""
+
+    policy = MAIL_SUBJECT
+
+    def subject(self, name, saved, lang, before="Account Confirmation"):
+        user = Obj(pk=1, locale=lambda http: saved or http.LANGUAGE_CODE)
+        stage = Obj(name=name, subject=before)
+        result, plan = self.evaluate({"pending_user": user}, stage=stage, lang=lang)
+        self.assertIs(result, False)
+        self.assertIs(plan.bindings[0].stage, stage)
+        return stage.subject
+
+    def test_words(self):
+        for name, english, portuguese in (
+            ("beekeepingit-email-verification", "Account Confirmation", "Confirmação de Conta"),
+            ("beekeepingit-recovery-email", "Password Reset", "Redefinição de Palavra-Passe"),
+        ):
+            for saved, lang, want in (
+                ("", "pt-br", portuguese),
+                ("", "pt-pt", portuguese),
+                ("", "en-gb", english),
+                ("pt-BR", "en-gb", portuguese),
+                ("pt_PT", "en-gb", portuguese),
+                ("en", "pt-br", english),
+            ):
+                with self.subTest(name=name, saved=saved, lang=lang):
+                    self.assertEqual(self.subject(name, saved, lang), want)
+            # Sent in Portuguese, then again in English: the plan holds the first one.
+            self.assertEqual(self.subject(name, "", "en-gb", portuguese), english)
+
+    def test_nothing_is_raised(self):
+        self.assertEqual(self.subject("another-stage", "", "pt-br", "Kept"), "Kept")
+        for context in ({}, {"pending_user": None}, {"pending_user": Obj()}):
+            result, _ = self.evaluate(context, stage=Obj(name="beekeepingit-recovery-email"))
+            self.assertIs(result, False)
+        result, _ = self.evaluate({}, no_http=True)
+        self.assertIs(result, False)
 
 
 class PortugueseTitles(PolicyCase):
@@ -1426,6 +1505,29 @@ class Posture(unittest.TestCase):
                     entry + "      order: 20\n    attrs:\n      failure_result: true\n",
                 ),
             ),
+        ):
+            with self.subTest(name):
+                self.assertNotEqual(text, self.text)
+                self.assertTrue(problems(text))
+
+    def test_guard_rejects_a_mail_subject_that_could_change_a_gate(self):
+        for target in MAILS:
+            with self.subTest("unbound", target=target):
+                self.assertTrue(problems(self.drop(MAIL_SUBJECT, target)))
+        line = '                stage.subject = portuguese if language.startswith("pt") else english\n'
+        end = line + "        except Exception:\n            pass\n        return False\n"
+        extra = (
+            "\n  - model: authentik_policies.policybinding\n    identifiers:\n"
+            "      policy: !KeyOf policy-mail-subject\n      target: !KeyOf binding-auth-login\n"
+            "      order: 30\n"
+        )
+        for name, text in (
+            ("votes yes", self.text.replace(end, end.replace("False", "True"))),
+            ("saves", self.text.replace(line, line + "                stage.save()\n")),
+            ("another account", self.text.replace(line, line + '                flow_plan.context["pending_user"] = user\n')),
+            ("another stage", self.text.replace(line, line + "                flow_plan.bindings[0].stage = user\n")),
+            ("another setting", self.text.replace(line, line + "                stage.activate_user_on_success = True\n")),
+            ("on the login stage", self.text + extra),
         ):
             with self.subTest(name):
                 self.assertNotEqual(text, self.text)

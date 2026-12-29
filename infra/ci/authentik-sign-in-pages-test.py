@@ -44,6 +44,7 @@ from authentik.policies.expression.models import ExpressionPolicy
 from authentik.policies.types import PolicyRequest
 from authentik.providers.oauth2.models import AuthorizationCode, OAuth2Provider, RefreshToken
 from authentik.stages.authenticator_static.models import StaticDevice, StaticToken
+from authentik.stages.email.models import EmailStage
 from authentik.stages.password.models import PasswordDevice
 from authentik.stages.prompt.models import PromptStage
 
@@ -1725,6 +1726,13 @@ def mail_follows_the_saved_language():
     got = [str(mail.subject) for mail in sent]
     check("mail subject: a resend follows the new language", None if got == want else f"{got}")
 
+    names = ("beekeepingit-email-verification", "beekeepingit-recovery-email")
+    stored = sorted(EmailStage.objects.filter(name__in=names).values_list("subject", flat=True))
+    check(
+        "mail subject: the rows keep the English ones",
+        None if stored == ["Account Confirmation", "Password Reset"] else f"{stored}",
+    )
+
 
 def server_texts_are_european():
     """Authentik's own refusals, in the words of its `pt_PT` catalogue and not of `pt_BR`."""
@@ -1748,8 +1756,12 @@ def server_texts_are_european():
     page = browser.flow(ENROLL, data=form)
     check("pt-BR asked: two different passwords, sign-up", refused_with(page, mismatch))
 
-    page = speaking("en-GB").flow(LOGIN)
-    check("then an English browser", None if title_of(page) == "Sign in" else f"{page}")
+    # The same process answers the next person in their own language.
+    browser = speaking("en-GB")
+    browser.flow(LOGIN)
+    browser.flow(LOGIN, data={"component": "ak-stage-identification", "uid_field": person.username})
+    page = browser.flow(LOGIN, data={"component": "ak-stage-password", "password": "wrong"})
+    check("then an English browser: a wrong password", refused_with(page, "Invalid password"))
 
 
 def linked_method_mail():

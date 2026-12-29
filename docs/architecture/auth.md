@@ -992,7 +992,7 @@ makes the claim mean something and revives that gate.
   render — the mirror of `egressOnly`).
 - **EN/PT email content (NFR-I18N-1).** The words of the confirmation mail are ours, in both
   languages (§8.19). Its subject is Authentik's catalog msgid `Account Confirmation`; for a
-  Portuguese reader `policy-page-title` replaces it with "Confirmação de Conta" (§8.27). Mail uses the
+  Portuguese reader `policy-mail-subject` replaces it with "Confirmação de Conta" (§8.27). Mail uses the
   recipient's saved locale (`attributes.settings.locale`, set on the account page), and without one
   the language of the request.
   **~~Limitation (deliberate):~~ closed by #648, live since #858** — the mail is
@@ -2888,8 +2888,8 @@ any-mode, so each stage runs exactly when its other policies say so.
 **The server's own texts too (#1083).** Authentik's web page has Brazilian Portuguese only, and it
 asks the server for `pt-BR` in every Portuguese browser. The server has both, so a refusal said
 "Senha inválida" and the reset mail "Redefinição de senha". The three policies that set a title also
-switch the request to the `pt_PT` catalogue, and `policy-page-title` sets the subject of our two
-mails, by the person's saved language first, as their body is chosen. What the web page itself writes
+switch the request to the `pt_PT` catalogue. `policy-mail-subject`, on the three mail steps, sets the
+subject by the person's saved language first, as the body is chosen. It never votes either. What the web page itself writes
 ("E-mail ou Usuário", "Resend Email") comes from its own file and cannot be changed this way.
 
 The two identification stages ran with no policy. With one that never votes they would be skipped, so
