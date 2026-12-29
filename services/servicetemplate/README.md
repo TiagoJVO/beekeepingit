@@ -11,7 +11,8 @@ design this implements. This is not a deployable service itself — it's a libra
 Org-scoped tenancy resolution (which organization, which role) is now also here, as the
 `authn.NewOrgResolver` middleware layered on top of `authn.Claims` — it resolves the request's
 `organization_id` + `role` from membership via internal calls to the `identity`/`organizations`
-services (walking-skeleton.md §4.2). Role-differentiated authorization (the `admin` vs `user`
+services (walking-skeleton.md §4.2). A request with `X-Expected-Organization` for another
+organization gets `409` `organization.mismatch` (#1124). Role-differentiated authorization (the `admin` vs `user`
 policy matrix) is still a later concern (EPIC-01/#28).
 
 ## Packages

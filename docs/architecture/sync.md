@@ -149,6 +149,11 @@ coexist: **long-lived access token stays org-free; org is resolved from the DB a
 in the ephemeral sync token.** A member removed from an org stops getting a fresh sync token
 within one TTL.
 
+The sync service resolves without a cache, so a moved member's next token names the new
+organization. The client uses a token only when its `organization_id` claim is the organization
+the local store was opened for, so one organization's records never fill another's store
+(#1124).
+
 ### 3.5 Local-data lifecycle — purge on logout, membership loss & subject change (#125, #664)
 
 §3.4 above covers _stopping_ replication when access ends. It does not cover the data **already
@@ -194,8 +199,15 @@ PowerSync types directly.
   the old organization, whose uploads the browser's shared sync worker may be running, asks again
   and reopens its store once.
   Uploads check the same two ids before sending and before writing the answer, which stops other
-  tabs and uploads already out. An upload does not say which organization it was made in, so work
-  queued on a device that was offline can still reach the new one (#1124).
+  tabs and uploads already out.
+- **A move the device has not heard of (#1124)** — each upload names the store's organization in
+  `X-Expected-Organization` (§6.2). On a `409` `organization.mismatch`, or a sync token for another
+  organization, the app asks for its organization again (`OrganizationController.confirm()`, at
+  most once a minute; offline the current one stays). The answer then leads to the wipe above,
+  which discards the old organization's unsent work (D-38). A `403` does not ask: it could wipe the
+  work of a person removed by mistake. Not covered: a move in the milliseconds between the check
+  and the write, app versions that do not send the header, a store with no organization marker yet
+  (a cached start on a device from before #990), and direct calls inside the cluster.
 - **Subject change on a shared device (D-38, #664)** —
   `client/lib/core/sync/local_store_owner.dart`'s `ensureLocalStoreBelongsTo`, called by
   `powerSyncProvider` the moment the database is opened and **before** the connector/gate wiring,
@@ -493,6 +505,18 @@ platforms and thus **soft-block** the future; we avoid it for that reason (full 
    **idempotent on the client UUID PK**, PowerSync's normal retry of the whole batch simply
    **rolls forward to completion**: already-applied services no-op, the previously-failed one now
    applies. No partial _incorrect_ state is ever committed, and no compensation code is needed.
+
+**Uploads made for another organization (#1124).** The optional request header
+`X-Expected-Organization` on `POST /v1/sync/batch` names the organization the changes were made
+for. It is only compared, never the tenant's source (ADR-0002). The shared org resolver answers
+`409` `organization.mismatch` when it differs from the caller's organization, after resolving once
+more if the answer was cached, so a service that still remembers the old organization does not
+refuse, or accept, on stale data. The sync service resolves without a cache. The coordinator sends
+the organization it resolved, not the received text, to each validate and apply call, and relays
+an owner's `409` only with that code. Ownership lookups between services send the caller's resolved
+organization the same way; a `409` there counts as unavailable. An upload with the header therefore
+needs `identity` and `organizations` to be up: a failure is a `500` and the change stays queued. A
+request without the header is served as before.
 
 **Refusals of a push for several services (#1014).** The coordinator numbers each service's part
 from zero, so it renames the `ops[i]` of a `422` to the index in the client's batch. No client
