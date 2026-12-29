@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/sync/powersync_schema.dart';
 import '../../core/sync/retry_load.dart';
+import '../../core/widgets/large_text.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
@@ -89,7 +90,7 @@ class JourneyDetailScreen extends ConsumerWidget {
             heroTag: 'journey-detail-edit-button',
             onPressed: () => context.go('/journeys/$journeyId/edit'),
             icon: const Icon(BrandIcons.edit),
-            label: Text(l10n.editJourneyAction),
+            label: FabLabel(l10n.editJourneyAction),
           ),
         ),
       ),

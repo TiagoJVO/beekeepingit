@@ -70,8 +70,10 @@ class ActivityFilterBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    // Follows the text size: it holds the upper half of a field's name.
+    final gap = MediaQuery.textScalerOf(context).scale(8);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      padding: EdgeInsets.fromLTRB(16, gap, 16, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -96,7 +98,7 @@ class ActivityFilterBar extends StatelessWidget {
             ],
             onChanged: onTypeChanged,
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: gap),
           Row(
             children: [
               Expanded(
@@ -351,7 +353,7 @@ const double _kCompactRowBelowWidth = 600;
 /// row stays put, so the question stops reopening:
 ///
 /// Structural: [BrandRowCard] is a fixed two-line row — a `String` title and
-/// subtitle, `maxLines: 2` hardcoded on the subtitle (`brand_widgets.dart`)
+/// subtitle, two lines at most for the subtitle (`brand_widgets.dart`)
 /// — with no responsive variant. This row is three capped single lines below
 /// [_kCompactRowBelowWidth], and one line plus a trailing [Chip] above it.
 /// Adopting would mean adding a third-line slot, a `subtitleMaxLines`

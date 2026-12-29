@@ -63,6 +63,16 @@ fail CI, not wait for a human pass.
 - [ ] **Usable at increased text scale.** Widgets should not clip/overflow when
       `MediaQuery.textScaler` is scaled up (test at ~1.3x–2x) — wrap fixed-height text
       containers in a scroll view or let them grow, don't hard-clip.
+      From about 1.3x (`isLargeText`, `client/lib/core/widgets/large_text.dart`) what stands
+      beside a text goes below it, and a row's title takes the lines it needs. A floating
+      button's words use `FabLabel`, which keeps the button on the screen. The activity list
+      row is the exception: it keeps one line per text (#759), and its page has the whole of it.
+- [ ] **Navigation names are never broken inside a word.** The five names of the bottom bar share
+      one size, the largest up to 1.3x at which the widest is on one line, because a tab is only
+      72px wide on a 360px phone. So in Portuguese on a narrow phone they hardly grow. This is a
+      limit we accept: a long press on a tab shows its name at the full text size, and a screen
+      reader gets the whole name. The side rail has no such limit and scrolls when it is too
+      tall. Verified by `client/test/shell/large_text_test.dart`.
 - [ ] **Autofocus is purposeful**, not automatic on every screen — only the first empty field on
       a screen whose primary job is data entry (e.g. an empty create form) should autofocus;
       screens revisited with existing data should not steal focus/keyboard on open.

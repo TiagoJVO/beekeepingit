@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/locale_formatting.dart';
 import '../../core/sync/retry_load.dart';
+import '../../core/widgets/large_text.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/app_theme.dart';
@@ -92,6 +93,8 @@ class _TodoTile extends StatelessWidget {
         ? l10n.todoFilterStatusOverdue
         : l10n.todoFilterStatusOpen;
     final brand = context.brand;
+    // As in [BrandRowCard]: whole words, and the badge below them.
+    final large = isLargeText(context);
     // The leading tile's brand accent carries the same three-way status
     // split the icon does: muted/generic for done, the terracotta treatment
     // accent for overdue (an attention state), the gold cresta accent for a
@@ -150,8 +153,8 @@ class _TodoTile extends StatelessWidget {
               children: [
                 Text(
                   todo.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: large ? null : 1,
+                  overflow: large ? null : TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFontFamily,
                     fontWeight: FontWeight.w700,
@@ -165,14 +168,18 @@ class _TodoTile extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   '$dueText · $priorityLabel',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: large ? null : 1,
+                  overflow: large ? null : TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFontFamily,
                     fontSize: 14,
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
+                if (large && overdue) ...[
+                  const SizedBox(height: 8),
+                  _OverdueBadge(label: l10n.todoOverdueBadge),
+                ],
               ],
             ),
           ),
@@ -180,7 +187,7 @@ class _TodoTile extends StatelessWidget {
           // AC): only rendered for an overdue row — done/open rows are
           // already distinguished by the leading tile + (for done) the
           // strikethrough title above.
-          if (overdue) ...[
+          if (!large && overdue) ...[
             const SizedBox(width: 10),
             _OverdueBadge(label: l10n.todoOverdueBadge),
           ],
@@ -221,10 +228,12 @@ class _OverdueBadge extends StatelessWidget {
             color: theme.colorScheme.onErrorContainer,
           ),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onErrorContainer,
+          Flexible(
+            child: Text(
+              label,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onErrorContainer,
+              ),
             ),
           ),
         ],

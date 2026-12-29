@@ -52,10 +52,12 @@ class JourneyFilterBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    // Follows the text size: it holds the upper half of a field's name.
+    final gap = MediaQuery.textScalerOf(context).scale(8);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         BrandDimens.gutter,
-        8,
+        gap,
         BrandDimens.gutter,
         4,
       ),
@@ -131,7 +133,7 @@ class JourneyFilterBar extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: gap),
           Row(
             children: [
               Expanded(

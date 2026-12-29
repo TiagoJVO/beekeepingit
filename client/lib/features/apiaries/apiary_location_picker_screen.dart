@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart' as ll;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/geo/device_location.dart';
+import '../../core/widgets/large_text.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_icons.dart';
 import '../../theming/brand_tokens.dart';
@@ -163,7 +164,7 @@ class _ApiaryLocationPickerScreenState
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('apiary-fullscreen-picker-use-current-location'),
         icon: const Icon(BrandIcons.youAreHere),
-        label: Text(l10n.apiaryUseCurrentLocationAction),
+        label: FabLabel(l10n.apiaryUseCurrentLocationAction),
         onPressed: _useCurrentLocation,
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,

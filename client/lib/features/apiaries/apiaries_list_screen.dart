@@ -10,6 +10,7 @@ import '../../core/geo/haversine.dart';
 import '../../core/l10n/locale_formatting.dart';
 import '../../core/sync/retry_load.dart';
 import '../../core/widgets/content_column.dart';
+import '../../core/widgets/large_text.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -600,7 +601,7 @@ class _LocationFallbackBanner extends ConsumerWidget {
     );
     // At large text the button beside the message would leave it a few
     // characters wide, so it goes below.
-    final stacked = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final stacked = isLargeText(context);
 
     return Container(
       key: const Key('apiaries-location-fallback-banner'),

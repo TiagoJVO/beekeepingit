@@ -15,6 +15,7 @@ import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
+import '../../core/widgets/large_text.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/pinned_action_bar.dart';
 import '../../core/widgets/unsaved_changes.dart';
@@ -624,8 +625,8 @@ class _AccountAvatarCard extends StatelessWidget {
               children: [
                 Text(
                   profile.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: isLargeText(context) ? null : 1,
+                  overflow: isLargeText(context) ? null : TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFontFamily,
                     fontWeight: FontWeight.w700,
@@ -636,8 +637,8 @@ class _AccountAvatarCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   profile.email,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: isLargeText(context) ? null : 1,
+                  overflow: isLargeText(context) ? null : TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFontFamily,
                     fontSize: 14,

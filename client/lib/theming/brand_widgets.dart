@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/widgets/large_text.dart';
 import '../core/widgets/tap_target.dart';
 import '../l10n/gen/app_localizations.dart';
 import 'app_theme.dart';
@@ -394,6 +395,10 @@ class BrandRowCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final brand = context.brand;
+    // At large text the words take the lines they need, and what stands beside
+    // them goes below: a badge there left "R…" of a title.
+    final large = isLargeText(context);
+    final wrap = wrapTitle || large;
     return BrandCard(
       onTap: onTap,
       // Blank parts are dropped, not joined: a caller computing the trailing
@@ -414,8 +419,8 @@ class BrandRowCard extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  maxLines: wrapTitle ? null : 1,
-                  overflow: wrapTitle ? null : TextOverflow.ellipsis,
+                  maxLines: wrap ? null : 1,
+                  overflow: wrap ? null : TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFontFamily,
                     fontWeight: FontWeight.w700,
@@ -427,8 +432,8 @@ class BrandRowCard extends StatelessWidget {
                   const SizedBox(height: 3),
                   Text(
                     subtitle!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                    maxLines: large ? null : 2,
+                    overflow: large ? null : TextOverflow.ellipsis,
                     style: TextStyle(
                       fontFamily: AppTheme.bodyFontFamily,
                       fontSize: 14,
@@ -436,11 +441,18 @@ class BrandRowCard extends StatelessWidget {
                     ),
                   ),
                 ],
+                if (large && trailing != null) ...[
+                  const SizedBox(height: 8),
+                  trailing!,
+                ],
                 if (footer != null) ...[const SizedBox(height: 8), footer!],
               ],
             ),
           ),
-          if (trailing != null) ...[const SizedBox(width: 10), trailing!],
+          if (!large && trailing != null) ...[
+            const SizedBox(width: 10),
+            trailing!,
+          ],
           if (showChevron && onTap != null)
             Padding(
               padding: const EdgeInsets.only(left: 6),

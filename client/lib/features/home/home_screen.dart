@@ -582,9 +582,11 @@ class _AttentionBadge extends StatelessWidget {
           children: [
             Icon(icon, size: 14, color: foreground),
             const SizedBox(width: 4),
-            Text(
-              label,
-              style: theme.textTheme.labelSmall?.copyWith(color: foreground),
+            Flexible(
+              child: Text(
+                label,
+                style: theme.textTheme.labelSmall?.copyWith(color: foreground),
+              ),
             ),
           ],
         ),
