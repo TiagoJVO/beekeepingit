@@ -89,7 +89,8 @@ final homeSummaryProvider = Provider.autoDispose<HomeSummary>((ref) {
 /// is what puts a notice above those frozen sections instead of letting them
 /// pass for live.
 HomeDataReadiness _readinessOf(List<AsyncValue<Object?>> dependencies) {
-  if (dependencies.any((d) => d.hasError)) {
+  // One that never loaded and is being read again is waiting, not failed.
+  if (dependencies.any((d) => d.hasError && !(d.isLoading && !d.hasValue))) {
     return HomeDataReadiness.unavailable;
   }
   if (dependencies.any((d) => !d.hasValue)) return HomeDataReadiness.waiting;

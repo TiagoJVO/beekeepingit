@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:beekeepingit_client/core/l10n/locale_formatting.dart';
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/features/apiaries/apiaries_repository.dart';
@@ -73,6 +75,43 @@ Widget _buildScreen({
 
 void main() {
   _recordFlowTests();
+
+  testWidgets('Try again shows that it is loading again (#1077)', (
+    tester,
+  ) async {
+    var reads = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          organizationProvider.overrideWith(
+            () => _FakeOrganizationController(
+              registrationNumber: '',
+              role: 'admin',
+            ),
+          ),
+          apiariesStreamProvider.overrideWith((ref) => Stream.value(const [])),
+          stockDeclarationsStreamProvider.overrideWith(
+            (ref) => reads++ == 0
+                ? Stream<List<StockDeclaration>>.error(StateError('boom'))
+                : StreamController<List<StockDeclaration>>().stream,
+          ),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: kSupportedLocales,
+          home: StockDeclarationsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('load-error-retry')));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('Could not load the declarations.'), findsNothing);
+  });
 
   // #1077: a failed load must not say nothing was ever declared.
   testWidgets('a failed load says so, not that there are none', (tester) async {

@@ -125,6 +125,16 @@ class _FailingOrganizationController extends _FakeOrganizationController {
   Future<Organization?> build() async => throw StateError('boom');
 }
 
+/// Fails once; the next read never answers.
+class _FailsOnceOrganizationController extends _FakeOrganizationController {
+  var _reads = 0;
+
+  @override
+  Future<Organization?> build() => _reads++ == 0
+      ? Future.error(StateError('boom'))
+      : Completer<Organization?>().future;
+}
+
 Widget _buildScreen(_FakeOrganizationController controller) {
   return ProviderScope(
     overrides: [organizationProvider.overrideWith(() => controller)],
@@ -192,6 +202,20 @@ void main() {
       find.byKey(const Key('organization-details-name-field')),
       findsNothing,
     );
+  });
+
+  testWidgets('Try again shows that it is loading again (#1077)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildScreen(_FailsOnceOrganizationController()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('load-error-retry')));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('Could not load your organisation.'), findsNothing);
   });
 
   // Typing stops at the limit, but a word still being composed can run over it

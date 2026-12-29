@@ -112,6 +112,7 @@ class _OrganizationDetailsScreenState
         editable,
         // Without the organisation there is nothing to say who may edit it.
         loadError: organization == null ? organizationAsync.error : null,
+        retrying: organizationAsync.isLoading,
       ),
     );
   }
@@ -122,6 +123,7 @@ class _OrganizationDetailsScreenState
     bool isAdmin,
     bool editable, {
     Object? loadError,
+    bool retrying = false,
   }) {
     return Scaffold(
       appBar: AppBar(
@@ -143,7 +145,10 @@ class _OrganizationDetailsScreenState
       // leftover height into equal bands and left a measured 178.5px of dead
       // space under the header on a 375x812 phone — this three-field form is
       // shorter than a handset viewport, so the band was always on screen.
-      body: loadError != null
+      // Loading again after a failure: the error must not stay up.
+      body: loadError != null && retrying
+          ? const Center(child: CircularProgressIndicator())
+          : loadError != null
           ? LoadErrorView(
               message: l10n.organizationLoadError,
               error: loadError,

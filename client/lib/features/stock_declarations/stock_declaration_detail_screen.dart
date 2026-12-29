@@ -45,7 +45,10 @@ class StockDeclarationDetailScreen extends ConsumerWidget {
         title: Text(l10n.stockDeclarationDetailTitle),
       ),
       body: ContentColumn(
-        child: declarations.isLoading && !declarations.hasValue
+        child:
+            declarations.isLoading &&
+                (!declarations.hasValue ||
+                    declaration == null && declarations.hasError)
             ? const Center(child: CircularProgressIndicator())
             : declaration == null && declarations.hasError
             ? LoadErrorView(

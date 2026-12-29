@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:beekeepingit_client/app.dart';
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/features/activities/activities_repository.dart';
@@ -14,6 +16,8 @@ import 'package:beekeepingit_client/features/todos/todo_priority.dart';
 import 'package:beekeepingit_client/features/todos/todos_repository.dart';
 import 'package:beekeepingit_client/shell/app_shell.dart';
 import 'package:beekeepingit_client/theming/brand_widgets.dart';
+import 'package:beekeepingit_client/features/home/home_screen.dart';
+import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -726,6 +730,46 @@ void main() {
       await openDeadStore(tester);
 
       expect(find.byKey(const Key('home-unavailable')), findsOneWidget);
+    });
+
+    testWidgets('Try again leaves the error while the load runs again '
+        '(#1077)', (tester) async {
+      var reads = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            organizationProvider.overrideWith(
+              _ExistingOrganizationController.new,
+            ),
+            todosStreamProvider.overrideWith(
+              (ref) => reads++ == 0
+                  ? Stream<List<Todo>>.error(StateError('boom'))
+                  : StreamController<List<Todo>>().stream,
+            ),
+            journeysStreamProvider.overrideWith(
+              (ref) => Stream.value(const []),
+            ),
+            apiariesStreamProvider.overrideWith(
+              (ref) => Stream.value(const []),
+            ),
+            activitiesStreamProvider.overrideWith(
+              (ref) => Stream.value(const []),
+            ),
+          ],
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(body: HomeScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('load-error-retry')));
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.byKey(const Key('home-unavailable')), findsNothing);
     });
 
     testWidgets('a store that dies while sections are on screen says so '

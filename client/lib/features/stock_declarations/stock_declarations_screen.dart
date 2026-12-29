@@ -82,6 +82,8 @@ class StockDeclarationsScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 24),
             ...switch (declarations) {
+              // Loading again after a failure.
+              AsyncValue(isLoading: true, hasError: true) => _loading,
               AsyncData(:final value) => _groups(
                 context,
                 ref,
@@ -99,18 +101,20 @@ class StockDeclarationsScreen extends ConsumerWidget {
                   ]),
                 ),
               ],
-              _ => const [
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-              ],
+              _ => _loading,
             },
           ],
         ),
       ),
     );
   }
+
+  static const _loading = [
+    Padding(
+      padding: EdgeInsets.symmetric(vertical: 24),
+      child: Center(child: CircularProgressIndicator()),
+    ),
+  ];
 
   /// One block per registration number.
   ///
