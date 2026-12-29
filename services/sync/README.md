@@ -32,7 +32,9 @@ from before #39. A validation reject from ANY involved service relays that
 `422` and aborts the whole push before anything is applied ANYWHERE — the
 atomicity guarantee holds across services, not just within one (sync.md
 §6.3); a post-validation failure returns `502` and heals on PowerSync's
-idempotent forward-retry.
+idempotent forward-retry. Each sub-batch is numbered from zero, so the
+coordinator renames the `ops[i]` of such a `422` to the index in the client's
+batch (#1014).
 
 ## Configuration (env vars)
 
