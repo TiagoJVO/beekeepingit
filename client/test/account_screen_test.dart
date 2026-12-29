@@ -284,6 +284,28 @@ void main() {
     );
   });
 
+  testWidgets('the confirmation is in the language just saved', (tester) async {
+    await tester.pumpWidget(
+      _buildScreen(
+        _FakeProfileController(_profile(name: 'Ana', email: 'ana@example.com')),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final language = find.byKey(const Key('account-locale-field'));
+    await tester.ensureVisible(language);
+    await tester.tap(language);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Português').last);
+    await tester.pumpAndSettle();
+    final save = find.byKey(const Key('account-save-button'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Perfil guardado.'), findsOneWidget);
+  });
+
   testWidgets('renders current profile fields and the change-password action', (
     tester,
   ) async {

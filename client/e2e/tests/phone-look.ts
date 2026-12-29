@@ -49,6 +49,8 @@ export interface Records {
   todoId: string;
 }
 
+const SAVE = /^(Save|Guardar)( profile| perfil)?$/;
+
 const TABS: Record<Language, string[]> = {
   "en-GB": ["Apiaries", "Activities", "Home", "Journeys", "Todos"],
   "pt-PT": ["Apiários", "Atividades", "Início", "Jornadas", "Tarefas"],
@@ -57,36 +59,54 @@ const TABS: Record<Language, string[]> = {
 interface Screen {
   name: string;
   route: string;
+  /** What it shows once it has loaded. */
+  shows: RegExp;
   /** It has the pinned Save button. */
   save?: boolean;
   /** It stands outside the shell, so it has no bottom bar. */
   noBar?: boolean;
 }
 
-const screens = ({ apiaryId, activityId, journeyId, todoId }: Records): Screen[] => [
-  { name: "home", route: "/home" },
-  { name: "apiaries", route: "/apiaries" },
-  { name: "apiary", route: `/apiaries/${apiaryId}` },
-  { name: "apiary-new", route: "/apiaries/new", save: true },
-  { name: "apiary-edit", route: `/apiaries/${apiaryId}/edit`, save: true },
-  { name: "apiary-activities", route: `/apiaries/${apiaryId}/activities` },
-  { name: "apiary-history", route: `/apiaries/${apiaryId}/history` },
-  { name: "activities", route: "/activities" },
-  { name: "activity", route: `/apiaries/${apiaryId}/activities/${activityId}` },
-  { name: "activity-new", route: `/activities/new/${apiaryId}`, save: true },
-  { name: "journeys", route: "/journeys" },
-  { name: "journey", route: `/journeys/${journeyId}` },
-  { name: "journey-new", route: "/journeys/new", save: true },
-  { name: "journey-stats", route: `/journeys/${journeyId}/stats` },
-  { name: "todos", route: "/todos" },
-  { name: "todo", route: `/todos/${todoId}` },
-  { name: "todo-new", route: "/todos/new", save: true },
-  { name: "account", route: "/account", noBar: true },
-  { name: "profile", route: "/profile", noBar: true },
-  { name: "organization", route: "/organization/details", save: true, noBar: true },
-  { name: "members", route: "/organization/members", noBar: true },
-  { name: "stock-declarations", route: "/stock-declarations", noBar: true },
-];
+const screens = ({ apiaryId, activityId, journeyId, todoId }: Records): Screen[] => {
+  const save = { save: true, shows: /Save|Guardar/ };
+  return [
+    { name: "home", route: "/home", shows: /Rever as rainhas/ },
+    { name: "apiaries", route: "/apiaries", shows: /Encosta Nova/ },
+    { name: "apiary", route: `/apiaries/${apiaryId}`, shows: /12 (hives|colmeias)/ },
+    { name: "apiary-new", route: "/apiaries/new", ...save },
+    { name: "apiary-edit", route: `/apiaries/${apiaryId}/edit`, ...save },
+    {
+      name: "apiary-activities",
+      route: `/apiaries/${apiaryId}/activities`,
+      shows: /Honey harvest|Cresta/,
+    },
+    { name: "apiary-history", route: `/apiaries/${apiaryId}/history`, shows: /Created|Criação/ },
+    { name: "activities", route: "/activities", shows: /Encosta Nova/ },
+    {
+      name: "activity",
+      route: `/apiaries/${apiaryId}/activities/${activityId}`,
+      shows: /2026-ALENTEJO/,
+    },
+    { name: "activity-new", route: `/activities/new/${apiaryId}`, ...save },
+    { name: "journeys", route: "/journeys", shows: /Colheita de primavera/ },
+    { name: "journey", route: `/journeys/${journeyId}`, shows: /42[.,]5/ },
+    { name: "journey-new", route: "/journeys/new", ...save },
+    { name: "journey-stats", route: `/journeys/${journeyId}/stats`, shows: /42[.,]5/ },
+    { name: "todos", route: "/todos", shows: /Encomendar cera/ },
+    { name: "todo", route: `/todos/${todoId}`, shows: /Rever as rainhas/ },
+    { name: "todo-new", route: "/todos/new", ...save },
+    { name: "account", route: "/account", shows: /@/, noBar: true },
+    { name: "profile", route: "/profile", noBar: true, ...save },
+    { name: "organization", route: "/organization/details", noBar: true, ...save },
+    { name: "members", route: "/organization/members", shows: /Admin/, noBar: true },
+    {
+      name: "stock-declarations",
+      route: "/stock-declarations",
+      shows: /Current hive count|Colmeias atuais/,
+      noBar: true,
+    },
+  ];
+};
 
 /** As a phone's own setting does: Flutter takes the text size from the root font size. */
 export const enlargeText = (page: Page) =>
@@ -97,7 +117,8 @@ export const enlargeText = (page: Page) =>
 /**
  * What a person can press or fill in, and reads as a title, that is partly beyond the left or right
  * edge. Flutter draws on a canvas, so the page itself never scrolls sideways: its semantics tree
- * says where things are. What stands in a row that scrolls sideways on purpose is left out.
+ * says where things are. It clips them inside a list or a form, so this sees headers, bars and
+ * floating buttons; what is cut inside a list is for the widget tests and for a person to see.
  */
 async function beyondTheEdges(page: Page): Promise<string[]> {
   return page.evaluate(() => {
@@ -105,7 +126,8 @@ async function beyondTheEdges(page: Page): Promise<string[]> {
     if (document.documentElement.scrollWidth > window.innerWidth) found.push("the page itself");
     const scrollsSideways = (element: Element) => {
       for (let up = element.parentElement; up; up = up.parentElement) {
-        if (["scroll", "auto"].includes(getComputedStyle(up).overflowX)) return true;
+        // The computed style is "auto" in every list that scrolls down as well.
+        if ((up as HTMLElement).style.overflowX === "scroll") return true;
       }
       return false;
     };
@@ -122,23 +144,29 @@ async function beyondTheEdges(page: Page): Promise<string[]> {
   });
 }
 
-/** Waits until the screen has loaded and drawn. */
-async function settle(page: Page, what: string) {
-  await expect
-    .soft(page.getByRole("progressbar"), `${what}: still loading`)
-    .toHaveCount(0, { timeout: 20_000 });
-  await page.waitForTimeout(700);
-}
-
 async function open(page: Page, route: string) {
   await page.evaluate((to) => {
     location.hash = `#${to}`;
   }, route);
-  await settle(page, route);
+  await page.waitForTimeout(700); // The change of screen.
+}
+
+/** Waits until the screen says this. A loading indicator has no role to wait for. */
+async function expectShows(page: Page, what: string, text: RegExp) {
+  await expect
+    .soft(async () => {
+      const said = await page.evaluate(() =>
+        [...document.querySelectorAll("flutter-view *")]
+          .map((element) => `${element.getAttribute("aria-label") ?? ""} ${element.textContent}`)
+          .join(" "),
+      );
+      expect(said).toMatch(text);
+    }, `${what}: what it shows once loaded`)
+    .toPass({ timeout: 20_000 });
 }
 
 export async function shoot(page: Page, pass: Pass, name: string) {
-  await settle(page, `${pass.name}/${name}`);
+  await page.waitForTimeout(500); // What is still being drawn.
   expect
     .soft(await beyondTheEdges(page), `${pass.name}/${name}: beyond the edges of the screen`)
     .toEqual([]);
@@ -162,17 +190,15 @@ export async function walkApp(page: Page, pass: Pass, records: Records, apiary: 
   await open(page, "/apiaries");
   await expect(page.getByRole("button", { name: apiary })).toBeVisible({ timeout: 60_000 });
 
-  for (const { name, route, save, noBar } of screens(records)) {
+  for (const { name, route, shows, save, noBar } of screens(records)) {
     await open(page, route);
+    await expectShows(page, `${pass.name}/${name}`, shows);
     // A redirect would picture another screen under this name.
     expect.soft(new URL(page.url()).hash, `${pass.name}/${name}`).toBe(`#${route}`);
     if (!noBar) await expectBar(page, pass, name);
     if (save) {
       await expect
-        .soft(
-          page.getByRole("button", { name: /^(Save|Guardar)$/ }),
-          `${pass.name}/${name}: the Save button`,
-        )
+        .soft(page.getByRole("button", { name: SAVE }), `${pass.name}/${name}: the Save button`)
         .toBeInViewport({ ratio: 1, timeout: 5_000 });
     }
     await shoot(page, pass, name);
@@ -184,4 +210,17 @@ export async function walkApp(page: Page, pass: Pass, records: Records, apiary: 
       await page.getByRole("button", { name: /^(List view|Vista de lista)$/ }).click();
     }
   }
+}
+
+/** Changes the language where a person does. What confirms it must already be in the new one. */
+export async function changeLanguage(page: Page, pass: Pass, language: Language) {
+  const portuguese = language === "pt-PT";
+  await open(page, "/account");
+  await page.getByRole("button", { name: /^(Preferred language|Idioma preferido)/ }).click();
+  await page.getByRole("menuitem", { name: portuguese ? "Português" : "English" }).click();
+  await page.getByRole("button", { name: SAVE }).click();
+  await expect(
+    page.getByText(portuguese ? "Perfil guardado." : "Profile saved.").first(),
+  ).toBeVisible();
+  await shoot(page, pass, "language-saved");
 }

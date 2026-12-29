@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import '../../l10n/gen/app_localizations.dart';
+
 /// The locales this app actually ships, and the one place a stored locale
 /// code is turned into one of them (D-34, NFR-I18N-1, C-2; #656).
 ///
@@ -90,4 +92,14 @@ Locale? supportedLocaleFor(String? stored) {
     if (locale.toLanguageTag() == tag) return locale;
   }
   return null;
+}
+
+/// The texts in the language [stored] means: what is said right after saving a
+/// new language, before the widget tree is built again in it.
+AppLocalizations localizationsFor(
+  String? stored, {
+  required AppLocalizations orElse,
+}) {
+  final locale = supportedLocaleFor(stored);
+  return locale == null ? orElse : lookupAppLocalizations(locale);
 }

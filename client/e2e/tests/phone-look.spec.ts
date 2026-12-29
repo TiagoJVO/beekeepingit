@@ -9,7 +9,15 @@ import {
   enableSemantics,
   loginAndCaptureToken,
 } from "./helpers";
-import { enlargeText, PASSES, PICTURES, shoot, walkApp, type Language } from "./phone-look";
+import {
+  changeLanguage,
+  enlargeText,
+  PASSES,
+  PICTURES,
+  shoot,
+  walkApp,
+  type Language,
+} from "./phone-look";
 
 /**
  * The app as phones show it: two devices, light and dark, English and Portuguese, normal and
@@ -21,7 +29,8 @@ const TEST_USER = process.env.E2E_USER ?? "test.beekeeper@beekeepingit.local";
 const TEST_PASS = process.env.E2E_PASS ?? "dev-password123";
 
 // Names as long as people write them.
-const APIARY = "Encosta Nova do Vale das Éguas";
+// The number keeps a second run apart from what a stopped one left.
+const APIARY = `Encosta Nova do Vale das Éguas ${Math.floor(Math.random() * 90) + 10}`;
 const records = {
   apiaryId: randomUUID(),
   activityId: randomUUID(),
@@ -41,7 +50,6 @@ async function api(page: Page, token: string, method: string, path: string, body
 test("phone look", async ({ browser, baseURL }) => {
   test.setTimeout(900_000);
   let { context, page, token } = await loginAndCaptureToken(browser, TEST_USER, TEST_PASS);
-  const before = ((await api(page, token, "GET", "/profile")).locale as string) || "en-GB";
   const speak = (language: string) => api(page, token, "PATCH", "/profile", { locale: language });
 
   try {
@@ -86,20 +94,33 @@ test("phone look", async ({ browser, baseURL }) => {
         await walkApp(page, pass, records, APIARY);
       });
     }
+    await test.step("the language just saved", () =>
+      changeLanguage(page, PASSES[PASSES.length - 1], "pt-PT"));
   } finally {
-    await speak(before);
-    for (const [path, id] of [
-      ["activities", records.activityId],
-      ["todos", records.todoId],
-      ["todos", records.openTodoId],
-      ["journeys", records.journeyId],
-      ["apiaries", records.apiaryId],
-    ]) {
-      await apiJson(page, token, "DELETE", `/${path}/${id}`);
-    }
+    await cleanUp(page, () => token);
     await context.close();
   }
 });
+
+/** Each step on its own, and never in place of the error that stopped the walk. */
+async function cleanUp(page: Page, token: () => string) {
+  const steps: [string, string, unknown?][] = [
+    // What the other specs expect of this user.
+    ["PATCH", "/profile", { locale: "en-GB" }],
+    ["DELETE", `/activities/${records.activityId}`],
+    ["DELETE", `/todos/${records.todoId}`],
+    ["DELETE", `/todos/${records.openTodoId}`],
+    ["DELETE", `/journeys/${records.journeyId}`],
+    ["DELETE", `/apiaries/${records.apiaryId}`],
+  ];
+  for (const [method, path, body] of steps) {
+    try {
+      await api(page, token(), method, path, body);
+    } catch (error) {
+      console.warn(`phone look, clean-up: ${error}`);
+    }
+  }
+}
 
 async function seed(page: Page, token: string) {
   await api(page, token, "POST", "/apiaries", {

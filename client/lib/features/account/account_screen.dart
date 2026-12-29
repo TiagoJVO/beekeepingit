@@ -117,12 +117,16 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
       _saving = true;
       _fieldErrors = {};
     });
+    final locale = _locale;
     try {
       await ref
           .read(profileProvider.notifier)
-          .submit(name: _nameController.text.trim(), locale: _locale);
+          .submit(name: _nameController.text.trim(), locale: locale);
       saved = true;
-      showAppToast(messenger, l10n.profileSaveSuccess);
+      showAppToast(
+        messenger,
+        localizationsFor(locale, orElse: l10n).profileSaveSuccess,
+      );
     } on ApiException catch (e, st) {
       appLog('profile save failed', name: 'account', error: e, stackTrace: st);
       if (!mounted) {
