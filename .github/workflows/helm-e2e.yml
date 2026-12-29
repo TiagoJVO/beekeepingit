@@ -269,6 +269,13 @@ jobs:
         working-directory: client/e2e
         run: npm ci
 
+      # What PowerSync sends to whom, from the chart's real sync config and PowerSync's own
+      # evaluator, in the PowerSync image (#1056, FR-TEN-2). No cluster: a config that lets a row
+      # cross organizations, or that the next major refuses, fails here in seconds.
+      - name: Check the sync config (tenancy, form, device columns)
+        if: steps.changes.outputs.e2e == 'true'
+        run: infra/ci/sync-config/run.sh
+
       # Chromium for both suites, Firefox for the CSP one (playwright.csp.config.ts).
       - name: Install Playwright browsers
         if: steps.changes.outputs.e2e == 'true'
