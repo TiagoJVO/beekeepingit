@@ -74,9 +74,10 @@ started from a workstation is not seen.
 - Metrics and logs are kept in no environment that runs all the time (`#610`).
 - What the tables above call "not watched".
 - PowerSync replication stopping without a failing probe
-  ([powersync-service#1003](https://github.com/powersync-ja/powersync-service/issues/1003)), and the
-  WAL its replication slot then keeps. By hand
-  [after a config release](../../infra/README.md#changing-what-devices-download-1056).
+  ([powersync-service#1003](https://github.com/powersync-ja/powersync-service/issues/1003)), or a
+  copy that is stuck. By hand
+  [after a config release](../../infra/README.md#changing-what-devices-download-1056), and
+  [what to do](#powersync-stopped-replicating).
 
 **Before production** the list of what must be in place, and done at least once, is `#993`. Until it
 is closed, a release without `-rc` fails ([ADR-0018](../adr/0018-release-triggered-deploy-pipeline.md)).
