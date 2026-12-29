@@ -844,7 +844,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsNotificationsEnabledHint =>
-      'Show in-app reminders for due todos and sync results.';
+      'Show in-app reminders for todos due soon or overdue, and for sync results.';
 
   @override
   String get settingsNotificationEventsComingSoon =>
@@ -1725,7 +1725,7 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$countString apiaries missing',
+      other: '$countString apiaries still missing',
       one: '1 apiary still missing',
       zero: 'All planned apiaries visited',
     );
@@ -2303,7 +2303,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeUnavailableMessage =>
-      'Couldn\'t read the data stored on this device.\n\nHome can\'t show what needs your attention until that\'s fixed. Try reopening the app.';
+      'Couldn\'t read the data stored on this device.\n\nHome can\'t show what needs your attention until that\'s fixed. Try again. If it still fails, reopen the app.';
 
   @override
   String get homeUnavailableNotice =>
@@ -2439,7 +2439,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'No connection to the server. We could not confirm whether the invitation was sent.';
 
   @override
-  String get invitationAdminOnly => 'Only an administrator can do this.';
+  String get invitationAdminOnly => 'Only an admin can do this.';
 
   @override
   String get membersRevokeError => 'Could not revoke the invitation.';

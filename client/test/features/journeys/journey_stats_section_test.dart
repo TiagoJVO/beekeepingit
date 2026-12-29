@@ -158,7 +158,7 @@ void main() {
       expect(find.text('42'), findsOneWidget);
       expect(find.text('18.5 kg'), findsOneWidget);
       expect(find.text('1.6'), findsOneWidget);
-      expect(find.text('2 apiaries missing'), findsOneWidget);
+      expect(find.text('2 apiaries still missing'), findsOneWidget);
     });
 
     testWidgets(

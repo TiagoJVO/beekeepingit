@@ -157,7 +157,7 @@
   "syncNeedsFixLoadError": "Não foi possível carregar as alterações a corrigir.",
   "syncNeedsFixCount": "{count, plural, =1{1 alteração a corrigir} other{{count} alterações a corrigir}}",
   "syncNeedsFixApiaryLabel": "Alteração de apiário",
-  "syncNeedsFixCounterLabel": "Alteração de nº de colmeias",
+  "syncNeedsFixCounterLabel": "Alteração do número de colmeias",
   "syncNeedsFixNamedCounterLabel": "Alteração de contagem: {type}",
   "syncNeedsFixDeclarationLabel": "Alteração de declaração de existências",
   "syncNeedsFixActivityLabel": "Alteração de atividade",
@@ -235,7 +235,7 @@
   "settingsAutoSyncHint": "Sincronizar automaticamente com uma boa ligação. Desative para sincronizar apenas ao tocar em “Sincronizar agora”.",
   "accountNotificationsSectionTitle": "Notificações",
   "settingsNotificationsEnabledLabel": "Ativar notificações",
-  "settingsNotificationsEnabledHint": "Mostrar avisos na aplicação para tarefas pendentes e resultados de sincronização.",
+  "settingsNotificationsEnabledHint": "Mostrar avisos na aplicação para tarefas a vencer ou atrasadas e para resultados de sincronização.",
   "settingsNotificationEventsComingSoon": "Os tipos de notificação individuais vão aparecer aqui.",
   "notificationEventTodoDueLabel": "Lembretes de prazo das tarefas",
   "notificationEventTodoDueHint": "Avisar quando uma tarefa vence brevemente ou está atrasada.",
@@ -248,7 +248,7 @@
   "apiaryDetailTitle": "Apiário",
   "activityDetailTitle": "Atividade",
   "activityDetailAttributesHeader": "Detalhes",
-  "activityPerformedByLabel": "Realizada por",
+  "activityPerformedByLabel": "Quem realizou",
   "editActivityAction": "Editar atividade",
   "editActivityTitle": "Editar atividade",
   "apiaryLocationValue": "{lat}, {lon}",
@@ -458,7 +458,7 @@
     }
   },
   "activityPerformedByUnknown": "Desconhecido",
-  "activityPerformedBySemanticLabel": "Realizada por: {who}",
+  "activityPerformedBySemanticLabel": "Quem realizou: {who}",
   "@activityPerformedBySemanticLabel": {
     "placeholders": {
       "who": {
@@ -567,7 +567,7 @@
   "journeyStatsAverageSupersLabel": "Média alças/colmeia",
   "journeyStatsAverageSupersNoData": "Ainda sem dados",
   "journeyStatsMissingLabel": "{count, plural, =0{Todos os apiários planeados foram visitados} =1{Falta 1 apiário} other{Faltam {count} apiários}}",
-  "journeyStatsHivesWorkedLabel": "Colmeias trabalhadas (total)",
+  "journeyStatsHivesWorkedLabel": "Colmeias trabalhadas",
   "journeyStatsHivesWorkedValue": "{worked}/{planned}",
   "journeyStatsHivesWorkedNoData": "—",
   "journeyStatsMoreAction": "Mais estatísticas",
@@ -798,7 +798,7 @@
   "homeFirstRunMessage": "Vamos criar o seu primeiro apiário.\n\nDepois de adicionar um apiário e começar a registar atividades, este ecrã mostra o que precisa da sua atenção.",
   "homeFirstRunAction": "Adicionar o primeiro apiário",
   "homeAllClearMessage": "Nada precisa da sua atenção.\n\nNenhuma tarefa está atrasada ou a vencer, nenhuma jornada está aberta e todos os apiários foram visitados {days, plural, =1{no último dia} other{nos últimos {days} dias}}.",
-  "homeUnavailableMessage": "Não foi possível ler os dados guardados neste dispositivo.\n\nO Início não consegue mostrar o que precisa da sua atenção até isso ser resolvido. Tente reabrir a aplicação.",
+  "homeUnavailableMessage": "Não foi possível ler os dados guardados neste dispositivo.\n\nO Início não consegue mostrar o que precisa da sua atenção até isso ser resolvido. Tente novamente. Se continuar a falhar, reabra a aplicação.",
   "homeUnavailableNotice": "Não foi possível ler alguns dados neste dispositivo, por isso isto pode estar incompleto.",
   "toastDetailsAction": "Detalhes",
   "@toastDetailsAction": {
@@ -860,7 +860,7 @@
   "errorConflict": "Foi alterado entretanto. Verifique os valores atuais.",
   "errorRateLimited": "Demasiados pedidos. Aguarde um momento.",
   "errorValidation": "Alguns valores não foram aceites. Verifique-os.",
-  "errorServer": "Ocorreu um problema no servidor. Tente mais tarde.",
+  "errorServer": "Ocorreu um problema no servidor. Tente novamente mais tarde.",
   "errorGeneric": "Ocorreu um erro. Tente novamente.",
   "errorTryAgain": "Tente novamente.",
   "errorRetryAction": "Tentar novamente",

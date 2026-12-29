@@ -1014,7 +1014,7 @@
   "@settingsNotificationsEnabledLabel": {
     "description": "Master switch for in-app notifications (#81); gates the per-event toggle list (#288) and the notification engine (#82)"
   },
-  "settingsNotificationsEnabledHint": "Show in-app reminders for due todos and sync results.",
+  "settingsNotificationsEnabledHint": "Show in-app reminders for todos due soon or overdue, and for sync results.",
   "@settingsNotificationsEnabledHint": {
     "description": "Explanatory subtitle under the notifications master switch (#81, D-24)"
   },
@@ -2154,7 +2154,7 @@
   "@journeyStatsAverageSupersNoData": {
     "description": "Shown instead of a number on the média alças/colmeia stat card when there is no hive-count denominator yet — zero harvest activities, or every one has a null/zero hives_involved (#49, NFR-TST-1's no-divide-by-zero case)"
   },
-  "journeyStatsMissingLabel": "{count, plural, =0{All planned apiaries visited} =1{1 apiary still missing} other{{count} apiaries missing}}",
+  "journeyStatsMissingLabel": "{count, plural, =0{All planned apiaries visited} =1{1 apiary still missing} other{{count} apiaries still missing}}",
   "@journeyStatsMissingLabel": {
     "description": "Summary line below the stat cards showing how many planned apiaries have no matching activity yet (#49, FR-JO-1: \"how much is still missing, planned vs. done\"). Locale-grouped via decimalPattern (#624)",
     "placeholders": {
@@ -2897,7 +2897,7 @@
       }
     }
   },
-  "homeUnavailableMessage": "Couldn't read the data stored on this device.\n\nHome can't show what needs your attention until that's fixed. Try reopening the app.",
+  "homeUnavailableMessage": "Couldn't read the data stored on this device.\n\nHome can't show what needs your attention until that's fixed. Try again. If it still fails, reopen the app.",
   "@homeUnavailableMessage": {
     "description": "Home's data-unavailable state (#658 review, D-35): every local query failed, so Home knows nothing. Replaces the first-run state it used to settle on permanently — same notify-and-fix voice as the sync needs-fix screen, one honest sentence rather than an error dump"
   },
@@ -3062,7 +3062,7 @@
   "@invitationUnconfirmedOffline": {
     "description": "Invite or resend failed without an answer"
   },
-  "invitationAdminOnly": "Only an administrator can do this.",
+  "invitationAdminOnly": "Only an admin can do this.",
   "@invitationAdminOnly": {
     "description": "An invitation action returned 403"
   },

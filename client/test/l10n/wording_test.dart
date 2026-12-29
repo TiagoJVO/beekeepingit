@@ -60,6 +60,20 @@ void main() {
     expect(different, isEmpty);
   });
 
+  test('English adds a thing, it does not make a "new" one', () {
+    // "Add a new journey" sits below the existing ones in the journey picker.
+    const allowed = {'journeyPickerCreateNewAction'};
+    final words = RegExp(
+      r'\bnew (apiary|activity|journey|todo)\b',
+      caseSensitive: false,
+    );
+    final found = [
+      for (final MapEntry(:key, :value) in en.entries)
+        if (words.hasMatch(value) && !allowed.contains(key)) '$key: $value',
+    ];
+    expect(found, isEmpty);
+  });
+
   test('neither language uses the words it replaced', () {
     final banned = {
       'en': RegExp(

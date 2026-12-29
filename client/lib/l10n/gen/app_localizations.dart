@@ -1468,7 +1468,7 @@ abstract class AppLocalizations {
   /// Explanatory subtitle under the notifications master switch (#81, D-24)
   ///
   /// In en, this message translates to:
-  /// **'Show in-app reminders for due todos and sync results.'**
+  /// **'Show in-app reminders for todos due soon or overdue, and for sync results.'**
   String get settingsNotificationsEnabledHint;
 
   /// Placeholder shown in the per-event notification-toggle list's container until #288 supplies the real list
@@ -2953,7 +2953,7 @@ abstract class AppLocalizations {
   /// Summary line below the stat cards showing how many planned apiaries have no matching activity yet (#49, FR-JO-1: "how much is still missing, planned vs. done"). Locale-grouped via decimalPattern (#624)
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, =0{All planned apiaries visited} =1{1 apiary still missing} other{{count} apiaries missing}}'**
+  /// **'{count, plural, =0{All planned apiaries visited} =1{1 apiary still missing} other{{count} apiaries still missing}}'**
   String journeyStatsMissingLabel(int count);
 
   /// Stat card label for hive-level completion (#391): Σ hives_involved across the journey's activities of every type vs. the total hive count of the currently-planned apiaries
@@ -3863,7 +3863,7 @@ abstract class AppLocalizations {
   /// Home's data-unavailable state (#658 review, D-35): every local query failed, so Home knows nothing. Replaces the first-run state it used to settle on permanently — same notify-and-fix voice as the sync needs-fix screen, one honest sentence rather than an error dump
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t read the data stored on this device.\n\nHome can\'t show what needs your attention until that\'s fixed. Try reopening the app.'**
+  /// **'Couldn\'t read the data stored on this device.\n\nHome can\'t show what needs your attention until that\'s fixed. Try again. If it still fails, reopen the app.'**
   String get homeUnavailableMessage;
 
   /// Notice above Home's sections when SOME local queries failed while others resolved (#658 review, D-35): the sections that loaded still show, but the screen admits the rest is missing or frozen rather than passing it off as empty
@@ -4103,7 +4103,7 @@ abstract class AppLocalizations {
   /// An invitation action returned 403
   ///
   /// In en, this message translates to:
-  /// **'Only an administrator can do this.'**
+  /// **'Only an admin can do this.'**
   String get invitationAdminOnly;
 
   /// Followed by the reason or errorTryAgain

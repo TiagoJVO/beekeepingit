@@ -173,7 +173,7 @@
     "generic": "Ocorreu um erro. Por favor, tente novamente.",
     "forbidden": "Não tem permissão para fazer isto.",
     "rateLimited": "Demasiados pedidos. Aguarde um momento e tente novamente.",
-    "server": "Ocorreu um problema no servidor. Tente mais tarde.",
+    "server": "Ocorreu um problema no servidor. Tente novamente mais tarde.",
     "retry": "Tentar novamente"
   },
   "config": {

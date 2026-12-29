@@ -576,7 +576,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get syncNeedsFixApiaryLabel => 'Alteração de apiário';
 
   @override
-  String get syncNeedsFixCounterLabel => 'Alteração de nº de colmeias';
+  String get syncNeedsFixCounterLabel => 'Alteração do número de colmeias';
 
   @override
   String syncNeedsFixNamedCounterLabel(String type) {
@@ -857,7 +857,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get settingsNotificationsEnabledHint =>
-      'Mostrar avisos na aplicação para tarefas pendentes e resultados de sincronização.';
+      'Mostrar avisos na aplicação para tarefas a vencer ou atrasadas e para resultados de sincronização.';
 
   @override
   String get settingsNotificationEventsComingSoon =>
@@ -901,7 +901,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get activityDetailAttributesHeader => 'Detalhes';
 
   @override
-  String get activityPerformedByLabel => 'Realizada por';
+  String get activityPerformedByLabel => 'Quem realizou';
 
   @override
   String get editActivityAction => 'Editar atividade';
@@ -1403,7 +1403,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String activityPerformedBySemanticLabel(String who) {
-    return 'Realizada por: $who';
+    return 'Quem realizou: $who';
   }
 
   @override
@@ -1758,7 +1758,7 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get journeyStatsHivesWorkedLabel => 'Colmeias trabalhadas (total)';
+  String get journeyStatsHivesWorkedLabel => 'Colmeias trabalhadas';
 
   @override
   String journeyStatsHivesWorkedValue(int worked, String planned) {
@@ -2336,7 +2336,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get homeUnavailableMessage =>
-      'Não foi possível ler os dados guardados neste dispositivo.\n\nO Início não consegue mostrar o que precisa da sua atenção até isso ser resolvido. Tente reabrir a aplicação.';
+      'Não foi possível ler os dados guardados neste dispositivo.\n\nO Início não consegue mostrar o que precisa da sua atenção até isso ser resolvido. Tente novamente. Se continuar a falhar, reabra a aplicação.';
 
   @override
   String get homeUnavailableNotice =>
@@ -2410,7 +2410,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get errorServer =>
-      'Ocorreu um problema no servidor. Tente mais tarde.';
+      'Ocorreu um problema no servidor. Tente novamente mais tarde.';
 
   @override
   String get errorGeneric => 'Ocorreu um erro. Tente novamente.';

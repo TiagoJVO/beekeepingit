@@ -635,13 +635,11 @@ class _SectionFooterLink extends StatelessWidget {
 /// substitute; it reports *connection* state, and a dead local store is
 /// perfectly compatible with being online.
 ///
-/// Offers no action. Unlike a rejected write there is no specific record to
-/// fix, and unlike first-run there is nothing safe to create — a write into a
-/// store that will not open cannot be honoured.
+/// It offers only "Try again": unlike first-run there is nothing safe to
+/// create, since a write into a store that will not open cannot be honoured.
 ///
-/// Scrollable and centred for the same reason [_AllClearState] is: at high
-/// text scales the message outgrows a 375x667 viewport, and a bare
-/// [EmptyState] is a fixed [Column] that would clip it (FR-AX-1).
+/// [LoadErrorView] scrolls, so the message is not clipped at high text scales
+/// (FR-AX-1).
 class _UnavailableState extends ConsumerWidget {
   const _UnavailableState();
 
