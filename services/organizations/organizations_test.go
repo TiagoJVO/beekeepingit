@@ -25,6 +25,7 @@ import (
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/config"
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/contracttest"
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/health"
+	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/problem"
 	"github.com/TiagoJVO/beekeepingit/services/shared/dbaccess"
 )
 
@@ -53,6 +54,10 @@ type stubUser struct {
 type stubIdentity struct {
 	srv   *httptest.Server
 	users map[string]stubUser // sub -> user
+	// emailLookup breaks the by-id address lookup (#970): "404", "empty",
+	// "500", "malformed", "timeout" or "no route" (an identity older than the
+	// route). Unset, it answers from users.
+	emailLookup string
 }
 
 // newStubIdentity starts the stub identity server backing users (sub ->
@@ -105,6 +110,10 @@ func newStubIdentity(t *testing.T, users map[string]stubUser) *stubIdentity {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/internal/users/by-id/"); ok {
+			s.emailByID(w, r, strings.TrimSuffix(rest, "/email"))
+			return
+		}
 		const prefix = "/internal/users/by-sub/"
 		sub := r.URL.Path[len(prefix):]
 		u, ok := s.users[sub]
@@ -118,7 +127,57 @@ func newStubIdentity(t *testing.T, users map[string]stubUser) *stubIdentity {
 	return s
 }
 
+// emailByID stands in for GET /internal/users/by-id/{id}/email (#970).
+func (s *stubIdentity) emailByID(w http.ResponseWriter, r *http.Request, id string) {
+	switch s.emailLookup {
+	case "404":
+		problem.Write(w, r, problem.NotFound("no user for the given id"))
+		return
+	case "no route":
+		http.NotFound(w, r)
+		return
+	case "empty":
+		_ = json.NewEncoder(w).Encode(map[string]string{"email": ""})
+		return
+	case "500":
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	case "malformed":
+		_, _ = w.Write([]byte("<html>"))
+		return
+	case "timeout":
+		<-r.Context().Done()
+		return
+	}
+	for _, u := range s.users {
+		if u.UserID == id {
+			_ = json.NewEncoder(w).Encode(map[string]string{"email": u.Email})
+			return
+		}
+	}
+	problem.Write(w, r, problem.NotFound("no user for the given id"))
+}
+
+// lockedBuffer collects the service's log lines from concurrent requests.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 type orgFixture struct {
+	logs     *lockedBuffer
 	srv      *servicetemplate.Server
 	idp      *authtest.IDP
 	identity *stubIdentity
@@ -245,7 +304,8 @@ func newOrgFixtureInternal(t *testing.T, users map[string]stubUser, claimsBySub 
 	identity := newStubIdentity(t, users)
 
 	cfg := config.Config{ServiceName: "organizations-test", HTTPAddr: ":0", LogLevel: slog.LevelInfo, DB: dbCfg}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logs := &lockedBuffer{}
+	logger := slog.New(slog.NewJSONHandler(logs, nil))
 	checks := health.NewRegistry()
 	checks.Register("db", func(ctx context.Context) error { return pool.Ping(ctx) })
 
@@ -256,7 +316,7 @@ func newOrgFixtureInternal(t *testing.T, users map[string]stubUser, claimsBySub 
 	userResolver := api.NewHTTPUserResolver(identity.srv.URL, nil)
 	srv.Mount("/v1", authnMW(api.PublicRouter(pool, userResolver, routerOpts...)))
 
-	return &orgFixture{srv: srv, idp: idp, identity: identity, pool: pool}
+	return &orgFixture{logs: logs, srv: srv, idp: idp, identity: identity, pool: pool}
 }
 
 // auditRow is the subset of organizations.audit_log columns (#165,

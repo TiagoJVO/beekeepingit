@@ -321,6 +321,7 @@ What this does not cover:
 
 - A compromised pod on a service's list that holds any valid token can look up any user and any
   user's membership. There is no service-to-service credential.
+- That includes the address stored for any user id (`/internal/users/by-id/{id}/email`, #970).
 - Every pod in the gateway's namespace can reach the services' pods, so only the routes keep
   `/internal` closed to the internet.
 - All of it depends on the cluster enforcing network policies.
@@ -705,15 +706,24 @@ admin-only routes and one accept-on-login step:
   invitation's role, with an `update` history row, instead of inserting a second one. Only a
   `removed` row is reactivated; an `active` one is returned unchanged.
   - **An invitation older than the removal never brings the same account back.** An active member can
-    hold a pending invitation (creating one does not check membership, and removal does not
-    touch invitations), and accepting it would undo the removal. Both the pending-invitation
+    hold a pending invitation (creating one does not check membership), and accepting it would
+    undo the removal. Both the pending-invitation
     lookup and the accept transaction, under the organization lock, ignore an invitation
     created at or before the removal (`memberships.updated_at`, stamped with
     `clock_timestamp()`). Such an invitation stays `pending`, so inviting the address again
     answers **409** until an admin revokes it; a resend does not refresh it. The check is by
-    account (`user_id`): a **new account** with the same address is not covered
-    ([#970](https://github.com/TiagoJVO/beekeepingit/issues/970)). An invitation's `created_at`
-    is also `clock_timestamp()`, so one that waited behind a removal counts as newer than it.
+    account (`user_id`). An invitation's `created_at` is also `clock_timestamp()`, so one that
+    waited behind a removal counts as newer than it.
+  - **The removal withdraws the invitation itself (#970).** It revokes the organization's
+    pending invitation to the member's address in the same transaction, with a history row, so a
+    **new account** with that address cannot use it and the address can be invited again. The
+    address is `identity`'s stored copy (`GET /internal/users/by-id/{id}/email`). That copy must
+    not decide access, with this one exception: it may **withdraw** an invitation, never match or
+    grant one. It may be empty or differ from the invited address, and then only the date check
+    above applies (also to invitations left by removals made before #970). An empty address or
+    `identity`'s own `404` lets the removal go on, with a warning in the log. Anything else,
+    such as an `identity` older than this route during a rollout, is a `502` with nothing
+    written, because a repeated removal is a `404` and could not retry.
   - **The caller is checked again under the organization lock.** Creating, resending and
     revoking an invitation, changing a role, removing a member and editing the organization all
     re-read the caller's membership inside the transaction: an admin removed or demoted while
