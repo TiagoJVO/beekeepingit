@@ -11,9 +11,12 @@ import 'package:beekeepingit_client/features/journeys/journeys_repository.dart';
 import 'package:beekeepingit_client/features/members/members_repository.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
 import 'package:beekeepingit_client/features/profile/profile_repository.dart';
+import 'package:beekeepingit_client/features/stock_declarations/stock_declarations_repository.dart';
+import 'package:beekeepingit_client/features/sync/sync_rejected_repository.dart';
 import 'package:beekeepingit_client/features/todos/todos_repository.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -34,6 +37,17 @@ class _Store implements LocalStoreEngine {
   /// Holds every write until completed.
   Completer<void>? gate;
 
+  /// Holds the activities store from opening until completed.
+  Completer<void>? openGate;
+
+  /// Holds every read by id until completed.
+  Completer<void>? readGate;
+
+  /// The journey every record read by id is attached to.
+  String? journeyId;
+
+  int writes = 0;
+
   @override
   Stream<List<Map<String, Object?>>> watch(
     String sql, [
@@ -44,6 +58,7 @@ class _Store implements LocalStoreEngine {
     String sql, [
     List<Object?> args = const [],
   ]) async {
+    await readGate?.future;
     if (!records) return null;
     final id = '${args.first}';
     final suffix = revision == 0 ? '' : ' v$revision';
@@ -64,6 +79,7 @@ class _Store implements LocalStoreEngine {
       'location_lon': -8.6,
       'location_lat': 41.1,
       'hive_count': 0,
+      'journey_id': journeyId,
     };
   }
 
@@ -76,8 +92,11 @@ class _Store implements LocalStoreEngine {
     if (records) {'id': 'p1', 'apiary_id': 'a1'},
   ];
   @override
-  Future<void> execute(String sql, [List<Object?> args = const []]) async =>
-      gate?.future;
+  Future<void> execute(String sql, [List<Object?> args = const []]) async {
+    writes++;
+    await gate?.future;
+  }
+
   @override
   Future<void> clear() async {}
 }
@@ -97,11 +116,15 @@ Profile _profile(String name) => Profile(
 class _Profile extends ProfileController {
   bool failSave = false;
 
+  /// Holds a save until completed.
+  Completer<void>? gate;
+
   @override
   Future<Profile> build() async => _profile('Ana');
 
   @override
   Future<void> submit({String? name, String? email, String? locale}) async {
+    await gate?.future;
     if (failSave) throw Exception('offline');
     state = AsyncData(_profile(name!));
   }
@@ -259,17 +282,38 @@ Future<({_Organization organization, _Profile profile})> _open(
     DeviceLocationAvailable(lon: -8.6, lat: 41.1),
   ),
 }) async {
+  // An edit form only renders when its record is found (#1077).
+  final controllers = await _start(
+    tester,
+    form.location,
+    store: store ?? _Store(records: form.location.endsWith('/edit')),
+    solo: form.solo,
+    location: location,
+  );
+  expect(find.byKey(form.field), findsOneWidget);
+  return controllers;
+}
+
+Future<({_Organization organization, _Profile profile})> _start(
+  WidgetTester tester,
+  String route, {
+  _Store? store,
+  bool solo = false,
+  List<Override> overrides = const [],
+  DeviceLocationService location = const FakeDeviceLocationService(
+    DeviceLocationAvailable(lon: -8.6, lat: 41.1),
+  ),
+}) async {
   tester.view.physicalSize = const Size(800, 2000);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
-  // An edit form only renders when its record is found (#1077).
-  final local = store ?? _Store(records: form.location.endsWith('/edit'));
+  final local = store ?? _Store();
   final organization = _Organization();
   final profile = _Profile();
   final apiaries = [
     const Apiary(id: 'a1', name: 'Serra Norte', hiveCount: 3),
-    if (!form.solo) const Apiary(id: 'a2', name: 'Vale Sul', hiveCount: 5),
+    if (!solo) const Apiary(id: 'a2', name: 'Vale Sul', hiveCount: 5),
   ];
   await tester.pumpWidget(
     ProviderScope(
@@ -296,9 +340,10 @@ Future<({_Organization organization, _Profile profile})> _open(
         apiariesRepositoryProvider.overrideWith(
           (ref) async => ApiariesRepository(local),
         ),
-        activitiesRepositoryProvider.overrideWith(
-          (ref) async => ActivitiesRepository(local),
-        ),
+        activitiesRepositoryProvider.overrideWith((ref) async {
+          await local.openGate?.future;
+          return ActivitiesRepository(local);
+        }),
         journeysRepositoryProvider.overrideWith(
           (ref) async => JourneysRepository(local),
         ),
@@ -308,14 +353,14 @@ Future<({_Organization organization, _Profile profile})> _open(
         memberNamesProvider.overrideWith(
           (ref) async => const <String, String>{},
         ),
+        ...overrides,
       ],
       child: const BeekeepingitApp(),
     ),
   );
   await tester.pumpAndSettle();
-  _router(tester).go(form.location);
+  _router(tester).go(route);
   await tester.pumpAndSettle();
-  expect(find.byKey(form.field), findsOneWidget);
   return (organization: organization, profile: profile);
 }
 
@@ -561,7 +606,7 @@ void main() {
     });
   }
 
-  testWidgets('browser back over an open prompt does not stack a second one', (
+  testWidgets('browser back over an open prompt closes it and stays', (
     tester,
   ) async {
     await _open(tester, _newApiary);
@@ -572,7 +617,30 @@ void main() {
     await _browserBack(tester);
     await tester.pumpAndSettle();
 
+    expect(find.byKey(_dialog), findsNothing);
+    expect(_location(tester), _newApiary.location);
+    expect(find.text(_newApiary.value), findsOneWidget);
+
+    await _browserBack(tester);
+    await tester.pumpAndSettle();
     expect(find.byKey(_dialog), findsOneWidget);
+  });
+
+  testWidgets('a refresh while the prompt is open leaves it open', (
+    tester,
+  ) async {
+    final controllers = await _open(tester, _newApiary);
+    await _edit(tester, _newApiary);
+    await _browserBack(tester);
+    await tester.pumpAndSettle();
+
+    controllers.organization.failRefresh();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(_dialog), findsOneWidget);
+    await tester.tap(find.byKey(_keep));
+    await tester.pumpAndSettle();
+    expect(find.text(_newApiary.value), findsOneWidget);
   });
 
   testWidgets('a failed refresh with no signal keeps the form guarded', (
@@ -629,6 +697,30 @@ void main() {
 
     expect(find.byKey(_dialog), findsNothing);
     expect(_location(tester), '/home');
+  });
+
+  testWidgets('account: an edit survives a visit to the licences', (
+    tester,
+  ) async {
+    await _open(tester, _account);
+    await _edit(tester, _account);
+
+    final open = find.byKey(const Key('account-licences-button'));
+    await tester.ensureVisible(open);
+    await tester.tap(open);
+    // The licence list never settles under test.
+    await _frames(tester);
+    expect(_location(tester), '/account/licences');
+    expect(find.byKey(_dialog), findsNothing);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    expect(_location(tester), '/account');
+    expect(find.text(_account.value), findsOneWidget);
+    await _browserBack(tester);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_dialog), findsOneWidget);
   });
 
   testWidgets('a rotation and a refresh keep the typed text', (tester) async {
@@ -803,6 +895,466 @@ void main() {
           expect(find.byKey(_dialog), findsOneWidget);
         });
       }
+    });
+  }
+
+  _unendingWriteTests();
+  _leftWhileSavingTests();
+  _overlayTests();
+  _otherScreenTests();
+}
+
+/// Past [kExitHoldLimit].
+Future<void> _outlastHold(WidgetTester tester) async {
+  await tester.pump(const Duration(seconds: 6));
+}
+
+/// Starts a save or delete of record `1` that does not end.
+Future<_Store> _startWrite(
+  WidgetTester tester,
+  _Record record,
+  String action,
+) async {
+  final store = _Store(records: true);
+  await _open(tester, record.form('1'), store: store);
+  await _edit(tester, record.form('1'));
+  store.gate = Completer<void>();
+  await tester.tap(find.byKey(Key('${record.kind}-$action-button')));
+  if (action == 'delete') {
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('${record.kind}-delete-confirm-delete')));
+  }
+  await _frames(tester);
+  return store;
+}
+
+/// #1004: a write that never ends does not keep the form for ever.
+void _unendingWriteTests() {
+  final exits = <String, Key>{
+    'a tab': const Key('shell-tab-home'),
+    'Back': const Key('shell-back-button'),
+  };
+  for (final record in _records) {
+    for (final action in ['save', 'delete']) {
+      for (final MapEntry(key: exit, value: button) in exits.entries) {
+        for (final fails in [false, true]) {
+          final outcome = fails ? 'fails' : 'succeeds';
+          testWidgets('${record.kind}: left by $exit while a $action hangs, '
+              'then it $outcome: nothing moves', (tester) async {
+            final store = await _startWrite(tester, record, action);
+            await _outlastHold(tester);
+
+            await tester.tap(find.byKey(button));
+            await _frames(tester);
+            await tester.tap(find.byKey(_discard));
+            await tester.pumpAndSettle();
+            expect(find.byKey(record.field), findsNothing);
+
+            final other = record.kind == 'todo' ? _newApiary : _forms[8];
+            _router(tester).go(other.location);
+            await tester.pumpAndSettle();
+            await _edit(tester, other);
+
+            if (fails) {
+              store.gate!.completeError(Exception('full'));
+            } else {
+              store.gate!.complete();
+            }
+            await tester.pumpAndSettle();
+
+            expect(tester.takeException(), isNull);
+            expect(_location(tester), other.location);
+            expect(find.text(other.value), findsOneWidget);
+            expect(
+              find.textContaining(
+                fails
+                    ? 'Could not $action the ${record.kind}'
+                    : '${record.kind[0].toUpperCase()}'
+                          '${record.kind.substring(1)} ${action}d.',
+              ),
+              findsOneWidget,
+            );
+            await _browserBack(tester);
+            await tester.pumpAndSettle();
+            expect(find.byKey(_dialog), findsOneWidget);
+          });
+        }
+      }
+    }
+
+    testWidgets('${record.kind}: a save that ends under the discard prompt '
+        'closes it and moves on', (tester) async {
+      final store = await _startWrite(tester, record, 'save');
+      await _outlastHold(tester);
+      await tester.tap(find.byKey(const Key('shell-tab-home')));
+      await _frames(tester);
+      expect(find.byKey(_dialog), findsOneWidget);
+
+      store.gate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(_dialog), findsNothing);
+      expect(find.byKey(record.field), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('a discarded activity is not saved when a slow read ends', (
+    tester,
+  ) async {
+    final store = _Store(records: true)..journeyId = 'j1';
+    await _open(tester, _records[1].form('1'), store: store);
+    await _edit(tester, _records[1].form('1'));
+    store.readGate = Completer<void>();
+    await tester.tap(find.byKey(_activitySave));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('shell-tab-home')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(_discard));
+    await tester.pumpAndSettle();
+
+    store.readGate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(store.writes, 0);
+    expect(_location(tester), '/home');
+  });
+}
+
+/// The rest of the news of a form that was left while it saved (#1004).
+void _leftWhileSavingTests() {
+  testWidgets('activity: left by Back before the store opens, it is still '
+      'saved', (tester) async {
+    final store = _Store()..openGate = Completer<void>();
+    await _open(tester, _forms[2], store: store);
+    await _edit(tester, _forms[2]);
+    await tester.tap(find.byKey(_activitySave));
+    await _frames(tester);
+    await _outlastHold(tester);
+    await tester.tap(find.byKey(const Key('shell-back-button')));
+    await _frames(tester);
+    await tester.tap(find.byKey(_discard));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_honeySupers), findsNothing);
+
+    store.openGate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(store.writes, greaterThan(0));
+    expect(find.text('Activity saved.'), findsOneWidget);
+  });
+
+  testWidgets('account: a save that fails after leaving is announced', (
+    tester,
+  ) async {
+    final profile = (await _open(tester, _account)).profile
+      ..failSave = true
+      ..gate = Completer<void>();
+    await _edit(tester, _account);
+    await tester.tap(find.byKey(_accountSave));
+    await _frames(tester);
+    await _browserBack(tester);
+    await tester.pumpAndSettle();
+    expect(_location(tester), '/home');
+
+    profile.gate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Could not save'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+/// #1004: browser Back closes what is open over a form, and stays on it.
+void _overlayTests() {
+  testWidgets('a journey whose sheet is closed while it saves is announced', (
+    tester,
+  ) async {
+    final store = _Store();
+    await _open(tester, _forms[2], store: store);
+    await tester.tap(find.byKey(const Key('activity-journey-change-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('journey-picker-create-new-option')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('journey-quick-create-name-field')),
+      'Spring',
+    );
+    store.gate = Completer<void>();
+    await tester.tap(find.byKey(const Key('journey-quick-create-save-button')));
+    await _frames(tester);
+
+    await _browserBack(tester);
+    // Still closing: a pop now would take the form below with it.
+    await tester.pump();
+    store.gate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byKey(_honeySupers), findsOneWidget);
+    expect(find.text('Journey saved.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  Future<void> backCloses(
+    WidgetTester tester,
+    _Form form,
+    Finder overlay,
+  ) async {
+    expect(overlay, findsOneWidget);
+    await _browserBack(tester);
+    await tester.pumpAndSettle();
+    expect(overlay, findsNothing);
+    expect(_location(tester), form.location);
+    expect(find.byKey(form.field), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }
+
+  for (final record in _records) {
+    testWidgets('${record.kind}: browser back closes the delete dialog', (
+      tester,
+    ) async {
+      final form = record.form('1');
+      final controllers = await _open(tester, form);
+      await tester.tap(find.byKey(Key('${record.kind}-delete-button')));
+      await tester.pumpAndSettle();
+
+      await backCloses(
+        tester,
+        form,
+        find.byKey(Key('${record.kind}-delete-confirm-delete')),
+      );
+
+      // A later refresh of the router neither leaves nor asks.
+      controllers.organization.failRefresh();
+      await tester.pumpAndSettle();
+      expect(_location(tester), form.location);
+      expect(find.byKey(_dialog), findsNothing);
+    });
+  }
+
+  for (final (record, field) in [
+    (_records[1], const Key('activity-occurred-at-field')),
+    (_records[3], const Key('todo-due-date-field')),
+  ]) {
+    testWidgets('${record.kind}: browser back closes the date picker', (
+      tester,
+    ) async {
+      final form = record.form('1');
+      await _open(tester, form);
+      await tester.tap(find.byKey(field));
+      await tester.pumpAndSettle();
+
+      await backCloses(tester, form, find.byType(DatePickerDialog));
+    });
+
+    // The activity form hides its fields while it saves.
+    if (record.kind != 'todo') continue;
+
+    testWidgets('${record.kind}: a save that ends with the date picker open '
+        'leaves', (tester) async {
+      final store = await _startWrite(tester, record, 'save');
+      await tester.tap(find.byKey(field));
+      await _frames(tester);
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+
+      store.gate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DatePickerDialog), findsNothing);
+      expect(find.byKey(record.field), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('browser back closes the journey picker sheet', (tester) async {
+    final form = _records[1].form('1');
+    await _open(tester, form);
+    await tester.tap(find.byKey(const Key('activity-journey-change-button')));
+    await tester.pumpAndSettle();
+
+    await backCloses(tester, form, find.byType(BottomSheet));
+  });
+
+  testWidgets('browser back closes the full-screen map picker', (tester) async {
+    await _open(tester, _newApiary);
+    await tester.tap(find.byKey(const Key('apiary-toggle-map-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('apiary-location-picker-maximize-button')),
+    );
+    await tester.pumpAndSettle();
+
+    await backCloses(
+      tester,
+      _newApiary,
+      find.byKey(const Key('apiary-fullscreen-picker')),
+    );
+  });
+}
+
+/// The screens without a form that open a dialog (#1004).
+void _otherScreenTests() {
+  Future<void> backCloses(
+    WidgetTester tester,
+    String route,
+    Finder dialog,
+  ) async {
+    expect(dialog, findsOneWidget);
+    await _browserBack(tester);
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
+    expect(_location(tester), route);
+    expect(tester.takeException(), isNull);
+
+    await _browserBack(tester);
+    await tester.pumpAndSettle();
+    expect(_location(tester), '/home');
+  }
+
+  testWidgets('stock declarations: browser back closes the dialog', (
+    tester,
+  ) async {
+    await _start(
+      tester,
+      '/stock-declarations',
+      overrides: [
+        stockDeclarationsStreamProvider.overrideWith(
+          (ref) => Stream.value(const <StockDeclaration>[]),
+        ),
+      ],
+    );
+    await tester.tap(find.byKey(const Key('stock-declarations-record-none')));
+    await tester.pumpAndSettle();
+
+    await backCloses(
+      tester,
+      '/stock-declarations',
+      find.byKey(const Key('stock-declaration-record-confirm')),
+    );
+  });
+
+  testWidgets('needs-fix list: browser back closes the dialog', (tester) async {
+    await _start(
+      tester,
+      '/sync-needs-fix',
+      overrides: [
+        syncRejectedOpsProvider.overrideWith(
+          (ref) => Stream.value([
+            const RejectedOp(
+              id: 'r1',
+              entityType: 'apiary_counter',
+              fixApiaryId: 'a1',
+              op: 'patch',
+              errorCode: 'validation.failed',
+              fieldIssues: [],
+            ),
+          ]),
+        ),
+      ],
+    );
+    await tester.tap(find.byKey(const Key('needs-fix-dismiss-r1')));
+    await tester.pumpAndSettle();
+
+    await backCloses(
+      tester,
+      '/sync-needs-fix',
+      find.byKey(const Key('needs-fix-dismiss-confirm')),
+    );
+  });
+
+  const activity = Activity(
+    id: 'x1',
+    apiaryId: 'a1',
+    type: 'harvest',
+    occurredAt: '2026-01-01',
+    attributes: {'honey_supers': 1},
+  );
+  for (final route in const [
+    '/apiaries/a1/activities/x1',
+    '/home/apiaries/a1/activities/x1',
+    '/journeys/j1/activities/x1?apiaryId=a1',
+    '/home/journeys/j1/activities/x1?apiaryId=a1',
+  ]) {
+    Future<StreamController<Activity?>> openDeleteDialog(
+      WidgetTester tester,
+    ) async {
+      final rows = StreamController<Activity?>();
+      addTearDown(() => unawaited(rows.close()));
+      rows.add(activity);
+      await _start(
+        tester,
+        route,
+        overrides: [
+          activityByIdProvider.overrideWith((ref, id) => rows.stream),
+        ],
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('activity-detail-delete-button')),
+      );
+      await tester.tap(find.byKey(const Key('activity-detail-delete-button')));
+      await tester.pumpAndSettle();
+      return rows;
+    }
+
+    final dialog = find.byKey(const Key('activity-delete-confirm-delete'));
+
+    testWidgets('$route: a delete that ends later leaves the next activity as '
+        'it is', (tester) async {
+      final store = _Store()..gate = Completer<void>();
+      await _start(
+        tester,
+        route,
+        store: store,
+        overrides: [
+          activityByIdProvider.overrideWith(
+            (ref, id) => Stream.value(activity),
+          ),
+        ],
+      );
+      final delete = find.byKey(const Key('activity-detail-delete-button'));
+      await tester.ensureVisible(delete);
+      await tester.tap(delete);
+      await tester.pumpAndSettle();
+      await tester.tap(dialog);
+      await _frames(tester);
+
+      final next = route.replaceFirst('x1', 'x2');
+      _router(tester).go(next);
+      await _frames(tester);
+      store.gate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(_location(tester), next);
+      final edit = tester.widget<FloatingActionButton>(
+        find.byKey(const Key('activity-detail-edit-button')),
+      );
+      expect(edit.onPressed, isNotNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('$route: browser back closes the dialog', (tester) async {
+      await openDeleteDialog(tester);
+
+      await _browserBack(tester);
+      await tester.pumpAndSettle();
+
+      expect(dialog, findsNothing);
+      expect(_location(tester), route);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('$route: a record removed under the dialog still moves on', (
+      tester,
+    ) async {
+      final rows = await openDeleteDialog(tester);
+
+      rows.add(null);
+      await tester.pumpAndSettle();
+
+      expect(dialog, findsNothing);
+      expect(_location(tester), isNot(route));
+      expect(tester.takeException(), isNull);
     });
   }
 }

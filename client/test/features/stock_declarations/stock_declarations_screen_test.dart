@@ -312,6 +312,22 @@ void main() {
     );
   });
 
+  testWidgets('with no apiary, says to add one and offers it (#1081)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildScreen());
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Add an apiary, so that you can record a declaration.'),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('stock-declarations-add-apiary-button')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('shows the empty state when nothing has been declared yet', (
     tester,
   ) async {

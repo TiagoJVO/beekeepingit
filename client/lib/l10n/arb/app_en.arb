@@ -593,6 +593,18 @@
   "@apiariesSearchHint": {
     "description": "Placeholder text in the apiaries list search field (FR-AP-6, #36)"
   },
+  "accountLicencesButton": "Licences",
+  "@accountLicencesButton": {
+    "description": "Button at the end of Account that lists the licences of what the app is built from, and the title of that screen while it loads (#1088)"
+  },
+  "licencesLoadError": "Could not load the licences.",
+  "@licencesLoadError": {
+    "description": "Shown when the licence list cannot be fetched, for example with no signal (#1088)"
+  },
+  "apiariesSearchClearAction": "Clear search",
+  "@apiariesSearchClearAction": {
+    "description": "Tooltip of the button that empties the apiary search field (#1080)"
+  },
   "apiariesSearchNoResults": "No apiaries match your search.",
   "@apiariesSearchNoResults": {
     "description": "Empty state shown when a search query matches no apiaries (FR-AP-6, #36)"
@@ -1262,6 +1274,10 @@
   "stockDeclarationsIntro": "Optional record-keeping to help with your stock-declaration obligations. The app never files anything for you.",
   "@stockDeclarationsIntro": {
     "description": "Intro paragraph on the stock-declarations screen making explicit that everything there is advisory and nothing is submitted to any authority (FR-AP-10, D-19)"
+  },
+  "stockDeclarationsNoApiaries": "Add an apiary, so that you can record a declaration.",
+  "@stockDeclarationsNoApiaries": {
+    "description": "Empty state of the stock-declaration log while the organization has no apiary (#1081)"
   },
   "stockDeclarationsEmpty": "No declarations recorded yet.",
   "@stockDeclarationsEmpty": {

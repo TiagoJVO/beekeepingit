@@ -18,6 +18,7 @@ import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_tokens.dart';
 import '../../theming/brand_widgets.dart';
 import '../organization/organization_repository.dart';
@@ -437,11 +438,10 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
           locationLat: _location?.latitude,
           locationProvided: true,
         );
-        if (!mounted) return;
-        // Save is an intentional navigation — disarm the guard so it doesn't
-        // prompt on the way out (#345).
-        clearUnsavedChanges();
-        context.go('/apiaries/${widget.apiaryId}');
+        // Before any `mounted` check: it is the only news of the result when
+        // the form was left while saving (#1004).
+        showAppToast(messenger, l10n.apiarySaveSuccess);
+        leaveAfterWrite(() => context.go('/apiaries/${widget.apiaryId}'));
       } else {
         await repo.create(
           name: name,
@@ -453,17 +453,15 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
           locationLon: _location?.longitude,
           locationLat: _location?.latitude,
         );
-        if (!mounted) return;
-        clearUnsavedChanges();
-        context.go('/apiaries');
+        showAppToast(messenger, l10n.apiarySaveSuccess);
+        leaveAfterWrite(() => context.go('/apiaries'));
       }
-      showAppToast(messenger, l10n.apiarySaveSuccess);
     } catch (e, st) {
       appLog('apiary save failed', name: 'apiaries', error: e, stackTrace: st);
       releaseExit();
+      showAppToast(messenger, l10n.apiarySaveError);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.apiarySaveError);
     }
   }
 
@@ -503,10 +501,8 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
     try {
       final repo = await ref.read(apiariesRepositoryProvider.future);
       await repo.delete(widget.apiaryId!);
-      if (!mounted) return;
-      clearUnsavedChanges();
-      context.go('/apiaries');
       showAppToast(messenger, l10n.apiaryDeleteSuccess);
+      leaveAfterWrite(() => context.go('/apiaries'));
     } catch (e, st) {
       appLog(
         'apiary delete failed',
@@ -515,9 +511,9 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
         stackTrace: st,
       );
       releaseExit();
+      showAppToast(messenger, l10n.apiaryDeleteError);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.apiaryDeleteError);
     }
   }
 
@@ -754,7 +750,7 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                   : l10n.apiarySetOnMapAction,
                               icon: _mapPickerExpanded
                                   ? Icons.expand_less
-                                  : Icons.map_outlined,
+                                  : BrandIcons.map,
                               onPressed: _toggleMapPicker,
                             ),
                             if (_mapPickerExpanded) ...[
@@ -772,7 +768,7 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                   'apiary-use-current-location-button',
                                 ),
                                 label: l10n.apiaryUseCurrentLocationAction,
-                                icon: Icons.my_location,
+                                icon: BrandIcons.youAreHere,
                                 onPressed: _useCurrentLocation,
                               ),
                               if (_location != null) ...[
@@ -881,7 +877,7 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                             SecondaryActionButton(
                               key: const Key('apiary-delete-button'),
                               label: l10n.deleteApiary,
-                              icon: Icons.delete_outline,
+                              icon: BrandIcons.delete,
                               destructive: true,
                               onPressed: _confirmDelete,
                             ),
@@ -1020,7 +1016,7 @@ class _LocationPicker extends StatelessWidget {
                     itemKey: const Key(
                       'apiary-location-picker-recenter-button',
                     ),
-                    icon: Icons.my_location,
+                    icon: BrandIcons.youAreHere,
                     tooltip: l10n.apiaryMapPickerRecenterAction,
                     onTap: () => controller.move(location!, streetZoom),
                   ),
@@ -1067,7 +1063,7 @@ class DeleteApiaryConfirmDialog extends StatelessWidget {
     final theme = Theme.of(context);
     return AlertDialog(
       key: const Key('apiary-delete-confirm-dialog'),
-      icon: Icon(Icons.warning_amber_rounded, color: theme.colorScheme.error),
+      icon: Icon(BrandIcons.warning, color: theme.colorScheme.error),
       title: Text(l10n.deleteApiaryConfirmTitle),
       content: Text(l10n.deleteApiaryConfirmMessage(apiaryName)),
       actions: [

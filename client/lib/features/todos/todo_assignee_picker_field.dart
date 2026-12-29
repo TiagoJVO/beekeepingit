@@ -6,6 +6,7 @@ import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/option_row.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import '../members/member_display.dart';
@@ -152,10 +153,11 @@ class _RosterList extends StatelessWidget {
             onTap: () => onChanged(null),
           ),
           if (entries.isEmpty && !loadFailed)
-            Padding(
+            EmptyState(
               key: const Key('todo-assignee-empty'),
-              padding: const EdgeInsets.all(16),
-              child: Text(l10n.todoAssigneeNoneAvailable),
+              message: l10n.todoAssigneeNoneAvailable,
+              icon: BrandIcons.member,
+              compact: true,
             )
           else
             for (final entry in entries.entries) ...[

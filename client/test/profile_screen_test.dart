@@ -807,18 +807,18 @@ void main() {
     // bar lands and raising a toast here proves nothing — it passed against
     // the unpadded form too. The reservation is what discriminates, so that is
     // what 1x asserts: `24` before, the full band after.
-    testWidgets('the form reserves the bottom chrome band under Save', (
+    testWidgets('the form reserves the bottom chrome band under its fields', (
       tester,
     ) async {
       await pumpAtEnd(tester);
 
       expectReservesBottomBand(
         tester,
-        lastRow: find.byKey(const Key('profile-save-button')),
+        lastRow: find.byKey(const Key('profile-locale-field')),
         scrollable: find.byType(SingleChildScrollView),
         reason:
-            'the form must leave a toast a band of its own below Save, not '
-            'end flush against the window bottom',
+            'the form must leave a toast a band of its own below its fields, '
+            'not end flush against the window bottom',
       );
     });
   });

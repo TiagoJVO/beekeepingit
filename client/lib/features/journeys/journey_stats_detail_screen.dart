@@ -8,6 +8,7 @@ import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import '../activities/activities_repository.dart';
@@ -229,6 +230,8 @@ class _JourneyStatsDetailBody extends ConsumerWidget {
                     EmptyState(
                       key: const Key('journey-stats-detail-empty'),
                       message: l10n.journeyStatsDetailEmpty,
+                      icon: BrandIcons.search,
+                      compact: true,
                     )
                   else
                     for (final s in visible) ...[
@@ -426,6 +429,7 @@ class _SummaryRow extends StatelessWidget {
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerHighest,
         borderRadius: BrandDimens.borderField,
+        border: darkEdge(context),
       ),
       child: DefaultTextStyle(
         style:
@@ -463,7 +467,7 @@ class _ApiaryStatsCard extends StatelessWidget {
           Row(
             children: [
               LeadingIconTile(
-                icon: Icons.hive_outlined,
+                icon: BrandIcons.apiary,
                 color: context.brand.cresta.color,
                 tint: context.brand.cresta.tint,
                 size: BrandDimens.sizeLeadingTileSmall,
@@ -608,10 +612,7 @@ class _VisitBadge extends StatelessWidget {
     return Container(
       key: Key('journey-stats-detail-apiary-badge-$apiaryId'),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
-      ),
+      decoration: badgeDecoration(context, background),
       child: Text(
         label,
         style: theme.textTheme.labelSmall?.copyWith(

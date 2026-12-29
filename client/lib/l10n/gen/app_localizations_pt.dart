@@ -509,6 +509,15 @@ class AppLocalizationsPt extends AppLocalizations {
   String get apiariesSearchHint => 'Pesquisar apiários por nome';
 
   @override
+  String get accountLicencesButton => 'Licenças';
+
+  @override
+  String get licencesLoadError => 'Não foi possível carregar as licenças.';
+
+  @override
+  String get apiariesSearchClearAction => 'Limpar pesquisa';
+
+  @override
   String get apiariesSearchNoResults =>
       'Nenhum apiário corresponde à pesquisa.';
 
@@ -1051,6 +1060,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'Registo opcional para apoiar as suas obrigações de declaração de existências. A aplicação nunca submete nada por si.';
 
   @override
+  String get stockDeclarationsNoApiaries =>
+      'Adicione um apiário para poder registar uma declaração.';
+
+  @override
   String get stockDeclarationsEmpty => 'Ainda não há declarações registadas.';
 
   @override
@@ -1476,13 +1489,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get journeyFilterTypeLabel => 'Tipo';
 
   @override
-  String get journeyFilterTypeAll => 'Todos os tipos';
+  String get journeyFilterTypeAll => 'Todos';
 
   @override
   String get journeyFilterStatusLabel => 'Estado';
 
   @override
-  String get journeyFilterStatusAll => 'Todos os estados';
+  String get journeyFilterStatusAll => 'Todos';
 
   @override
   String get journeyFilterDateRangeLabel => 'Intervalo de datas';

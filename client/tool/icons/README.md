@@ -43,15 +43,16 @@ It also writes one transparent PNG beside each logo SVG in `docs/brand/logos/`, 
 cannot show an SVG, such as email. A file whose pixels did not change is left untouched.
 
 All five icons are a **white bee on the brand amber `#FCAE1A`**, which is also the manifest's
-`theme_color` and `background_color` — so the icon, the splash screen and the browser
-omnibox agree rather than the icon being the odd one out.
+`background_color` — so the icon and the splash screen agree rather than the icon being the odd
+one out. The browser and status bar are plum, like the header
+([#1088](https://github.com/TiagoJVO/beekeepingit/issues/1088)).
 
 That amber is `BrandTokens.honey` (`client/lib/theming/brand_tokens.dart`), the colour of every
 primary action in the app. The icons used a second, slightly different amber until the product
 owner chose one (2026-12-26, [#692](https://github.com/TiagoJVO/beekeepingit/issues/692)): honey
 won because it only meant regenerating this set, while changing honey meant re-checking the
-contrast pairs pinned against it. `client/test/brand_mark_asset_test.dart` fails if the manifest,
-`index.html` or this generator drifts from it.
+contrast pairs pinned against it. `client/test/brand_mark_asset_test.dart` fails if the manifest's
+`background_color` or this generator drifts from it.
 
 **One copy is made by hand elsewhere**: the sign-in server's tab icon,
 `infra/helm/beekeepingit/charts/authentik/files/beekeepingit-mark.png`, a copy of

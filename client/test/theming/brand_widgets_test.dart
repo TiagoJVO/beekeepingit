@@ -90,7 +90,11 @@ void main() {
     await tester.pumpWidget(
       _host(
         const SingleChildScrollView(
-          child: Column(children: [EmptyState(message: 'Nothing here yet')]),
+          child: Column(
+            children: [
+              EmptyState(message: 'Nothing here yet', icon: Icons.inbox),
+            ],
+          ),
         ),
       ),
     );

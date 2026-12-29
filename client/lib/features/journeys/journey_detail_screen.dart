@@ -9,6 +9,7 @@ import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import '../activities/activities_repository.dart';
@@ -87,7 +88,7 @@ class JourneyDetailScreen extends ConsumerWidget {
             key: const Key('journey-detail-edit-button'),
             heroTag: 'journey-detail-edit-button',
             onPressed: () => context.go('/journeys/$journeyId/edit'),
-            icon: const Icon(Icons.edit_outlined),
+            icon: const Icon(BrandIcons.edit),
             label: Text(l10n.editJourneyAction),
           ),
         ),
@@ -358,6 +359,7 @@ class _JourneyApiariesSection extends ConsumerWidget {
               ]),
             ),
             data: (activities) => _ApiaryEntries(
+              journeyId: journey.id,
               plannedApiaryIds: plannedApiaryIds,
               activities: activities,
               apiaryNames: apiaryNames,
@@ -375,11 +377,13 @@ class _JourneyApiariesSection extends ConsumerWidget {
 /// seen-ids guard against a duplicate entry when an id appears in both.
 class _ApiaryEntries extends StatelessWidget {
   const _ApiaryEntries({
+    required this.journeyId,
     required this.plannedApiaryIds,
     required this.activities,
     required this.apiaryNames,
   });
 
+  final String journeyId;
   final List<String> plannedApiaryIds;
   final List<Activity> activities;
   final Map<String, String> apiaryNames;
@@ -404,6 +408,8 @@ class _ApiaryEntries extends StatelessWidget {
       return EmptyState(
         key: const Key('journey-detail-apiaries-empty'),
         message: l10n.journeyDetailApiariesEmpty,
+        icon: BrandIcons.apiary,
+        compact: true,
       );
     }
 
@@ -466,7 +472,7 @@ class _ApiaryCard extends StatelessWidget {
           Row(
             children: [
               LeadingIconTile(
-                icon: Icons.hive_outlined,
+                icon: BrandIcons.apiary,
                 color: context.brand.cresta.color,
                 tint: context.brand.cresta.tint,
                 size: BrandDimens.sizeLeadingTileSmall,
@@ -550,10 +556,7 @@ class _VisitedBadge extends StatelessWidget {
     return Container(
       key: Key('journey-detail-apiary-badge-$apiaryId'),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
-      ),
+      decoration: badgeDecoration(context, background),
       child: Text(
         label,
         style: theme.textTheme.labelSmall?.copyWith(

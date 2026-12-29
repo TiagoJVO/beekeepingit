@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/geo/device_location.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_tokens.dart';
 import '../../theming/brand_widgets.dart';
 import 'map_chrome.dart';
@@ -140,7 +141,7 @@ class _ApiaryLocationPickerScreenState
         title: ScreenTitle(l10n.apiaryLocationPickerFullScreenTitle),
         leading: IconButton(
           key: const Key('apiary-fullscreen-picker-cancel'),
-          icon: const Icon(Icons.close),
+          icon: const Icon(BrandIcons.close),
           tooltip: l10n.apiaryLocationPickerCancelAction,
           onPressed: _cancel,
         ),
@@ -161,7 +162,7 @@ class _ApiaryLocationPickerScreenState
       // region (D-18, FR-UX-1), well above the 44x44 floor.
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('apiary-fullscreen-picker-use-current-location'),
-        icon: const Icon(Icons.my_location),
+        icon: const Icon(BrandIcons.youAreHere),
         label: Text(l10n.apiaryUseCurrentLocationAction),
         onPressed: _useCurrentLocation,
       ),
@@ -245,7 +246,7 @@ class _ApiaryLocationPickerScreenState
                   itemKey: const Key(
                     'apiary-fullscreen-picker-recenter-button',
                   ),
-                  icon: Icons.my_location,
+                  icon: BrandIcons.youAreHere,
                   tooltip: l10n.apiaryMapPickerRecenterAction,
                   onTap: _recenter,
                 ),

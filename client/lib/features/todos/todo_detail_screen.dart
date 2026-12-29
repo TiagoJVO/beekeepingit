@@ -12,6 +12,7 @@ import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import '../apiaries/apiaries_repository.dart';
@@ -372,7 +373,7 @@ class _TodoDetailBody extends ConsumerWidget {
                           SecondaryActionButton(
                             key: const Key('todo-detail-edit-button'),
                             label: l10n.editTodoAction,
-                            icon: Icons.edit_outlined,
+                            icon: BrandIcons.edit,
                             onPressed: onEdit,
                           ),
                         ],

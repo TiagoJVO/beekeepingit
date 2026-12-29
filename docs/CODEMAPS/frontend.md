@@ -30,6 +30,7 @@ onException:    any unmatched location → /home/not-found (#638; logs the attem
                                                   invited user awaiting approval)
 /organization/members      MembersScreen          features/members   (admin, #27)
 /account                   AccountScreen          features/account   (FR-AU-1)
+  licences                 LicencesScreen         features/account   (#1088; `client/NOTICES`)
 /sync-needs-fix            SyncNeedsFixScreen      features/sync      (D-12 dead-letter)
 /organization/details      OrganizationDetailsScreen features/organization (FR-AP-9, #296 — org
                                                   details incl. the beekeeper registration
@@ -58,7 +59,7 @@ onException:    any unmatched location → /home/not-found (#638; logs the attem
   swept too, or classified as a gate.
 StatefulShellRoute (AppShell, 5-tab bottom nav below BrandDimens.breakpointExpanded (840); a
   side NavigationRail at/above it (#650) — lib/shell/app_shell.dart; per-tab FAB config
-  in `_fabConfigByTab`, generalized #52 to a primary + optional secondary tonal FAB, an
+  in `_fabConfigByTab`, generalized #52 to a primary + optional secondary outlined FAB, an
   `onPressed(context)` action rather than only a route — Apiaries tab: primary "Add apiary"
   + secondary "Add todo" routing to /todos/new (#389), no pre-filled apiary)
   NOTE (#658, D-35, #650): `AppShell.tabs` is the SINGLE source for both chromes — the
@@ -343,7 +344,8 @@ screens at `BrandDimens.maxWidthList` (720) or `.maxWidthContent` (480) on a wid
 `Align.topCenter` + `ConstrainedBox`, no breakpoint (the constraint is a no-op below the cap).
 See `docs/design/melargil-flutter-style.md`'s scale section for why 720, not 480, is load-bearing.
 
-`lib/theming/` — `app_theme.dart` (light/dark, system mode), `brand_tokens.dart`.
+`lib/theming/` — `app_theme.dart` (light/dark, system mode), `brand_tokens.dart`, `brand_icons.dart`
+(one icon per meaning, `docs/brand/icons.md`).
 Brand pictures (#686, #1079): `BrandMark` (the bee, header) and `ProductLogo` (`brand_widgets.dart`)
 draw copies of `docs/brand/logos/` files (`test/brand_mark_asset_test.dart`). Start-up screen:
 `web/index.html` + `web/splash.js`; crash screen: `core/widgets/crash_screen.dart`.

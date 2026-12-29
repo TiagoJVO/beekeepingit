@@ -66,8 +66,8 @@ abstract final class BrandDimens {
 
   // --- Control heights (prototype: 52–60px; never below the 44px floor) ---
 
-  /// The primary honey action (save, sign in) — 60px, the tallest control.
-  static const double heightPrimaryButton = 60;
+  /// The primary honey action (save, sign in) — 56px (D-18).
+  static const double heightPrimaryButton = 56;
 
   /// Secondary/destructive outlined actions (logout, delete) — 56px.
   static const double heightSecondaryButton = 56;

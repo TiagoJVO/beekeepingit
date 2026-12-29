@@ -7,6 +7,7 @@ import '../../core/widgets/content_column.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_widgets.dart';
 import '../activities/activities_repository.dart';
 import '../activities/activity_list_widgets.dart';
@@ -164,7 +165,7 @@ class _JourneysListScreenState extends ConsumerState<JourneysListScreen> {
                 if (!vm.hasAnyJourneys) {
                   return EmptyState(
                     message: l10n.journeysEmpty,
-                    icon: Icons.route_outlined,
+                    icon: BrandIcons.journey,
                   );
                 }
                 // The current filters matched nothing (#47 AC: "an empty
@@ -172,7 +173,10 @@ class _JourneysListScreenState extends ConsumerState<JourneysListScreen> {
                 // "no journeys at all yet" state above, mirroring
                 // activities_list_screen.dart's own two-empty-states split.
                 if (vm.filtered.isEmpty) {
-                  return EmptyState(message: l10n.journeysFilterNoResults);
+                  return EmptyState(
+                    message: l10n.journeysFilterNoResults,
+                    icon: BrandIcons.search,
+                  );
                 }
                 return Padding(
                   // Nothing scrolls under the floating button (#777).
@@ -212,6 +216,7 @@ class _JourneysListScreenState extends ConsumerState<JourneysListScreen> {
                         key: Key('journey-${journey.id}'),
                         title: journey.name,
                         subtitle: typeLabel,
+                        wrapTitle: true,
                         leading: LeadingIconTile(
                           icon: activityTypeIcon(journey.mainActivityType),
                           color: visual.color,
@@ -230,9 +235,10 @@ class _JourneysListScreenState extends ConsumerState<JourneysListScreen> {
                               progress.planned,
                             ),
                         ].join('. '),
-                        trailing: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.end,
+                        footer: Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             _StatusBadge(
                               label: statusLabel,
@@ -242,10 +248,8 @@ class _JourneysListScreenState extends ConsumerState<JourneysListScreen> {
                             // planned apiary — a "0/0" badge on a journey
                             // that hasn't been planned yet would read as a
                             // meaningless status rather than useful progress.
-                            if (progress != null && progress.planned > 0) ...[
-                              const SizedBox(height: 6),
+                            if (progress != null && progress.planned > 0)
                               _ProgressBadge(progress: progress),
-                            ],
                           ],
                         ),
                         onTap: () => context.go('/journeys/${journey.id}'),
@@ -284,10 +288,7 @@ class _StatusBadge extends StatelessWidget {
         : theme.colorScheme.onSecondaryContainer;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
-      ),
+      decoration: badgeDecoration(context, background),
       child: Text(
         label,
         style: theme.textTheme.labelSmall?.copyWith(
@@ -319,10 +320,9 @@ class _ProgressBadge extends StatelessWidget {
     return Container(
       key: const Key('journey-progress-badge'),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
+      decoration: badgeDecoration(
+        context,
+        theme.colorScheme.surfaceContainerHighest,
       ),
       child: Text(
         l10n.journeyProgressBadge(progress.done, progress.planned),

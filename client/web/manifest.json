@@ -4,8 +4,12 @@
   "start_url": ".",
   "display": "standalone",
   "background_color": "#FCAE1A",
-  "theme_color": "#FCAE1A",
-  "description": "Offline-first field app for beekeepers — apiaries, activities, journeys and todos.",
+  "theme_color": "#50446D",
+  "lang": "en-GB",
+  "description": "Record your apiaries, activities, journeys and todos, even with no signal.",
+  "description_localized": {
+    "pt": "Registe os seus apiários, atividades, jornadas e tarefas, mesmo sem rede."
+  },
   "orientation": "portrait-primary",
   "prefer_related_applications": false,
   "icons": [

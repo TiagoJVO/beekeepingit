@@ -95,6 +95,11 @@ are recorded.
       bring a trailing action into view, which on a short viewport strands the user on a fully
       valid form (`#341`, `#357`). Reference implementation:
       `client/lib/features/apiaries/apiary_form_screen.dart`'s `build`.
+      The profile and organization forms use `PinnedActionBar`
+      (`client/lib/core/widgets/pinned_action_bar.dart`). **Account** is the exception (`#1042`):
+      it is the settings page, its form is only the first section and most settings save by
+      themselves, so the bar with Save shows from the first unsaved edit until the save ends and
+      never covers those settings otherwise.
 - [ ] **Minimal steps** for field-critical flows (e.g. logging an activity) — don't add a
       confirmation screen/dialog for routine saves; reserve interruption for destructive or
       hard-to-undo actions (delete, logout).

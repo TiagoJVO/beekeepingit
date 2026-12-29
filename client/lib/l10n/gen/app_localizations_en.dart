@@ -502,6 +502,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get apiariesSearchHint => 'Search apiaries by name';
 
   @override
+  String get accountLicencesButton => 'Licences';
+
+  @override
+  String get licencesLoadError => 'Could not load the licences.';
+
+  @override
+  String get apiariesSearchClearAction => 'Clear search';
+
+  @override
   String get apiariesSearchNoResults => 'No apiaries match your search.';
 
   @override
@@ -1036,6 +1045,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get stockDeclarationsIntro =>
       'Optional record-keeping to help with your stock-declaration obligations. The app never files anything for you.';
+
+  @override
+  String get stockDeclarationsNoApiaries =>
+      'Add an apiary, so that you can record a declaration.';
 
   @override
   String get stockDeclarationsEmpty => 'No declarations recorded yet.';

@@ -124,6 +124,15 @@ class _FailingProfileController extends ProfileController {
   Future<Profile> build() async => throw Exception('boom');
 }
 
+/// Save shows from the first unsaved edit (#1042).
+Future<void> _editName(WidgetTester tester) async {
+  await tester.enterText(
+    find.byKey(const Key('account-name-field')),
+    'Beatriz',
+  );
+  await tester.pump();
+}
+
 Widget _buildScreen(
   ProfileController controller, {
   String orgRole = 'admin',
@@ -194,6 +203,9 @@ void main() {
       await tester.pumpAndSettle();
 
       const field = Key('account-name-field');
+      // Save shows from the first edit; the long value is then set directly.
+      await tester.enterText(find.byKey(field), 'Rui');
+      await tester.pump();
       tester.widget<TextFormField>(find.byKey(field)).controller!.text =
           '🐝' * 201;
       await tester.ensureVisible(find.byKey(const Key('account-save-button')));
@@ -316,6 +328,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byKey(const Key('account-name-field')), '');
+    await tester.pump();
     await tester.tap(find.byKey(const Key('account-save-button')));
     await tester.pumpAndSettle();
 
@@ -333,6 +346,7 @@ void main() {
       find.byKey(const Key('account-name-field')),
       '\u200B\u202E',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('account-save-button')));
     await tester.pumpAndSettle();
 
@@ -349,6 +363,7 @@ void main() {
       find.byKey(const Key('account-name-field')),
       'Beatriz',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('account-save-button')));
     await tester.pumpAndSettle();
 
@@ -374,6 +389,12 @@ void main() {
     // Shown as the language it always was, not reset to English.
     expect(find.text('Português'), findsOneWidget);
 
+    // Save shows from the first edit (#1042).
+    await tester.enterText(
+      find.byKey(const Key('account-name-field')),
+      'Beatriz',
+    );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('account-save-button')));
     await tester.pumpAndSettle();
 
@@ -410,6 +431,7 @@ void main() {
     await tester.pumpWidget(_buildScreen(controller));
     await tester.pumpAndSettle();
 
+    await _editName(tester);
     await tester.tap(find.byKey(const Key('account-save-button')));
     await tester.pumpAndSettle();
 
@@ -474,6 +496,7 @@ void main() {
       find.byKey(const Key('account-name-field')),
       'Reserved',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('account-save-button')));
     await tester.pumpAndSettle();
     expect(submissions, 1);
@@ -1112,6 +1135,7 @@ void main() {
       await tester.pumpWidget(_buildScreen(controller));
       await tester.pumpAndSettle();
 
+      await _editName(tester);
       await tester.tap(find.byKey(const Key('account-save-button')));
       await tester.pumpAndSettle();
     }

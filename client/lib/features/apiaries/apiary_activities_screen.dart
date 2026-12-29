@@ -5,6 +5,7 @@ import '../../core/sync/retry_load.dart';
 import '../../core/widgets/content_column.dart';
 import '../../features/activities/activities_repository.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../../theming/brand_widgets.dart';
 import '../activities/activity_filters.dart';
 import '../activities/activity_list_widgets.dart';
 import 'apiaries_repository.dart';
@@ -34,47 +35,47 @@ class ApiaryActivitiesScreen extends ConsumerWidget {
     final viewModel = ref.watch(
       activitiesViewModelProvider((scope: apiaryId, apiaryId: apiaryId)),
     );
-    // The apiary name titles the screen (there's no per-row apiary label here,
-    // unlike #43's cross-apiary tab). Falls back to the generic activities
-    // title while the narrow per-id watch is still resolving.
+    // The shell's header says Activities; the apiary's name heads the list.
+    // Absent while the narrow per-id watch is still resolving.
     final apiary = ref.watch(apiaryByIdProvider(apiaryId)).value;
 
-    return Scaffold(
-      appBar: AppBar(title: Text(apiary?.name ?? l10n.activitiesTitle)),
-      // ContentColumn (#650): caps the list at BrandDimens.maxWidthList on a
-      // wide desktop viewport rather than stretching it across the window —
-      // same rationale as activities_list_screen.dart's own wrap.
-      body: ContentColumn(
-        child: Column(
-          children: [
-            ActivityFilterBar(
-              type: type,
-              dateRange: dateRange,
-              onTypeChanged: (v) =>
-                  ref
-                          .read(activityTypeFilterProvider(apiaryId).notifier)
-                          .state =
-                      v,
-              onDateRangeChanged: (v) =>
-                  ref
-                          .read(
-                            activityDateRangeFilterProvider(apiaryId).notifier,
-                          )
-                          .state =
-                      v,
+    // ContentColumn (#650): caps the list at BrandDimens.maxWidthList on a
+    // wide desktop viewport rather than stretching it across the window —
+    // same rationale as activities_list_screen.dart's own wrap.
+    return ContentColumn(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (apiary != null)
+            SectionHeader(
+              apiary.name,
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             ),
-            Expanded(
-              child: ActivityListView(
-                viewModel: viewModel,
-                onRetry: () => retryLoad(ref, [
-                  activitiesRepositoryProvider,
-                  activitiesByApiaryProvider(apiaryId),
-                ]),
-                emptyText: l10n.apiaryActivitiesEmpty,
-              ),
+          ActivityFilterBar(
+            type: type,
+            dateRange: dateRange,
+            onTypeChanged: (v) =>
+                ref.read(activityTypeFilterProvider(apiaryId).notifier).state =
+                    v,
+            onDateRangeChanged: (v) =>
+                ref
+                        .read(
+                          activityDateRangeFilterProvider(apiaryId).notifier,
+                        )
+                        .state =
+                    v,
+          ),
+          Expanded(
+            child: ActivityListView(
+              viewModel: viewModel,
+              onRetry: () => retryLoad(ref, [
+                activitiesRepositoryProvider,
+                activitiesByApiaryProvider(apiaryId),
+              ]),
+              emptyText: l10n.apiaryActivitiesEmpty,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

@@ -14,6 +14,7 @@ import '../../core/widgets/tap_target.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_widgets.dart';
 import '../activities/activity_types.dart';
 import '../sync/save_time_validation.dart';
@@ -187,16 +188,16 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
           defaultAttributes: defaultAttributes,
         );
       }
-      if (!mounted) return;
-      clearUnsavedChanges();
-      context.go('/journeys');
+      // Before any `mounted` check: it is the only news of the result when
+      // the form was left while saving (#1004).
       showAppToast(messenger, l10n.journeySaveSuccess);
+      leaveAfterWrite(() => context.go('/journeys'));
     } catch (e, st) {
       appLog('journey save failed', name: 'journeys', error: e, stackTrace: st);
       releaseExit();
+      showAppToast(messenger, l10n.journeySaveError);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.journeySaveError);
     }
   }
 
@@ -284,10 +285,8 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
     try {
       final repo = await ref.read(journeysRepositoryProvider.future);
       await repo.delete(widget.journeyId!);
-      if (!mounted) return;
-      clearUnsavedChanges();
-      context.go('/journeys');
       showAppToast(messenger, l10n.journeyDeleteSuccess);
+      leaveAfterWrite(() => context.go('/journeys'));
     } catch (e, st) {
       appLog(
         'journey delete failed',
@@ -296,9 +295,9 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
         stackTrace: st,
       );
       releaseExit();
+      showAppToast(messenger, l10n.journeyDeleteError);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.journeyDeleteError);
     }
   }
 
@@ -527,7 +526,7 @@ class _JourneyFormScreenState extends ConsumerState<JourneyFormScreen>
                             SecondaryActionButton(
                               key: const Key('journey-delete-button'),
                               label: l10n.deleteJourney,
-                              icon: Icons.delete_outline,
+                              icon: BrandIcons.delete,
                               destructive: true,
                               busy: _busy,
                               onPressed: _confirmDelete,
@@ -567,11 +566,11 @@ class _StatusChip extends StatelessWidget {
       child: Container(
         key: const Key('journey-form-status-chip'),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: closed
+        decoration: badgeDecoration(
+          context,
+          closed
               ? theme.colorScheme.surfaceContainerHighest
               : theme.colorScheme.secondaryContainer,
-          borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
         ),
         child: ExcludeSemantics(
           child: Text(
@@ -604,7 +603,7 @@ class DeleteJourneyConfirmDialog extends StatelessWidget {
     final theme = Theme.of(context);
     return AlertDialog(
       key: const Key('journey-delete-confirm-dialog'),
-      icon: Icon(Icons.warning_amber_rounded, color: theme.colorScheme.error),
+      icon: Icon(BrandIcons.warning, color: theme.colorScheme.error),
       title: Text(l10n.deleteJourneyConfirmTitle),
       content: Text(l10n.deleteJourneyConfirmMessage),
       actions: [

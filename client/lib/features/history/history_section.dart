@@ -6,6 +6,7 @@ import '../../core/sync/retry_load.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import '../members/member_display.dart';
@@ -149,18 +150,13 @@ class HistoryTimelineList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
 
     if (entries.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-        child: Text(
-          l10n.historyEmpty,
-          key: const Key('history-empty'),
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
+      return EmptyState(
+        key: const Key('history-empty'),
+        message: l10n.historyEmpty,
+        icon: BrandIcons.history,
+        compact: true,
       );
     }
 
@@ -311,10 +307,10 @@ class _HistoryEntryTile extends StatelessWidget {
   }
 
   static IconData _iconFor(HistoryEventKind kind) => switch (kind) {
-    HistoryEventKind.created => Icons.add_circle_outline,
-    HistoryEventKind.updated => Icons.edit_outlined,
-    HistoryEventKind.deleted => Icons.delete_outline,
-    HistoryEventKind.superseded => Icons.sync_problem_outlined,
-    HistoryEventKind.unknown => Icons.history,
+    HistoryEventKind.created => BrandIcons.create,
+    HistoryEventKind.updated => BrandIcons.edit,
+    HistoryEventKind.deleted => BrandIcons.delete,
+    HistoryEventKind.superseded => BrandIcons.replaced,
+    HistoryEventKind.unknown => BrandIcons.history,
   };
 }

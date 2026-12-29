@@ -9,6 +9,7 @@ import '../../core/widgets/option_row.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import '../apiaries/apiaries_repository.dart';
@@ -153,7 +154,7 @@ class _ApiaryContextBanner extends ConsumerWidget {
       child: Row(
         children: [
           Icon(
-            Icons.hive_outlined,
+            BrandIcons.apiary,
             size: 18,
             color: theme.colorScheme.onSecondaryContainer,
           ),
@@ -193,13 +194,13 @@ class _NoApiariesStep extends StatelessWidget {
         children: [
           EmptyState(
             message: l10n.newActivityNoApiaries,
-            icon: Icons.hive_outlined,
+            icon: BrandIcons.apiary,
           ),
           const SizedBox(height: 8),
           PrimaryActionButton(
             key: const Key('new-activity-add-apiary-button'),
             label: l10n.addApiary,
-            icon: Icons.add,
+            icon: BrandIcons.create,
             onPressed: () => context.go('/apiaries/new'),
           ),
         ],
@@ -291,7 +292,10 @@ class _ApiaryStepState extends State<_ApiaryStep> {
         if (filtered.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
-            child: EmptyState(message: l10n.apiariesSearchNoResults),
+            child: EmptyState(
+              message: l10n.apiariesSearchNoResults,
+              icon: BrandIcons.search,
+            ),
           )
         else
           SliverPadding(

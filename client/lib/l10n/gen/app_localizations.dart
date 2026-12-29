@@ -895,6 +895,24 @@ abstract class AppLocalizations {
   /// **'Search apiaries by name'**
   String get apiariesSearchHint;
 
+  /// Button at the end of Account that lists the licences of what the app is built from, and the title of that screen while it loads (#1088)
+  ///
+  /// In en, this message translates to:
+  /// **'Licences'**
+  String get accountLicencesButton;
+
+  /// Shown when the licence list cannot be fetched, for example with no signal (#1088)
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the licences.'**
+  String get licencesLoadError;
+
+  /// Tooltip of the button that empties the apiary search field (#1080)
+  ///
+  /// In en, this message translates to:
+  /// **'Clear search'**
+  String get apiariesSearchClearAction;
+
   /// Empty state shown when a search query matches no apiaries (FR-AP-6, #36)
   ///
   /// In en, this message translates to:
@@ -1794,6 +1812,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Optional record-keeping to help with your stock-declaration obligations. The app never files anything for you.'**
   String get stockDeclarationsIntro;
+
+  /// Empty state of the stock-declaration log while the organization has no apiary (#1081)
+  ///
+  /// In en, this message translates to:
+  /// **'Add an apiary, so that you can record a declaration.'**
+  String get stockDeclarationsNoApiaries;
 
   /// Empty state of the stock-declaration log (#298)
   ///

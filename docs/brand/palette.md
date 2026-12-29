@@ -42,21 +42,21 @@ approved file has no ground of its own.
 
 ## Neutrals
 
-| Token           | Value     | Use                               |
-| --------------- | --------- | --------------------------------- |
-| `cream`         | `#F6F3EC` | App background                    |
-| `sand`          | `#F4EDDB` | Tinted tiles, notes               |
-| `ink`           | `#2B2438` | Body text                         |
-| `muted`         | `#524B60` | Secondary text                    |
-| `stone`         | `#8B8270` | Control borders                   |
-| `hairline`      | `#E7E1D3` | Card borders                      |
-| `trailingMuted` | `#B7AFC7` | Chevrons; control borders on plum |
+| Token           | Value     | Use                                                            |
+| --------------- | --------- | -------------------------------------------------------------- |
+| `cream`         | `#F6F3EC` | App background                                                 |
+| `sand`          | `#F4EDDB` | Tinted tiles, notes                                            |
+| `ink`           | `#2B2438` | Body text                                                      |
+| `muted`         | `#524B60` | Secondary text                                                 |
+| `stone`         | `#8B8270` | Control borders                                                |
+| `hairline`      | `#E7E1D3` | Card borders                                                   |
+| `trailingMuted` | `#B7AFC7` | Chevrons; control borders on plum; selection in the dark theme |
 
 ## Status
 
 | Token        | Value     | Use                                             |
 | ------------ | --------- | ----------------------------------------------- |
-| `info`       | `#2A6FDB` | “You are here” on the map (gold today)          |
+| `info`       | `#2A6FDB` | “You are here” on the map                       |
 | `danger`     | `#B3423A` | Destructive actions and errors on light grounds |
 | `dangerDark` | `#F2A8A2` | The same on plum, in both themes                |
 | `online`     | `#7BC98A` | Synced dot on plum                              |
@@ -103,6 +103,8 @@ computed from the values above.
 | `plum500`       | `plum950`       | 4.41:1  | Large text, icons, borders         |
 | `plum500`       | `plum800`       | 3.13:1  | Large text, icons, borders         |
 | `trailingMuted` | `plum700`       | 4.17:1  | Large text, icons, borders         |
+| `plum950`       | `trailingMuted` | 7.74:1  | Text (the dark selection colour)   |
+| `ink`           | `trailingMuted` | 7.06:1  | Text (a range of days, light)      |
 | `stone`         | `cream`         | 3.43:1  | Large text, icons, borders         |
 | `feedingGreen`  | `feedingTint`   | 4.12:1  | Large text, icons, borders         |
 | `treatmentRed`  | `treatmentTint` | 3.93:1  | Large text, icons, borders         |

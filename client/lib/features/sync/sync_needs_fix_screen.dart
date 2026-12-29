@@ -9,9 +9,11 @@ import '../../core/sync/retry_load.dart';
 import '../../core/validation/sync_op_validator.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/content_column.dart';
+import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_widgets.dart';
 import '../activities/activities_repository.dart';
 import '../activities/activity_display.dart';
@@ -88,6 +90,7 @@ class SyncNeedsFixScreen extends ConsumerWidget {
               return EmptyState(
                 key: const Key('needs-fix-empty'),
                 message: l10n.syncNeedsFixEmpty,
+                icon: BrandIcons.synced,
               );
             }
             return ListView.separated(
@@ -413,7 +416,7 @@ class _RejectedTileState extends ConsumerState<_RejectedTile> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Icon(
-                    Icons.sync_problem_outlined,
+                    BrandIcons.rejected,
                     color: theme.colorScheme.error,
                     size: 22,
                   ),
@@ -478,18 +481,20 @@ class _RejectedTileState extends ConsumerState<_RejectedTile> {
                     child: Text(l10n.syncNeedsFixDismissAction),
                   ),
                   if (op.canCreateAgain)
-                    FilledButton.tonalIcon(
+                    SecondaryActionButton(
                       key: Key('needs-fix-create-again-${op.id}'),
+                      fullWidth: false,
                       onPressed: _creating ? null : _createAgain,
-                      icon: const Icon(Icons.add, size: 18),
-                      label: Text(l10n.syncNeedsFixCreateAgainAction),
+                      icon: BrandIcons.create,
+                      label: l10n.syncNeedsFixCreateAgainAction,
                     ),
                   if (canFix)
-                    FilledButton.tonalIcon(
+                    SecondaryActionButton(
                       key: Key('needs-fix-fix-${op.id}'),
+                      fullWidth: false,
                       onPressed: () => _navigateToFix(context, parent ?? op),
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      label: Text(l10n.syncNeedsFixFixAction),
+                      icon: BrandIcons.edit,
+                      label: l10n.syncNeedsFixFixAction,
                     ),
                 ],
               ),

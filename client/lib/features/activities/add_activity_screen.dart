@@ -15,7 +15,9 @@ import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../../routing/branch_local_navigation.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_widgets.dart';
 import '../apiaries/apiaries_repository.dart';
 import '../journeys/journey_matching.dart';
@@ -693,7 +695,7 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
       activityType: _selectedType,
       currentJourneyId: _effectiveJourneyId(),
     );
-    if (!mounted || outcome == null) return;
+    if (!mounted || !isLiveLocation(context) || outcome == null) return;
     switch (outcome) {
       case JourneyPickerNone():
         setState(() {
@@ -719,7 +721,7 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
         // cached matches list, so this never acts on stale data.
         final journeysRepo = await ref.read(journeysRepositoryProvider.future);
         final journey = await journeysRepo.getById(journeyId);
-        if (!mounted) return;
+        if (!mounted || !isLiveLocation(context)) return;
         _lastPrefilledJourneyId = journeyId;
         if (journey != null) {
           // #440/D-31: a journey picked from the relaxed "didn't plan this
@@ -737,7 +739,7 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
           initialApiaryId: widget.apiaryId,
           mainActivityType: _selectedType,
         );
-        if (!mounted || created == null) return;
+        if (!mounted || !isLiveLocation(context) || created == null) return;
         setState(() {
           _journeyTouch = _JourneyTouch.selected;
           _manualJourneyId = created.id;
@@ -793,17 +795,18 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
           error: e,
           stackTrace: st,
         );
-        if (mounted) showAppToast(messenger, l10n.activitySaveError);
+        showAppToast(messenger, l10n.activitySaveError);
         return;
       }
-      if (!mounted) return;
+      // Left (and discarded) while the journey was read: save nothing.
+      if (!mounted || !isLiveLocation(context)) return;
       if (targetJourney != null && !targetJourney.isOpen) {
         final confirmed = await showDialog<bool>(
           context: context,
           builder: (_) =>
               ClosedJourneyConfirmDialog(journeyName: targetJourney!.name),
         );
-        if (!mounted) return;
+        if (!mounted || !isLiveLocation(context)) return;
         if (confirmed != true) return;
       }
     }
@@ -816,10 +819,13 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
           newJourneyName: targetJourney?.name,
         ),
       );
-      if (!mounted) return;
+      if (!mounted || !isLiveLocation(context)) return;
       if (confirmed != true) return;
     }
 
+    // Read now: the form may be gone when the write gets to them.
+    final occurredAt = _isoDate(_occurredAt);
+    final attributes = _buildAttributes();
     holdExit();
     setState(() => _busy = true);
     try {
@@ -832,32 +838,35 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
       // at most an extra planned-but-unvisited apiary — still coherent
       // (visited ⊆ planned) — never the visited-without-planned state D-31
       // exists to prevent. A no-op if the apiary is somehow already planned.
+      // Both are read before the first write: `ref` is gone if the form is
+      // left while one hangs, and the rest of the save must still happen.
+      final activities = ref.read(activitiesRepositoryProvider.future);
       if (_attachGrowsPlan && journeyIdToSave != null) {
         final journeysRepo = await ref.read(journeysRepositoryProvider.future);
         await journeysRepo.addApiaryToPlan(journeyIdToSave, widget.apiaryId);
       }
-      final repo = await ref.read(activitiesRepositoryProvider.future);
+      final repo = await activities;
       if (widget.isEdit) {
         await repo.update(
           widget.activityId!,
           type: _selectedType,
-          occurredAt: _isoDate(_occurredAt),
-          attributes: _buildAttributes(),
+          occurredAt: occurredAt,
+          attributes: attributes,
           journeyId: journeyIdToSave,
         );
       } else {
         await repo.create(
           apiaryId: widget.apiaryId,
           type: _selectedType,
-          occurredAt: _isoDate(_occurredAt),
-          attributes: _buildAttributes(),
+          occurredAt: occurredAt,
+          attributes: attributes,
           journeyId: journeyIdToSave,
         );
       }
-      if (!mounted) return;
-      clearUnsavedChanges();
-      context.go(widget.effectiveReturnLocation);
+      // Before any `mounted` check: it is the only news of the result when
+      // the form was left while saving (#1004).
       showAppToast(messenger, l10n.activitySaveSuccess);
+      leaveAfterWrite(() => context.go(widget.effectiveReturnLocation));
     } catch (e, st) {
       appLog(
         'activity save failed',
@@ -866,9 +875,9 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
         stackTrace: st,
       );
       releaseExit();
+      showAppToast(messenger, l10n.activitySaveError);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.activitySaveError);
     }
   }
 
@@ -894,10 +903,8 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
     try {
       final repo = await ref.read(activitiesRepositoryProvider.future);
       await repo.delete(widget.activityId!);
-      if (!mounted) return;
-      clearUnsavedChanges();
-      context.go(widget.effectiveReturnLocation);
       showAppToast(messenger, l10n.activityDeleteSuccess);
+      leaveAfterWrite(() => context.go(widget.effectiveReturnLocation));
     } catch (e, st) {
       appLog(
         'activity delete failed',
@@ -906,9 +913,9 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
         stackTrace: st,
       );
       releaseExit();
+      showAppToast(messenger, l10n.activityDeleteError);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.activityDeleteError);
     }
   }
 
@@ -1089,7 +1096,7 @@ class _AddActivityScreenState extends ConsumerState<AddActivityScreen>
                                   SecondaryActionButton(
                                     key: const Key('activity-delete-button'),
                                     label: l10n.deleteActivity,
-                                    icon: Icons.delete_outline,
+                                    icon: BrandIcons.delete,
                                     destructive: true,
                                     onPressed: _confirmDelete,
                                   ),
@@ -1396,7 +1403,7 @@ class DeleteActivityConfirmDialog extends StatelessWidget {
     final theme = Theme.of(context);
     return AlertDialog(
       key: const Key('activity-delete-confirm-dialog'),
-      icon: Icon(Icons.warning_amber_rounded, color: theme.colorScheme.error),
+      icon: Icon(BrandIcons.warning, color: theme.colorScheme.error),
       title: Text(l10n.deleteActivityConfirmTitle),
       content: Text(l10n.deleteActivityConfirmMessage),
       actions: [
@@ -1442,7 +1449,7 @@ class ClosedJourneyConfirmDialog extends StatelessWidget {
     final theme = Theme.of(context);
     return AlertDialog(
       key: const Key('activity-closed-journey-confirm-dialog'),
-      icon: Icon(Icons.warning_amber_rounded, color: theme.colorScheme.error),
+      icon: Icon(BrandIcons.warning, color: theme.colorScheme.error),
       title: Text(l10n.closedJourneyConfirmTitle),
       content: Text(l10n.closedJourneyConfirmMessage(journeyName)),
       actions: [
@@ -1501,7 +1508,7 @@ class JourneyRelinkConfirmDialog extends StatelessWidget {
     final theme = Theme.of(context);
     return AlertDialog(
       key: const Key('activity-journey-relink-confirm-dialog'),
-      icon: Icon(Icons.warning_amber_rounded, color: theme.colorScheme.error),
+      icon: Icon(BrandIcons.warning, color: theme.colorScheme.error),
       title: Text(l10n.journeyRelinkConfirmTitle),
       content: Text(
         l10n.journeyRelinkConfirmMessage(

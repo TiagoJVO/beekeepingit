@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../theming/brand_dimens.dart';
 import '../../theming/brand_tokens.dart';
 
 /// Shared field-first, gloves-friendly action buttons (FR-UX-1, FR-AX-1, #79,
@@ -17,11 +18,12 @@ import '../../theming/brand_tokens.dart';
 /// change to the field-first sizing only has one place to make it.
 ///
 /// See the checklist this implements:
-/// `docs/design/accessibility-field-ux-checklist.md`.
-const double kFieldActionButtonHeight = 56;
+/// `docs/design/accessibility-field-ux-checklist.md`. The heights are the
+/// brand's, in [BrandDimens].
+const double kFieldActionButtonHeight = BrandDimens.heightSecondaryButton;
 
 /// The primary honey action on a screen (save, sign in, submit) —
-/// [kFieldActionButtonHeight] tall, full width by default. Shows [busy] as an
+/// [BrandDimens.heightPrimaryButton] tall, full width by default. Shows [busy] as an
 /// inline spinner in place of the icon/label rather than disabling+hiding
 /// it, so the button's position and size don't jump while a request is in
 /// flight.
@@ -71,8 +73,7 @@ class PrimaryActionButton extends StatefulWidget {
   /// Whether the button stretches to fill its parent's width (the common
   /// case: a form's own primary action). Set false for a button that shares
   /// a row with another control (e.g. the members screen's inline invite
-  /// button next to its email field) — [kFieldActionButtonHeight] still
-  /// applies either way.
+  /// button next to its email field) — the height still applies either way.
   final bool fullWidth;
 
   /// Overrides the announced label — e.g. to include a "saving" state a
@@ -117,8 +118,11 @@ class _PrimaryActionButtonState extends State<PrimaryActionButton> {
         : Text(widget.label);
 
     final minimumSize = widget.fullWidth
-        ? const Size.fromHeight(kFieldActionButtonHeight)
-        : const Size(kFieldActionButtonHeight, kFieldActionButtonHeight);
+        ? const Size.fromHeight(BrandDimens.heightPrimaryButton)
+        : const Size(
+            BrandDimens.heightPrimaryButton,
+            BrandDimens.heightPrimaryButton,
+          );
 
     // The honey fill lives here (and in the FAB theme), not in
     // `colorScheme.primary`: honey reads as a background paired with the dark
@@ -142,9 +146,15 @@ class _PrimaryActionButtonState extends State<PrimaryActionButton> {
             label: child,
           );
 
+    // A node of its own: in a card, the texts around it would become its name.
+    // `onTap` stands for the button's own, which is excluded with its text.
     return Semantics(
+      container: true,
       button: true,
       enabled: onPressed != null,
+      onTap: onPressed,
+      // A name given for while it works is announced.
+      liveRegion: widget.busy && widget.semanticsLabel != null,
       label: widget.semanticsLabel ?? widget.label,
       child: ExcludeSemantics(child: button),
     );
@@ -152,9 +162,9 @@ class _PrimaryActionButtonState extends State<PrimaryActionButton> {
 }
 
 /// A secondary or destructive field action (delete, logout, revoke, sync
-/// now, change password) — outlined, full width, [kFieldActionButtonHeight]
-/// tall, matching [PrimaryActionButton]'s footprint so the two read as the
-/// same tap-target family.
+/// now, change password) — outlined, full width,
+/// [BrandDimens.heightSecondaryButton] tall, as [PrimaryActionButton], so that
+/// the two read as one family.
 ///
 /// Self-guarding against multi-click the same way as [PrimaryActionButton]
 /// — see its class doc for why disabling and the busy spinner are kept
@@ -166,6 +176,7 @@ class SecondaryActionButton extends StatefulWidget {
     this.icon,
     this.busy = false,
     this.destructive = false,
+    this.fullWidth = true,
     this.semanticsLabel,
     super.key,
   });
@@ -183,6 +194,9 @@ class SecondaryActionButton extends StatefulWidget {
 
   /// Tints the button with the theme's error color (delete/logout/revoke).
   final bool destructive;
+
+  /// As [PrimaryActionButton.fullWidth].
+  final bool fullWidth;
 
   final String? semanticsLabel;
 
@@ -208,7 +222,14 @@ class _SecondaryActionButtonState extends State<SecondaryActionButton> {
     final disabled = widget.onPressed == null || widget.busy || _inFlight;
     final errorColor = Theme.of(context).colorScheme.error;
     final style = OutlinedButton.styleFrom(
-      minimumSize: const Size.fromHeight(kFieldActionButtonHeight),
+      minimumSize: widget.fullWidth
+          ? const Size.fromHeight(BrandDimens.heightSecondaryButton)
+          : const Size(
+              BrandDimens.heightSecondaryButton,
+              BrandDimens.heightSecondaryButton,
+            ),
+      // Vertical too, so that a label on two lines clears the border.
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       foregroundColor: widget.destructive ? errorColor : null,
       side: widget.destructive ? BorderSide(color: errorColor) : null,
     );
@@ -232,9 +253,15 @@ class _SecondaryActionButtonState extends State<SecondaryActionButton> {
             label: child,
           );
 
+    // A node of its own: in a card, the texts around it would become its name.
+    // `onTap` stands for the button's own, which is excluded with its text.
     return Semantics(
+      container: true,
       button: true,
       enabled: onPressed != null,
+      onTap: onPressed,
+      // A name given for while it works is announced.
+      liveRegion: widget.busy && widget.semanticsLabel != null,
       label: widget.semanticsLabel ?? widget.label,
       child: ExcludeSemantics(child: button),
     );

@@ -15,6 +15,7 @@ import 'routing/app_router.dart';
 import 'shell/link_kept_session_notice.dart';
 import 'shell/other_version_notice.dart';
 import 'theming/app_theme.dart';
+import 'theming/brand_tokens.dart';
 
 /// The root messenger, held so that sign-out can take its toasts down.
 final _messengerKeyProvider = Provider(
@@ -80,8 +81,13 @@ class BeekeepingitApp extends ConsumerWidget {
       // `pt-BR` device resolve to Brazilian conventions again.
       supportedLocales: kSupportedLocales,
       routerConfig: router,
-      builder: (context, child) =>
-          OtherVersionNotice(child: LinkKeptSessionNotice(child: child!)),
+      // For the screens without a header, all on this plum (sign-in, leaving,
+      // crash). Without a colour, Flutter removes the page's `theme-color`.
+      // A header's own wins over it.
+      builder: (context, child) => AnnotatedRegion(
+        value: AppTheme.statusBar(BrandTokens.plum700),
+        child: OtherVersionNotice(child: LinkKeptSessionNotice(child: child!)),
+      ),
     );
   }
 }

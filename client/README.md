@@ -248,8 +248,8 @@ and restoring it in an `addTearDown`.
   (`docs/design/prototype.md` §Design tokens — plum/honey/gold/cream/ink/…) and is the **only**
   place brand hexes live; `lib/theming/app_theme.dart` maps those tokens onto the `ColorScheme`
   (honey `#FCAE1A` is the single primary — the "one honey primary action" shared by
-  `PrimaryActionButton`/`FilledButton` and the shell FAB — with a dark on-primary because
-  white-on-honey fails AA). Every `on*` role is chosen for WCAG 2.2 AA and enforced in
+  `PrimaryActionButton` and the shell FAB — with a dark on-primary because white-on-honey fails
+  AA). `lib/theming/brand_icons.dart` holds the one icon of each meaning. Every `on*` role is chosen for WCAG 2.2 AA and enforced in
   `test/theming/app_theme_contrast_test.dart`. Default `VisualDensity` (not compact) for
   gloves-friendly, large-tap-target field UX.
   - **Typography is bundled as assets** (offline-first — no `google_fonts`, no runtime/CDN
@@ -267,6 +267,10 @@ Display'` that had no bundled font and fell back to Roboto.
     Vietnamese). The file is the exact Roboto the Flutter SDK ships, so
     [`fonts/Roboto/LICENSE.txt`](fonts/Roboto/LICENSE.txt) is Apache-2.0 rather than the OFL the
     two brand families carry.
+  - **The licences of the four bundled faces** (Archivo, Playfair Display, Roboto, Noto Emoji)
+    are in [`NOTICES`](NOTICES), which Flutter adds to the app's licence list
+    (Account → Licences). Change a face's licence file and `NOTICES` together;
+    `test/features/account/licences_screen_test.dart` fails if they differ.
   - **The per-code-point fallback is pinned to our own origin.** For a code point _no_ registered
     font covers, the engine downloads a Noto font from `fontFallbackBaseUrl`, which defaults to
     `https://fonts.gstatic.com/s/`. [`web/flutter_bootstrap.js`](web/flutter_bootstrap.js) — the
@@ -312,5 +316,5 @@ The PowerSync **web assets** (wasm SQLite + workers) and a few **deploy-time** w
 (OIDC issuer/host resolution, the `/sync-stream` gateway route) were validated against the
 live cluster in `#23` (#160). The full-slice **Playwright e2e** lives in
 [`e2e/`](e2e/). App icons (`web/icons/`, `web/favicon.png`) carry the Melargil bee brand mark
-(white on `#FCAE1A`, matching the manifest theme), rasterised from the vector logo master (#233).
+(white on `#FCAE1A`, matching the manifest's background), rasterised from the vector logo master (#233).
 Inside the app the bee and the product logo are copies of `docs/brand/logos/` files (#1079).

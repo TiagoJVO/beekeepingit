@@ -13,6 +13,7 @@ import 'package:beekeepingit_client/features/profile/profile_repository.dart';
 import 'package:beekeepingit_client/features/todos/todos_repository.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:beekeepingit_client/routing/app_router.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -616,5 +617,38 @@ void main() {
         findsOneWidget,
       );
     });
+  });
+
+  testWidgets('a long journey name is not cut on a phone (#1088)', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const name = 'Spring treatment round of the hill apiaries above the river';
+    await tester.pumpWidget(
+      _buildApp(
+        journeys: const [
+          Journey(
+            id: 'j1',
+            name: name,
+            mainActivityType: 'treatment',
+            status: journeyStatusOpen,
+          ),
+        ],
+        planApiariesByJourney: const {
+          'j1': ['a1'],
+        },
+      ),
+    );
+    await _openJourneysTab(tester);
+
+    final title = tester.renderObject<RenderParagraph>(find.text(name));
+    expect(title.didExceedMaxLines, isFalse);
+    // The badges go below the words, not beside them.
+    expect(
+      tester.getTopLeft(find.byKey(const Key('journey-progress-badge'))).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(find.text(name)).dy),
+    );
   });
 }

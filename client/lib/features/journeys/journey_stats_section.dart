@@ -224,6 +224,7 @@ class _StatTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerHighest,
         borderRadius: BrandDimens.borderField,
+        border: darkEdge(context),
       ),
       child: Semantics(
         label: '$label: $value',

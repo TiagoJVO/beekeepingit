@@ -6,6 +6,7 @@ import 'package:beekeepingit_client/features/organization/organization_repositor
 import 'package:beekeepingit_client/features/profile/profile_repository.dart';
 import 'package:beekeepingit_client/features/todos/todos_repository.dart';
 import 'package:beekeepingit_client/routing/app_router.dart';
+import 'package:beekeepingit_client/theming/brand_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -89,7 +90,7 @@ Future<void> _openFullList(
 
 void main() {
   group('apiary activities full-screen list (#42, FR-AC-5)', () {
-    testWidgets('titles the screen with the apiary name and lists every row', (
+    testWidgets('heads the list with the apiary name and lists every row', (
       tester,
     ) async {
       await _openFullList(
@@ -99,7 +100,7 @@ void main() {
         ],
       );
 
-      expect(find.widgetWithText(AppBar, 'Serra Norte'), findsOneWidget);
+      expect(find.widgetWithText(SectionHeader, 'Serra Norte'), findsOneWidget);
       // All seven render — no preview cap on this screen. Some may be below
       // the fold, so scroll the last into view rather than asserting blindly.
       final last = find.byKey(const Key('activity-a7'));

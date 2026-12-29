@@ -11,6 +11,7 @@ import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_widgets.dart';
 import '../activities/activities_repository.dart';
 import '../activities/activity_types.dart';
@@ -237,7 +238,7 @@ class _TasksSection extends StatelessWidget {
       TodoDueBucket.overdue => (
         widget: _AttentionBadge(
           badgeKey: badgeKey,
-          icon: Icons.warning_amber_outlined,
+          icon: BrandIcons.warning,
           label: l10n.homeTodoOverdueBadge(_daysLate(attention.todo)),
           urgent: true,
         ),
@@ -287,6 +288,7 @@ class _JourneysSection extends StatelessWidget {
           BrandRowCard(
             key: Key('home-journey-${journey.id}'),
             title: journey.name,
+            wrapTitle: true,
             // The main activity type, exactly as the Journeys tab's own rows
             // subtitle themselves (journeys_list_screen.dart).
             subtitle:
@@ -522,10 +524,7 @@ class _CountBadge extends StatelessWidget {
           key: badgeKey,
           constraints: const BoxConstraints(minWidth: 28),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
-          ),
+          decoration: badgeDecoration(context, background),
           child: Text(
             '$count',
             textAlign: TextAlign.center,
@@ -577,10 +576,7 @@ class _AttentionBadge extends StatelessWidget {
       child: Container(
         key: badgeKey,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
-        ),
+        decoration: badgeDecoration(context, background),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -698,7 +694,7 @@ class _UnavailableNotice extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Icon(
-              Icons.cloud_off_outlined,
+              BrandIcons.offline,
               size: 18,
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -742,12 +738,12 @@ class _FirstRunState extends StatelessWidget {
             children: [
               EmptyState(
                 message: l10n.homeFirstRunMessage,
-                icon: Icons.hive_outlined,
+                icon: BrandIcons.apiary,
               ),
               PrimaryActionButton(
                 key: const Key('home-first-run-action'),
                 label: l10n.homeFirstRunAction,
-                icon: Icons.add,
+                icon: BrandIcons.create,
                 onPressed: () => context.go('/apiaries/new'),
               ),
             ],

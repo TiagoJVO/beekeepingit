@@ -16,6 +16,7 @@ import '../../core/widgets/field_error.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_widgets.dart';
 import 'member_display.dart';
 import 'members_repository.dart';
@@ -335,7 +336,11 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
                 SectionHeader(l10n.membersSectionTitle),
                 const SizedBox(height: 8),
                 if (data.members.isEmpty)
-                  Text(l10n.membersEmpty)
+                  EmptyState(
+                    message: l10n.membersEmpty,
+                    icon: BrandIcons.member,
+                    compact: true,
+                  )
                 else
                   ...data.members.map(
                     (m) => _MemberTile(member: m, memberNames: memberNames),
@@ -357,7 +362,11 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
                 SectionHeader(l10n.invitationsSectionTitle),
                 const SizedBox(height: 8),
                 if (data.invitations.isEmpty)
-                  Text(l10n.invitationsEmpty)
+                  EmptyState(
+                    message: l10n.invitationsEmpty,
+                    icon: BrandIcons.member,
+                    compact: true,
+                  )
                 else
                   ...data.invitations.map(
                     (inv) => _InvitationTile(
@@ -637,7 +646,7 @@ class _InvitationTile extends StatelessWidget {
                           height: 20,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.close),
+                      : const Icon(BrandIcons.delete),
                   tooltip: l10n.membersRevokeButton,
                   onPressed: revoking ? null : onRevoke,
                 ),

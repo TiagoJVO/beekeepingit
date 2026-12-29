@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/gen/app_localizations.dart';
+import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 
 /// One action revealed by an [ActionsSpeedDial] (#347, FR-UX-2's contextual
 /// quick-add). The list of these is the scope's available options — the caller
@@ -36,7 +38,7 @@ class SpeedDialAction {
 ///     lone action behind an extra tap would be worse for a gloved field user,
 ///     and consolidation only matters when actions would otherwise stack.
 ///   - **Two or more** — a collapsed primary "Actions" toggle. Tapping it
-///     expands the options above it (each a tonal [FloatingActionButton
+///     expands the options above it (each an outlined [FloatingActionButton
 ///     .extended]); tapping the toggle again, or picking an option, collapses
 ///     it cleanly. The toggle carries an `expanded`/`collapsed` semantics state
 ///     (announced to screen readers) plus the localized "Actions" name, and
@@ -66,7 +68,9 @@ class _ActionsSpeedDialState extends State<ActionsSpeedDial> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    // The options are secondary actions, and look like the secondary button.
+    final secondary = theme.outlinedButtonTheme.style;
 
     // Single action: render it directly as the primary honey FAB (no toggle).
     // The honey comes from the FAB theme (AppTheme pins it there, since the
@@ -99,8 +103,16 @@ class _ActionsSpeedDialState extends State<ActionsSpeedDial> {
                       _ActionFab(
                         action: action,
                         onPressed: () => _runAction(action),
-                        backgroundColor: colorScheme.secondaryContainer,
-                        foregroundColor: colorScheme.onSecondaryContainer,
+                        backgroundColor: theme.cardTheme.color,
+                        foregroundColor: secondary?.foregroundColor?.resolve(
+                          const {},
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BrandDimens.borderCard,
+                          side:
+                              secondary?.side?.resolve(const {}) ??
+                              BorderSide.none,
+                        ),
                       ),
                       const SizedBox(height: 12),
                     ],
@@ -147,7 +159,7 @@ class _ActionsToggle extends StatelessWidget {
           key: const Key('actions-speed-dial-toggle'),
           heroTag: 'actions-speed-dial-toggle',
           onPressed: onPressed,
-          icon: Icon(expanded ? Icons.close : Icons.bolt),
+          icon: Icon(expanded ? BrandIcons.close : Icons.bolt),
           label: Text(label),
         ),
       ),
@@ -164,6 +176,7 @@ class _ActionFab extends StatelessWidget {
     required this.onPressed,
     this.backgroundColor,
     this.foregroundColor,
+    this.shape,
   });
 
   final SpeedDialAction action;
@@ -173,6 +186,7 @@ class _ActionFab extends StatelessWidget {
   /// set for the lower-emphasis options revealed by the expanded dial.
   final Color? backgroundColor;
   final Color? foregroundColor;
+  final ShapeBorder? shape;
 
   @override
   Widget build(BuildContext context) {
@@ -181,6 +195,7 @@ class _ActionFab extends StatelessWidget {
       heroTag: 'speed-dial-${action.key}',
       backgroundColor: backgroundColor,
       foregroundColor: foregroundColor,
+      shape: shape,
       onPressed: onPressed,
       icon: Icon(action.icon),
       label: Text(action.label),

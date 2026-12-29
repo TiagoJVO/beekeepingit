@@ -8,6 +8,7 @@ import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import 'todo_filters.dart';
@@ -38,13 +39,13 @@ class TodoListView extends ConsumerWidget {
       ),
       data: (vm) {
         if (!vm.hasAnyTodos) {
-          return EmptyState(
-            message: l10n.todosEmpty,
-            icon: Icons.checklist_outlined,
-          );
+          return EmptyState(message: l10n.todosEmpty, icon: BrandIcons.todo);
         }
         if (vm.filtered.isEmpty) {
-          return EmptyState(message: l10n.todosFilterNoResults);
+          return EmptyState(
+            message: l10n.todosFilterNoResults,
+            icon: BrandIcons.search,
+          );
         }
         return Padding(
           // Nothing scrolls under the floating button (#777).
@@ -103,7 +104,7 @@ class _TodoTile extends StatelessWidget {
     final statusIcon = todo.isDone
         ? Icons.check_circle
         : overdue
-        ? Icons.warning_amber_outlined
+        ? BrandIcons.warning
         : Icons.radio_button_unchecked;
 
     // Composed from [BrandCard] in [BrandRowCard]'s exact shape (leading tile
@@ -210,15 +211,12 @@ class _OverdueBadge extends StatelessWidget {
     return Container(
       key: const Key('todo-overdue-badge'),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.errorContainer,
-        borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
-      ),
+      decoration: badgeDecoration(context, theme.colorScheme.errorContainer),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Icons.warning_amber_outlined,
+            BrandIcons.warning,
             size: 14,
             color: theme.colorScheme.onErrorContainer,
           ),

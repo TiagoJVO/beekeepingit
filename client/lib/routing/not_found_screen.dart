@@ -5,6 +5,7 @@ import '../core/widgets/content_column.dart';
 import '../core/widgets/field_action_button.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../theming/brand_dimens.dart';
+import '../theming/brand_icons.dart';
 import '../theming/brand_widgets.dart';
 
 /// What the app shows for a location no route matches (#638, FR-UX-2,
@@ -74,7 +75,7 @@ class NotFoundScreen extends StatelessWidget {
               PrimaryActionButton(
                 key: const Key('not-found-home-button'),
                 label: l10n.notFoundHomeAction,
-                icon: Icons.home_outlined,
+                icon: BrandIcons.home,
                 // `go`, not `pop`: the shell's Back is the pop, and this is
                 // the exit for a user who never reads the header. It also has
                 // to work when this screen is the only thing on the branch's

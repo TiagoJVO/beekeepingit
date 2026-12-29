@@ -13,7 +13,9 @@ import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_tokens.dart';
+import '../../theming/brand_widgets.dart';
 import 'apiaries_repository.dart';
 import 'apiary_map_info_sheet.dart';
 import 'map_chrome.dart';
@@ -250,13 +252,11 @@ class _ApiaryMapScreenState extends ConsumerState<ApiaryMapScreen> {
               Center(
                 child: Card(
                   margin: const EdgeInsets.all(24),
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Text(
-                      l10n.apiaryMapEmpty,
-                      key: const Key('apiary-map-empty'),
-                      textAlign: TextAlign.center,
-                    ),
+                  child: EmptyState(
+                    key: const Key('apiary-map-empty'),
+                    message: l10n.apiaryMapEmpty,
+                    icon: BrandIcons.apiary,
+                    compact: true,
                   ),
                 ),
               ),
@@ -424,6 +424,9 @@ class _Map extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final points = _framedPoints;
+    // A marker holds one line of text, which grows with the person's text size.
+    final labelScaler = MediaQuery.textScalerOf(context);
+    final markerHeight = 44 + labelScaler.scale(16);
     // Extra top/bottom padding keeps the initial fit clear of this screen's
     // own overlays — the permission-denied banner (top, when shown) and the
     // bottom-anchored column (attribution + tap-to-measure card) — so a
@@ -486,8 +489,10 @@ class _Map extends StatelessWidget {
                 // the icon without overflowing the marker's bounds. Height
                 // shrunk from 82 (#383): the hive-count badge that used to
                 // sit above the icon is gone.
-                width: 132,
-                height: 60,
+                width: labelScaler.scale(132),
+                height: markerHeight,
+                // The name grows downwards, away from the pin.
+                alignment: Alignment(0, 1 - 60 / markerHeight),
                 child: _ApiaryPin(
                   apiary: apiary,
                   selected: _isSelected(apiary),
@@ -500,8 +505,10 @@ class _Map extends StatelessWidget {
                 key: const Key('apiary-map-user-marker'),
                 point: userLocation!,
                 // As wide as an apiary pin, for the label.
-                width: 132,
-                height: 60,
+                width: labelScaler.scale(132),
+                height: markerHeight,
+                // The label grows upwards, away from the disc.
+                alignment: Alignment(0, 60 / markerHeight - 1),
                 child: _UserPin(label: userLocationLabel),
               ),
           ],
@@ -544,8 +551,9 @@ class _ApiaryPin extends StatelessWidget {
     // Honey by name, not via `colorScheme.primary`: a pin is a highlight over
     // map imagery ("the primary action + highlights", prototype §Design
     // tokens), which is a role honey keeps — unlike the surface-legible accent
-    // `primary` now carries (#627). Selection stays the plum secondary.
-    final color = selected ? theme.colorScheme.secondary : BrandTokens.honey;
+    // `primary` now carries (#627). A selected pin is plum in both themes: the
+    // dark theme's selection colour cannot be told from honey on a map.
+    final color = selected ? BrandTokens.plum600 : BrandTokens.honey;
     return Semantics(
       button: true,
       label: '${apiary.name}, ${apiary.hiveCount}',
@@ -569,7 +577,9 @@ class _ApiaryPin extends StatelessWidget {
             // when this apiary is part of the measure selection.
             Container(
               key: Key('apiary-marker-name-${apiary.id}'),
-              constraints: const BoxConstraints(maxWidth: 124),
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.textScalerOf(context).scale(124),
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
               decoration: BoxDecoration(
                 color: theme.colorScheme.surface,
@@ -612,7 +622,7 @@ class _UserPin extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
-              color: theme.colorScheme.tertiary,
+              color: BrandTokens.info,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
@@ -620,12 +630,24 @@ class _UserPin extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onTertiary,
+                color: BrandTokens.paper,
                 fontWeight: FontWeight.bold,
               ),
             ),
           ),
-          Icon(Icons.my_location, color: theme.colorScheme.tertiary, size: 24),
+          // A disc behind it, so that the blue is seen over any imagery.
+          Container(
+            decoration: const BoxDecoration(
+              color: BrandTokens.paper,
+              shape: BoxShape.circle,
+            ),
+            padding: const EdgeInsets.all(2),
+            child: const Icon(
+              BrandIcons.youAreHere,
+              color: BrandTokens.info,
+              size: 20,
+            ),
+          ),
         ],
       ),
     );
@@ -671,8 +693,8 @@ class _MapLayerToggle extends StatelessWidget {
             ),
             _MapLayerToggleSegment(
               itemKey: const Key('apiary-map-layer-streets-button'),
-              icon: Icons.map_outlined,
-              selectedIcon: Icons.map,
+              icon: BrandIcons.map,
+              selectedIcon: BrandIcons.mapSelected,
               tooltip: l10n.apiaryMapLayerStreetsAction,
               selected: layer == MapLayer.streets,
               onTap: () => onChanged(MapLayer.streets),
@@ -721,14 +743,14 @@ class _MapLayerToggleSegment extends StatelessWidget {
             ),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: selected ? theme.colorScheme.primary : null,
+              color: selected ? theme.colorScheme.secondary : null,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(
               selected ? selectedIcon : icon,
               size: 22,
               color: selected
-                  ? theme.colorScheme.onPrimary
+                  ? theme.colorScheme.onSecondary
                   : theme.colorScheme.onSurfaceVariant,
             ),
           ),
@@ -793,8 +815,8 @@ class _MapRecenterButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       child: _MapLayerToggleSegment(
         itemKey: const Key('apiary-map-recenter-button'),
-        icon: Icons.my_location,
-        selectedIcon: Icons.my_location,
+        icon: BrandIcons.youAreHere,
+        selectedIcon: BrandIcons.youAreHere,
         tooltip: l10n.apiaryMapRecenterAction,
         selected: false,
         onTap: onTap,
@@ -925,7 +947,7 @@ class _MeasureOverlay extends StatelessWidget {
                 child: ActionChip(
                   key: const Key('apiary-map-measure-from-me'),
                   avatar: Icon(
-                    Icons.my_location,
+                    BrandIcons.youAreHere,
                     size: 16,
                     color: theme.colorScheme.primary,
                   ),

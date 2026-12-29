@@ -11,6 +11,7 @@ import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../core/widgets/load_error_view.dart';
+import '../../core/widgets/pinned_action_bar.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
@@ -269,22 +270,22 @@ class _OrganizationDetailsScreenState
                             ),
                           ),
                         ),
-                        if (isAdmin) ...[
-                          const SizedBox(height: 24),
-                          PrimaryActionButton(
-                            key: const Key('organization-details-save-button'),
-                            label: MaterialLocalizations.of(context)
-                                .saveButtonLabel,
-                            busy: _busy,
-                            onPressed: _save,
-                          ),
-                        ],
                       ],
                     ),
                   ),
                 ),
               ),
             ),
+      bottomNavigationBar: isAdmin && loadError == null
+          ? PinnedActionBar(
+              child: PrimaryActionButton(
+                key: const Key('organization-details-save-button'),
+                label: MaterialLocalizations.of(context).saveButtonLabel,
+                busy: _busy,
+                onPressed: _save,
+              ),
+            )
+          : null,
     );
   }
 

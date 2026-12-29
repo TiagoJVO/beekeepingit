@@ -256,6 +256,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Save shows from the first edit (#1042).
+      await tester.enterText(
+        find.byKey(const Key('account-name-field')),
+        'Rui',
+      );
+      await tester.pumpAndSettle();
+
       for (final key in [
         'account-save-button',
         'account-change-password-button',

@@ -6,6 +6,7 @@ import 'package:beekeepingit_client/features/apiaries/apiaries_repository.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
 import 'package:beekeepingit_client/features/profile/profile_repository.dart';
 import 'package:beekeepingit_client/features/todos/todos_repository.dart';
+import 'package:beekeepingit_client/theming/brand_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -197,7 +198,10 @@ void main() {
 
           // The full screen carries an AppBar titled with the apiary name and,
           // being non-shrink-wrapped, renders rows beyond the preview cap.
-          expect(find.widgetWithText(AppBar, 'Serra Norte'), findsOneWidget);
+          expect(
+            find.widgetWithText(SectionHeader, 'Serra Norte'),
+            findsOneWidget,
+          );
           expect(find.byKey(const Key('activity-list-view-all')), findsNothing);
           // A previously-hidden row is now visible (scroll it into view).
           final hidden = find.byKey(const Key('activity-a8'));

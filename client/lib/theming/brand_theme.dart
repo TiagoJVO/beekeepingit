@@ -115,7 +115,7 @@ class BrandTheme extends ThemeExtension<BrandTheme> {
     notesBorder: Color(0xFF5A4E24),
     notesText: Color(0xFFE9DEBC),
     notesIcon: BrandTokens.honeyHover,
-    trailingIcon: BrandTokens.plum600,
+    trailingIcon: BrandTokens.trailingMuted,
     cresta: ActivityTypeVisual(
       color: Color(0xFFE0B44E),
       tint: Color(0x3396690F),

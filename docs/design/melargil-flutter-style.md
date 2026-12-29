@@ -16,9 +16,10 @@
 | `brand_theme.dart`   | `BrandTheme` `ThemeExtension` — look-and-feel roles Material's `ColorScheme` lacks (hero surface, eyebrow, notes, per-type accents). Read via `context.brand`. Brightness-aware. |
 | `app_theme.dart`     | Builds `ThemeData` from the above: colour scheme **plus** component themes (cards, inputs, buttons, chips, nav, FAB) so default widgets already look right.                      |
 | `brand_widgets.dart` | The shared building blocks screens compose (see below).                                                                                                                          |
+| `brand_icons.dart`   | One icon for each meaning (`docs/brand/icons.md`). A screen names the meaning, never the glyph.                                                                                  |
 
 Field-action buttons live in `core/widgets/field_action_button.dart`
-(`PrimaryActionButton` = honey 60px; `SecondaryActionButton` = outlined plum 56px,
+(`PrimaryActionButton` = honey 56px; `SecondaryActionButton` = outlined plum 56px,
 `destructive:` for delete/logout). Tap-target floor: `core/widgets/tap_target.dart`.
 Inline field errors: `core/widgets/field_error.dart`. Every form is an `AnnouncedForm` whose
 fields keep the SDK's own error text (no `errorBuilder:`), so the message stays on the field and
@@ -34,12 +35,14 @@ screen.
 
 ## The scale (from the prototype)
 
-- **Radii:** field `14`, button/card `16`, large card `18`, hero `20`, tile
-  `12`, badge `8`, chips = pills. (`BrandDimens.radius*` / `border*`.) The brand
+- **Radii:** field `14`, button/card `16`, large card `18` (dialogs, pickers and the top of a
+  sheet too), hero `20`, tile `12`, badge `8`, chips = pills. (`BrandDimens.radius*` / `border*`.) The brand
   mark's `28` sits outside that range on purpose — it is an app-icon tile, not a
   card.
-- **Heights:** primary button `60`, secondary `56`, input `58`, search `52`,
+- **Heights:** buttons `56` (`D-18`), input `58`, search `52`,
   chip `44` (small `40`). Never below the 44px gloves-friendly floor.
+- **Header:** it keeps its colour while the page scrolls under it, and gives that colour to
+  the installed app's status bar (`appBarTheme.systemOverlayStyle`).
 - **Content width:** a screen's content is capped rather than left to stretch
   across a wide desktop viewport (`#650`) — `BrandDimens.maxWidthContent`
   (`480`, the single-column form/card cap ~18 call sites already hand-rolled)
@@ -232,15 +235,17 @@ screen.
   as **one node** — its child's own semantics are excluded, so the label is
   the whole announcement (`#662`). Don't pass it on a card whose child has its
   own focusable controls.
-- **`BrandRowCard(title:, subtitle:, leading:, trailing:, onTap:)`** — the
-  standard list row (leading tile · title/subtitle · trailing · chevron).
+- **`BrandRowCard(title:, subtitle:, leading:, trailing:, onTap:, wrapTitle:, footer:)`** — the
+  standard list row (leading tile · title/subtitle · trailing · chevron). Where the badges
+  would squeeze the words on a phone (journeys), they go in `footer:` and `wrapTitle:` lets
+  the name take its lines.
   A `trailing` badge that carries meaning of its own (overdue, open/closed,
   progress) must spell that meaning into `trailingSemanticLabel`, or it is
   silent to a screen reader; leave it null when the badge only restates the
   subtitle, so the row doesn't say the same sentence twice.
 - **`LeadingIconTile(icon:, color:, tint:)`** — the rounded tinted icon square.
 - **`NotesCard(text:)`** — the sand "sticky note" callout.
-- **`EmptyState(message:, icon:)`** — centered empty/no-results message.
+- **`EmptyState(message:, icon:, action:, compact:)`** — centered empty/no-results message.
 - **`BrandChip(label:, selected:, onTap:, accent:)`** — selectable pill filter.
 - **`MenuListCard(rows: [MenuRow(...)])`** — grouped settings/menu card with
   hairline-divided rows.
@@ -259,11 +264,23 @@ screen.
   paired with `BrandTokens.onHoney`, or as a highlight on a plum ground / map
   imagery. In dark mode plum is the ground, so `primary` is honey there
   (8.70:1 on plum 950) and the secondary button's label is cream (`#627`).
-- **Selection state is the accent, not honey** — a selected view-toggle
-  segment, a switched-on `Switch`, a selected chip and a focus ring all draw
-  `primary`, so in light mode they are plum-filled with a white on-colour
-  (8.79:1) rather than honey-filled. That is the point: honey marks the one
-  action to take, so it can't also mark every "this one is selected".
+- **One selection colour, `colorScheme.secondary`, never honey** — a selected chip,
+  view-toggle segment or `SegmentedButton`, a picked date and a switched-on `Switch`: plum 700
+  with white on light, `trailingMuted` with plum 950 on it on dark. Honey marks the one action to
+  take, so it can't also mark every "this one is selected". The exceptions:
+  - the bottom bar and the side rail, the same navigation on the same plum ground, whose selected
+    tab is honey;
+  - a selected map pin, which stays plum 600 so that it differs from a honey one;
+  - the bare radio or checkbox icon of a picker row, which takes `colorScheme.tertiary`. It has no
+    ground to fill, and plum beside the grey of the other rows reads as disabled (`#381`).
+- **Two button styles** — `PrimaryActionButton` (or the FAB) and `SecondaryActionButton`
+  (`fullWidth: false` inside a row or a dialog). No bare or tonal `FilledButton`. A `TextButton`
+  is for a dialog's actions, a link inside a sentence or banner, and a small action that belongs to
+  the content beside it ("View all", "Select all"), never for the action of a screen.
+- **An empty list** is an `EmptyState`: an icon of the thing (the search icon for "no results"),
+  a sentence and, only where no button is near, an action. `compact:` inside a card or sheet.
+- **A badge** takes `badgeDecoration(context, ground)`, which gives it an edge on the dark
+  theme, where no plum ground stands out from a card.
 - **One field-label pattern, app-wide** — every form field wears its label
   above the box via `LabeledField`; `InputDecoration.labelText` is not used on
   a form (`#629`). List screens' compact filter/sort bars and their

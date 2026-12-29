@@ -9,10 +9,12 @@ import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/load_error_view.dart';
+import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import '../history/history_section.dart';
@@ -83,7 +85,9 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
     try {
       final repo = await ref.read(activitiesRepositoryProvider.future);
       await repo.delete(widget.activityId);
-      if (!mounted) return;
+      showAppToast(messenger, l10n.activityDeleteSuccess);
+      if (!mounted || !isLiveLocation(context)) return;
+      closeOverlays(context);
       // Back to the apiary IN THE BRANCH this screen was opened from (#666):
       // deleting an activity previewed from Home returns to Home's copy of
       // the apiary, not to the Apiaries tab the user never chose.
@@ -93,7 +97,6 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
           apiaryId: widget.apiaryId,
         ),
       );
-      showAppToast(messenger, l10n.activityDeleteSuccess);
     } catch (e, st) {
       appLog(
         'activity delete failed',
@@ -101,9 +104,9 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
         error: e,
         stackTrace: st,
       );
+      showAppToast(messenger, l10n.activityDeleteError);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.activityDeleteError);
     }
   }
 
@@ -138,7 +141,9 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
               apiaryId: widget.apiaryId,
             );
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (context.mounted) context.go(gone);
+              if (!context.mounted) return;
+              closeOverlays(context);
+              context.go(gone);
             });
             return const SizedBox.shrink();
           }
@@ -159,7 +164,7 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
             : () => context.go(
                 '/apiaries/${widget.apiaryId}/activities/${widget.activityId}/edit',
               ),
-        icon: const Icon(Icons.edit_outlined),
+        icon: const Icon(BrandIcons.edit),
         label: Text(l10n.editActivityAction),
       ),
     );
@@ -293,7 +298,7 @@ class _ActivityDetailBody extends ConsumerWidget {
                 SecondaryActionButton(
                   key: const Key('activity-detail-delete-button'),
                   label: l10n.deleteActivity,
-                  icon: Icons.delete_outline,
+                  icon: BrandIcons.delete,
                   destructive: true,
                   busy: busy,
                   onPressed: onDelete,

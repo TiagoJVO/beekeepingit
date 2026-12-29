@@ -7,6 +7,7 @@ import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_theme.dart';
 import '../../theming/brand_widgets.dart';
 import '../organization/organization_repository.dart';
@@ -142,7 +143,6 @@ class _JourneyPickerSheetState extends ConsumerState<_JourneyPickerSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
     final matchesAsync = ref.watch(
       journeyMatchesProvider((
         apiaryId: widget.apiaryId,
@@ -213,16 +213,11 @@ class _JourneyPickerSheetState extends ConsumerState<_JourneyPickerSheet> {
                                   .pop(const JourneyPickerNone()),
                         ),
                         if (candidates.open.isEmpty && !_showHidden)
-                          Padding(
+                          EmptyState(
                             key: const Key('journey-picker-no-matches'),
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 16,
-                              horizontal: 4,
-                            ),
-                            child: Text(
-                              l10n.journeyPickerNoOpenMatches,
-                              style: theme.textTheme.bodyMedium,
-                            ),
+                            message: l10n.journeyPickerNoOpenMatches,
+                            icon: BrandIcons.journey,
+                            compact: true,
                           ),
                         for (final journey in candidates.open)
                           _JourneyTile(
@@ -459,9 +454,9 @@ class _PickerBadge extends StatelessWidget {
     final theme = Theme.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(BrandDimens.radiusBadge),
+      decoration: badgeDecoration(
+        context,
+        theme.colorScheme.surfaceContainerHighest,
       ),
       child: Text(
         text,
@@ -493,7 +488,7 @@ class _CreateJourneyTile extends StatelessWidget {
       child: ExcludeSemantics(
         child: _PickerRow(
           rowKey: const Key('journey-picker-create-new-option'),
-          icon: Icons.add_circle_outline,
+          icon: BrandIcons.create,
           iconColor: theme.colorScheme.tertiary,
           title: l10n.journeyPickerCreateNewAction,
           onTap: onTap,

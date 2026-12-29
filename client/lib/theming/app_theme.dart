@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'brand_dimens.dart';
@@ -98,9 +99,10 @@ abstract final class AppTheme {
     onPrimary: BrandTokens.onHoney,
     primaryContainer: BrandTokens.plum700,
     onPrimaryContainer: BrandTokens.cream,
-    secondary: BrandTokens.plum600,
-    onSecondary: BrandTokens.cream,
-    secondaryContainer: BrandTokens.plum700,
+    // The selection colour. A plum fill would not stand out on plum grounds.
+    secondary: BrandTokens.trailingMuted,
+    onSecondary: BrandTokens.plum950,
+    secondaryContainer: BrandTokens.plum600,
     onSecondaryContainer: BrandTokens.cream,
     tertiary: BrandTokens.honeyHover,
     onTertiary: BrandTokens.onHoney,
@@ -123,6 +125,13 @@ abstract final class AppTheme {
     inverseSurface: BrandTokens.cream,
     onInverseSurface: BrandTokens.ink,
     inversePrimary: BrandTokens.gold,
+  );
+
+  /// Light marks on a status bar of [color].
+  static SystemUiOverlayStyle statusBar(Color color) => SystemUiOverlayStyle(
+    statusBarColor: color,
+    statusBarIconBrightness: Brightness.light,
+    statusBarBrightness: Brightness.dark,
   );
 
   static ThemeData light() => _themeFrom(lightScheme);
@@ -200,6 +209,24 @@ abstract final class AppTheme {
         : scheme.onSurface;
     final secondaryActionBorder = isLight ? scheme.primary : scheme.outline;
 
+    // One typeface treatment for the labels of the bottom bar and the side
+    // rail, which are the same navigation.
+    TextStyle navLabel(Color color) => textTheme.labelMedium!.copyWith(
+      fontFamily: bodyFontFamily,
+      fontWeight: FontWeight.w600,
+      color: color,
+    );
+    final navIndicator = BrandTokens.honey.withValues(alpha: 0.22);
+    const navSelected = IconThemeData(color: BrandTokens.honey);
+    const navUnselected = IconThemeData(
+      color: BrandTokens.darkOnSurfaceVariant,
+    );
+    // The one selection colour (not honey, which marks the action to take).
+    WidgetStateProperty<Color?> whenSelected(Color color) =>
+        WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected) ? color : null,
+        );
+
     // The field focus ring — plum on light (7.93:1 on cream), the lifted body
     // tint on dark (11.11:1 on plum 950). Both are stronger than the resting
     // `outline` border they replace, which the contrast test asserts.
@@ -209,6 +236,12 @@ abstract final class AppTheme {
       textTheme: textTheme,
       extensions: [brand],
       appBarTheme: base.appBarTheme.copyWith(
+        // The header keeps its colour with the page scrolled under it.
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        // Material 3 would ask for a transparent status bar, which the browser
+        // cannot draw: the installed app takes the header's colour.
+        systemOverlayStyle: statusBar(headerBackground),
         backgroundColor: headerBackground,
         foregroundColor: headerForeground,
         // The header title uses Playfair (titleLarge) on the plum header, so
@@ -257,11 +290,9 @@ abstract final class AppTheme {
         focusedErrorBorder: _fieldBorder(scheme.error, width: 1.5),
         hintStyle: TextStyle(color: scheme.onSurfaceVariant),
       ),
-      // The primary action's shape — 60px tall at the 16px button radius,
+      // The primary action's shape — 56px tall at the 16px button radius,
       // Archivo 700/18. Only shape/size/typography: the honey fill is pinned
-      // by `PrimaryActionButton` itself, not here, because this theme is also
-      // what `FilledButton.tonal` (a deliberately *lower*-emphasis control)
-      // resolves against — forcing honey here would repaint those too.
+      // by `PrimaryActionButton` itself.
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size.fromHeight(BrandDimens.heightPrimaryButton),
@@ -311,20 +342,37 @@ abstract final class AppTheme {
       // bottom-nav = plum 800, honey selected pill/icon).
       navigationBarTheme: base.navigationBarTheme.copyWith(
         backgroundColor: BrandTokens.plum800,
-        indicatorColor: BrandTokens.honey.withValues(alpha: 0.22),
+        indicatorColor: navIndicator,
         iconTheme: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
-              ? const IconThemeData(color: BrandTokens.honey)
-              : const IconThemeData(color: BrandTokens.darkOnSurfaceVariant),
+              ? navSelected
+              : navUnselected,
         ),
         labelTextStyle: WidgetStateProperty.resolveWith(
-          (states) => textTheme.labelMedium!.copyWith(
-            fontFamily: bodyFontFamily,
-            fontWeight: FontWeight.w600,
-            color: states.contains(WidgetState.selected)
+          (states) => navLabel(
+            states.contains(WidgetState.selected)
                 ? BrandTokens.honey
                 : BrandTokens.darkOnSurfaceVariant,
           ),
+        ),
+      ),
+      // The same on wide windows, where the bar stands at the side.
+      navigationRailTheme: base.navigationRailTheme.copyWith(
+        backgroundColor: BrandTokens.plum800,
+        indicatorColor: navIndicator,
+        selectedIconTheme: navSelected,
+        unselectedIconTheme: navUnselected,
+        selectedLabelTextStyle: navLabel(BrandTokens.honey),
+        unselectedLabelTextStyle: navLabel(BrandTokens.darkOnSurfaceVariant),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: whenSelected(scheme.onSecondary),
+        trackColor: whenSelected(scheme.secondary),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: whenSelected(scheme.secondary),
+          foregroundColor: whenSelected(scheme.onSecondary),
         ),
       ),
       // Contextual honey FAB pill, shared with PrimaryActionButton's honey.
@@ -350,12 +398,43 @@ abstract final class AppTheme {
       // 54% to 32%. Keep the darker one: it sets them apart from the screen
       // more clearly outdoors, and the upgrade was not meant to restyle the
       // app (#909).
-      dialogTheme: base.dialogTheme.copyWith(barrierColor: _scrim),
+      dialogTheme: base.dialogTheme.copyWith(
+        // Dark: on plum 700 a field's border would be under 3:1.
+        backgroundColor: isLight ? null : scheme.surfaceContainer,
+        barrierColor: _scrim,
+        shape: _dialogShape,
+      ),
+      datePickerTheme: base.datePickerTheme.copyWith(
+        backgroundColor: isLight ? null : scheme.surfaceContainer,
+        shape: _dialogShape,
+        dayBackgroundColor: whenSelected(scheme.secondary),
+        dayForegroundColor: whenSelected(scheme.onSecondary),
+        todayBackgroundColor: whenSelected(scheme.secondary),
+        todayForegroundColor: whenSelected(scheme.onSecondary),
+        yearBackgroundColor: whenSelected(scheme.secondary),
+        yearForegroundColor: whenSelected(scheme.onSecondary),
+        // The days between, whose text keeps its colour: the default plum hid
+        // it on the light theme.
+        rangeSelectionBackgroundColor: isLight
+            ? BrandTokens.trailingMuted
+            : scheme.secondaryContainer,
+      ),
+      timePickerTheme: base.timePickerTheme.copyWith(shape: _dialogShape),
       bottomSheetTheme: base.bottomSheetTheme.copyWith(
         modalBarrierColor: _scrim,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(BrandDimens.radiusCardLarge),
+          ),
+        ),
       ),
     );
   }
+
+  /// Dialogs and pickers have the corners of a large card.
+  static const _dialogShape = RoundedRectangleBorder(
+    borderRadius: BrandDimens.borderCardLarge,
+  );
 
   /// The barrier behind modal dialogs and bottom sheets, in both themes.
   static const Color _scrim = Colors.black54;

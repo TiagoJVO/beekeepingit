@@ -15,6 +15,7 @@ import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../core/widgets/load_error_view.dart';
+import '../../core/widgets/pinned_action_bar.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
@@ -142,6 +143,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final profileAsync = ref.watch(profileProvider);
+    // The loading and error states have no form to save.
+    final showsForm = profileAsync.when(
+      skipLoadingOnRefresh: !profileAsync.hasError,
+      loading: () => false,
+      error: (_, _) => false,
+      data: (_) => true,
+    );
 
     return Scaffold(
       appBar: AppBar(title: ScreenTitle(l10n.profileTitle)),
@@ -199,10 +207,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     locale: _locale,
                     fieldErrors: _fieldErrors,
                     onFieldEdited: _clearFieldError,
-                    saving: _saving,
                     showOnboardingIntro: !profile.profileComplete,
                     onLocaleChanged: (v) => setState(() => _locale = v),
-                    onSave: () => _save(l10n),
                   ),
                 ),
               ),
@@ -210,11 +216,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           );
         },
       ),
+      bottomNavigationBar: showsForm
+          ? PinnedActionBar(
+              child: PrimaryActionButton(
+                key: const Key('profile-save-button'),
+                label: l10n.profileSaveButton,
+                busy: _saving,
+                onPressed: () => _save(l10n),
+              ),
+            )
+          : null,
     );
   }
 }
 
-/// The form's own column of fields (name/email/locale + save button),
+/// The form's own column of fields (name/email/locale),
 /// extracted out of [_ProfileScreenState.build] so that method stays focused
 /// on the async/error-branch wiring rather than also laying out ~95 lines of
 /// form UI.
@@ -228,10 +244,8 @@ class _ProfileFormFields extends StatelessWidget {
     required this.locale,
     required this.fieldErrors,
     required this.onFieldEdited,
-    required this.saving,
     required this.showOnboardingIntro,
     required this.onLocaleChanged,
-    required this.onSave,
   });
 
   final AppLocalizations l10n;
@@ -248,10 +262,8 @@ class _ProfileFormFields extends StatelessWidget {
   /// Notifies the owning state that the named field's value changed, so a
   /// server verdict on it can be dropped (#649).
   final ValueChanged<String> onFieldEdited;
-  final bool saving;
   final bool showOnboardingIntro;
   final ValueChanged<String> onLocaleChanged;
-  final VoidCallback onSave;
 
   @override
   Widget build(BuildContext context) {
@@ -338,6 +350,7 @@ class _ProfileFormFields extends StatelessWidget {
           label: l10n.profileLocaleLabel,
           child: DropdownButtonFormField<String>(
             key: const Key('profile-locale-field'),
+            isExpanded: true,
             initialValue: locale,
             // Endonyms with the supported BCP 47 tags as values (D-34) —
             // `en-GB`/`pt-PT`, never the generic `en`/`pt`.
@@ -355,13 +368,6 @@ class _ProfileFormFields extends StatelessWidget {
               if (v != null) onLocaleChanged(v);
             },
           ),
-        ),
-        const SizedBox(height: 24),
-        PrimaryActionButton(
-          key: const Key('profile-save-button'),
-          label: l10n.profileSaveButton,
-          busy: saving,
-          onPressed: onSave,
         ),
       ],
     );

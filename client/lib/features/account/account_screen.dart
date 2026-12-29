@@ -16,11 +16,13 @@ import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../core/widgets/load_error_view.dart';
+import '../../core/widgets/pinned_action_bar.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../shell/sync_status.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
+import '../../theming/brand_icons.dart';
 import '../../theming/brand_tokens.dart';
 import '../../theming/brand_widgets.dart';
 import '../members/member_display.dart';
@@ -108,6 +110,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
     // Leaving mid-save must not ask to discard what is being sent.
     clearUnsavedChanges();
     var saved = false;
+    // Its toasts are shown even if the person left: they are the only news.
+    final messenger = ScaffoldMessenger.of(context);
     setState(() {
       _saving = true;
       _fieldErrors = {};
@@ -117,11 +121,16 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
           .read(profileProvider.notifier)
           .submit(name: _nameController.text.trim(), locale: _locale);
       saved = true;
-      if (!mounted) return;
-      showAppToast(ScaffoldMessenger.of(context), l10n.profileSaveSuccess);
+      showAppToast(messenger, l10n.profileSaveSuccess);
     } on ApiException catch (e, st) {
       appLog('profile save failed', name: 'account', error: e, stackTrace: st);
-      if (!mounted) return;
+      if (!mounted) {
+        showAppToast(
+          messenger,
+          actionErrorMessage(l10n, l10n.profileSaveError, e),
+        );
+        return;
+      }
       setState(() {
         _fieldErrors = {
           for (final fe in e.fieldErrors)
@@ -130,15 +139,14 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
       });
       if (_fieldErrors.isEmpty) {
         showAppToast(
-          ScaffoldMessenger.of(context),
+          messenger,
           actionErrorMessage(l10n, l10n.profileSaveError, e),
         );
       }
     } catch (e, st) {
       appLog('profile save failed', name: 'account', error: e, stackTrace: st);
-      if (!mounted) return;
       showAppToast(
-        ScaffoldMessenger.of(context),
+        messenger,
         actionErrorMessage(l10n, l10n.profileSaveError, e),
       );
     } finally {
@@ -203,6 +211,15 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
     AppLocalizations l10n,
     AsyncValue<Profile> profileAsync,
   ) {
+    // Most of this screen saves by itself, so the form's button shows only
+    // from the first unsaved edit until the save ends.
+    final showsSave = profileAsync.when(
+      skipLoadingOnRefresh: !profileAsync.hasError,
+      loading: () => false,
+      error: (_, _) => false,
+      data: (_) => hasUnsavedChanges || _saving,
+    );
+
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -307,6 +324,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                             label: l10n.profileLocaleLabel,
                             child: DropdownButtonFormField<String>(
                               key: const Key('account-locale-field'),
+                              isExpanded: true,
                               initialValue: _locale,
                               // Endonyms, deliberately untranslated: each
                               // option must read correctly to a speaker of
@@ -329,13 +347,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                                 markUnsavedChanges();
                               },
                             ),
-                          ),
-                          const SizedBox(height: 24),
-                          PrimaryActionButton(
-                            key: const Key('account-save-button'),
-                            label: l10n.profileSaveButton,
-                            busy: _saving,
-                            onPressed: () => _save(l10n),
                           ),
                         ],
                       ),
@@ -407,7 +418,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                       SecondaryActionButton(
                         key: const Key('account-manage-members-button'),
                         label: l10n.manageMembers,
-                        icon: Icons.group_outlined,
+                        icon: BrandIcons.member,
                         onPressed: () => context.go('/organization/members'),
                       ),
                     ],
@@ -420,11 +431,17 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                     SecondaryActionButton(
                       key: const Key('account-stock-declarations-button'),
                       label: l10n.stockDeclarationsTitle,
-                      icon: Icons.fact_check_outlined,
+                      icon: BrandIcons.stockDeclaration,
                       onPressed: () => context.go('/stock-declarations'),
                     ),
                     const SizedBox(height: 32),
                     const Divider(),
+                    const SizedBox(height: 16),
+                    SecondaryActionButton(
+                      key: const Key('account-licences-button'),
+                      label: l10n.accountLicencesButton,
+                      onPressed: () => context.go('/account/licences'),
+                    ),
                     const SizedBox(height: 16),
                     SecondaryActionButton(
                       key: const Key('account-logout-button'),
@@ -441,6 +458,16 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
           );
         },
       ),
+      bottomNavigationBar: showsSave
+          ? PinnedActionBar(
+              child: PrimaryActionButton(
+                key: const Key('account-save-button'),
+                label: l10n.profileSaveButton,
+                busy: _saving,
+                onPressed: () => _save(l10n),
+              ),
+            )
+          : null,
     );
   }
 }
@@ -509,7 +536,7 @@ class _SyncSection extends ConsumerWidget {
           SecondaryActionButton(
             key: const Key('account-needs-fix-button'),
             label: l10n.syncNeedsFixCount(needsFixCount),
-            icon: Icons.sync_problem_outlined,
+            icon: BrandIcons.rejected,
             onPressed: () => context.go('/sync-needs-fix'),
           ),
         ],
@@ -517,7 +544,7 @@ class _SyncSection extends ConsumerWidget {
         SecondaryActionButton(
           key: const Key('account-sync-now-button'),
           label: l10n.accountSyncNowButton,
-          icon: Icons.sync,
+          icon: BrandIcons.syncing,
           busy: syncing,
           onPressed: onSyncNow,
         ),
