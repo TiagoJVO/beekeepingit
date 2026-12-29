@@ -15,7 +15,7 @@ case "$context" in
   *) echo "error: '$context' is not a k3d cluster" >&2 && exit 1 ;;
 esac
 
-ns=site-drill
+ns="site-drill"
 # A name of the cluster's own, so that cert-manager's self-check reaches Traefik under it.
 host=traefik.kube-system.svc.cluster.local
 image="ghcr.io/letsencrypt/pebble:$PEBBLE_VERSION"

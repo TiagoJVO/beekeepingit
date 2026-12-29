@@ -17,7 +17,12 @@ on:
       - "infra/helm/beekeepingit/templates/_helpers.tpl"
       - "infra/helm/beekeepingit/environments/dev.yaml"
       - "infra/cluster/up.sh"
+      - "infra/cluster/scw-backup-*.sh"
+      - "infra/cluster/replace-certificates.sh"
+      - "services/identity/store/migrations/**"
+      - "services/organizations/store/migrations/**"
       - "infra/ci/backup-restore-test.sh"
+      - "infra/ci/replace-site-certificate-test.sh"
       - "infra/ci/cnpg-connect-probe.sh"
       - ".github/workflows/backup-drill.yml"
 
@@ -32,7 +37,7 @@ jobs:
   drill:
     name: k3d back up, restore, switch off
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     env:
       # renovate: datasource=helm depName=cert-manager registryUrl=https://charts.jetstack.io
       CERT_MANAGER_VERSION: v1.22.0
@@ -74,6 +79,55 @@ jobs:
           kubectl -n backup-drill-store logs deploy/minio --tail=100 || true
           kubectl -n cnpg-system logs -l app.kubernetes.io/name=cloudnative-pg --tail=200 || true
           kubectl -n cnpg-system logs -l app.kubernetes.io/name=plugin-barman-cloud --tail=200 || true
+
+      - name: Tear down the cluster
+        if: always()
+        run: infra/cluster/down.sh
+
+  # A job of its own: it needs no database, and runs beside the drill.
+  site-certificate:
+    name: k3d replace and revoke a site's certificate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # renovate: datasource=helm depName=cert-manager registryUrl=https://charts.jetstack.io
+      CERT_MANAGER_VERSION: v1.22.0
+      # A test ACME server, in place of Let's Encrypt.
+      # renovate: datasource=docker depName=ghcr.io/letsencrypt/pebble
+      PEBBLE_VERSION: "2.10.3"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up toolchains from mise.toml (infra tools only)
+        id: mise
+        continue-on-error: true
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: kubectl helm k3d
+
+      # Retried once, for the reason given in helm-e2e.yml.
+      - name: Set up toolchains from mise.toml (infra tools only) (retry)
+        if: steps.mise.outcome == 'failure'
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: kubectl helm k3d
+
+      - name: Install certbot
+        run: sudo apt-get update && sudo apt-get install -y certbot
+
+      - name: Bring up the cluster
+        run: infra/cluster/up.sh
+
+      - name: Replace and revoke
+        run: infra/ci/replace-site-certificate-test.sh
+
+      - name: Diagnostics (on failure)
+        if: failure()
+        run: |
+          kubectl get pods,certificate,certificaterequest,order,challenge,ingress -A -o wide || true
+          kubectl get clusterissuer -o yaml || true
+          kubectl -n cert-manager logs deploy/cert-manager --tail=200 || true
+          kubectl -n cert-manager logs deploy/pebble --tail=100 || true
 
       - name: Tear down the cluster
         if: always()
