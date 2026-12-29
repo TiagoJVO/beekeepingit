@@ -79,6 +79,7 @@ jobs:
     # client/nginx.conf) and three stubbed probe fetches against a document
     # Playwright fulfills itself, so no third-party request leaves the runner.
     # Budgeted at 180s in the spec itself, like the compression one.
+    # Held at 60 for #1056's step, which changes the sync config twice when it runs.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -141,6 +142,22 @@ jobs:
               # probe). Without this, a PR that only fixes a probe would skip
               # the one job that ever runs it — shipping the file unverified.
               - 'infra/ci/**'
+            # What can change how a change of the sync config behaves (#1056).
+            sync_config:
+              - 'infra/helm/beekeepingit/charts/powersync/**'
+              - 'infra/helm/beekeepingit/charts/postgres/**'
+              - 'infra/helm/beekeepingit/values.yaml'
+              - 'infra/cluster/**'
+              - '.github/workflows/helm-e2e.yml'
+              - 'client/lib/core/sync/**'
+              - 'client/pubspec.yaml'
+              - 'client/pubspec.lock'
+              - 'client/e2e/tests/slice.spec.ts'
+              - 'client/e2e/tests/helpers.ts'
+              - 'client/e2e/playwright.config.ts'
+              - 'client/e2e/package-lock.json'
+              - 'services/sync/**'
+              - 'mise.toml'
 
       # The Authentik HelmRelease used to bring up the IdP below lives in the
       # beekeepingit-gitops repo now (D-27/ADR-0018), not this one. Check it out
@@ -268,6 +285,13 @@ jobs:
         if: steps.changes.outputs.e2e == 'true'
         working-directory: client/e2e
         run: npm ci
+
+      # What PowerSync sends to whom, from the chart's real sync config and PowerSync's own
+      # evaluator, in the PowerSync image (#1056, FR-TEN-2). No cluster: a config that lets a row
+      # cross organizations, or that the next major refuses, fails here in seconds.
+      - name: Check the sync config (tenancy, form, device columns)
+        if: steps.changes.outputs.e2e == 'true'
+        run: infra/ci/sync-config/run.sh
 
       # Chromium for both suites, Firefox for the CSP one (playwright.csp.config.ts).
       - name: Install Playwright browsers
@@ -936,6 +960,20 @@ jobs:
         run: |
           sleep 35
           npx playwright test phone-look.spec.ts
+
+      # A change of the sync config with devices that hold unsent work (#1056, FR-OF-1). Only
+      # when something that can change the answer moved, and always on main. After the other
+      # browser specs: it restarts PowerSync twice. After a quiet spell: it signs in twice.
+      - name: Verify that a sync config change keeps unsent work
+        if: >-
+          steps.changes.outputs.e2e == 'true' &&
+          (steps.changes.outputs.sync_config == 'true' || github.event_name == 'push')
+        working-directory: client/e2e
+        env:
+          E2E_KUBE_NAMESPACE: beekeepingit-dev
+        run: |
+          sleep 35
+          npx playwright test slice.spec.ts --grep "sync config change"
 
       - name: Upload the pictures of the sign-in pages
         if: always() && steps.changes.outputs.e2e == 'true'

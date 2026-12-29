@@ -1,12 +1,17 @@
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type { Locator, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
+import { parse, stringify } from "yaml";
 import { test, expect } from "./fixtures";
 import {
   APP_ORIGIN_RE,
   AUTH_ORIGIN_RE,
+  apiJson,
   apiariesTab,
+  downloadSync,
   enableSemantics,
+  gotoAppRoot,
   readIdTokenClaims,
   scrollFlutterViewTo,
   submitIdpCredentials,
@@ -34,7 +39,7 @@ const TEST_PASS = process.env.E2E_PASS ?? "dev-password123";
 const apiaryName = `Encosta Nova ${Date.now()}`;
 // Free-text notes on the same apiary (FR-AP-8, #196), asserted server-side
 // after sync AND on the fresh client below. The fresh-client assertion is the
-// regression guard for the sync-rules column list dropping `notes` (the
+// regression guard for the sync config column list dropping `notes` (the
 // explicit `apiaries.apiaries` SELECT in
 // infra/helm/beekeepingit/charts/powersync/values.yaml) — nothing else
 // catches that: the column just stays NULL on a fresh device while the
@@ -594,6 +599,294 @@ test("ending every session refuses the old refresh token and keeps unsent work (
   await expect
     .poll(async () => (await serverApiary(page, token, name))?.id ?? null, { timeout: 90_000 })
     .not.toBeNull();
+});
+
+const POWERSYNC = "deployment/beekeepingit-powersync";
+const SYNC_CONFIG = "beekeepingit-powersync-config";
+
+function kubectl(namespace: string, ...args: string[]): string {
+  return execFileSync("kubectl", ["-n", namespace, ...args], { encoding: "utf8" });
+}
+
+/** The sync config of the Helm release, whatever an earlier attempt left in the cluster. */
+function releasedSyncConfig(namespace: string): string {
+  const manifest = execFileSync("helm", ["-n", namespace, "get", "manifest", "beekeepingit"], {
+    encoding: "utf8",
+    // The whole release, the Authentik blueprint and its fonts included.
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  const found = manifest
+    .split(/^---$/m)
+    .find((part) => /^kind: ConfigMap$/m.test(part) && part.includes(`name: ${SYNC_CONFIG}`));
+  if (!found) throw new Error("the release has no PowerSync ConfigMap");
+  return (parse(found) as { data: Record<string, string> }).data["sync-config.yaml"];
+}
+
+// Another config than the release's, for the test below to change to and back from: the
+// released one without its last query.
+function otherSyncConfig(released: string): string {
+  const config = parse(released) as {
+    streams: { organization_data: { queries: string[] } };
+  };
+  const { queries } = config.streams.organization_data;
+  expect(queries.length).toBeGreaterThan(1);
+  queries.pop();
+  return stringify(config, { lineWidth: 0 });
+}
+
+const deployedSyncConfig = (namespace: string) =>
+  kubectl(namespace, "get", "configmap", SYNC_CONFIG, "-o", "jsonpath={.data.sync-config\\.yaml}");
+
+/** What a release with another sync config does to PowerSync: new file, then a rolling update. */
+function deploySyncConfig(namespace: string, text: string) {
+  kubectl(
+    namespace,
+    ...["patch", "configmap", SYNC_CONFIG, "--type", "merge"],
+    ...["-p", JSON.stringify({ data: { "sync-config.yaml": text } })],
+  );
+  kubectl(namespace, "rollout", "restart", POWERSYNC);
+  kubectl(namespace, "rollout", "status", POWERSYNC, "--timeout=180s");
+}
+
+/** One line per replication slot of PowerSync, on the primary database. */
+function powersyncSlots(namespace: string): string[] {
+  const pod = kubectl(
+    namespace,
+    ...["get", "pod", "-l", "cnpg.io/cluster=beekeepingit-postgres,cnpg.io/instanceRole=primary"],
+    ...["-o", "jsonpath={.items[0].metadata.name}"],
+  );
+  return kubectl(
+    namespace,
+    ...["exec", pod, "-c", "postgres", "--", "psql", "-U", "postgres", "-d", "postgres", "-tAX"],
+    "-c",
+    "SELECT slot_name, active, wal_status FROM pg_replication_slots " +
+      "WHERE slot_name LIKE 'powersync\\_%'",
+  )
+    .split("\n")
+    .filter(Boolean);
+}
+
+function printSyncDiagnostics(namespace: string) {
+  try {
+    console.log(
+      kubectl(
+        namespace,
+        ...["logs", "-l", "app.kubernetes.io/name=powersync"],
+        ...["--all-containers", "--prefix", "--tail=300"],
+      ),
+    );
+    console.log("replication slots:", powersyncSlots(namespace));
+  } catch (error) {
+    console.log("no PowerSync diagnostics:", error);
+  }
+}
+
+/** Makes an apiary in the app and saves it with the browser offline, which it then stays. */
+async function createApiaryOffline(page: Page, name: string) {
+  await goToApiariesTab(page);
+  await page.getByRole("button", { name: "Actions" }).click();
+  await page.getByRole("button", { name: "Add apiary" }).click();
+  await enableSemantics(page);
+  await page.getByLabel("Name").click();
+  await page.keyboard.type(name, { delay: 80 });
+  await setApiaryLocation(page);
+  await page.context().setOffline(true);
+  await page.getByText("Save", { exact: true }).click();
+  await expect(apiaryRow(page, name)).toBeVisible();
+}
+
+// A change to the sync config makes PowerSync copy everything again and every device download
+// everything again (sync.md §3.6). This crosses two such changes with the real service and the
+// real app: away from the released config, then back to it while two devices each hold an apiary
+// they could not send (#1056, FR-OF-1, FR-TEN-2).
+test("a sync config change keeps unsent work (#1056, FR-OF-1)", async ({
+  page,
+  context,
+  browser,
+}) => {
+  const namespace = process.env.E2E_KUBE_NAMESPACE;
+  test.skip(!namespace, "E2E_KUBE_NAMESPACE not set — no cluster to change the sync config in");
+  test.setTimeout(600_000);
+  const ns = namespace!;
+  const run = Date.now();
+  const names = {
+    before: `Before ${run}`,
+    open: `Unsent open ${run}`,
+    away: `Unsent away ${run}`,
+    after: `After ${run}`,
+  };
+  const released = releasedSyncConfig(ns);
+  const other = otherSyncConfig(released);
+  // An attempt that could not restore leaves another config behind.
+  if (deployedSyncConfig(ns).trim() !== released.trim()) deploySyncConfig(ns, released);
+
+  // The `open` device is this test's own page.
+  let token = "";
+  page.on("request", (req) => {
+    const auth = req.headers()["authorization"];
+    if (auth?.startsWith("Bearer ") && req.url().includes("/v1/")) {
+      token = auth.slice("Bearer ".length);
+    }
+  });
+  await login(page);
+  await expect.poll(() => token, { timeout: 30_000 }).not.toBe("");
+
+  // A third browser, never offline, for the server's side.
+  const probe = await browser.newContext();
+  const api = await probe.newPage();
+  await gotoAppRoot(api);
+  const org = (await apiJson(api, token, "GET", "/organizations/me")).json.id as string;
+  const made: string[] = [];
+  const createOnServer = async (name: string) => {
+    const id = randomUUID();
+    const res = await apiJson(api, token, "POST", "/apiaries", {
+      id,
+      name,
+      location: { type: "Point", coordinates: [-8.0, 39.5] },
+    });
+    expect(res.status).toBe(201);
+    made.push(id);
+    return id;
+  };
+  const bucketNames = async () => (await downloadSync(api, token)).buckets;
+  // A bucket's name carries the version of the config that made it, so once none of the earlier
+  // names is served, the other config is the one PowerSync serves.
+  const servedFrom = (earlier: string[]) =>
+    expect(async () => {
+      const buckets = await bucketNames();
+      expect(buckets.length).toBeGreaterThan(0);
+      expect(buckets.filter((name) => earlier.includes(name))).toEqual([]);
+    }).toPass({ timeout: 150_000, intervals: [2_000] });
+
+  let away: BrowserContext | undefined;
+  let otherBuckets: string[] | undefined;
+  try {
+    // ── 1. To the other config ──
+    const releasedBuckets = await bucketNames();
+    deploySyncConfig(ns, other);
+    await servedFrom(releasedBuckets);
+    otherBuckets = await bucketNames();
+
+    // ── 2. Two devices sync under it ──
+    const beforeId = await createOnServer(names.before);
+    away = await browser.newContext();
+    const awayPage = await away.newPage();
+    await login(awayPage);
+    for (const device of [page, awayPage]) {
+      await goToApiariesTab(device);
+      await expect(apiaryRow(device, names.before)).toBeVisible({ timeout: 120_000 });
+    }
+    const underOther = (await downloadSync(api, token)).rows.find((row) => row.id === beforeId);
+    expect(underOther).toBeDefined();
+
+    // ── 3. Each makes an apiary that it cannot send ──
+    // `open` keeps its page open through the change. Playwright's setOffline does not reach
+    // PowerSync's shared worker, so its uploads are blocked while its download stream may
+    // stay up.
+    await createApiaryOffline(page, names.open);
+    // `away` closes its page: nothing of the app runs while the config changes.
+    await createApiaryOffline(awayPage, names.away);
+    await awayPage.close();
+
+    // ── 4. Back to the released config ──
+    deploySyncConfig(ns, released);
+    await expect(apiaryRow(page, names.open)).toBeVisible();
+    await servedFrom(otherBuckets);
+    // A slot that stays behind keeps WAL until the disk is full.
+    await expect.poll(() => powersyncSlots(ns).length, { timeout: 120_000 }).toBe(1);
+    await createOnServer(names.after);
+    // Once the server's newest row is served, an apiary sent before it would be served too.
+    await expect(async () => {
+      const served = (await downloadSync(api, token)).rows.map((row) => row.columns.name);
+      expect(served).toContain(names.after);
+      expect(served).not.toContain(names.open);
+      expect(served).not.toContain(names.away);
+    }).toPass({ timeout: 90_000, intervals: [2_000] });
+    await expect(apiaryRow(page, names.open)).toBeVisible();
+
+    // ── 5. Both come back online ──
+    await context.setOffline(false);
+    await away.setOffline(false);
+    const awayAgain = await away.newPage();
+    await gotoAppRoot(awayAgain);
+    await enableSemantics(awayAgain);
+    await expect(awayAgain.getByRole("heading", { name: "Home" })).toBeVisible({ timeout: 60_000 });
+
+    // ── 6. Each apiary is applied once, and what PowerSync sends is unchanged ──
+    await expect(async () => {
+      const { buckets, rows } = await downloadSync(api, token);
+      expect(buckets.filter((name) => otherBuckets?.includes(name))).toEqual([]);
+
+      for (const name of [names.open, names.away]) {
+        // By id: a row that changed after the copy is in the stream once per change.
+        const ids = new Set(
+          rows
+            .filter((row) => row.table === "apiaries" && row.columns.name === name)
+            .map((row) => row.id),
+        );
+        expect(ids.size, name).toBe(1);
+        const [id] = ids;
+        // The history of every schema still lands in the one audit_log table.
+        const creates = new Set(
+          rows
+            .filter(
+              (row) =>
+                row.table === "audit_log" &&
+                row.columns.entity_type === "apiary" &&
+                row.columns.entity_id === id &&
+                row.columns.change_type === "create",
+            )
+            .map((row) => row.id),
+        );
+        expect(creates.size, `creates of ${name}`).toBe(1);
+        made.push(id);
+      }
+
+      // A row that nobody changed reads the same under both configs, timestamps included.
+      const before = rows.find((row) => row.id === beforeId);
+      expect(before).toEqual(underOther);
+      expect(String(before?.columns.created_at)).toMatch(
+        /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)?Z$/,
+      );
+
+      const foreign = rows
+        .filter(
+          (row) => (row.table === "organizations" ? row.id : row.columns.organization_id) !== org,
+        )
+        .map((row) => `${row.table}/${row.id}`);
+      expect(foreign, "rows of another organization").toEqual([]);
+    }).toPass({ timeout: 120_000, intervals: [2_000] });
+
+    for (const device of [page, awayAgain]) {
+      await goToApiariesTab(device);
+      for (const name of Object.values(names)) {
+        await expect(apiaryRow(device, name)).toBeVisible({ timeout: 120_000 });
+      }
+    }
+  } catch (error) {
+    // Before the restore below replaces the pod and its log.
+    printSyncDiagnostics(ns);
+    throw error;
+  } finally {
+    // Leave the cluster as the release made it, for the steps after this one and for a retry.
+    try {
+      if (deployedSyncConfig(ns).trim() !== released.trim()) deploySyncConfig(ns, released);
+    } catch (error) {
+      console.log("the released sync config is not restored:", error);
+    }
+    // A retry must not start while the other config is still served.
+    if (otherBuckets) {
+      await servedFrom(otherBuckets).catch((error) =>
+        console.log("the other sync config is still served:", error),
+      );
+    }
+    await context.setOffline(false).catch(() => {});
+    await away?.close().catch(() => {});
+    for (const id of new Set(made)) {
+      await apiJson(api, token, "DELETE", `/apiaries/${id}`).catch(() => {});
+    }
+    await probe.close();
+  }
 });
 
 async function readRefreshCredential(page: Page): Promise<RefreshCredential> {

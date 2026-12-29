@@ -12,7 +12,7 @@ Deployed via Helm umbrella chart (`infra/helm/beekeepingit`), GitOps by Flux.
 | **Authentik**                | OIDC IdP (auth host); replaced Keycloak (ADR-0016)          | charts/authentik; client AppConfig.oidc\*   |
 | **Mailpit**                  | Dev/CI SMTP sink for Authentik's outbound email (ADR-0019)  | charts/mailpit; authentik `email.*` values  |
 | **Scaleway TEM**             | Real outbound email on staging and prod (D-26, #417)        | `authentik.email.*`, `services.smtp.*`      |
-| **PowerSync**                | Sync engine — streams Postgres→device, JWKS-verified tokens | charts/powersync (+ Sync Rules)             |
+| **PowerSync**                | Sync engine — streams Postgres→device, JWKS-verified tokens | charts/powersync (+ sync config)            |
 | **Postgres+PostGIS**         | Primary datastore (CloudNativePG operator)                  | charts/postgres; `beekeepingit-postgres-rw` |
 | **MinIO**                    | S3-compatible object storage (Chainguard image, ADR-0012)   | charts/minio; via `shared/objectstore`      |
 | **Traefik**                  | Gateway/ingress (`/`, `/v1/*`, `/sync-stream/**`)           | charts/gateway; ADR-0012                    |

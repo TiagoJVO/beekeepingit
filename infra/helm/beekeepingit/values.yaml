@@ -176,9 +176,8 @@ powersync:
     repository: journeyapps/powersync-service
     tag: "1.32.4"
   resourceTier: medium
-  # Real org-scoped Sync Rules + the `sync` service's JWKS connector now wired
-  # in the subchart's own values.yaml (#23/#106) — the #22 stopgaps (the OIDC
-  # realm JWKS, pg_tables placeholder) are gone.
+  # The org-scoped sync config (Sync Streams, #1056) and the `sync` service's JWKS
+  # connector are in the subchart's own values.yaml.
 
 # The Go services (#23) — identity/organizations/apiaries/sync. Image tag +
 # per-service wiring live in the subchart's own values.yaml; overlays/CI bump
