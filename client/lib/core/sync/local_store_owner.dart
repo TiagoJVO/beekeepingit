@@ -210,8 +210,15 @@ class StoreOrganizationChanged implements Exception {
 }
 
 /// The id of the organization the server last answered with, or null. The cache
-/// is written from a server answer only.
+/// is written from a server answer only. One fetched for another person than
+/// the store is (they signed in, but never opened it) says nothing about it
+/// (#1124).
 String? cachedOrganizationId(LocalPrefs prefs) {
+  final subject = _readMarker(prefs);
+  if (subject != null &&
+      !isCacheFor(prefs, kOrganizationCacheOwnerKey, subject)) {
+    return null;
+  }
   try {
     final json = jsonDecode(prefs.read(kOrganizationCacheKey) ?? 'null');
     final id = json is Map ? json['id'] : null;

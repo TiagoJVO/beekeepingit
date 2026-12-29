@@ -168,6 +168,9 @@ class _Device {
   /// When set, an open waits for it.
   Completer<void>? gate;
 
+  /// Hands the database out closed, so that a wipe of it throws.
+  bool broken = false;
+
   Future<PowerSyncDatabase> open() async {
     opens++;
     await gate?.future;
@@ -177,6 +180,7 @@ class _Device {
     );
     await db.initialize();
     opened.add(db);
+    if (broken) await db.close();
     return db;
   }
 
@@ -1203,6 +1207,39 @@ void main() {
         (await container.read(organizationRepositoryProvider).fetchMine()).id,
         'org-a',
       );
+    });
+
+    for (final (owner, kept) in [('b', 1), ('a', 0)]) {
+      test('opening as a, a cached org-b fetched for $owner leaves $kept '
+          'unsent record (#1124)', () async {
+        await filledByOrgA();
+        cache('org-b');
+        device.prefs.values[kOrganizationCacheOwnerKey] = owner;
+
+        final db = await open(signedIn());
+
+        expect(await _count(db), (kept, kept));
+        expect(marker(), kept == 1 ? 'org-a' : 'org-b');
+      });
+    }
+
+    test('the current person\'s caches survive a purge whose wipe throws '
+        '(#1124)', () async {
+      await filledByOrgA();
+      leftByAnother();
+      device.prefs.values[kOrganizationCacheKey] = 'mine';
+      device.prefs.values[kOrganizationCacheOwnerKey] = 'a';
+      device.broken = true;
+      final container = signedIn();
+      var failed = false;
+      container.listen(powerSyncProvider, (_, next) {
+        if (next.hasError) failed = true;
+      });
+
+      await _until(() => failed);
+
+      expect(device.prefs.values[kOrganizationCacheKey], 'mine');
+      expect(device.prefs.values[kProfileCacheKey], isNull);
     });
 
     test('signing out finishes while the wipe keeps failing', () async {
