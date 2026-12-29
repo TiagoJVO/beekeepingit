@@ -30,6 +30,7 @@ onException:    any unmatched location → /home/not-found (#638; logs the attem
                                                   invited user awaiting approval)
 /organization/members      MembersScreen          features/members   (admin, #27)
 /account                   AccountScreen          features/account   (FR-AU-1)
+  licences                 LicencesScreen         features/account   (#1088; `client/NOTICES`)
 /sync-needs-fix            SyncNeedsFixScreen      features/sync      (D-12 dead-letter)
 /organization/details      OrganizationDetailsScreen features/organization (FR-AP-9, #296 — org
                                                   details incl. the beekeeper registration
@@ -343,7 +344,8 @@ screens at `BrandDimens.maxWidthList` (720) or `.maxWidthContent` (480) on a wid
 `Align.topCenter` + `ConstrainedBox`, no breakpoint (the constraint is a no-op below the cap).
 See `docs/design/melargil-flutter-style.md`'s scale section for why 720, not 480, is load-bearing.
 
-`lib/theming/` — `app_theme.dart` (light/dark, system mode), `brand_tokens.dart`.
+`lib/theming/` — `app_theme.dart` (light/dark, system mode), `brand_tokens.dart`, `brand_icons.dart`
+(one icon per meaning, `docs/brand/icons.md`).
 Brand pictures (#686, #1079): `BrandMark` (the bee, header) and `ProductLogo` (`brand_widgets.dart`)
 draw copies of `docs/brand/logos/` files (`test/brand_mark_asset_test.dart`). Start-up screen:
 `web/index.html` + `web/splash.js`; crash screen: `core/widgets/crash_screen.dart`.
