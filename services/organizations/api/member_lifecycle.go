@@ -70,6 +70,13 @@ type memberRoleUpdateRequest struct {
 // org -- already removed, never a member, or a different org's user -- is 404,
 // matching revokeInvitation's "nothing to act on" semantics and never
 // confirming another org's membership (ADR-0002).
+//
+// The removal also withdraws this org's pending invitation to the member's
+// address (#970). identity is asked for the address before the transaction: if
+// it does not answer, the request is 502 and nothing is written, because a
+// repeated removal is a 404 and could not finish the job. If it answers that
+// it has no address, the removal goes on and only the date check on old
+// invitations (#459) applies.
 func removeMemberHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, ok := requirePlatformOperatorOrOrgAdmin(w, r, q, resolver)
@@ -78,6 +85,13 @@ func removeMemberHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRe
 		}
 		targetUserID, ok := parseMemberUserID(w, r)
 		if !ok {
+			return
+		}
+
+		address, err := resolver.ResolveEmailByID(r.Context(), r.Header.Get("Authorization"), targetUserID.String())
+		if err != nil && !errors.Is(err, ErrUnknownUser) {
+			logging.FromContext(r.Context()).ErrorContext(r.Context(), "remove member: resolve address failed", slog.Any("error", err))
+			problem.Write(w, r, identityUnavailable("identity service is unavailable"))
 			return
 		}
 
@@ -119,13 +133,44 @@ func removeMemberHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRe
 				history.ChangeUpdate, membershipFields(before), membershipFields(removed)); err != nil {
 				return fmt.Errorf("write membership audit log: %w", err)
 			}
-			return nil
+			if address == "" {
+				return nil
+			}
+			return withdrawInvitations(r.Context(), txq, actor, address, now)
 		})
 		if writeLifecycleError(w, r, txErr, "remove member") {
 			return
 		}
+		if address == "" {
+			logging.FromContext(r.Context()).WarnContext(r.Context(), "member removed with no known address: invitations not withdrawn",
+				slog.String("organization_id", uuidString(actor.OrgID)),
+				slog.String("user_id", targetUserID.String()))
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// withdrawInvitations revokes the organization's pending invitations to
+// address, with one history row each. Must run inside the removal's
+// transaction, under LockOrganizationForUpdate.
+func withdrawInvitations(ctx context.Context, txq *sqlcgen.Queries, actor callerMembership, address string, now pgtype.Timestamptz) error {
+	rows, err := txq.RevokePendingInvitationsByEmail(ctx, sqlcgen.RevokePendingInvitationsByEmailParams{
+		OrganizationID: actor.OrgID,
+		Email:          address,
+	})
+	if err != nil {
+		return fmt.Errorf("revoke pending invitations: %w", err)
+	}
+	for _, row := range rows {
+		revoked := invitationRow(row)
+		before := revoked
+		before.Status = "pending"
+		if err := writeAuditLog(ctx, txq, actor.OrgID, entityTypeInvitation, revoked.ID, actor.UserID, actorScopeFor(actor.AuthorizedVia), now,
+			history.ChangeUpdate, invitationFields(before), invitationFields(revoked)); err != nil {
+			return fmt.Errorf("write invitation audit log: %w", err)
+		}
+	}
+	return nil
 }
 
 // changeMemberRoleHandler changes an active member's role within the fixed

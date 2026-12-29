@@ -14,3 +14,11 @@ request property location became required
 # a count refuse a higher value: the REST routes here and the sync route.
 POST /apiaries the `hive_count` request property's max was set to `1000.00`
 PATCH /apiaries/{apiaryId} the `hive_count` request property's max was set to `1000.00`
+#
+# #1041 (D-12, D-28): the description states the text limits the server already enforces: it
+# refuses more than 500 characters in an organization's address and 320 in an email, counted after
+# trimming. Accepted by the product owner on 2026-12-28.
+POST /organizations the `address` request property's maxLength was set to `500`
+PATCH /organizations/{orgId} the `address` request property's maxLength was set to `500`
+POST /organizations/{orgId}/invitations the `email` request property's maxLength was set to `320`
+GET /organizations/platform/memberships for the `query` request parameter `email`, the maxLength was set to `320`
