@@ -99,7 +99,8 @@ cluster, every hour. For an environment with backups on, or restoring, it opens 
 
 **It can be late.** GitHub starts scheduled runs late in this repository, by hours: the daily ones
 started 6 to 11 hours after their time. So a failing backup can go unnoticed for hours, longer than
-the 1 hour of data we aim to lose at most. Run it by hand in the Actions tab when it matters.
+the 1 hour of data we aim to lose at most. Run it by hand in the Actions tab when it matters. That is accepted while there are no users;
+before production, something outside GitHub has to start the watch on time (`#993`).
 
 The times are not checked while the cluster is paused. Both count from when gitops got today's
 `backups` value, so there is nothing to report in the first hour (WAL) and day (base backup) after

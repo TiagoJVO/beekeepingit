@@ -57,7 +57,8 @@ The steps are in [operations/backups.md](../operations/backups.md).
   Its memory has not been measured.
 - The move copies nothing: it is made where Authentik's database is new.
 - The alert can be hours late, because GitHub starts scheduled runs late. It shows that files
-  arrive, not that they can be restored: the drill and the real restore do that.
+  arrive, not that they can be restored: the drill and the real restore do that. Accepted while there
+  are no users; before production something outside GitHub has to start it on time (`#993`).
 - Files that a leaked key overwrote are got back into a new folder, from the old versions, with the
   owner's key ([runbook](../operations/backups.md#get-back-overwritten-files)).
 - The plugin is pre-1.0 and has wide rights: in the whole cluster it can read, create and delete

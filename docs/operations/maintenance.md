@@ -70,6 +70,7 @@ started from a workstation is not seen.
 **Not watched yet** (known gaps):
 
 - Nothing outside GitHub notices if the daily run itself stops (`#993`).
+- Nothing outside GitHub starts the backup watch on time, so it can warn hours late (`#993`).
 - What Scaleway runs in the cluster is not scanned.
 - Metrics and logs are kept in no environment that runs all the time (`#610`).
 - What the tables above call "not watched".
