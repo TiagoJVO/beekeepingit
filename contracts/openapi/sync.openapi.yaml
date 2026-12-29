@@ -65,6 +65,16 @@ paths:
         internal endpoints with record-level LWW (sync.md §6). Idempotent on the client UUID
         PK, so a re-sent batch rolls forward safely.
       tags: [Sync]
+      parameters:
+        - name: X-Expected-Organization
+          in: header
+          required: false
+          description: >-
+            The organization the changes were made for. It is only compared with the caller's
+            current organization, never used to choose it (ADR-0002). Without it the batch is
+            applied to the current organization.
+          schema:
+            $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
       requestBody:
         required: true
         content:
@@ -82,6 +92,15 @@ paths:
           $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
         '403':
           $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '409':
+          description: >-
+            `organization.mismatch`: `X-Expected-Organization` is not the caller's current
+            organization. Nothing is saved for a batch refused up front; keep it queued and ask
+            for the organization again.
+          content:
+            application/problem+json:
+              schema:
+                $ref: './_shared/components.openapi.yaml#/components/schemas/Problem'
         '422':
           $ref: './_shared/components.openapi.yaml#/components/responses/UnprocessableEntity'
         '502':
