@@ -749,6 +749,38 @@ func (q *Queries) ListExistingApiaryIDs(ctx context.Context, arg ListExistingApi
 	return items, nil
 }
 
+const listTakenApiaryIDs = `-- name: ListTakenApiaryIDs :many
+SELECT id FROM apiaries.apiaries WHERE organization_id <> $1 AND id = ANY($2::uuid[])
+`
+
+type ListTakenApiaryIDsParams struct {
+	OrganizationID pgtype.UUID   `json:"organization_id"`
+	Ids            []pgtype.UUID `json:"ids"`
+}
+
+// Which of these ids another organization has a row for, live or deleted, so
+// that a put of one is refused (#1014). Ids only, and no row lock: a caller
+// never locks another organization's rows.
+func (q *Queries) ListTakenApiaryIDs(ctx context.Context, arg ListTakenApiaryIDsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listTakenApiaryIDs, arg.OrganizationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const softDeleteApiary = `-- name: SoftDeleteApiary :execrows
 UPDATE apiaries.apiaries
 SET deleted_at = $3, updated_at = $3, recorded_at = now()

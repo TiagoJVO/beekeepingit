@@ -18,8 +18,10 @@ import (
 // and never an insert. The retry is then refused by validate (#990).
 var errMissingRecord = errors.New("edit of a record the server does not have")
 
-// refusedEdits refuses the patches of a record, and the counters of an apiary, that the organization has no live row for. Another
-// organization's row, deleted or not, answers as an unknown id.
+// refusedEdits refuses the patches of a record, and the counters of an apiary,
+// that the organization has no live row for, and the puts of an id another
+// organization uses. Another organization's row, deleted or not, answers as an
+// unknown id.
 func refusedEdits(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, batch Batch) ([]problem.FieldError, error) {
 	var apiaries, declarations []syncrefs.Ref
 	for i, op := range batch.Ops {
@@ -39,13 +41,17 @@ func refusedEdits(ctx context.Context, q *sqlcgen.Queries, org pgtype.UUID, batc
 
 	refusedApiaries, err := syncrefs.Refused(apiaries, syncrefs.Lookup(func(ids []pgtype.UUID) ([]sqlcgen.ListExistingApiaryIDsRow, error) {
 		return q.ListExistingApiaryIDs(ctx, sqlcgen.ListExistingApiaryIDsParams{OrganizationID: org, Ids: ids})
-	}, func(row sqlcgen.ListExistingApiaryIDsRow) (pgtype.UUID, bool) { return row.ID, row.Deleted }))
+	}, func(row sqlcgen.ListExistingApiaryIDsRow) (pgtype.UUID, bool) { return row.ID, row.Deleted }), syncrefs.Taken(func(ids []pgtype.UUID) ([]pgtype.UUID, error) {
+		return q.ListTakenApiaryIDs(ctx, sqlcgen.ListTakenApiaryIDsParams{OrganizationID: org, Ids: ids})
+	}))
 	if err != nil {
 		return nil, err
 	}
 	refusedDeclarations, err := syncrefs.Refused(declarations, syncrefs.Lookup(func(ids []pgtype.UUID) ([]sqlcgen.ListExistingStockDeclarationIDsRow, error) {
 		return q.ListExistingStockDeclarationIDs(ctx, sqlcgen.ListExistingStockDeclarationIDsParams{OrganizationID: org, Ids: ids})
-	}, func(row sqlcgen.ListExistingStockDeclarationIDsRow) (pgtype.UUID, bool) { return row.ID, row.Deleted }))
+	}, func(row sqlcgen.ListExistingStockDeclarationIDsRow) (pgtype.UUID, bool) { return row.ID, row.Deleted }), syncrefs.Taken(func(ids []pgtype.UUID) ([]pgtype.UUID, error) {
+		return q.ListTakenStockDeclarationIDs(ctx, sqlcgen.ListTakenStockDeclarationIDsParams{OrganizationID: org, Ids: ids})
+	}))
 	if err != nil {
 		return nil, err
 	}

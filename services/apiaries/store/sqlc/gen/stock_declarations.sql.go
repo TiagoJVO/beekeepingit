@@ -136,6 +136,38 @@ func (q *Queries) ListExistingStockDeclarationIDs(ctx context.Context, arg ListE
 	return items, nil
 }
 
+const listTakenStockDeclarationIDs = `-- name: ListTakenStockDeclarationIDs :many
+SELECT id FROM apiaries.stock_declarations WHERE organization_id <> $1 AND id = ANY($2::uuid[])
+`
+
+type ListTakenStockDeclarationIDsParams struct {
+	OrganizationID pgtype.UUID   `json:"organization_id"`
+	Ids            []pgtype.UUID `json:"ids"`
+}
+
+// Which of these ids another organization has a row for, live or deleted, so
+// that a put of one is refused (#1014). Ids only, and no row lock: a caller
+// never locks another organization's rows.
+func (q *Queries) ListTakenStockDeclarationIDs(ctx context.Context, arg ListTakenStockDeclarationIDsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listTakenStockDeclarationIDs, arg.OrganizationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateStockDeclaration = `-- name: UpdateStockDeclaration :exec
 UPDATE apiaries.stock_declarations
 SET registration_number = $3,
