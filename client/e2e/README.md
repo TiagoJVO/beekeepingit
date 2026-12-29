@@ -27,8 +27,8 @@ now two separate screens: set the organization's registration number on the
 organization-details screen → record a stock declaration on the declarations screen
 → assert a **fresh client downloads both** → delete the declaration again. The
 fresh-client step is the reason it exists. `stock_declarations` is a new table with
-a new Sync Rules entry, and `registration_number` is a new column on an
-**explicit** sync-rules column list — the exact shape that fails **silently** (the
+a new sync config entry, and `registration_number` is a new column on an
+**explicit** sync config column list — the exact shape that fails **silently** (the
 row never arrives, the column just stays NULL, and every local-only test still
 passes because the device that wrote it has it locally). That is the same failure
 `notes` hit when #33 rewrote the apiaries entry from `SELECT *`. Declarations have
@@ -119,6 +119,13 @@ suite shares one address at the gateway's per-address limit.
 
 The `ending every session` test in `tests/slice.spec.ts` (#980) runs `kubectl`, so it is skipped
 unless `E2E_KUBE_NAMESPACE` is set; CI runs it on its own, after the suite.
+
+The `sync config change` test in the same file (#1056, FR-OF-1) changes the deployed PowerSync
+config and back while two devices hold an apiary they could not send. It needs
+`E2E_KUBE_NAMESPACE`, `kubectl` and `helm`, and leaves the released config in place:
+`E2E_KUBE_NAMESPACE=beekeepingit-dev npx playwright test slice.spec.ts --grep "sync config change"`.
+CI runs it when something that can change the answer moved. The other config is the released one
+without its last query.
 
 **`tests/phone-look.spec.ts`** (#1081, FR-UX-1, FR-AX-1, NFR-I18N-1, D-18) opens every main screen as
 two phones show it (a Pixel 7 and a 360 by 800 Android), light and dark, in English and Portuguese, at
@@ -301,16 +308,17 @@ a byte, assert the revision moves) and
 `client/test/app_shell_service_worker_test.dart` pins the `web/` wiring.
 
 The fresh-client **notes** assertion doubles as the regression guard for the
-PowerSync sync-rules column list
+PowerSync sync config column list
 (`infra/helm/beekeepingit/charts/powersync/values.yaml`): the
 `apiaries.apiaries` SELECT there is an explicit list, and a column missing from
 it (as `notes` once was, FR-AP-8/#196) silently stays `NULL` on fresh devices —
 no other layer surfaces that.
 
-The same Sync Rules carry tenancy (FR-TEN-2). `tests/registration.spec.ts` guards
-that (#897): once its new user has founded a second organization, it reads the
-PowerSync stream each organization's device receives and fails on any row owned by
-the other one.
+The same sync config carries tenancy (FR-TEN-2). `tests/registration.spec.ts` checks it live
+(#897): once its new user has founded a second organization, it reads the PowerSync stream each
+organization's device receives and fails on any row owned by the other one. Every table, and the
+form of the config, are checked without a cluster by
+[`infra/ci/sync-config`](../../infra/ci/sync-config/sync-config.test.mjs) (`run.sh`, needs docker).
 
 ## Live regions break a bare `getByText` — scope to `span`
 

@@ -19,8 +19,6 @@ import {
   waitForUrlCommitted,
 } from "./helpers";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
 // Anchored to the origin — see helpers.ts's APP_ORIGIN_RE note for why the
 // unanchored form is a trap (encoded redirect_uri substrings).
@@ -256,35 +254,9 @@ async function expectAccountPageOpens(page: Page) {
   await expect(page.getByText("Change your password")).toBeVisible({ timeout: 60_000 });
 }
 
-// The two-organization check below only has rows in some of the synced tables.
-// This one covers the rest (#897, FR-TEN-2): every Sync Rules query must filter on
-// the bucket's organization, and that organization must come from the signed token.
-test("every PowerSync query is limited to the token's organization", () => {
-  const values = readFileSync(
-    join(__dirname, "../../../infra/helm/beekeepingit/charts/powersync/values.yaml"),
-    "utf8",
-  );
-  const rules = values
-    .slice(values.indexOf("\nsyncConfig:"), values.indexOf("\nglobal:"))
-    .replace(/^\s*#.*$/gm, "");
-
-  const buckets = rules.match(/^ {4}\w+:\s*$/gm) ?? [];
-  const parameters = rules.match(/^ {6}parameters:.*$/gm) ?? [];
-  expect(buckets.length).toBeGreaterThan(0);
-  expect(parameters.map((line) => line.trim())).toEqual(
-    buckets.map(() => "parameters: SELECT request.jwt() ->> 'organization_id' AS organization_id"),
-  );
-
-  const queries = rules.split(/^ {8}- /m).slice(1);
-  expect(queries.length).toBeGreaterThan(0);
-  const unscoped = queries.filter(
-    (query) =>
-      !/ WHERE (organization_id|id) = bucket\.organization_id(\s+AND deleted_at IS NULL)?\s*$/.test(
-        query,
-      ),
-  );
-  expect(unscoped).toEqual([]);
-});
+// The two-organization check below has rows in some of the synced tables only. Every table, and
+// the form of the sync config, are checked without a cluster by
+// infra/ci/sync-config/sync-config.test.mjs (#897, #1056, FR-TEN-2).
 
 test.describe("self-service registration (#366)", () => {
   // The seed admin's bearer from the first test, reused by the second: a sign-in

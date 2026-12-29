@@ -82,7 +82,7 @@ POST   /internal/sync/apply          → applyActivityBatch    api/sync.go (#39/
 attribute validation) + tenancy — the validate-only route proved the wiring.
 #39 added the create write path; #40/#41 extend the same REST + sync-apply
 surface with edit and delete (a tombstone, never a hard delete — the
-PowerSync Sync Rules filter `deleted_at IS NULL`). Every write path that
+PowerSync Sync Streams filter `deleted_at IS NULL`). Every write path that
 touches `apiary_id` verifies it belongs to the caller's org via
 `api/apiaries_client.go`'s `ApiaryVerifier` (an HTTP call to apiaries' own
 `GET /v1/apiaries/{id}` — this service has no DB access to the apiaries

@@ -615,14 +615,21 @@ export interface SyncedRow {
   columns: Record<string, unknown>;
 }
 
+/** What a brand-new device gets: the names of its buckets, and the rows in them. */
+export interface SyncDownload {
+  buckets: string[];
+  rows: SyncedRow[];
+}
+
 /**
  * Downloads everything PowerSync sends a brand-new device of `token`'s user: a
  * real sync token, then a sync stream with no local buckets, read up to its
  * first complete checkpoint. It reads the stream itself rather than the app's
  * screens, because a row that reaches the device but is never shown is still a
- * leak. `page` must be on the app origin (see apiJson).
+ * leak. `page` must be on the app origin (see apiJson). The request names no
+ * streams, so the server sends what it subscribes a device to by itself.
  */
-export async function downloadSyncedRows(page: Page, token: string): Promise<SyncedRow[]> {
+export async function downloadSync(page: Page, token: string): Promise<SyncDownload> {
   const minted = await apiJson(page, token, "GET", "/sync/token");
   expect(minted.status).toBe(200);
   return page.evaluate(
@@ -647,6 +654,7 @@ export async function downloadSyncedRows(page: Page, token: string): Promise<Syn
         });
         if (!res.ok || !res.body) throw new Error(`sync stream answered ${res.status}`);
 
+        const buckets: string[] = [];
         const rows: Array<{ table: string; id: string; columns: Record<string, unknown> }> = [];
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffered = "";
@@ -659,7 +667,8 @@ export async function downloadSyncedRows(page: Page, token: string): Promise<Syn
           for (const line of lines) {
             if (!line.trim()) continue;
             const message = JSON.parse(line);
-            if (message.checkpoint_complete) return rows;
+            for (const entry of message.checkpoint?.buckets ?? []) buckets.push(entry.bucket);
+            if (message.checkpoint_complete) return { buckets, rows };
             for (const op of message.data?.data ?? []) {
               if (op.op !== "PUT") continue;
               const columns = typeof op.data === "string" ? JSON.parse(op.data) : op.data;
@@ -674,6 +683,10 @@ export async function downloadSyncedRows(page: Page, token: string): Promise<Syn
     },
     { apiURL: API_URL, syncToken: minted.json.token as string },
   );
+}
+
+export async function downloadSyncedRows(page: Page, token: string): Promise<SyncedRow[]> {
+  return (await downloadSync(page, token)).rows;
 }
 
 /** The status of the org's invitation for `email`, via the admin's session. */

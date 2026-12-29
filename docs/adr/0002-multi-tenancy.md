@@ -120,8 +120,8 @@ beyond the general "connection pooler" risk this ADR already flagged:
   handler across every service, not just the already-transactional write paths.
 - **What's already real, working, and tested instead:** layer 1 (mandatory app-layer scoping,
   every query parameterized by the middleware-resolved `organization_id`) and layer 3 (the
-  PowerSync `by_organization` bucket definition — `infra/helm/beekeepingit/charts/powersync/values.yaml`
-  — filters every synced row by the sync token's `organization_id` claim) are both implemented and
+  PowerSync `organization_data` stream (Sync Streams since #1056) —
+  `infra/helm/beekeepingit/charts/powersync/values.yaml` — filters every synced row by the sync token's `organization_id` claim) are both implemented and
   covered by cross-org tests (`services/apiaries/main_test.go`'s `TestApiariesSlice_CrossOrg_*`,
   `services/organizations/organizations_test.go`'s `TestGetOrganization_OtherOrg_Returns404`).
   `dbaccess.UnscopedTables` (`services/shared/dbaccess/tenancy.go`) automates the "every owned row

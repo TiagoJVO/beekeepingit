@@ -93,6 +93,10 @@ Adopt **PowerSync**, **self-hosted (Open Edition)** on the k8s cluster, as the o
   **cross-service write-back atomicity mechanism** (D-12 → single-endpoint seam + validate-first /
   forward-retry), client↔server validation parity, tombstones/deletes, and the "synced" status +
   notify-and-fix UX (FR-OF-2).
+- **#1056 (December 2026):** the slice is written as Sync Streams (`config.edition: 3`), because
+  PowerSync's next major version removes Sync Rules (`bucket_definitions`). Same engine, same
+  slice, same organization filter: [sync.md](../architecture/sync.md) §3.4 and §3.6. Where this ADR
+  says Sync Rules, read the sync config.
 - **EPIC-13 (#22) — ✅ subchart delivered**: `infra/helm/beekeepingit/charts/powersync/` — the
   self-hosted service + a **Postgres** storage backend (not MongoDB, matching the SP-1 config
   below — avoids a second datastore technology). Shipped with two local-dev stopgaps

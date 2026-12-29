@@ -9,6 +9,10 @@ metadata:
     app.kubernetes.io/name: powersync
 spec:
   replicas: {{ if ((.Values.global.backups).restore) }}0{{ else }}1{{ end }}
+  # A config PowerSync refuses ends the process about a second after start, while
+  # /probes/liveness already answers. Without this the new pod can count as Ready for a
+  # moment, and Kubernetes then removes the old pod that works (#1056).
+  minReadySeconds: 15
   selector:
     matchLabels:
       app.kubernetes.io/name: powersync
