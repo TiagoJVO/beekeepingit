@@ -292,8 +292,8 @@ scoping**, with **optional Postgres Row-Level Security (RLS)** as defense-in-dep
    every service's DB role both owns its tables and runs its queries, so plain RLS would be
    silently bypassed for owner queries without `FORCE ROW LEVEL SECURITY` plus a table-ownership
    change this issue's scope doesn't include.
-3. **Sync slice (implemented):** the PowerSync `by_organization` bucket definition
-   (`infra/helm/beekeepingit/charts/powersync/values.yaml`) parameterizes every synced row on the
+3. **Sync slice (implemented):** the PowerSync `organization_data` stream (Sync Streams since #1056,
+   `infra/helm/beekeepingit/charts/powersync/values.yaml`) filters every synced row by the
    sync token's `organization_id` claim, so a device only ever receives its organization's rows
    (D-6, #106).
 

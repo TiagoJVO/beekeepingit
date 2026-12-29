@@ -188,7 +188,7 @@ sync_conflict_log (id, organization_id, entity_type, entity_id, winning_payload 
 ```
 
 Projection: server `location geography` → client `location_lon/lat` via `ST_X`/`ST_Y`
-in PowerSync Sync Rules (`infra/helm/.../powersync/values.yaml`). Tombstones excluded
+in PowerSync Sync Streams (`infra/helm/.../powersync/values.yaml`). Tombstones excluded
 down-sync (no local `deleted_at`).
 
 `apiaries`, `stock_declarations`, `activities`, `journeys`, `journey_plan_items`, `todos` also

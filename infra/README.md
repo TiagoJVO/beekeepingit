@@ -840,8 +840,8 @@ change gets an error and nothing new, but loses nothing and tries again. If the 
 `was not found`, the 1.32.4 pod restarted and updated the storage again: run the SQL again, and delete
 the pod again.
 
-If both releases have the same sync rules (`syncConfig` in the subchart), nobody downloads everything
-again. If they differ, every phone does. Two shortcuts are worse:
+If both releases have the same sync config (`syncConfig` in the subchart), nobody downloads everything
+again. If they differ, every phone does (see the next section). Two shortcuts are worse:
 
 - PowerSync's own `migrate down` goes further back than needed and stops halfway with an error.
 - Dropping the database makes every phone download everything again, and leaves a replication slot
@@ -851,6 +851,41 @@ again. If they differ, every phone does. Two shortcuts are worse:
 
 For another pair of versions, compare the files in
 `modules/module-postgres-storage/src/migrations/scripts` of the two upstream tags.
+
+## Changing what devices download (#1056)
+
+The sync config is `syncConfig` in
+[`charts/powersync/values.yaml`](helm/beekeepingit/charts/powersync/values.yaml). No overlay and no
+gitops file sets it, so it reaches staging and prod with a release. The new PowerSync pod takes over
+and goes on serving the old config while it copies the tables, with a second replication slot for
+that time. It then switches and drops the old slot. Every phone downloads its organization again,
+and unsent changes stay ([sync.md](../docs/architecture/sync.md) §3.6).
+
+Release it at a quiet time: rows written during the switch can briefly show an older state
+([powersync-service#989](https://github.com/powersync-ja/powersync-service/issues/989)).
+
+After the release, check (read only):
+
+- The PowerSync pod is the new one, Ready and not restarting. Flux does not wait, so a config that
+  PowerSync refuses leaves the release green: the new pod exits and never counts as available
+  (`minReadySeconds`), so the old pod is kept. It serves only while it does not restart: fix or
+  revert at once.
+- Its log has no `Sync config error` and no deprecation warning.
+- `SELECT slot_name, active FROM pg_replication_slots` shows one `powersync_` slot after a few
+  minutes. A slot that stays behind keeps WAL until the disk is full.
+- A record made in the app reaches a second device.
+
+If nothing new arrives while the pod is Ready, replication has stopped
+([powersync-service#1003](https://github.com/powersync-ja/powersync-service/issues/1003)). A restart
+recovers it. The owner runs:
+
+```bash
+kubectl -n beekeepingit-<env> rollout restart deployment/beekeepingit-powersync
+```
+
+The way back is to revert the release. It is a config change like any other: one more copy, one more
+download, and unsent changes stay. After the PowerSync major version that removes
+`bucket_definitions`, the config from before #1056 cannot come back.
 
 ## Outbound email (#417)
 
@@ -989,7 +1024,7 @@ only.
 | [`helm/beekeepingit/`](helm/beekeepingit/)                   | The Helm **umbrella chart** — see its own [README](helm/beekeepingit/README.md) for the subchart/values conventions                                                                                                                                                                                                                                                                                                                                                                   |
 | [`helm/observability/`](helm/observability/)                 | The **observability stack** chart (#87) — its own Flux `HelmRelease`, deployed after MinIO; see its [README](helm/observability/README.md)                                                                                                                                                                                                                                                                                                                                            |
 | [`gitops/`](gitops/)                                         | **Flux** GitOps wiring that reconciles the charts onto the cluster from this repo — see its own [README](gitops/README.md)                                                                                                                                                                                                                                                                                                                                                            |
-| [`ci/`](ci/)                                                 | Probes CI execs **inside** cluster pods, where the assertion can't be made from outside — today `authentik-federation-probe.py` (#363), run through `ak shell` in the Authentik worker by `helm-e2e.yml`; and `cnpg-connect-probe.sh` (#890), run by `cnpg-operator.yml`; `backup-restore-test.sh` (#92) drives a k3d cluster for `backup-drill.yml`                                                                                                                                  |
+| [`ci/`](ci/)                                                 | Probes CI execs **inside** cluster pods, where the assertion can't be made from outside — today `authentik-federation-probe.py` (#363), run through `ak shell` in the Authentik worker by `helm-e2e.yml`; and `cnpg-connect-probe.sh` (#890), run by `cnpg-operator.yml`; `backup-restore-test.sh` (#92) drives a k3d cluster for `backup-drill.yml`; `sync-config/` (#1056) tests the PowerSync sync config inside the PowerSync image, no cluster, in `helm-e2e.yml`                |
 | [`observability-smoke-test.sh`](observability-smoke-test.sh) | Fires a correlated trace+log+metric through the OTel Collector — a verification aid until `#23`'s services emit real telemetry                                                                                                                                                                                                                                                                                                                                                        |
 | [`grafana-open.sh`](grafana-open.sh)                         | Dev convenience: fetches Grafana's admin password, port-forwards it, and opens the browser                                                                                                                                                                                                                                                                                                                                                                                            |
 
