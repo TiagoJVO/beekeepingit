@@ -32,6 +32,25 @@ const A = "aaaaaaaa-0000-4000-8000-000000000001";
 const B = "bbbbbbbb-0000-4000-8000-000000000002";
 // Sent to the device, which declares no table for it: it reads its organization over REST.
 const NOT_ON_DEVICE = ["organizations"];
+// Every table the config reads, sorted. A new table is added here on purpose.
+const SOURCES = [
+  "activities.activities",
+  "activities.audit_log",
+  "activities.sync_conflict_log",
+  "apiaries.apiaries",
+  "apiaries.apiary_counters",
+  "apiaries.audit_log",
+  "apiaries.stock_declarations",
+  "apiaries.sync_conflict_log",
+  "journeys.audit_log",
+  "journeys.journey_plan_items",
+  "journeys.journeys",
+  "journeys.sync_conflict_log",
+  "organizations.organizations",
+  "todos.todos",
+];
+// Columns the query computes from the row, checked on their own.
+const COMPUTED = ["apiaries.location_lon", "apiaries.location_lat"];
 // Sources with no tombstone to filter.
 const NO_TOMBSTONE =
   /^(apiaries\.apiary_counters|organizations\.organizations|\w+\.(audit_log|sync_conflict_log))$/;
@@ -241,7 +260,7 @@ test("PowerSync has nothing to say about the config, deprecations included", () 
 
 test("each organization's rows reach only its own tokens, in every table", () => {
   const { rules } = load(realConfig);
-  assert.ok(sourcesOf(rules).length >= 14);
+  assert.deepEqual(sourcesOf(rules).sort(), SOURCES);
   assert.deepEqual(tenancyProblems(rules), []);
 });
 
@@ -272,11 +291,26 @@ test("rows land in the device's tables, with every column the device declares", 
     assert.ok(table in tables, `${source} lands in ${table}, which the device does not declare`);
     fed.add(table);
     // A row that has every column the device declares must come out with every one of them.
-    // Where the query is SELECT * this cannot fail; where it lists columns, a missing one does.
-    const full = Object.fromEntries(tables[table].map((column) => [column, "x"]));
-    const [sent] = rowsFor(rules, source, { ...full, ...rowOfA(source) });
-    const missing = tables[table].filter((column) => !(column in sent.data));
-    assert.deepEqual(missing, [], `${source}: columns the device declares and never gets`);
+    // Each column has its own value, so that a NULL or another column in its place shows.
+    const full = {
+      ...Object.fromEntries(tables[table].map((column) => [column, `value of ${column}`])),
+      ...rowOfA(source),
+    };
+    const [sent] = rowsFor(rules, source, full);
+    for (const column of tables[table]) {
+      assert.ok(column in sent.data, `${source}: the device declares ${column} and never gets it`);
+      if (COMPUTED.includes(`${table}.${column}`)) continue;
+      assert.equal(sent.data[column], full[column], `${source}: ${column}`);
+    }
   }
   assert.deepEqual([...fed].sort(), Object.keys(tables).sort(), "a device table that nothing feeds");
+});
+
+test("an apiary's location reaches the device as longitude and latitude", () => {
+  const { rules } = load(realConfig);
+  // EWKB, as PostGIS replicates a geography point: longitude -9.15, latitude 38.67.
+  const location = "0101000020E6100000CDCCCCCCCC4C22C0F6285C8FC2554340";
+  const source = "apiaries.apiaries";
+  const [sent] = rowsFor(rules, source, rowOfA(source, { location }));
+  assert.deepEqual([sent.data.location_lon, sent.data.location_lat], [-9.15, 38.67]);
 });
