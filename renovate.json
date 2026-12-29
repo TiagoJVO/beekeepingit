@@ -13,6 +13,8 @@
   "labels": ["type/chore"],
   // No "Dependency Dashboard" issue: it is outside the backlog's epic/story taxonomy.
   "dependencyDashboard": { "enabled": false },
+  // No limit on open pull requests: at the default of 10, ones that waited stopped Renovate.
+  "prConcurrentLimit": 0,
   // A version pinned in a script or workflow, named by the "# renovate:" comment above it.
   "customManagers": [
     {

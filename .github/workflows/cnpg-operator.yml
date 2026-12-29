@@ -4,8 +4,9 @@ name: CNPG operator
 # Operator 1.31 no longer lets every role connect to the databases it creates, which broke every
 # service on a new cluster while the pinned version, the one helm-e2e.yml runs, kept working.
 # So this job runs the postgres chart, alone, against both:
-#   1. a database created by the pinned operator (infra/cluster/up.sh), then paused and resumed
-#      onto NEXT_CNPG_CHART_VERSION in the same order as scaleway-scale-down.sh/-scale-up.sh;
+#   1. a database created by the pinned operator (infra/cluster/up.sh) with an older image, moved
+#      to the chart's image (#1034), then paused and resumed onto NEXT_CNPG_CHART_VERSION in the
+#      same order as scaleway-scale-down.sh/-scale-up.sh;
 #   2. a database created by NEXT_CNPG_CHART_VERSION.
 # Not a required check, so the path filter can sit on the trigger.
 
@@ -33,6 +34,8 @@ jobs:
       # Chart 0.30.0 is operator 1.31.0.
       NEXT_CNPG_CHART_VERSION: "0.30.0"
       NEXT_CNPG_OPERATOR_VERSION: "1.31.0"
+      # An image with an older PostGIS than the chart's, for a database to move from. No bot moves it.
+      OLD_POSTGRES_IMAGE: ghcr.io/cloudnative-pg/postgis:18.4-3.6.4-system-trixie
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -66,14 +69,52 @@ jobs:
           done
           helm upgrade --install beekeepingit infra/helm/beekeepingit \
             -f infra/helm/beekeepingit/environments/dev.yaml \
-            --set "global.namespace=$1" "${off[@]}" \
+            --set "global.namespace=$1" "${off[@]}" "${@:2}" \
             --namespace "$1" --create-namespace --timeout 10m
           SCRIPT
           chmod +x /tmp/install.sh
-          /tmp/install.sh existing
+          /tmp/install.sh existing --set "postgres.image=$OLD_POSTGRES_IMAGE"
 
       - name: Every role connects (existing database, pinned operator)
         run: infra/ci/cnpg-connect-probe.sh existing public
+
+      - name: The PostGIS extension follows the image (existing database)
+        run: |
+          set -euo pipefail
+          sql() {
+            kubectl -n existing exec beekeepingit-postgres-1 -c postgres -- \
+              psql -U postgres -d beekeepingit -tAX -v ON_ERROR_STOP=1 -c "$1"
+          }
+          versions="SELECT e.extversion, a.default_version FROM pg_extension e
+            JOIN pg_available_extensions a ON a.name = e.extname WHERE e.extname = 'postgis'"
+          before="$(sql "$versions")"
+          echo "postgis installed|image, older image: $before"
+          sql "CREATE TABLE public.postgis_marker (place public.geography(Point, 4326));
+            INSERT INTO public.postgis_marker VALUES ('POINT(-9 39)')"
+
+          /tmp/install.sh existing
+          for i in $(seq 1 60); do
+            image="$(kubectl -n existing get pod beekeepingit-postgres-1 \
+              -o jsonpath='{.spec.containers[?(@.name=="postgres")].image}' 2>/dev/null || true)"
+            after="$(sql "$versions" 2>/dev/null || true)"
+            if [ -n "$image" ] && [ "$image" != "$OLD_POSTGRES_IMAGE" ] && [ -n "$after" ] &&
+              [ "${after%|*}" = "${after#*|}" ] && [ "${after%|*}" != "${before%|*}" ]; then
+              break
+            fi
+            if [ "$i" = 60 ]; then
+              echo "::error::the extension did not follow the image ($image): $before -> $after"
+              kubectl -n existing get databases.postgresql.cnpg.io -o yaml
+              exit 1
+            fi
+            sleep 5
+          done
+          place="$(sql 'SELECT public.ST_AsText(place::public.geometry) FROM public.postgis_marker')"
+          echo "postgis installed|image, chart's image: $after, marker: $place"
+          if [ "$place" != "POINT(-9 39)" ]; then
+            echo "::error::the geography row did not survive the update"
+            exit 1
+          fi
+          kubectl -n existing wait --for=condition=ready pod/beekeepingit-postgres-1 --timeout=300s
 
       - name: Pause and resume onto the next operator
         run: |

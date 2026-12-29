@@ -144,7 +144,14 @@ tools in the gitops repository's `minio-image.yml`.
 
 Security updates skip the schedule while both **Dependabot alerts** and **Dependabot security
 updates** stay on (Settings → Advanced Security). Renovate runs only where the
-[Renovate GitHub App](https://github.com/apps/renovate) is installed.
+[Renovate GitHub App](https://github.com/apps/renovate) is installed. It opened nothing after 12
+October 2026 because ten of its pull requests were open, its default limit; `renovate.json` now sets
+no limit. The gitops repository has its own `renovate.json`, for the Authentik and MinIO charts
+among others.
+
+`task lint` fails when a Go module, `package.json`, `pubspec.yaml` or `Dockerfile` is in a directory
+that `dependabot.yml` does not name for it
+([`check-dependabot.py`](../../scripts/check-dependabot.py)).
 
 A version pinned in a cluster script or a workflow has a `# renovate:` comment above it; add one for
 any new pin.
