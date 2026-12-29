@@ -355,7 +355,8 @@ its dialog, the only action of the sign-in and retry screens.
 **Phone** ([#1087](https://github.com/TiagoJVO/beekeepingit/issues/1087)). Under 40rem each roster row
 is a block (name; role and status; actions). The table keeps explicit ARIA roles, because changing
 `display` drops the implicit ones in some browsers. The operator banner wraps, and stays at the top
-only in a window at least 30rem tall.
+only in a window at least 30rem tall. `client/e2e/csp/` checks in a browser at 375px that every member
+action is on screen.
 
 All user-facing strings are externalized in `src/i18n/locales/{en-GB,pt-PT}.json` (NFR-I18N-1);
 react-i18next auto-detects the language with British English as the fallback. The language chosen in
