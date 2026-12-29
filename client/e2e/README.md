@@ -122,7 +122,7 @@ unless `E2E_KUBE_NAMESPACE` is set; CI runs it on its own, after the suite.
 
 **`tests/phone-look.spec.ts`** (#1081, FR-UX-1, FR-AX-1, NFR-I18N-1, D-18) opens every main screen as
 two phones show it (a Pixel 7 and a 360 by 800 Android), light and dark, in English and Portuguese, at
-100% and 200% text, in four passes that cover each value twice, and the home screen at 320 pixels. It
+100% and 200% text, in four passes that cover each value twice, and the sign-in and home screens at 320 pixels. It
 fails when the names of the bottom bar are smaller than 12 pixels (a browser has no bold-text setting:
 `test/shell/large_text_test.dart` covers that), when a screen does not load,
 when a header, a bar or a floating button is beyond the left or right edge, when the Save button or a

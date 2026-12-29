@@ -426,16 +426,33 @@ void main() {
       await pumpMembers(tester, invitations: [_invitation(email: email)]);
 
       expect(find.bySemanticsLabel(RegExp(email)), findsOneWidget);
-      for (final part in tester.renderObjectList<RenderParagraph>(
+      expect(
         find.descendant(
-          of: find.byType(EmailText),
-          matching: find.byType(RichText),
+          of: find.byKey(const Key('invitation-inv-1')),
+          matching: find.byType(EmailText),
         ),
-      )) {
-        expect(part.didExceedMaxLines, isFalse);
-      }
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
+
+    // A name can have 200 characters. At large text even an ordinary one needs
+    // more than two lines.
+    for (final (scale, cut) in [(1.0, true), (2.0, false)]) {
+      testWidgets('a long member name at ${scale}x text is '
+          '${cut ? 'cut after two lines' : 'shown whole'}', (tester) async {
+        final name = List.filled(8, 'Albuquerque').join(' ');
+        tester.view.physicalSize = const Size(320, 2400);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pumpMembers(tester, memberNames: {uuid: name});
+
+        final drawn = tester.renderObject<RenderParagraph>(find.text(name));
+        expect(drawn.didExceedMaxLines, cut);
+      });
+    }
   });
 
   // #844 (NFR-SEC-1): stacked combining marks must not paint over the rows

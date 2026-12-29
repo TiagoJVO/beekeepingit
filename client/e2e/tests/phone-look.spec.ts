@@ -21,9 +21,10 @@ import {
 
 /**
  * The app as phones show it: two devices, light and dark, English and Portuguese, normal and
- * enlarged text (FR-UX-1, FR-AX-1, NFR-I18N-1, D-18). It fails when something is beyond the edges
- * of the screen, or the Save button or the bottom bar is not on it, and saves a picture of each
- * screen to `phone-look/` for a person to look at. CI runs it on its own (helm-e2e.yml).
+ * enlarged text, and the home screen of a third, the narrowest (FR-UX-1, FR-AX-1, NFR-I18N-1,
+ * D-18). It fails when something is beyond the edges of the screen, the Save button or the bottom
+ * bar is not on it, or the names of that bar are under 12 pixels, and saves a picture of each screen
+ * to `phone-look/` for a person to look at. CI runs it on its own (helm-e2e.yml).
  */
 const TEST_USER = process.env.E2E_USER ?? "test.beekeeper@beekeepingit.local";
 const TEST_PASS = process.env.E2E_PASS ?? "dev-password123";

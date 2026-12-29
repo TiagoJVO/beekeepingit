@@ -202,8 +202,11 @@ async function expectBar(page: Page, pass: Pass, name: string) {
  * typeface, in screen pixels. The name is the last thing drawn in the tab, below its icon.
  */
 async function nameHeights(page: Page, tab: string) {
-  const box = await page.getByRole("tab", { name: tab, exact: true }).boundingBox();
-  if (!box) throw new Error(`${tab} is not on the screen`);
+  const box = await page
+    .getByRole("tab", { name: tab, exact: true })
+    .boundingBox({ timeout: 5_000 })
+    .catch(() => null);
+  if (!box) return { drawn: 0, atTwelve: 12 }; // Not there: too small, and the walk goes on.
   // Inside the tab: the row that its edge shares with what is around it is not a letter.
   const clip = { x: box.x + 2, y: box.y + 2, width: box.width - 4, height: box.height - 4 };
   const png = (await page.screenshot({ clip })).toString("base64");
@@ -258,8 +261,9 @@ export async function walkApp(page: Page, pass: Pass, records: Records, apiary: 
   await enableSemantics(page);
   if (pass.largeText) await enlargeText(page);
   // A new device starts empty: wait for its first download.
-  await open(page, "/apiaries");
-  await expect(page.getByRole("button", { name: apiary })).toBeVisible({ timeout: 60_000 });
+  const [first, record] = pass.only ? ["/home", /Rever as rainhas/] : ["/apiaries", apiary];
+  await open(page, first);
+  await expect(page.getByRole("button", { name: record }).first()).toBeVisible({ timeout: 60_000 });
 
   for (const { name, route, shows, save, noBar } of screens(records)) {
     if (pass.only && name !== pass.only) continue;
