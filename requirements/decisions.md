@@ -350,17 +350,8 @@ Core technology decisions (2026-06-27). Detail and rationale in
 ## D-14 — Delivery model: per-feature milestones + cross-cutting streams
 
 - **Decision:** Milestones are **thin, incremental, per-feature delivery slices**, each independently
-  pickable: **M0** Walking Skeleton (done) → **M1** Identity & Onboarding (done) → **M2** Apiaries (done) →
-  **M3** Activities → **M4** Journeys ∥ **M5** Todos → **M6** Export → **M7** Admin App →
-  **M8** AI Assistant → **M9** Settings & Notifications → **M10** Android → **M11** iOS & on-device AI →
-  **M12** Import (Apiaries — deferred to the end of the rollout, D-25).
-  - **Revised 2026-07-16 (D-25):** M6 was "Import/Export"; Import is split out into its own
-    milestone (**M12**), scheduled last, and narrowed to apiaries-only. M6 keeps Export
-    (apiaries + activities + journeys, unchanged scope).
-  - **Revised 2026-07-27 (D-33):** M6 is reprioritized to sit **behind the native rollout, paired
-    with M12** — story-ready but judged non-critical, so it now sits behind the native rollout
-    alongside Import instead of ahead of it. (Originally worded as "out of Phase 2 into Phase 6";
-    the phase labels are retired per the 2026-09-03 revision below, the substance is unchanged.)
+  pickable. Which milestones exist, in what order, and which are done is only on GitHub; this
+  document does not list them (2026-12-28). Earlier changes to the order are in D-25 and D-33.
 - **Two kinds of milestone (2026-12-26).** **M** milestones deliver features; **H** milestones harden
   what is already built. Which ones exist, and what is in them, is only on GitHub.
 - **Streams:** the cross-cutting concerns — **offline/sync (EPIC-06)**, **history/audit (EPIC-07)**,
@@ -693,7 +684,7 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   commits. Import writes flow through the normal apiaries-service write path — record-level
   LWW (D-6), atomic write-back + validation parity (D-12), history capture (FR-HIS-1) — no
   privileged import bypass.
-- **Supersedes:** Q-IMP. **Refines:** D-14 (milestone list, adds M12). **Touches:** FR-IE-2,
+- **Supersedes:** Q-IMP. **Refines:** D-14 (adds the Import milestone, M12). **Touches:** FR-IE-2,
   #70.
 
 ## D-26 — Cloud hosting: Scaleway Kapsule (managed Kubernetes)

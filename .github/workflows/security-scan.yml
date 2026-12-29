@@ -9,11 +9,8 @@
 #   trivy-config — IaC/misconfig scan (Helm, k8s, Actions, Dockerfiles) → BLOCKING (HIGH,CRITICAL)
 #
 # trivy-config was report-only until #89 triaged the pre-existing Helm/k8s baseline (20 HIGH
-# findings): fixed most (securityContext on every Go domain service, drop-caps on powersync),
-# and added narrowly-scoped, individually-justified entries to the repo-root .trivyignore for the
-# deferred ones (false positives on the Authentik blueprint ConfigMap; and
-# the readOnlyRootFilesystem/non-root hardening of two third-party images, powersync and
-# mailpit, #972). Every ignore entry is justified in .trivyignore itself, per NFR-SEC-1.
+# findings). Every entry in the repo-root .trivyignore is justified there, per NFR-SEC-1.
+# trivy cannot render the umbrella chart, so the job also scans what the charts render (#972).
 name: security-scan
 
 on:
@@ -83,7 +80,24 @@ jobs:
           scan-type: config
           scan-ref: .
           severity: HIGH,CRITICAL
-          # Baseline triaged (#89) — see .trivyignore for the two remaining,
-          # individually-justified entries. trivy-action reads the repo-root
+          # Baseline triaged (#89). trivy-action reads the repo-root
           # .trivyignore automatically (same default as the CLI).
           exit-code: "1"
+
+      # The version local dev and helm-ci.yml use.
+      - name: Read the Helm version from mise.toml
+        id: helm_version
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^helm = "\([0-9.]*\)".*/\1/p' mise.toml)"
+          : "${version:?no helm version found in mise.toml}"
+          echo "version=v$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ steps.helm_version.outputs.version }}
+
+      # The trivy binary is the one the step above installed.
+      - name: Scan what the charts render
+        run: scripts/scan-rendered-charts.sh

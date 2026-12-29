@@ -30,11 +30,11 @@ work. Dates that only a live system knows are looked up as the linked section sa
 | ---------------------------------------------------------- | ------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
 | Security fixes in the images that run                      | Owner                           | Critical in 7 days, high in 30 (`D-39`)               | [`image-rescan.yml`][rescan], weekly: one issue with deadlines                                               | [Steps](#a-fix-with-a-deadline)                                   |
 | Libraries, languages, tools, base images, charts           | [Dependabot and Renovate][bots] | [Weekly or monthly][bots]                             | Pull requests; a monthly issue to merge them                                                                 | [Steps](#merge-the-updates)                                       |
-| Authentik                                                  | Owner                           | Monthly                                               | `image-rescan.yml`; a pull request in gitops once `#1003` lifts its hold                                     | [Steps](../../infra/README.md#updating-authentik-1003)            |
+| Authentik                                                  | Owner                           | Monthly                                               | `image-rescan.yml`; Renovate pull requests in gitops                                                         | [Steps](../../infra/README.md#updating-authentik-1003)            |
 | CloudNativePG and its backup plugin, cert-manager, Traefik | Renovate                        | Monthly; the CloudNativePG operator held until `#890` | Pull requests                                                                                                | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
 | Flux                                                       | Renovate                        | Monthly                                               | Pull requests; `image-rescan.yml` scans its controllers                                                      | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
 | Kubernetes                                                 | Owner                           | Every 3 months                                        | `maintenance.yml`: an issue when due                                                                         | [Steps](#update-kubernetes)                                       |
-| Postgres, same major version                               | Renovate                        | Weekly                                                | Pull requests; the PostGIS extension does not follow by itself (`#1034`)                                     | [Steps](#merge-the-updates)                                       |
+| Postgres, same major version                               | Renovate                        | Weekly                                                | Pull requests; the PostGIS extension follows the image (`#1034`)                                             | [Steps](#merge-the-updates)                                       |
 | Postgres, new major version                                | Owner                           | Before the running one loses support                  | Not watched while it is [held][bots]; the hold ends when backups are switched on (`#92`), then pull requests | [Steps](#move-postgres-to-a-new-major-version)                    |
 
 ### What must be checked
@@ -111,6 +111,11 @@ environment: our images and chart need a release, and what `scw-cluster-prereqs.
 
 An Authentik update starts with the pull request in this repository, one feature line at a time; the
 gitops version then goes into the release's promotion pull request.
+
+A newer database image can bring a newer PostGIS. CloudNativePG then updates the extension of the app
+database by itself (the chart's `Database` resource, `#1034`). Going back to an older image leaves
+the extension at the newer version: the `Database` then says `APPLIED` `false` and `helm test` fails
+until the image is newer again, but the data is untouched.
 
 ## Update Kubernetes
 
@@ -269,12 +274,11 @@ end of support is on [postgresql.org](https://www.postgresql.org/support/version
 5. Merge the promotion pull request and wait until both are healthy:
    `kubectl -n <ns> get clusters.postgresql.cnpg.io`. If the release failed because its Jobs found no
    database: `flux reconcile helmrelease beekeepingit -n flux-system --force`.
-6. Update the extension of the app database, then the statistics of `beekeepingit-postgres-1` and
-   `authentik-db-1`:
+6. Check that the PostGIS extension followed the image (`APPLIED` is `true`), then update the
+   statistics of `beekeepingit-postgres-1` and `authentik-db-1`:
 
    ```sh
-   kubectl -n <ns> exec beekeepingit-postgres-1 -c postgres -- \
-     psql -U postgres -d beekeepingit -c 'ALTER EXTENSION postgis UPDATE'
+   kubectl -n <ns> get databases.postgresql.cnpg.io
    kubectl -n <ns> exec <pod> -c postgres -- vacuumdb -U postgres --all --analyze-only
    ```
 
