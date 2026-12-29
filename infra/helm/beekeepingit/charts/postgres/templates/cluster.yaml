@@ -6,6 +6,10 @@ cluster-scoped prerequisite provisioned by infra/cluster/up.sh, not this chart
 {{- if .Values.enabled }}
 {{- $backups := .Values.global.backups | default dict }}
 {{- $restore := $backups.restore }}
+{{- $gi := regexFind "^[1-9][0-9]*Gi$" (toString .Values.storageSize) | trimSuffix "Gi" }}
+{{- if not $gi }}
+{{- fail "postgres.storageSize must be whole Gi, such as 10Gi: the WAL a replication slot may hold is worked out from it" }}
+{{- end }}
 {{- if and $restore (eq $restore.from $backups.folder) }}
 {{- fail "global.backups.folder must differ from global.backups.restore.from: a restored database writes to a new folder (#92)" }}
 {{- end }}
@@ -31,6 +35,10 @@ spec:
       wal_level: "logical"
       max_wal_senders: "10"
       max_replication_slots: "10"
+      # The most WAL a slot may hold, so that a stopped PowerSync cannot fill the volume: 40% of it,
+      # 512MB at least. It protects from 10Gi; 1Gi (dev, CI) is too small for the defaults as it is.
+      # A slot further behind is lost (docs/operations/maintenance.md).
+      max_slot_wal_keep_size: "{{ max 512 (div (mul $gi 1024 40) 100) }}MB"
   {{- with include "postgres.backupStore" (dict "cluster" (include "postgres.fullname" .) "backups" $backups) | trim }}
   {{- . | nindent 2 }}
   {{- end }}
