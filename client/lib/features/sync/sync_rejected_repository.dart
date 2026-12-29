@@ -37,6 +37,8 @@ class RejectedOp {
     this.otherOrganization = false,
     this.apiaryName,
     this.journeyName,
+    this.activityApiaryId,
+    this.leftDevice = false,
   });
 
   /// The dead-letter row id — the handle the "Dismiss" action deletes by.
@@ -152,12 +154,25 @@ class RejectedOp {
   final String? apiaryName;
   final String? journeyName;
 
+  /// The apiary of an `activity` entry, which "Fix" opens it on.
+  final String? activityApiaryId;
+
+  /// A refused new record of which no local row is left.
+  final bool leftDevice;
+
   /// The server has no live record to apply this edit to (#990).
   bool get isGone => fieldIssues.any((i) => isRecordGone(i.field, i.code));
 
   /// The record was deleted, so its id is taken.
   bool get isDeleted =>
       fieldIssues.any((i) => i.field == 'id' && i.code == 'deleted');
+
+  /// The record's id cannot be used again: it was deleted, or the server
+  /// refused to create it under that id (#1014).
+  bool get needsNewId =>
+      isDeleted ||
+      (op == 'put' &&
+          fieldIssues.any((i) => i.field == 'id' && i.code == 'not_found'));
 
   /// The counter's apiary or the plan item's journey was deleted.
   bool get parentDeleted => fieldIssues.any(
@@ -230,13 +245,14 @@ class SyncRejectedRepository {
 
   /// Writes the kept record back into the local store, which queues it as a
   /// full `put` and shows it at once, offline too, with an apiary's counters
-  /// after it. A deleted record gets a new id and its old local row goes. All
+  /// after it. A record whose id cannot be used again gets a new one and its
+  /// old local row goes. All
   /// in one transaction. Only ever on the person's tap.
   Future<void> createAgain(RejectedOp op) async {
     if (op.otherOrganization) return;
     final table = keptRecordTables[op.entityType]!;
     final now = DateTime.now().toUtc().toIso8601String();
-    final id = op.isDeleted ? const Uuid().v4() : op.recordId;
+    final id = op.needsNewId ? const Uuid().v4() : op.recordId;
     await (_store as AtomicLocalStore).transaction((write, read) async {
       // A second tap: the first one already took the entry.
       final held = await read('SELECT id FROM $rejectedOpsTable WHERE id = ?', [
@@ -246,19 +262,19 @@ class SyncRejectedRepository {
       final counters = op.entityType == apiaryEntityType
           ? await _newestCounters(read, op)
           : op.counters;
-      if (op.isDeleted) {
+      if (op.needsNewId) {
         // lww_delete.dart's shape: a delete that carries its own time.
         await write(
           'UPDATE $table SET _deleted = TRUE, _metadata = ? WHERE id = ?',
           [now, op.recordId],
         );
       }
-      await _insert(write, table, id, {...op.record, 'updated_at': now});
+      await insertKeptRow(write, table, id, {...op.record, 'updated_at': now});
       for (final counter in counters) {
-        await _insert(
+        await insertKeptRow(
           write,
           apiaryCountersTable,
-          op.isDeleted || counter['id'] == null
+          op.needsNewId || counter['id'] == null
               ? const Uuid().v4()
               : counter['id'] as String,
           {
@@ -313,32 +329,6 @@ class SyncRejectedRepository {
     return byType.values.toList();
   }
 
-  /// REPLACE: the refused row may still be there until the next checkpoint.
-  Future<void> _insert(
-    LocalWrite write,
-    String table,
-    String id,
-    Map<String, dynamic> values,
-  ) {
-    final columns = [
-      for (final column in keptColumns(table))
-        if (values[column] != null) column,
-    ];
-    return write(
-      'INSERT OR REPLACE INTO $table (id, ${columns.join(', ')}) '
-      'VALUES (?${', ?' * columns.length})',
-      [
-        id,
-        for (final column in columns)
-          switch (values[column]) {
-            final Map<Object?, Object?> map => jsonEncode(map),
-            final List<Object?> list => jsonEncode(list),
-            final value => value,
-          },
-      ],
-    );
-  }
-
   Future<String?> _nameOf(String table, Object? id) async {
     if (id is! String || id.isEmpty) return null;
     final row = await _store.getOptional(
@@ -354,6 +344,13 @@ class SyncRejectedRepository {
     final payloadData = payload?['data'] is Map<String, dynamic>
         ? payload!['data'] as Map<String, dynamic>
         : null;
+    final recordId = payload?['id'] as String? ?? '';
+    final table = keptRecordTables[entityType];
+    final row = table == null
+        ? null
+        : await _store.getOptional('SELECT * FROM $table WHERE id = ?', [
+            recordId,
+          ]);
     return RejectedOp(
       id: r['id'] as String,
       entityType: entityType,
@@ -367,7 +364,7 @@ class SyncRejectedRepository {
           : null,
       journeyId: payloadData?['journey_id'] as String?,
       counterType: _nonEmptyString(payloadData?['counter_type']),
-      recordId: payload?['id'] as String? ?? '',
+      recordId: recordId,
       record: payloadData ?? const {},
       wholeRecord: payload?[wholeRecordKey] == true,
       counters: [
@@ -380,6 +377,10 @@ class SyncRejectedRepository {
           payloadData?['organization_id'] != organizationId,
       apiaryName: await _nameOf(apiariesTable, payloadData?['apiary_id']),
       journeyName: await _nameOf(journeysTable, payloadData?['journey_id']),
+      activityApiaryId: entityType == activityEntityType
+          ? _nonEmptyString(payloadData?['apiary_id'] ?? row?['apiary_id'])
+          : null,
+      leftDevice: r['op'] == 'put' && row == null,
     );
   }
 

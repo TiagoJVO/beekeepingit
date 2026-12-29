@@ -351,6 +351,38 @@ func (q *Queries) ListExistingTodoIDs(ctx context.Context, arg ListExistingTodoI
 	return items, nil
 }
 
+const listTakenTodoIDs = `-- name: ListTakenTodoIDs :many
+SELECT id FROM todos.todos WHERE organization_id <> $1 AND id = ANY($2::uuid[])
+`
+
+type ListTakenTodoIDsParams struct {
+	OrganizationID pgtype.UUID   `json:"organization_id"`
+	Ids            []pgtype.UUID `json:"ids"`
+}
+
+// Which of these ids another organization has a row for, live or deleted, so
+// that a put of one is refused (#1014). Ids only, and no row lock: a caller
+// never locks another organization's rows.
+func (q *Queries) ListTakenTodoIDs(ctx context.Context, arg ListTakenTodoIDsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listTakenTodoIDs, arg.OrganizationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reopenTodo = `-- name: ReopenTodo :one
 UPDATE todos.todos
 SET status = 'open', completed_at = NULL, updated_at = $3, recorded_at = now()

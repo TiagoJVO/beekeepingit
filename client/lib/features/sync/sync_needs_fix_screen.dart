@@ -42,10 +42,9 @@ import 'sync_rejection_messages.dart';
 /// journey_plan_item has no edit screen of its own, so it routes to the
 /// owning journey's detail screen (`op.journeyId`, read from the rejected
 /// op's payload) with a `/journeys` fallback if that's unavailable; activity
-/// routes to the Activities tab root rather than attempting the two-id
-/// `activityEdit` route (`:id` + `:activityId`), which would need a local
-/// lookup this screen doesn't have a reliable source for once the local
-/// activity row may itself be gone — see [_navigateToFix].
+/// opens its edit screen on the apiary it belongs to, and offers no Fix when
+/// that is unknown. A refused new record that has left the device is opened
+/// from what the list holds (#1014) — see [_navigateToFix].
 class SyncNeedsFixScreen extends ConsumerWidget {
   const SyncNeedsFixScreen({super.key});
 
@@ -376,8 +375,17 @@ class _RejectedTileState extends ConsumerState<_RejectedTile> {
             journeyEntityType => l10n.syncNeedsFixJourneyNotRecreated,
             _ => null,
           };
-    // Nothing is left to open for a record, or a parent, the server has not.
-    final canFix = parent != null || !(op.isGone || op.parentDeleted);
+    // Nothing is left to open for a record, or a parent, the server has not;
+    // for an activity without its apiary; or for a new declaration that has
+    // left the device, which the log cannot show.
+    final canFix =
+        parent != null ||
+        !(op.isGone || op.parentDeleted) &&
+            switch (op.entityType) {
+              activityEntityType => op.activityApiaryId != null,
+              stockDeclarationEntityType => !op.leftDevice,
+              _ => true,
+            };
 
     return Semantics(
       // Group the row as one container so a screen reader announces a
@@ -575,12 +583,13 @@ void _navigateToFix(BuildContext context, RejectedOp op) {
       // fixApiaryId doubles as the todo's own id for this entity type too.
       context.goNamed('todoEdit', pathParameters: {'id': op.fixApiaryId});
     case activityEntityType:
-      // activityEdit needs BOTH the owning apiary id and the activity id —
-      // this screen has no reliable local source for the former once the
-      // activity row may itself be gone (the "simplest robust first cut"
-      // the fix plan calls for). The Activities tab lets the user find and
-      // fix the record themselves.
-      context.go('/activities');
+      context.goNamed(
+        'activityEdit',
+        pathParameters: {
+          'id': op.activityApiaryId!,
+          'activityId': op.fixApiaryId,
+        },
+      );
     case apiaryCounterEntityType:
       // Counters are edited on the apiary's detail, not on its form (#644).
       context.goNamed('apiaryDetail', pathParameters: {'id': op.fixApiaryId});

@@ -14,6 +14,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -126,14 +128,14 @@ type upstreamResponse struct {
 // rejected by an owning service's own JSON decode with its usual "malformed
 // sync batch" message, not a bespoke error from this layer.
 func (c *Coordinator) handle(ctx context.Context, bearer string, body []byte) upstreamResponse {
-	groups, order := groupOpsByOwner(body, c.apiariesURL, c.routes)
+	groups, order, indexes := groupOpsByOwner(body, c.apiariesURL, c.routes)
 	switch len(groups) {
 	case 0:
 		return c.handleSingle(ctx, bearer, c.apiariesURL, body)
 	case 1:
 		return c.handleSingle(ctx, bearer, order[0], groups[order[0]])
 	default:
-		return c.handleMulti(ctx, bearer, groups, order)
+		return c.handleMulti(ctx, bearer, groups, order, indexes)
 	}
 }
 
@@ -178,7 +180,9 @@ func (c *Coordinator) handleSingle(ctx context.Context, bearer, ownerURL string,
 // response. order is iterated (not the map directly) purely so validation
 // failures/log lines are deterministic across runs; it has no effect on
 // correctness (every group is still validated/applied regardless of order).
-func (c *Coordinator) handleMulti(ctx context.Context, bearer string, groups map[string][]byte, order []string) upstreamResponse {
+// A rejection names its ops by their index in the client's batch (indexes,
+// from groupOpsByOwner).
+func (c *Coordinator) handleMulti(ctx context.Context, bearer string, groups map[string][]byte, order []string, indexes map[string][]int) upstreamResponse {
 	for _, ownerURL := range order {
 		validate, err := c.post(ctx, ownerURL+"/internal/sync/validate", bearer, groups[ownerURL])
 		if err != nil {
@@ -188,6 +192,7 @@ func (c *Coordinator) handleMulti(ctx context.Context, bearer string, groups map
 		switch validate.status {
 		case http.StatusOK:
 		case http.StatusUnprocessableEntity:
+			validate.body = batchIndexes(validate.body, indexes[ownerURL])
 			return validate
 		default:
 			return badGateway("sync validation failed")
@@ -224,6 +229,35 @@ func (c *Coordinator) handleMulti(ctx context.Context, bearer string, groups map
 	return upstreamResponse{status: http.StatusOK, contentType: "application/json", body: out}
 }
 
+// opField is a rejection's field that names an op, "ops[3]..." (§6.2).
+var opField = regexp.MustCompile(`^ops\[(\d+)\](.*)$`)
+
+// batchIndexes rewrites the op indexes of a sub-batch's rejection to the
+// client's. An index the sub-batch does not have is reduced to "ops", so that it
+// names no op. A body that is not a problem is relayed as it came.
+func batchIndexes(body []byte, indexes []int) []byte {
+	var p problem.Problem
+	if err := json.Unmarshal(body, &p); err != nil || len(p.Errors) == 0 {
+		return body
+	}
+	for i, e := range p.Errors {
+		m := opField.FindStringSubmatch(e.Field)
+		if m == nil {
+			continue
+		}
+		if n, err := strconv.Atoi(m[1]); err == nil && n < len(indexes) {
+			p.Errors[i].Field = fmt.Sprintf("ops[%d]%s", indexes[n], m[2])
+		} else {
+			p.Errors[i].Field = "ops"
+		}
+	}
+	out, err := json.Marshal(p)
+	if err != nil {
+		return body
+	}
+	return out
+}
+
 // rawBatchOp is the minimal shape groupOpsByOwner needs to read from each
 // op — just enough to route it, never re-interpreting the op's own domain
 // data (that stays the owning service's job).
@@ -235,21 +269,23 @@ type rawBatchOp struct {
 // entity_type into one sub-batch per owning service — `routes[entity_type]`
 // when known, else apiariesURL (its long-standing default owner, including
 // for a malformed/unrecognized op). A body that isn't a valid
-// `{"ops":[...]}` object, or whose ops array is empty, returns (nil, nil) —
+// `{"ops":[...]}` object, or whose ops array is empty, returns nils —
 // the caller (handle) falls back to the whole-body passthrough. order lists
 // each group's URL exactly once, in first-seen order, so callers can walk
-// the map deterministically.
-func groupOpsByOwner(body []byte, apiariesURL string, routes map[string]string) (map[string][]byte, []string) {
+// the map deterministically. indexes holds, for each group, the index in body of
+// each of its ops.
+func groupOpsByOwner(body []byte, apiariesURL string, routes map[string]string) (map[string][]byte, []string, map[string][]int) {
 	var rb struct {
 		Ops []json.RawMessage `json:"ops"`
 	}
 	if err := json.Unmarshal(body, &rb); err != nil || len(rb.Ops) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	grouped := map[string][]json.RawMessage{}
+	indexes := map[string][]int{}
 	var order []string
-	for _, raw := range rb.Ops {
+	for i, raw := range rb.Ops {
 		var meta rawBatchOp
 		_ = json.Unmarshal(raw, &meta) // malformed op ⇒ falls through to apiariesURL; that service's own validate rejects it with field-level detail
 		ownerURL, ok := routes[meta.EntityType]
@@ -260,6 +296,7 @@ func groupOpsByOwner(body []byte, apiariesURL string, routes map[string]string) 
 			order = append(order, ownerURL)
 		}
 		grouped[ownerURL] = append(grouped[ownerURL], raw)
+		indexes[ownerURL] = append(indexes[ownerURL], i)
 	}
 
 	out := make(map[string][]byte, len(grouped))
@@ -271,11 +308,11 @@ func groupOpsByOwner(body []byte, apiariesURL string, routes map[string]string) 
 			// Practically unreachable (every element is already-valid JSON
 			// captured via json.RawMessage), but fail safe: fall back to the
 			// whole-body passthrough rather than silently dropping a group.
-			return nil, nil
+			return nil, nil, nil
 		}
 		out[ownerURL] = b
 	}
-	return out, order
+	return out, order, indexes
 }
 
 func (c *Coordinator) post(ctx context.Context, url, bearer string, body []byte) (upstreamResponse, error) {

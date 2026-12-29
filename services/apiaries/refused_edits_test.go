@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/TiagoJVO/beekeepingit/services/apiaries/api"
+	"github.com/TiagoJVO/beekeepingit/services/shared/devseed"
 )
 
 func (f *apiariesFixture) validateAs(t *testing.T, caller string, ops ...api.Op) *httptest.ResponseRecorder {
@@ -206,4 +207,126 @@ func TestApiariesSync_EditOfDeletedRecordIsRefused(t *testing.T) {
 		f.assertRefusedDeleted(t, "ops[0].id", patchDeclaration(declarationID, map[string]any{"notes": "x"}, at))
 	}
 	f.assertRefusedDeleted(t, "ops[0].data.apiary_id", counterOp(apiaryID, counterTypeHive, 5, later))
+}
+
+// assertRefusedAsUnknown checks that org B's put of an id another organization
+// uses is answered exactly as want, and that apply writes nothing (#1014).
+func (f *apiariesFixture) assertRefusedAsUnknown(t *testing.T, want *httptest.ResponseRecorder, put api.Op) {
+	t.Helper()
+	before := f.rowCount(t)
+	got := f.validateAs(t, otherOrgCaller(), put)
+	if got.Code != want.Code || got.Body.String() != want.Body.String() {
+		t.Fatalf("validate = %d %s, want %d %s", got.Code, got.Body.String(), want.Code, want.Body.String())
+	}
+	if rec := f.doAs(t, otherOrgCaller(), http.MethodPost, "/internal/sync/apply", api.Batch{Ops: []api.Op{put}}); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("apply = %d %s, want 500", rec.Code, rec.Body.String())
+	}
+	if after := f.rowCount(t); after != before {
+		t.Fatalf("rows = %d, want %d (nothing written)", after, before)
+	}
+}
+
+func TestApiariesSync_PutWithAnotherOrganizationsIDIsRefusedAsUnknown(t *testing.T) {
+	f := newApiariesFixture(t)
+	now := time.Now().UTC().Add(-time.Hour)
+	later := now.Add(time.Minute)
+	apiaryID, declarationID := uuid.NewString(), uuid.NewString()
+	apiary := putOp(apiaryID, "Org A", 3, now)
+	declaration := putDeclaration(declarationID, "PT-1", "2026-09-01", 4, now)
+	f.assertAccepted(t, apiary, declaration)
+	// Its own put still applies.
+	f.assertAccepted(t, apiary, declaration)
+
+	unknownApiary := f.validateAs(t, otherOrgCaller(), patchNotes(uuid.NewString(), "x", now))
+	unknownDeclaration := f.validateAs(t, otherOrgCaller(), patchDeclaration(uuid.NewString(), map[string]any{"notes": "x"}, now))
+	check := func(t *testing.T) {
+		t.Helper()
+		f.assertRefusedAsUnknown(t, unknownApiary, putOp(apiaryID, "Org B", 1, later))
+		f.assertRefusedAsUnknown(t, unknownDeclaration, putDeclaration(declarationID, "PT-2", "2026-09-02", 1, later))
+	}
+	t.Run("live", check)
+
+	var name string
+	if err := f.pool.QueryRow(context.Background(), `SELECT name FROM apiaries.apiaries WHERE id = $1`, apiaryID).Scan(&name); err != nil || name != "Org A" {
+		t.Fatalf("name = %q, %v, want the row untouched", name, err)
+	}
+
+	f.assertAccepted(t,
+		api.Op{Op: "delete", EntityType: "apiary", ID: apiaryID, UpdatedAt: later},
+		deleteDeclaration(declarationID, later))
+	t.Run("deleted", check)
+
+	// What hangs from a refused put is refused with it.
+	rec := f.validateAs(t, otherOrgCaller(), putOp(apiaryID, "Org B", 1, later), counterOp(apiaryID, counterTypeHive, 2, later))
+	for _, field := range []string{`"ops[0].id"`, `"ops[1].data.apiary_id"`} {
+		if !strings.Contains(rec.Body.String(), field) {
+			t.Fatalf("validate = %d %s, want a refusal on %s", rec.Code, rec.Body.String(), field)
+		}
+	}
+}
+
+// REST answers a create with another organization's id as it answers one with
+// the caller's own deleted id.
+func TestApiariesRest_CreateWithAnotherOrganizationsIDAnswersAsOwnDeleted(t *testing.T) {
+	f := newApiariesFixture(t)
+	foreignID, deletedID := uuid.NewString(), uuid.NewString()
+	create := func(caller, id string) *httptest.ResponseRecorder {
+		return f.doAs(t, caller, http.MethodPost, "/v1/apiaries", createBody(id, "A", nil, nil))
+	}
+	for _, id := range []string{foreignID, deletedID} {
+		if rec := create("", id); rec.Code != http.StatusCreated {
+			t.Fatalf("create = %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	if rec := f.do(t, http.MethodDelete, "/v1/apiaries/"+deletedID, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete = %d %s", rec.Code, rec.Body.String())
+	}
+	foreign, deleted := create(otherOrgCaller(), foreignID), create("", deletedID)
+	if foreign.Code != http.StatusConflict || deleted.Code != http.StatusConflict || foreign.Body.String() != deleted.Body.String() {
+		t.Fatalf("foreign = %d %s, own deleted = %d %s, want the same 409", foreign.Code, foreign.Body.String(), deleted.Code, deleted.Body.String())
+	}
+}
+
+// A put that loses a race for its id fails once, and the retry is refused.
+func TestApiariesSync_PutThatLosesARaceForItsIDIsRefusedOnRetry(t *testing.T) {
+	f := newApiariesFixture(t)
+	ctx := context.Background()
+	id := uuid.NewString()
+	put := putOp(id, "Org B", 1, time.Now().UTC().Add(-time.Hour))
+
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `INSERT INTO apiaries.apiaries (id, organization_id, name, updated_at, location)
+		VALUES ($1, $2, 'Org A', now(), public.ST_GeogFromText('POINT(-8.6 41.1)'))`, id, devseed.OrganizationID); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		done <- f.doAs(t, otherOrgCaller(), http.MethodPost, "/internal/sync/apply", api.Batch{Ops: []api.Op{put}})
+	}()
+	// Commit only once the apply waits on the uncommitted id.
+	for start := time.Now(); ; time.Sleep(20 * time.Millisecond) {
+		var waiting int
+		if err := f.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if time.Since(start) > 10*time.Second {
+			t.Fatal("apply never waited for the id")
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if rec := <-done; rec.Code != http.StatusInternalServerError {
+		t.Fatalf("apply = %d %s, want 500", rec.Code, rec.Body.String())
+	}
+	if rec := f.validateAs(t, otherOrgCaller(), put); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("retried validate = %d %s, want 422", rec.Code, rec.Body.String())
+	}
 }

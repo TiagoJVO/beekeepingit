@@ -46,9 +46,17 @@ Future<void> deleteWithLwwStamp(
   String table,
   String id, {
   DateTime? now,
+}) => writeDeleteWithLwwStamp(store.execute, table, id, now: now);
+
+/// [deleteWithLwwStamp] through [write], for a delete inside a transaction.
+Future<void> writeDeleteWithLwwStamp(
+  LocalWrite write,
+  String table,
+  String id, {
+  DateTime? now,
 }) {
   final stamp = (now ?? DateTime.now()).toUtc().toIso8601String();
-  return store.execute(
+  return write(
     'UPDATE $table SET _deleted = TRUE, _metadata = ? WHERE id = ?',
     [stamp, id],
   );

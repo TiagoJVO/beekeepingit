@@ -6,11 +6,13 @@ import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/storage/local_prefs.dart';
 import 'package:beekeepingit_client/core/sync/connectivity_probe.dart';
 import 'package:beekeepingit_client/core/sync/data_version_lock.dart';
+import 'package:beekeepingit_client/core/sync/local_data_purge.dart';
 import 'package:beekeepingit_client/core/sync/local_store_owner.dart';
 import 'package:beekeepingit_client/core/sync/powersync_schema.dart';
 import 'package:beekeepingit_client/core/sync/powersync_service.dart';
 import 'package:beekeepingit_client/core/sync/sync_gate.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
+import 'package:beekeepingit_client/features/todos/todos_repository.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -93,9 +95,15 @@ AuthSession _sessionWith(String idToken) => AuthSession(
 
 /// A signed-in [AuthController] whose session a test can change.
 class _SwitchableAuthController extends AuthController {
-  _SwitchableAuthController(this.initial);
+  _SwitchableAuthController(this.initial, {this.token});
 
   final AuthSession? initial;
+
+  /// The access token handed to an upload, when set.
+  final String? token;
+
+  @override
+  Future<String?> accessToken() async => token;
 
   @override
   Future<AuthSession?> build() async => initial;
@@ -115,6 +123,34 @@ class _Prefs implements LocalPrefs {
 
   @override
   void remove(String key) => values.remove(key);
+}
+
+Organization _organization(String id) => Organization(
+  id: id,
+  name: id,
+  address: '',
+  createdBy: 'u1',
+  role: 'user',
+  createdAt: DateTime.utc(2026),
+  updatedAt: DateTime.utc(2026),
+);
+
+class _Organization extends OrganizationController {
+  _Organization(this._initial);
+
+  final Organization _initial;
+  Organization? _latest;
+
+  /// How many times the server was asked.
+  int builds = 0;
+
+  @override
+  Future<Organization?> build() async {
+    builds++;
+    return _latest ?? _initial;
+  }
+
+  void resolveTo(Organization org) => state = AsyncData(_latest = org);
 }
 
 /// Real databases over one file in a temp folder, opened through
@@ -623,6 +659,357 @@ void main() {
   // time the deadlines are exact, so the assertions below get stronger rather
   // than weaker: they pin *when* each wait resolves, not merely that it
   // eventually does.
+  group('the store follows the organization (#1014, FR-TEN-1, FR-TEN-2, '
+      'NFR-SEC-1)', () {
+    late _Device device;
+    late _Organization organization;
+    // What the wipe does before it runs; null lets it run.
+    Future<void> Function()? beforeWipe;
+
+    setUp(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final dir = await Directory.systemTemp.createTemp('beekeepingit-org');
+      device = _Device(dir);
+      organization = _Organization(_organization('org-a'));
+      beforeWipe = null;
+      final previous = debugOpenPowerSyncDatabase;
+      debugOpenPowerSyncDatabase = device.open;
+      addTearDown(() async {
+        debugOpenPowerSyncDatabase = previous;
+        await debugTakeStoreTeardowns();
+        for (final db in device.opened) {
+          if (!db.closed) await db.close();
+        }
+        try {
+          dir.deleteSync(recursive: true);
+        } on FileSystemException {
+          // Windows can hold the file a moment longer.
+        }
+      });
+    });
+
+    /// What the server last said the person's organization is.
+    void cache(String id) =>
+        device.prefs.values[kOrganizationCacheKey] = jsonEncode({'id': id});
+
+    String? marker() => device.prefs.values[kLocalStoreOrgKey];
+
+    ProviderContainer signedIn({String? token}) {
+      final asks = organization;
+      final container = ProviderContainer(
+        overrides: [
+          authControllerProvider.overrideWith(
+            () => _SwitchableAuthController(_sessionOf('a'), token: token),
+          ),
+          localPrefsProvider.overrideWithValue(device.prefs),
+          hasOrganizationProvider.overrideWithValue(false),
+          organizationProvider.overrideWith(() => asks),
+          authPlatformProvider.overrideWithValue(
+            FakeAuthPlatform(initialUri: Uri.parse('https://app.example/')),
+          ),
+          storeWipeProvider.overrideWithValue((db) async {
+            await beforeWipe?.call();
+            await db.disconnectAndClear();
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    /// A device whose store org-a filled, with one record not yet uploaded.
+    Future<void> filledByOrgA() async {
+      final db = await device.open();
+      await _write(db, 't1');
+      await db.close();
+      device.prefs.values[kLocalStoreSubjectKey] = 'a';
+      device.prefs.values[kLocalStoreOrgKey] = 'org-a';
+      cache('org-a');
+    }
+
+    Future<PowerSyncDatabase> open(ProviderContainer container) async {
+      container.listen(powerSyncProvider, (_, _) {});
+      return (await container.read(powerSyncProvider.future)).db;
+    }
+
+    test('a move the server answered is finished at the next open, a cached '
+        'start included', () async {
+      await filledByOrgA();
+      cache('org-b');
+
+      final db = await open(signedIn());
+
+      expect(await _count(db), (0, 0));
+      expect(marker(), 'org-b');
+      expect(device.prefs.values[kOrganizationCacheKey], isNotNull);
+    });
+
+    test('nothing is wiped for the same organization, or for none', () async {
+      await filledByOrgA();
+
+      final db = await open(signedIn());
+      expect(await _count(db), (1, 1));
+
+      device.prefs.values.remove(kOrganizationCacheKey);
+      final second = signedIn();
+      expect(await _count(await open(second)), (1, 1));
+      expect(marker(), 'org-a');
+    });
+
+    test('while the wipe fails the person is kept out, and it is finished on a '
+        'retry', () async {
+      await filledByOrgA();
+      cache('org-b');
+      var fails = true;
+      var attempts = 0;
+      beforeWipe = () async {
+        attempts++;
+        if (fails) throw Exception('disk busy');
+      };
+      final container = signedIn();
+      final sessions = <PowerSyncSession>[];
+      container.listen(powerSyncProvider, (_, next) {
+        if (next case AsyncData(:final value)) sessions.add(value);
+      });
+
+      await _until(() => attempts > 0);
+      await _quiet();
+      expect(sessions, isEmpty);
+      expect(marker(), 'org-a');
+
+      fails = false;
+      await _until(() => sessions.isNotEmpty);
+      expect(await _count(sessions.single.db), (0, 0));
+      expect(marker(), 'org-b');
+    });
+
+    test('moving back before the wipe finished keeps the work', () async {
+      await filledByOrgA();
+      cache('org-b');
+      var attempts = 0;
+      beforeWipe = () async {
+        attempts++;
+        throw Exception('disk busy');
+      };
+      final container = signedIn();
+      final sessions = <PowerSyncSession>[];
+      container.listen(powerSyncProvider, (_, next) {
+        if (next case AsyncData(:final value)) sessions.add(value);
+      });
+      await _until(() => attempts > 0);
+
+      cache('org-a');
+
+      await _until(() => sessions.isNotEmpty);
+      expect(await _count(sessions.single.db), (1, 1));
+    });
+
+    test(
+      'a move during the wipe hands out nothing wiped for the old answer',
+      () async {
+        await filledByOrgA();
+        cache('org-b');
+        var moves = 0;
+        beforeWipe = () async {
+          if (moves++ == 0) cache('org-c');
+        };
+        final container = signedIn();
+        // The marker each time a session was handed out.
+        final handedOut = <String?>[];
+        container.listen(powerSyncProvider, (_, next) {
+          if (next case AsyncData() when !next.isLoading) {
+            handedOut.add(marker());
+          }
+        });
+
+        await _until(() => handedOut.isNotEmpty);
+
+        expect(handedOut, ['org-c']);
+        expect(moves, 2);
+      },
+    );
+
+    test('the purge for another user forgets the organization too', () async {
+      await filledByOrgA();
+      device.prefs.values[kLocalStoreSubjectKey] = 'someone else';
+
+      await open(signedIn());
+
+      expect(marker(), isNot('org-a'));
+    });
+
+    test(
+      'a move while the app is open reopens a wiped store, and nothing reads '
+      'the old one meanwhile',
+      () async {
+        await filledByOrgA();
+        // What the to-do list needs to read the row.
+        final db = await device.open();
+        await db.execute(
+          "UPDATE $todosTable SET priority = 'low', status = 'open'",
+        );
+        await db.close();
+        final container = signedIn();
+        container.listen(membershipLossPurgeProvider, (_, _) {});
+        final seen = <List<String>>[];
+        container.listen(todosStreamProvider, (_, next) {
+          if (next case AsyncData(:final value) when !next.isLoading) {
+            seen.add([for (final todo in value) todo.id]);
+          }
+        });
+        final first = await open(container);
+        await _until(() => seen.isNotEmpty);
+        expect(seen.last, ['t1']);
+
+        final gate = Completer<void>();
+        beforeWipe = () => gate.future;
+        seen.clear();
+        cache('org-b');
+        organization.resolveTo(_organization('org-b'));
+        var waited = false;
+        final repository = container
+            .read(todosRepositoryProvider.future)
+            .then((repo) => waited = true);
+        await _quiet();
+        expect(waited, isFalse);
+        expect(seen, isEmpty);
+
+        gate.complete();
+        await repository;
+        await _until(() => seen.isNotEmpty);
+        expect(seen, everyElement(isEmpty));
+        expect(first.closed, isTrue);
+        expect(marker(), 'org-b');
+      },
+    );
+
+    test('a store opened before the marker takes it from the organization '
+        'already answered', () async {
+      cache('org-a');
+      final container = signedIn();
+      await container.read(organizationProvider.future);
+
+      await open(container);
+
+      expect(marker(), 'org-a');
+    });
+
+    test('a tab left open for the old organization reopens once and then '
+        'uploads, without wiping again', () async {
+      final pushed = <List<Object?>>[];
+      final client = MockClient((request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        pushed.add([for (final op in body['ops'] as List) (op as Map)['id']]);
+        return http.Response('{"results":[]}', 200);
+      });
+      await http.runWithClient(() async {
+        await filledByOrgA();
+        var wipes = 0;
+        beforeWipe = () async => wipes++;
+        final oldOrganization = organization;
+        final old = signedIn(token: 'token');
+        // As the router does: somebody watches the organization.
+        old.listen(organizationProvider, (_, _) {});
+        final sessions = <PowerSyncSession>[];
+        old.listen(powerSyncProvider, (_, next) {
+          if (next case AsyncData(:final value) when !next.isLoading) {
+            sessions.add(value);
+          }
+        });
+        await _until(() => sessions.isNotEmpty);
+
+        // Another tab is opened after the person moved: it wipes the store.
+        cache('org-b');
+        organization = _Organization(_organization('org-b'));
+        final other = await open(signedIn(token: 'token'));
+        expect(marker(), 'org-b');
+        await other.execute(
+          'INSERT INTO $todosTable (id, title, priority, status, updated_at) '
+          'VALUES (?, ?, ?, ?, ?)',
+          [
+            '22222222-2222-4222-8222-222222222222',
+            'from the new tab',
+            'low',
+            'open',
+            '2026-07-14T09:00:00.000Z',
+          ],
+        );
+        final asked = oldOrganization.builds;
+
+        await expectLater(
+          sessions.first.connector.uploadData(sessions.first.db),
+          throwsA(isA<StoreOrganizationChanged>()),
+        );
+        await expectLater(
+          sessions.first.connector.uploadData(sessions.first.db),
+          throwsA(anything),
+        );
+        expect(pushed, isEmpty);
+
+        await _until(() => sessions.length == 2);
+        await sessions.last.connector.uploadData(sessions.last.db);
+        expect(pushed, [
+          ['22222222-2222-4222-8222-222222222222'],
+        ]);
+        await _quiet();
+        expect(sessions, hasLength(2));
+        expect(oldOrganization.builds, asked + 1);
+        // The only wipe is the other tab's.
+        expect(wipes, 1);
+      }, () => client);
+    });
+
+    test('signing out finishes while the wipe keeps failing', () async {
+      await filledByOrgA();
+      cache('org-b');
+      beforeWipe = () async => throw Exception('disk busy');
+      final platform = FakeAuthPlatform(
+        initialUri: Uri.parse('https://app.example/?code=c&state=s'),
+      );
+      platform.writeSession('bk.oauth_state', 's');
+      platform.writeSession('bk.pkce_verifier', 'v');
+      final container = ProviderContainer(
+        overrides: [
+          oidcIssuerProvider.overrideWith((ref) async => fakeIssuer()),
+          authControllerProvider.overrideWith(
+            () => AuthController(
+              platform: platform,
+              httpClient: MockClient(
+                (request) async => http.Response(
+                  jsonEncode({
+                    'access_token': 'access',
+                    'refresh_token': 'refresh',
+                    'id_token': _idTokenFor('a'),
+                    'expires_in': 3600,
+                    'token_type': 'Bearer',
+                  }),
+                  200,
+                  headers: {'content-type': 'application/json'},
+                  request: request,
+                ),
+              ),
+              localPrefs: device.prefs,
+              authNetworkTimeout: const Duration(seconds: 1),
+            ),
+          ),
+          localPrefsProvider.overrideWithValue(device.prefs),
+          hasOrganizationProvider.overrideWithValue(false),
+          storeWipeProvider.overrideWithValue(
+            (db) async => throw Exception('disk busy'),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(authControllerProvider.future);
+      container.listen(powerSyncProvider, (_, _) {});
+
+      await container.read(authControllerProvider.notifier).logout();
+
+      expect(container.read(authControllerProvider).value, isNull);
+      expect(device.prefs.values[kLocalStoreSubjectKey], isNull);
+    });
+  });
+
   group('TeardownGuard (HIGH #2 — async ref.onDispose is fire-and-forget)', () {
     test('waitForPrior resolves immediately when nothing is pending', () {
       fakeAsync((async) {

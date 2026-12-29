@@ -6,10 +6,13 @@ package main
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/TiagoJVO/beekeepingit/services/activities/api"
 )
 
 func (f *activitiesFixture) refusedEditRows(t *testing.T) int {
@@ -144,4 +147,58 @@ func TestActivitiesSync_ApplyWithLostReferenceFails(t *testing.T) {
 	f := newActivitiesFixture(t, apiaryID)
 	f.assertApplyFails(t, syncOp(uuid.NewString(), uuid.NewString()))
 	f.assertApplyFails(t, syncOpWithJourney(uuid.NewString(), apiaryID, uuid.NewString()))
+}
+
+func TestActivitiesSync_PutWithAnotherOrganizationsIDIsRefusedAsUnknown(t *testing.T) {
+	apiaryID := uuid.NewString()
+	f := newActivitiesFixture(t, apiaryID)
+	id := uuid.NewString()
+	put := syncOp(id, apiaryID)
+	f.assertAccepted(t, put)
+	f.assertAccepted(t, put) // its own put still applies
+
+	wantCode, wantBody := f.sync(t, otherOrgCaller(), "validate",
+		activityPatch(uuid.NewString(), "2026-07-16T11:00:00Z", map[string]any{"attributes": map[string]any{"notes": "x"}}))
+	check := func(t *testing.T) {
+		t.Helper()
+		before := f.refusedEditRows(t)
+		if code, body := f.sync(t, otherOrgCaller(), "validate", put); code != wantCode || body != wantBody {
+			t.Fatalf("validate = %d %s, want %d %s", code, body, wantCode, wantBody)
+		}
+		if code, body := f.sync(t, otherOrgCaller(), "apply", put); code != http.StatusInternalServerError {
+			t.Fatalf("apply = %d %s, want 500", code, body)
+		}
+		if after := f.refusedEditRows(t); after != before {
+			t.Fatalf("rows = %d, want %d (nothing written)", after, before)
+		}
+	}
+	t.Run("live", check)
+	f.assertAccepted(t, map[string]any{"op": "delete", "entity_type": "activity", "id": id, "updated_at": "2026-07-16T12:00:00Z"})
+	t.Run("deleted", check)
+}
+
+// REST answers a create with another organization's id as it answers one with
+// the caller's own deleted id.
+func TestActivitiesRest_CreateWithAnotherOrganizationsIDAnswersAsOwnDeleted(t *testing.T) {
+	apiaryID := uuid.NewString()
+	f := newActivitiesFixture(t, apiaryID)
+	foreignID, deletedID := uuid.NewString(), uuid.NewString()
+	create := func(caller, id string) *httptest.ResponseRecorder {
+		return f.doAs(t, caller, http.MethodPost, "/v1/activities", map[string]any{
+			"id": id, "apiary_id": apiaryID, "type": api.TypeGeneric, "occurred_at": "2026-07-16",
+			"attributes": map[string]any{"notes": "x"},
+		})
+	}
+	for _, id := range []string{foreignID, deletedID} {
+		if rec := create("", id); rec.Code != http.StatusCreated {
+			t.Fatalf("create = %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	if rec := f.do(t, http.MethodDelete, "/v1/activities/"+deletedID, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete = %d %s", rec.Code, rec.Body.String())
+	}
+	foreign, deleted := create(otherOrgCaller(), foreignID), create("", deletedID)
+	if foreign.Code != http.StatusConflict || deleted.Code != http.StatusConflict || foreign.Body.String() != deleted.Body.String() {
+		t.Fatalf("foreign = %d %s, own deleted = %d %s, want the same 409", foreign.Code, foreign.Body.String(), deleted.Code, deleted.Body.String())
+	}
 }

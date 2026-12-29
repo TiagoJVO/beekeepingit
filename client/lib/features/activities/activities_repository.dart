@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/sync/kept_record.dart';
 import '../../core/sync/local_store.dart';
 import '../../core/sync/lww_delete.dart';
 import '../../core/sync/powersync_local_store.dart';
@@ -86,7 +87,10 @@ class Activity {
 /// matching services/activities/api/sync.go's own "apiary_id is optional on
 /// an edit op, unchanged when absent" convention on the server side.
 class ActivitiesRepository {
-  ActivitiesRepository(this._store);
+  ActivitiesRepository(this._store, {this.currentOrganizationId});
+
+  /// The current organization, for reads of what the needs-fix list holds.
+  final String? Function()? currentOrganizationId;
 
   final LocalStoreEngine _store;
   static const _uuid = Uuid();
@@ -142,7 +146,21 @@ class ActivitiesRepository {
       'occurred_at, attributes FROM $activitiesTable WHERE id = ?',
       [id],
     );
-    return row == null ? null : _fromRow(row);
+    if (row != null) return _fromRow(row);
+    // A refused create that has left the device (#1014).
+    final held = (await heldCreates(
+      _store.getAll,
+      activityEntityType,
+      organizationId: currentOrganizationId?.call(),
+    ))[id];
+    return held == null
+        ? null
+        : _fromRow({
+            'apiary_id': '',
+            'type': '',
+            'occurred_at': '',
+            ...keptRow(id, held),
+          });
   }
 
   /// Live single-row watch for one activity by id — mirrors
@@ -194,8 +212,22 @@ class ActivitiesRepository {
     // must not be masked by unchanged type/occurred_at/attributes, and vice
     // versa an unchanged journey must not force a write when nothing else
     // changed either.
-    final current = await getById(id);
     final encodedAttributes = jsonEncode(attributes);
+    // Saved even when unchanged: saving is what sends it again (#1014).
+    if (await saveHeldCreate(
+      _store,
+      entityType: activityEntityType,
+      id: id,
+      values: {
+        'type': type,
+        'occurred_at': occurredAt,
+        'attributes': encodedAttributes,
+        'journey_id': journeyId,
+      },
+    )) {
+      return;
+    }
+    final current = await getById(id);
     if (current != null &&
         current.type == type &&
         current.occurredAt == occurredAt &&
@@ -317,7 +349,10 @@ final activitiesRepositoryProvider = FutureProvider<ActivitiesRepository>((
   ref,
 ) async {
   final session = await ref.watch(powerSyncProvider.future);
-  return ActivitiesRepository(PowerSyncLocalStore(session.db));
+  return ActivitiesRepository(
+    PowerSyncLocalStore(session.db),
+    currentOrganizationId: () => ref.read(organizationProvider).value?.id,
+  );
 });
 
 /// Live single activity by id (#40/#41) — the edit screen's read path,

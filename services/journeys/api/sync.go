@@ -724,7 +724,15 @@ func applyJourneyPlanItemOp(ctx context.Context, tx pgx.Tx, q *sqlcgen.Queries, 
 			// savepoint rollback above already restored the outer transaction
 			// (and so q, which wraps it) to a clean, usable state.
 			existing, getErr := q.GetJourneyPlanItem(ctx, sqlcgen.GetJourneyPlanItemParams{OrganizationID: org, ID: pgID})
-			if getErr == nil && existing.JourneyID == pgJourneyID && existing.ApiaryID == pgApiaryID {
+			if errors.Is(getErr, pgx.ErrNoRows) {
+				// Another organization's id, taken since validate: nothing
+				// was saved, so never "applied" (#1014).
+				return OpResult{}, errMissingRecord
+			}
+			if getErr != nil {
+				return OpResult{}, getErr
+			}
+			if existing.JourneyID == pgJourneyID && existing.ApiaryID == pgApiaryID {
 				return OpResult{ID: op.ID, Op: op.Op, Result: resultApplied}, nil
 			}
 			logging.FromContext(ctx).WarnContext(ctx, "journey_plan_item id collision with different content; treating as no-op", slog.String("id", op.ID))
