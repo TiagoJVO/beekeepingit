@@ -112,3 +112,14 @@ describe("the document language", () => {
     expect(document.documentElement.lang).toBe("en-GB");
   });
 });
+
+describe("the tab's title (#1087)", () => {
+  it("follows the language, like <html lang>", async () => {
+    initI18n();
+
+    await i18n.changeLanguage("pt-PT");
+    expect(document.title).toBe("Administração BeekeepingIT");
+    await i18n.changeLanguage("en-GB");
+    expect(document.title).toBe("BeekeepingIT Admin");
+  });
+});

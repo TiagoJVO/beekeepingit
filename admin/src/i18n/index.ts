@@ -45,7 +45,7 @@ export const createI18nOptions = (): InitOptions => ({
 });
 
 /**
- * Keeps `<html lang>` in step with the resolved locale, so assistive tech
+ * Keeps `<html lang>` and the tab's title in step with the resolved locale, so assistive tech
  * announces the page in the language it is actually written in (WCAG 3.1.1,
  * NFR-I18N-1) instead of the build-time default in index.html.
  */
@@ -53,7 +53,9 @@ function syncDocumentLanguage(language: string): void {
   // The app only ever runs in a browser, but `initI18n()` is also called from
   // the test setup, which some suites run in a DOM-less node environment.
   if (typeof document === "undefined") return;
-  document.documentElement.lang = normalizeLocale(language) ?? DEFAULT_LOCALE;
+  const locale = normalizeLocale(language) ?? DEFAULT_LOCALE;
+  document.documentElement.lang = locale;
+  document.title = resources[locale].translation.app.title;
 }
 
 export function initI18n(): typeof i18n {
