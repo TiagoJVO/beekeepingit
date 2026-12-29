@@ -537,6 +537,13 @@ void main() {
             label: 'Map view',
           ),
         );
+        // On the web a tooltip is spoken after the label: "Map view Map view".
+        expect(
+          tester
+              .getSemantics(find.byKey(const Key('apiaries-view-map-button')))
+              .tooltip,
+          isEmpty,
+        );
         expect(
           tester.getSemantics(
             find.byKey(const Key('apiaries-view-list-button')),

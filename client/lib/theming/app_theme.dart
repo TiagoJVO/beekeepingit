@@ -289,6 +289,9 @@ abstract final class AppTheme {
         errorBorder: _fieldBorder(scheme.error),
         focusedErrorBorder: _fieldBorder(scheme.error, width: 1.5),
         hintStyle: TextStyle(color: scheme.onSurfaceVariant),
+        // One line by default, which cuts them on a phone.
+        helperMaxLines: 4,
+        errorMaxLines: 4,
       ),
       // The primary action's shape — 56px tall at the 16px button radius,
       // Archivo 700/18. Only shape/size/typography: the honey fill is pinned

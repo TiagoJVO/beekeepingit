@@ -268,47 +268,47 @@ class _ApiariesListScreenState extends ConsumerState<ApiariesListScreen>
     final location = ref.watch(deviceLocationProvider);
     final view = ref.watch(apiariesViewProvider);
 
+    final searchField = TextField(
+      key: const Key('apiaries-search-field'),
+      decoration: apiarySearchDecoration(
+        l10n,
+        suffixIcon: query.isEmpty
+            ? null
+            : IconButton(
+                key: const Key('apiaries-search-clear-button'),
+                tooltip: l10n.apiariesSearchClearAction,
+                icon: const Icon(BrandIcons.close),
+                onPressed: () =>
+                    ref.read(apiariesSearchQueryProvider.notifier).state = '',
+              ),
+      ).copyWith(hintMaxLines: isLargeText(context) ? 2 : 1),
+      onChanged: (v) =>
+          ref.read(apiariesSearchQueryProvider.notifier).state = v,
+    );
+    final toggle = _ApiariesViewToggle(
+      view: view,
+      onChanged: (v) => ref.read(apiariesViewProvider.notifier).state = v,
+    );
+
     return Column(
       children: [
         ContentColumn(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    key: const Key('apiaries-search-field'),
-                    decoration: apiarySearchDecoration(
-                      l10n,
-                      suffixIcon: query.isEmpty
-                          ? null
-                          : IconButton(
-                              key: const Key('apiaries-search-clear-button'),
-                              tooltip: l10n.apiariesSearchClearAction,
-                              icon: const Icon(BrandIcons.close),
-                              onPressed: () =>
-                                  ref
-                                          .read(
-                                            apiariesSearchQueryProvider
-                                                .notifier,
-                                          )
-                                          .state =
-                                      '',
-                            ),
-                    ),
-                    onChanged: (v) =>
-                        ref.read(apiariesSearchQueryProvider.notifier).state =
-                            v,
+            // At large text the two side by side cut the hint to "Pesquis…".
+            child: isLargeText(context)
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 8,
+                    children: [searchField, toggle],
+                  )
+                : Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(child: searchField),
+                      toggle,
+                    ],
                   ),
-                ),
-                const SizedBox(width: 8),
-                _ApiariesViewToggle(
-                  view: view,
-                  onChanged: (v) =>
-                      ref.read(apiariesViewProvider.notifier).state = v,
-                ),
-              ],
-            ),
           ),
         ),
         if (view == ApiariesView.list)
@@ -522,6 +522,8 @@ class _ToggleSegment extends StatelessWidget {
       label: tooltip,
       child: Tooltip(
         message: tooltip,
+        // The label says it: on the web it would be spoken twice.
+        excludeFromSemantics: true,
         child: InkWell(
           key: itemKey,
           borderRadius: BorderRadius.circular(12),

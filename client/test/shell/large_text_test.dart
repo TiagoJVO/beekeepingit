@@ -251,42 +251,46 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 3));
     });
 
-    testWidgets('$locale: at 200% the lists cut nothing', (tester) async {
-      await _pump(
+    for (final scale in [1.3, 2.0]) {
+      testWidgets('$locale, text ${scale}x: the lists cut nothing', (
         tester,
-        size: const Size(360, 2400),
-        scale: 2,
-        locale: locale,
-      );
-      // A badge beside the title left "R…" of it.
-      expect(find.byKey(const Key('home-todo-badge-t1')), findsOneWidget);
-      _expectNotCut(tester, find.text(_todo.title));
+      ) async {
+        await _pump(
+          tester,
+          size: const Size(360, 2400),
+          scale: scale,
+          locale: locale,
+        );
+        // A badge beside the title left "R…" of it.
+        expect(find.byKey(const Key('home-todo-badge-t1')), findsOneWidget);
+        _expectNotCut(tester, find.text(_todo.title));
 
-      await tester.tap(find.byKey(const Key('shell-tab-todos')));
-      await tester.pumpAndSettle();
-      // The first filter stands for every todo; a late one is not "open".
-      await tester.tap(find.text(locale == 'pt-PT' ? 'Todas' : 'All').first);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('todo-overdue-badge')), findsOneWidget);
-      _expectNotCut(tester, find.text(_todo.title));
-
-      for (final route in ['activities', 'journeys']) {
-        await tester.tap(find.byKey(Key('shell-tab-$route')));
+        await tester.tap(find.byKey(const Key('shell-tab-todos')));
         await tester.pumpAndSettle();
-        final button = tester.getRect(find.byType(FloatingActionButton));
-        expect(button.left, greaterThanOrEqualTo(16));
-        expect(button.right, lessThanOrEqualTo(344));
-        // The field's name stands on its top border, clear of the header.
-        final name = tester.getRect(
-          find.text(locale == 'pt-PT' ? 'Tipo' : 'Type').first,
-        );
-        expect(
-          name.top,
-          greaterThanOrEqualTo(tester.getRect(find.byType(AppBar)).bottom),
-        );
-      }
-      expect(tester.takeException(), isNull);
-    });
+        // The first filter stands for every todo; a late one is not "open".
+        await tester.tap(find.text(locale == 'pt-PT' ? 'Todas' : 'All').first);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('todo-overdue-badge')), findsOneWidget);
+        _expectNotCut(tester, find.text(_todo.title));
+
+        for (final route in ['activities', 'journeys']) {
+          await tester.tap(find.byKey(Key('shell-tab-$route')));
+          await tester.pumpAndSettle();
+          final button = tester.getRect(find.byType(FloatingActionButton));
+          expect(button.left, greaterThanOrEqualTo(16));
+          expect(button.right, lessThanOrEqualTo(344));
+          // The field's name stands on its top border, clear of the header.
+          final name = tester.getRect(
+            find.text(locale == 'pt-PT' ? 'Tipo' : 'Type').first,
+          );
+          expect(
+            name.top,
+            greaterThanOrEqualTo(tester.getRect(find.byType(AppBar)).bottom),
+          );
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     for (final size in const [Size(1000, 800), Size(860, 390)]) {
       for (final scale in [1.0, 2.0]) {

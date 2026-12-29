@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/locale_formatting.dart';
+import '../../core/widgets/large_text.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -426,6 +427,9 @@ class _ActivityTile extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < _kCompactRowBelowWidth;
+        final large = isLargeText(context);
+        final lines = large ? null : 1;
+        final overflow = large ? null : TextOverflow.ellipsis;
         // Compact: the date plus this type's headline metric(s) only — the
         // rest is one tap away on the detail screen. Wide: every attribute,
         // exactly as before, because at that width it still lands on one line.
@@ -478,13 +482,15 @@ class _ActivityTile extends StatelessWidget {
           // Capped + ellipsized at both widths (#632 AC: long values truncate
           // at a sensible boundary, never mid-token) — an uncapped `Text` soft-
           // wrapped a long apiary name or lot/batch id mid-word instead.
-          title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          //
+          // At large text a line holds too little to cut there.
+          title: Text(title, maxLines: lines, overflow: overflow),
           subtitle: compact
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(summary, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(summary, maxLines: lines, overflow: overflow),
                     const SizedBox(height: 2),
                     // The actor moves BENEATH the text at this width instead of
                     // reserving a chip beside it: the fixed-width chip was what
@@ -549,8 +555,8 @@ class _AttributionLine extends StatelessWidget {
             Flexible(
               child: Text(
                 attribution,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                maxLines: isLargeText(context) ? null : 1,
+                overflow: isLargeText(context) ? null : TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/locale_formatting.dart';
 import '../../core/sync/retry_load.dart';
+import '../../core/widgets/large_text.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/app_theme.dart';
@@ -319,6 +320,15 @@ class _FilterBar extends StatelessWidget {
     // [KeyedSubtree] wrapping its label instead, so `find.byKey(...)` still
     // locates (and `tester.tap` still hits) the right segment.
     return SegmentedButton<_VisitFilter>(
+      // A third of a phone's width breaks "Não visitados" inside its words.
+      direction: isLargeText(context) ? Axis.vertical : Axis.horizontal,
+      style: isLargeText(context)
+          ? SegmentedButton.styleFrom(
+              shape: const RoundedRectangleBorder(
+                borderRadius: BrandDimens.borderCard,
+              ),
+            )
+          : null,
       key: const Key('journey-stats-filter-bar'),
       segments: [
         ButtonSegment(
@@ -456,7 +466,6 @@ class _ApiaryStatsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final locale = LocaleFormatting.of(context);
-    final theme = Theme.of(context);
 
     return BrandCard(
       key: Key('journey-stats-detail-apiary-${stats.apiaryId}'),
@@ -464,30 +473,14 @@ class _ApiaryStatsCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              LeadingIconTile(
-                icon: BrandIcons.apiary,
-                color: context.brand.cresta.color,
-                tint: context.brand.cresta.tint,
-                size: BrandDimens.sizeLeadingTileSmall,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  apiaryName,
-                  style: TextStyle(
-                    fontFamily: AppTheme.bodyFontFamily,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 16,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 8),
-              _VisitBadge(apiaryId: stats.apiaryId, visited: stats.isVisited),
-            ],
+          BrandNameRow(
+            icon: BrandIcons.apiary,
+            visual: context.brand.cresta,
+            name: apiaryName,
+            badge: _VisitBadge(
+              apiaryId: stats.apiaryId,
+              visited: stats.isVisited,
+            ),
           ),
           const SizedBox(height: 8),
           Wrap(

@@ -322,6 +322,8 @@ class _FilterIconAction extends StatelessWidget {
       label: semanticsLabel,
       child: Tooltip(
         message: tooltip,
+        // The label says it: on the web it would be spoken twice.
+        excludeFromSemantics: true,
         child: InkWell(
           key: itemKey,
           borderRadius: BorderRadius.circular(BrandDimens.radiusTile),

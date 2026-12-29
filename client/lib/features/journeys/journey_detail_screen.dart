@@ -164,17 +164,16 @@ class _JourneyDetailBody extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Flexible(
-                            child: Text(
-                              typeLabel,
-                              style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(color: brand.onHeroSurfaceMuted),
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          Text(
+                            typeLabel,
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(color: brand.onHeroSurfaceMuted),
                           ),
-                          const SizedBox(width: 8),
                           _StatusBadge(
                             label: statusLabel,
                             closed: !journey.isOpen,
@@ -190,7 +189,6 @@ class _JourneyDetailBody extends StatelessWidget {
                           key: const Key('journey-detail-default-attributes'),
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(color: brand.onHeroSurfaceMuted),
-                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ],
@@ -470,30 +468,11 @@ class _ApiaryCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              LeadingIconTile(
-                icon: BrandIcons.apiary,
-                color: context.brand.cresta.color,
-                tint: context.brand.cresta.tint,
-                size: BrandDimens.sizeLeadingTileSmall,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  apiaryName,
-                  style: TextStyle(
-                    fontFamily: AppTheme.bodyFontFamily,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 16,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 8),
-              _VisitedBadge(apiaryId: apiaryId, visited: _isVisited),
-            ],
+          BrandNameRow(
+            icon: BrandIcons.apiary,
+            visual: context.brand.cresta,
+            name: apiaryName,
+            badge: _VisitedBadge(apiaryId: apiaryId, visited: _isVisited),
           ),
           if (_isVisited) ...[
             const SizedBox(height: 8),

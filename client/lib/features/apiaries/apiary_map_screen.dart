@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -440,11 +442,17 @@ class _Map extends StatelessWidget {
     // 60px box hangs below the point being framed. 96 only covered the card
     // itself, which left the southernmost marker sitting under the
     // attribution — visible, but swallowing every tap meant for the pin.
+    //
+    // Half a name on each side, which also clears the buttons on the right.
+    final side = math.min(
+      labelScaler.scale(66) + 8,
+      MediaQuery.sizeOf(context).width / 3,
+    );
     final initialCameraFit = points.isEmpty
         ? null
         : CameraFit.bounds(
             bounds: LatLngBounds.fromPoints(points),
-            padding: const EdgeInsets.fromLTRB(48, 96, 48, 152),
+            padding: EdgeInsets.fromLTRB(side, 96, side, 152),
             maxZoom: _focusedZoom,
           );
     return FlutterMap(
@@ -732,6 +740,8 @@ class _MapLayerToggleSegment extends StatelessWidget {
       label: tooltip,
       child: Tooltip(
         message: tooltip,
+        // The label says it: on the web it would be spoken twice.
+        excludeFromSemantics: true,
         child: InkWell(
           key: itemKey,
           borderRadius: BorderRadius.circular(12),

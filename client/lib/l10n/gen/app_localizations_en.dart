@@ -2205,7 +2205,7 @@ class AppLocalizationsEn extends AppLocalizations {
       count,
       locale: localeName,
       other: 'View all $count todos',
-      one: 'View the 1 todo',
+      one: 'View the todo',
     );
     return '$_temp0';
   }

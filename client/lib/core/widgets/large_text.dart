@@ -1,9 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 /// Whether the text is enlarged so much that two pieces of it side by side
 /// would cut each other, and go one below the other instead (FR-AX-1, D-18).
 bool isLargeText(BuildContext context) =>
-    MediaQuery.textScalerOf(context).scale(10) > 13;
+    MediaQuery.textScalerOf(context).scale(10) > 11;
 
 /// The words of a [FloatingActionButton.extended], drawn smaller when they
 /// would push the button off the screen: Flutter gives them no width limit.
@@ -23,7 +25,7 @@ class FabLabel extends StatelessWidget {
         MediaQuery.paddingOf(context).horizontal -
         _notLabel;
     return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: free),
+      constraints: BoxConstraints(maxWidth: math.max(0, free)),
       child: FittedBox(fit: BoxFit.scaleDown, child: Text(text)),
     );
   }

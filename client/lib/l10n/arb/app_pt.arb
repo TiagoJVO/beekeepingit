@@ -139,7 +139,7 @@
   "apiaryDeleteError": "Não foi possível eliminar o apiário. Tente novamente.",
   "apiaryLoadError": "Não foi possível carregar o apiário.",
   "apiaryCountersLoadError": "Não foi possível carregar os contadores.",
-  "apiariesSearchHint": "Pesquisar apiários por nome",
+  "apiariesSearchHint": "Pesquisar por nome",
   "accountLicencesButton": "Licenças",
   "licencesLoadError": "Não foi possível carregar as licenças.",
   "apiariesSearchClearAction": "Limpar pesquisa",

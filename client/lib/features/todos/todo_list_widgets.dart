@@ -153,7 +153,7 @@ class _TodoTile extends StatelessWidget {
               children: [
                 Text(
                   todo.title,
-                  maxLines: large ? null : 1,
+                  maxLines: large ? null : 2,
                   overflow: large ? null : TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFontFamily,

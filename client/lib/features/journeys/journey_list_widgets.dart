@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/locale_formatting.dart';
+import '../../core/widgets/large_text.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
@@ -54,6 +55,63 @@ class JourneyFilterBar extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     // Follows the text size: it holds the upper half of a field's name.
     final gap = MediaQuery.textScalerOf(context).scale(8);
+    final typeField = DropdownButtonFormField<String?>(
+      key: const Key('journey-filter-type-field'),
+      initialValue: type,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: l10n.journeyFilterTypeLabel,
+        isDense: true,
+      ),
+      items: [
+        DropdownMenuItem(
+          value: null,
+          child: Text(
+            l10n.journeyFilterTypeAll,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        for (final t in knownActivityTypes)
+          DropdownMenuItem(
+            value: t,
+            child: Text(
+              activityTypeLabel(l10n, t) ?? t,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      onChanged: onTypeChanged,
+    );
+    // The open/all control D-35 needs so Home's "view all
+    // journeys" has a filtered list to land on. Built from
+    // [knownJourneyStatuses] (not a hardcoded open/closed pair)
+    // for the same reason the type dropdown iterates
+    // knownActivityTypes: a status the vocabulary gains later
+    // shows up here without touching this widget.
+    final statusField = DropdownButtonFormField<String?>(
+      key: const Key('journey-filter-status-field'),
+      initialValue: status,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: l10n.journeyFilterStatusLabel,
+        isDense: true,
+      ),
+      items: [
+        DropdownMenuItem(
+          value: null,
+          child: Text(
+            l10n.journeyFilterStatusAll,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        for (final s in knownJourneyStatuses)
+          DropdownMenuItem(
+            value: s,
+            child: Text(journeyStatusLabel(l10n, s) ?? s),
+          ),
+      ],
+      onChanged: onStatusChanged,
+    );
     return Padding(
       padding: EdgeInsets.fromLTRB(
         BrandDimens.gutter,
@@ -66,73 +124,20 @@ class JourneyFilterBar extends StatelessWidget {
         children: [
           // Type and status share one row rather than each taking a
           // full-width line, so adding the status filter doesn't push the
-          // list itself further down the screen.
-          Row(
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<String?>(
-                  key: const Key('journey-filter-type-field'),
-                  initialValue: type,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: l10n.journeyFilterTypeLabel,
-                    isDense: true,
-                  ),
-                  items: [
-                    DropdownMenuItem(
-                      value: null,
-                      child: Text(
-                        l10n.journeyFilterTypeAll,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    for (final t in knownActivityTypes)
-                      DropdownMenuItem(
-                        value: t,
-                        child: Text(
-                          activityTypeLabel(l10n, t) ?? t,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: onTypeChanged,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                // The open/all control D-35 needs so Home's "view all
-                // journeys" has a filtered list to land on. Built from
-                // [knownJourneyStatuses] (not a hardcoded open/closed pair)
-                // for the same reason the type dropdown iterates
-                // knownActivityTypes: a status the vocabulary gains later
-                // shows up here without touching this widget.
-                child: DropdownButtonFormField<String?>(
-                  key: const Key('journey-filter-status-field'),
-                  initialValue: status,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: l10n.journeyFilterStatusLabel,
-                    isDense: true,
-                  ),
-                  items: [
-                    DropdownMenuItem(
-                      value: null,
-                      child: Text(
-                        l10n.journeyFilterStatusAll,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    for (final s in knownJourneyStatuses)
-                      DropdownMenuItem(
-                        value: s,
-                        child: Text(journeyStatusLabel(l10n, s) ?? s),
-                      ),
-                  ],
-                  onChanged: onStatusChanged,
-                ),
-              ),
-            ],
-          ),
+          // list itself further down the screen. At large text a half is too
+          // narrow for "All statuses".
+          if (isLargeText(context)) ...[
+            typeField,
+            SizedBox(height: gap),
+            statusField,
+          ] else
+            Row(
+              children: [
+                Expanded(child: typeField),
+                const SizedBox(width: 8),
+                Expanded(child: statusField),
+              ],
+            ),
           SizedBox(height: gap),
           Row(
             children: [

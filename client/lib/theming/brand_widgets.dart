@@ -367,7 +367,7 @@ class BrandRowCard extends StatelessWidget {
   final String? subtitle;
 
   /// Whether a long [title] takes as many lines as it needs instead of being
-  /// cut.
+  /// cut after the second.
   final bool wrapTitle;
 
   /// Below the subtitle: what would squeeze the words as [trailing]. Like
@@ -419,7 +419,7 @@ class BrandRowCard extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  maxLines: wrap ? null : 1,
+                  maxLines: wrap ? null : 2,
                   overflow: wrap ? null : TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFontFamily,
@@ -460,6 +460,57 @@ class BrandRowCard extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// The head of a card about one record: its name, whole, and a badge, which
+/// goes below the name at large text.
+class BrandNameRow extends StatelessWidget {
+  const BrandNameRow({
+    required this.icon,
+    required this.visual,
+    required this.name,
+    required this.badge,
+    super.key,
+  });
+
+  final IconData icon;
+  final ActivityTypeVisual visual;
+  final String name;
+  final Widget badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final large = isLargeText(context);
+    return Row(
+      children: [
+        LeadingIconTile(
+          icon: icon,
+          color: visual.color,
+          tint: visual.tint,
+          size: BrandDimens.sizeLeadingTileSmall,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name,
+                style: TextStyle(
+                  fontFamily: AppTheme.bodyFontFamily,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 16,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+              if (large) ...[const SizedBox(height: 8), badge],
+            ],
+          ),
+        ),
+        if (!large) ...[const SizedBox(width: 8), badge],
+      ],
     );
   }
 }

@@ -2804,7 +2804,7 @@
       }
     }
   },
-  "homeTasksViewAllAction": "{count, plural, =1{View the 1 todo} other{View all {count} todos}}",
+  "homeTasksViewAllAction": "{count, plural, =1{View the todo} other{View all {count} todos}}",
   "@homeTasksViewAllAction": {
     "description": "Home tasks section footer link into the Todos list, counted with the section's OWN full set — overdue plus due-soon — because the link now opens /todos?status=needsAttention, which shows exactly that set (#661, #658, D-35)",
     "placeholders": {
