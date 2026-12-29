@@ -26,16 +26,16 @@ work. Dates that only a live system knows are looked up as the linked section sa
 
 ### What must be updated
 
-| What                                                       | Who                             | How often                                             | How we notice                                                                                                | What to do                                                        |
-| ---------------------------------------------------------- | ------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| Security fixes in the images that run                      | Owner                           | Critical in 7 days, high in 30 (`D-39`)               | [`image-rescan.yml`][rescan], weekly: one issue with deadlines                                               | [Steps](#a-fix-with-a-deadline)                                   |
-| Libraries, languages, tools, base images, charts           | [Dependabot and Renovate][bots] | [Weekly or monthly][bots]                             | Pull requests; a monthly issue to merge them                                                                 | [Steps](#merge-the-updates)                                       |
-| Authentik                                                  | Owner                           | Monthly                                               | `image-rescan.yml`; Renovate pull requests in gitops                                                         | [Steps](../../infra/README.md#updating-authentik-1003)            |
-| CloudNativePG and its backup plugin, cert-manager, Traefik | Renovate                        | Monthly; the CloudNativePG operator held until `#890` | Pull requests                                                                                                | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
-| Flux                                                       | Renovate                        | Monthly                                               | Pull requests; `image-rescan.yml` scans its controllers                                                      | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
-| Kubernetes                                                 | Owner                           | Every 3 months                                        | `maintenance.yml`: an issue when due                                                                         | [Steps](#update-kubernetes)                                       |
-| Postgres, same major version                               | Renovate                        | Weekly                                                | Pull requests; the PostGIS extension follows the image (`#1034`)                                             | [Steps](#merge-the-updates)                                       |
-| Postgres, new major version                                | Owner                           | Before the running one loses support                  | Not watched while it is [held][bots]; the hold ends when backups are switched on (`#92`), then pull requests | [Steps](#move-postgres-to-a-new-major-version)                    |
+| What                                                       | Who                             | How often                                             | How we notice                                                        | What to do                                                        |
+| ---------------------------------------------------------- | ------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Security fixes in the images that run                      | Owner                           | Critical in 7 days, high in 30 (`D-39`)               | [`image-rescan.yml`][rescan], weekly: one issue with deadlines       | [Steps](#a-fix-with-a-deadline)                                   |
+| Libraries, languages, tools, base images, charts           | [Dependabot and Renovate][bots] | [Weekly or monthly][bots]                             | Pull requests; a monthly issue to merge them                         | [Steps](#merge-the-updates)                                       |
+| Authentik                                                  | Owner                           | Monthly                                               | `image-rescan.yml`; Renovate pull requests in gitops                 | [Steps](../../infra/README.md#updating-authentik-1003)            |
+| CloudNativePG and its backup plugin, cert-manager, Traefik | Renovate                        | Monthly; the CloudNativePG operator held until `#890` | Pull requests                                                        | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
+| Flux                                                       | Renovate                        | Monthly                                               | Pull requests; `image-rescan.yml` scans its controllers              | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
+| Kubernetes                                                 | Owner                           | Every 3 months                                        | `maintenance.yml`: an issue when due                                 | [Steps](#update-kubernetes)                                       |
+| Postgres, same major version                               | Renovate                        | Weekly                                                | Pull requests; the PostGIS extension follows the image (`#1034`)     | [Steps](#merge-the-updates)                                       |
+| Postgres, new major version                                | Renovate                        | Before the running one loses support                  | A pull request, which `task lint` fails until the steps are followed | [Steps](#move-postgres-to-a-new-major-version)                    |
 
 ### What must be checked
 
@@ -258,7 +258,7 @@ end of support is on [postgresql.org](https://www.postgresql.org/support/version
    Authentik and the pinned operator support the new version, and that there is a PostGIS image for
    it on the same system (`trixie`, the end of the tag).
 2. Change `image` in `infra/helm/beekeepingit/values.yaml` and in its `charts/postgres/values.yaml`,
-   and publish a release.
+   and `major` in `scripts/check-postgres-major.sh`, and publish a release.
 3. With backups on, take a full one of both databases
    (`mise exec -- infra/cluster/scw-backup-switch.sh <env> first-backup`), and put the next
    unused [folder](backups.md#the-folder) in the promotion pull request: the old backups and the new
