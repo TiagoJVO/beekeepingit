@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Turn what is due, late or broken into GitHub issues (#997, #540, D-39). Used by
-.github/workflows/maintenance.yml and email-check.yml; tested by test-maintenance.py.
+.github/workflows/maintenance.yml and email-check.yml, and by backup-watch.py; tested by test-maintenance.py.
 
     maintenance.py run <folder>        folder: staging.json and prod.json, each the gateway values
     maintenance.py token               writes what is known about $TOKEN to $GITHUB_OUTPUT
@@ -141,8 +141,9 @@ def due_task(env, gh, issues, task, today):
 # --- the sites ---
 
 
-def cluster_state(env, name, gh):
-    """'paused' or 'running', from the cluster-ops run that started last."""
+def cluster_runs(env, name, gh):
+    """The cluster-ops runs that did something to this cluster, the one that started last first, as
+    (it paused the cluster, conclusion, end)."""
     repo = f"repos/{env['GITHUB_REPOSITORY']}/actions"
     runs = gh("GET", f"{repo}/workflows/cluster-ops.yml/runs?status=completed&per_page=100")
     for run in sorted(runs["workflow_runs"], key=lambda r: r["run_started_at"], reverse=True):
@@ -152,8 +153,13 @@ def cluster_state(env, name, gh):
                 job["conclusion"] == "cancelled" and job["runner_id"])  # no runner: it never started
             if found and ran:
                 off = found[1] in ("down", "scale-down") and job["conclusion"] == "success"
-                return "paused" if off else "running"
-    return "running"
+                yield off, job["conclusion"], job.get("completed_at")
+
+
+def cluster_state(env, name, gh):
+    """'paused' or 'running', from the cluster-ops run that started last."""
+    off, *_ = next(cluster_runs(env, name, gh), (False,))
+    return "paused" if off else "running"
 
 
 def https_get(host):
@@ -197,8 +203,10 @@ def probe(host, today, fetch=https_get, wait=time.sleep):
 # --- the weekly checks ---
 
 
-def weekly_problem(gh, repo, workflow, today):
+def weekly_problem(gh, repo, workflow, today, limit=WEEKLY_DAYS, only_schedule=False):
     """What is wrong with a weekly check, "" when nothing is, None while its last run goes on.
+    With `only_schedule`, only that the schedule runs is asked: a completed scheduled run within
+    `limit` days that did its work, failed or not.
     The words hold dates and no ages, so that they are the same from one day to the next."""
     path = f"repos/{repo}/actions/workflows/{workflow}"
     found = gh("GET", path)
@@ -207,15 +215,18 @@ def weekly_problem(gh, repo, workflow, today):
         return f"{where} is switched off (`{found['state']}`)."
     # Not `push`: it does not show that the schedule runs. No status filter: it would hide a run
     # that has not ended.
+    events = ("schedule",) if only_schedule else ("schedule", "workflow_dispatch")
     runs = [r for r in gh("GET", f"{path}/runs?branch=main&per_page=100")["workflow_runs"]
-            if r["event"] in ("schedule", "workflow_dispatch")]
+            if r["event"] in events and (not only_schedule or (
+                r["status"] == "completed"
+                and r["conclusion"] not in ("startup_failure", "cancelled")))]
     last = max(runs, key=lambda r: r["run_started_at"], default=None)
     since = date.fromisoformat((last["run_started_at"] if last else found["created_at"])[:10])
-    if (today - since).days > WEEKLY_DAYS:
+    if (today - since).days > limit:
         if last:
             return f"{where} has not run since {since}."
         return f"{where} never ran since it was added on {since}."
-    if not last:
+    if not last or only_schedule:
         return ""
     if last["status"] != "completed":
         return None
@@ -306,6 +317,10 @@ def run(tasks, hosts, env, today, gh, probe=probe):
         status |= attempt(f"the {name} site was not checked", lambda: site(name, gateway))
     for check in WEEKLY:
         status |= attempt(f"the weekly check `{check[3]}` was not checked", lambda: weekly(*check))
+    status |= attempt("the backup watch was not checked", lambda: condition(
+        env, today, gh, issues, "backup-watch-stopped", "The backup watch does not run",
+        weekly_problem(gh, env["GITHUB_REPOSITORY"], "backup-watch.yml", today, limit=1,
+                       only_schedule=True), f"{DOCS}#the-backup-watch-does-not-run"))
     status |= attempt("the release token was not reported", lambda: condition(
         env, today, gh, issues, "release-token", "The release token needs attention",
         token_problem(env.get("TOKEN_STATE", ""), today), f"{DOCS}#replace-keys-and-passwords"))
