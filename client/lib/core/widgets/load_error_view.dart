@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/gen/app_localizations.dart';
+import '../../theming/brand_dimens.dart';
 import '../l10n/error_messages.dart';
 import 'tap_target.dart';
 
@@ -79,8 +80,12 @@ class LoadErrorView extends StatelessWidget {
           const SizedBox(height: 12),
           OutlinedButton.icon(
             key: const Key('load-error-retry'),
+            // The theme's minimum width fills the row.
             style: OutlinedButton.styleFrom(
-              minimumSize: const Size(kMinTapTarget, kMinTapTarget),
+              minimumSize: const Size(
+                kMinTapTarget,
+                BrandDimens.heightSecondaryButton,
+              ),
             ),
             onPressed: onRetry,
             icon: const Icon(Icons.refresh),
