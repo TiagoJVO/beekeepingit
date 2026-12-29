@@ -490,6 +490,7 @@ code {
 
   /* A separator that is seen and not read out. */
   .roster tbody td:nth-child(2)::after {
+    content: "·";
     content: "·" / "";
     margin-left: 0.5rem;
   }
