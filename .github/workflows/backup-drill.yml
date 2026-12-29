@@ -19,6 +19,9 @@ on:
       - "infra/cluster/up.sh"
       - "infra/cluster/scw-backup-*.sh"
       - "infra/cluster/replace-certificates.sh"
+      - "scripts/backup-watch.py"
+      # The drill runs the commands of "Get back overwritten files".
+      - "docs/operations/backups.md"
       - "services/identity/store/migrations/**"
       - "services/organizations/store/migrations/**"
       - "infra/ci/backup-restore-test.sh"
@@ -52,14 +55,14 @@ jobs:
         continue-on-error: true
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          install_args: kubectl helm k3d
+          install_args: kubectl helm k3d rclone
 
       # Retried once, for the reason given in helm-e2e.yml.
       - name: Set up toolchains from mise.toml (infra tools only) (retry)
         if: steps.mise.outcome == 'failure'
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          install_args: kubectl helm k3d
+          install_args: kubectl helm k3d rclone
 
       - name: Bring up the cluster
         run: infra/cluster/up.sh

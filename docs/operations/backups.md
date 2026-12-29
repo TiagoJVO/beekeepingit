@@ -271,7 +271,8 @@ unset RCLONE_S3_ACCESS_KEY_ID RCLONE_S3_SECRET_ACCESS_KEY
 Go on only when it says that both copies are good. Then [restore](#restore) with
 `from: "<folder>-clean"` and another new `folder`. Choose a `targetTime` at least **10 minutes
 before** the time you gave rclone: the WAL up to it must be in the copy. The copy expires after 7 or
-14 days like any other file. Not tried against Scaleway.
+14 days like any other file. The drill runs these commands against a store of its own on every
+run; they are not tried against Scaleway.
 
 ## Replace the cluster's passwords
 
@@ -468,9 +469,9 @@ kubectl config current-context # go on only if it names beekeepingit-<env>
 **Both databases are restored, to the same `targetTime`**, also when only one is damaged: accounts
 and people have to agree. It is in UTC, like `2026-01-02T03:04:05Z`: just before the damage, and in
 any case at least **10 minutes** before the newest file of **both** `<env>/app/<from>/wals` and
-`<env>/authentik/<from>/wals` (Scaleway console, project `beekeepingit-backups-<env>`), where
-`<from>` is the folder the databases wrote to. So the one that stopped being archived first sets the
-limit, and the other loses that much too. A time with no commit after it makes the restore fail.
+`<env>/authentik/<from>/wals`, where `<from>` is the folder the databases wrote to (`restore-check`
+below checks it). So the one that stopped being archived first sets the limit, and the other loses
+that much too. A time with no commit after it makes the restore fail.
 
 **Before anything is destroyed**, check that the restore can work. With the cluster alive:
 
@@ -670,13 +671,16 @@ Then, still before reopening:
 
 `backup-drill.yml` runs every week on a throwaway cluster, with or without a switched-on
 environment. It backs up and restores both databases, replaces their certificates, runs the restore
-commands, and replaces and revokes a site's certificate against a test ACME server. Its run summary
+commands, has the watch read its store, gets overwritten files back with
+[the commands above](#get-back-overwritten-files), and replaces and revokes a site's certificate
+against a test ACME server. Its run summary
 gives two numbers, for idle and tiny databases:
 
 - **how old the newest stored data is:** the time from a commit until the store has its WAL;
 - **how long a restore takes:** from deleting the databases until the data is back.
 
-They show the delay of the archive and the fixed cost of a restore. They do **not** show Scaleway,
-the size of real data, rebuilding a cluster, the Flux commands or the steps done by hand. It does not
-try a running Authentik on a restored database either. The restore on staging and the one every 3
+They show the delay of the archive and the fixed cost of a restore. They do **not** show Scaleway
+(its bucket policy and the watch key's refused read included), the size of real data, rebuilding a
+cluster, the Flux commands or the steps done by hand. The drill does not try a running Authentik on a
+restored database either. The restore on staging and the one every 3
 months are for that: [Restore a real backup](maintenance.md#restore-a-real-backup).

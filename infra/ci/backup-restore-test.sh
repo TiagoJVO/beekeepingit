@@ -2,8 +2,9 @@
 # Back up the app database and Authentik's, restore them, switch backups off and on again, on a
 # throwaway k3d cluster with an object store inside it (NFR-DR-1, #92). On the way it replaces the
 # databases' certificates (#1103), tries the restore commands of infra/cluster/scw-backup-switch.sh,
+# has the watch read the store (#1024), gets overwritten files back with the runbook's own commands,
 # and measures how old the newest stored data is and how long a restore takes. Run by
-# backup-drill.yml after infra/cluster/up.sh.
+# backup-drill.yml after infra/cluster/up.sh. It needs rclone, jq, python3 and openssl.
 #
 # The postgres chart is installed with its network policies and the authentik chart, which holds
 # Secrets and ConfigMaps only: no Authentik runs here, pods with its labels stand in for it (that it
@@ -29,6 +30,8 @@ clusters=("$cluster" "$ak")
 # The digest services/shared/objectstore/store_test.go uses; it holds the server and `mc` (ADR-0012).
 store_image=cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
 store_password="$(openssl rand -hex 16)"
+# The name the chart would give the bucket of this environment, so that the runbook's paths fit.
+bucket=beekeepingit-backups-dev
 
 step_name="setup"
 step() {
@@ -90,13 +93,16 @@ assert_markers() {
 }
 current_wal() { sql_on "$1" "SELECT pg_walfile_name(pg_current_wal_lsn())"; }
 archived() { sql_is "$1" "SELECT last_archived_wal >= '$2' FROM pg_stat_archiver" t; }
-# Ends the current WAL file of both databases and waits until the store has it.
+# Ends the current WAL file of both databases and waits until the store has it. `shipped` keeps
+# which one of each it was.
+declare -A shipped
 ship_wal() {
   local of segment
   for of in "${clusters[@]}"; do
     segment="$(current_wal "$of")"
     sql_on "$of" "SELECT pg_switch_wal()" >/dev/null
     retry "$1" archived "$of" "$segment" || fail "$of: WAL $segment was never archived"
+    shipped[$of]="$segment"
   done
 }
 
@@ -141,7 +147,7 @@ install() {
   helm --kube-context "$context" upgrade --install "$release" infra/helm/beekeepingit \
     -f infra/helm/beekeepingit/environments/dev.yaml \
     --set "global.namespace=$ns" "${off[@]}" \
-    --set postgres.backup.bucket=drill \
+    --set "postgres.backup.bucket=$bucket" \
     --set "postgres.backup.endpointURL=http://minio.$store_ns:9000" \
     --set-string 'postgres.backup.heartbeatSchedule=* * * * *' \
     --namespace "$ns" --timeout 10m "$@"
@@ -177,9 +183,14 @@ YAML
 store_exec() { k -n "$store_ns" exec deploy/minio -- "$@"; }
 make_bucket() {
   store_exec mc alias set local http://localhost:9000 drill "$store_password" >/dev/null &&
-    store_exec mc mb --ignore-existing local/drill
+    store_exec mc mb --ignore-existing "local/$bucket" &&
+    # Like the real one: what is overwritten stays as an older version.
+    store_exec mc version enable "local/$bucket" &&
+    # The owner's key, under the name the runbook's commands give it: <access key>@<project id>.
+    store_exec mc admin user add local drill@drill "$store_password" &&
+    store_exec mc admin policy attach local readwrite --user drill@drill
 }
-stored_objects() { store_exec mc ls --recursive local/drill | wc -l; }
+stored_objects() { store_exec mc ls --recursive "local/$bucket" | wc -l; }
 
 backup_phase() { k -n "$ns" get backups.postgresql.cnpg.io "$@" -o jsonpath='{.items[*].status.phase}'; }
 backup_ended() { case " $(backup_phase "$@") " in *" completed "* | *" failed "*) ;; *) return 1 ;; esac }
@@ -232,7 +243,7 @@ assert_roles_connect() {
 stored_at() { # <cluster> <folder> <segment>
   local path=app at
   [ "$1" != "$ak" ] || path=authentik
-  at="$(store_exec mc ls --recursive --json "local/drill/dev/$path/$2/wals/" |
+  at="$(store_exec mc ls --recursive --json "local/$bucket/dev/$path/$2/wals/" |
     jq -r --arg name "$3.gz" 'select(.key | endswith($name)) | .lastModified')"
   [ -n "$at" ] || return 1
   date -u -d "$at" +%s
@@ -243,7 +254,7 @@ stored_at() { # <cluster> <folder> <segment>
 # told where its config is.
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
 switch() {
-  HOME="$saved_home" BK_BACKUP_OVERRIDE=1 BK_BACKUP_NAMESPACE="$ns" BK_BACKUP_ENDPOINT="$store_url" BK_BACKUP_BUCKET=drill \
+  HOME="$saved_home" BK_BACKUP_OVERRIDE=1 BK_BACKUP_NAMESPACE="$ns" BK_BACKUP_ENDPOINT="$store_url" BK_BACKUP_BUCKET="$bucket" \
     BK_BACKUP_ENV_PATH=dev BK_BACKUP_NO_FLUX=1 BK_BACKUP_WAL_MARGIN_SECONDS=1 \
     infra/cluster/scw-backup-switch.sh staging "$@"
 }
@@ -253,6 +264,68 @@ refused() {
   shift
   if out="$(switch "$@" 2>&1)"; then fail "'$1' passed: $out"; fi
   grep -qF -- "$text" <<<"$out" || fail "'$1' was refused for another reason: $out"
+}
+
+# watch_sees <folder>: what the watch (backup-watch.py) reads in the store agrees with the backups
+# the cluster says it took and the WAL the drill had shipped.
+watch_sees() {
+  local found of path latest wal seen
+  found="$(BACKUP_ACCESS_KEY=drill BACKUP_SECRET_KEY="$store_password" \
+    python3 scripts/backup-watch.py newest "$store_url" "$bucket" dev "$1")"
+  echo "the watch reads: $found"
+  for of in "${clusters[@]}"; do
+    path=app
+    [ "$of" != "$ak" ] || path=authentik
+    latest="$(k -n "$ns" get backups.postgresql.cnpg.io -o json | jq -r --arg of "$of" \
+      '[.items[] | select(.spec.cluster.name == $of and .status.phase == "completed") | .status.backupId] | max')"
+    seen="$(jq -r --arg d "$path" '.[$d].base.name' <<<"$found")"
+    [ "$seen" = "$latest" ] || fail "the watch sees base backup '$seen' of $of, the newest is '$latest'"
+    wal="$(jq -r --arg d "$path" '.[$d].wal.name // "" | rtrimstr(".gz")' <<<"$found")"
+    [[ -n "$wal" && ! "$wal" < "${shipped[$of]}" ]] ||
+      fail "the watch sees WAL '$wal' of $of, the drill shipped ${shipped[$of]}"
+  done
+}
+
+# Every file of both databases in a folder is replaced with rubbish, as a leaked key could.
+overwrite_folder() {
+  local path key files
+  for path in app authentik; do
+    files="$(store_exec mc find "local/$bucket/dev/$path/$1")"
+    grep -q '/base/.*/data\.tar' <<<"$files" || fail "$path: no base backup file to overwrite"
+    grep -q '/wals/' <<<"$files" || fail "$path: no WAL file to overwrite"
+    while read -r key; do
+      k -n "$store_ns" exec -i deploy/minio -- mc pipe --quiet "$key" <<<rubbish >/dev/null
+    done <<<"$files"
+  done
+}
+
+# The commands of the runbook's "Get back overwritten files", as they are written there, with the
+# placeholders filled in, the drill's store in place of Scaleway's and a stand-in for `scw`.
+get_back() { # <folder> <time>
+  local commands
+  commands="$(awk '/^### Get back overwritten files$/ { here = 1 }
+    here && /^```bash$/ { code = 1; next }
+    code && /^```$/ { exit }
+    code' docs/operations/backups.md)"
+  commands="${commands//<env>/dev}"
+  commands="${commands//<folder>/$1}"
+  commands="${commands//<time>/$2}"
+  commands="${commands//s3.fr-par.scw.cloud/$store_url}"
+  grep -q 'rclone copy' <<<"$commands" || fail "the runbook's commands were not found"
+  mkdir -p "$saved_home/bin"
+  cat >"$saved_home/bin/scw" <<'SCW'
+#!/usr/bin/env bash
+case "$*" in
+  "account project list "*) echo '[{"id":"drill"}]' ;;
+  "config get access-key") echo drill ;;
+  "config get secret-key") echo "$DRILL_STORE_PASSWORD" ;;
+  *) exit 1 ;;
+esac
+SCW
+  chmod +x "$saved_home/bin/scw"
+  PATH="$saved_home/bin:$PATH" DRILL_STORE_PASSWORD="$store_password" bash <<<"$commands" 2>&1 |
+    tee "$saved_home/copy"
+  grep -qx 'both copies are good' "$saved_home/copy" || fail "the runbook's copy failed"
 }
 
 # The tables of a service, as its migrations make them and owned as theirs are.
@@ -609,12 +682,23 @@ refused "still there" gone
 switch save "$target"
 saved="$(echo "$saved_home"/beekeepingit-restore/*)"
 
+watch_sees 4
+
+# The leak: the folder as it was at this time is what the runbook gets back.
+sleep 2
+before_leak="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+sleep 2
+overwrite_folder 4
+refused "no finished base backup" restore-check 5 4 "$target"
+get_back 4 "$before_leak"
+switch restore-check 5 4-clean "$target"
+
 size="$(sql "SELECT pg_size_pretty(pg_database_size(current_database()))")"
 ak_size="$(sql_on "$ak" "SELECT pg_size_pretty(pg_database_size(current_database()))")"
 restore_started=$SECONDS
 delete_databases
 switch gone
-install "${on[@]}" --set-string global.backups.folder=5 --set-string global.backups.restore.from=4 \
+install "${on[@]}" --set-string global.backups.folder=5 --set-string global.backups.restore.from=4-clean \
   --set-string "global.backups.restore.targetTime=$target"
 wait_ready
 assert_markers before,second,off,off,off,on-again
