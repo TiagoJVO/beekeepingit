@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../api/client";
+import { errorText } from "../i18n/errorText";
+import { LoadError } from "./LoadError";
 import type { InvitableRole, Member } from "../api/members";
 import type { AppConfig } from "../config/env";
 import { useMembers } from "../hooks/useMembers";
@@ -141,11 +143,11 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
       setInviteError(t("members.invite.errors.alreadyInvited"));
       return;
     }
-    setInviteError(
-      error instanceof ApiError && error.kind === "network"
-        ? t("error.network")
-        : t("members.invite.errors.failed"),
-    );
+    if (error instanceof ApiError && error.kind === "rate-limited") {
+      setInviteError(t("members.invite.errors.rateLimited"));
+      return;
+    }
+    setInviteError(errorText(t, error, "members.invite.errors.failed"));
   }
 
   async function handleInvite(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -217,11 +219,7 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
         setRemoveError(t("members.remove.errors.notMember"));
         return;
       }
-      setRemoveError(
-        error instanceof ApiError && error.kind === "network"
-          ? t("error.network")
-          : t("members.remove.errors.failed"),
-      );
+      setRemoveError(errorText(t, error, "members.remove.errors.failed"));
     }
   }
 
@@ -265,11 +263,7 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
       setRoleChangeError(t("members.changeRole.errors.forbidden"));
       return;
     }
-    setRoleChangeError(
-      error instanceof ApiError && error.kind === "network"
-        ? t("error.network")
-        : t("members.changeRole.errors.failed"),
-    );
+    setRoleChangeError(errorText(t, error, "members.changeRole.errors.failed"));
   }
 
   async function handleConfirmRoleChange(): Promise<void> {
@@ -448,20 +442,10 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
             {t("members.roster.loading")}
           </p>
         ) : query.isError ? (
-          <div className="stack" role="alert">
-            <p>
-              {query.error instanceof ApiError && query.error.kind === "network"
-                ? t("error.network")
-                : t("members.roster.loadFailed")}
-            </p>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => void query.refetch()}
-            >
-              {t("error.retry")}
-            </button>
-          </div>
+          <LoadError
+            message={errorText(t, query.error, "members.roster.loadFailed")}
+            onRetry={() => void query.refetch()}
+          />
         ) : members.length === 0 ? (
           <p className="muted">{t("members.roster.empty")}</p>
         ) : (

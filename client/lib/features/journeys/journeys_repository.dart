@@ -9,6 +9,7 @@ import '../../core/sync/lww_delete.dart';
 import '../../core/sync/powersync_local_store.dart';
 import '../../core/sync/powersync_schema.dart';
 import '../../core/sync/powersync_service.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/sync/sync_op_draft.dart';
 import '../activities/activity_types.dart';
 import '../apiaries/counter_types.dart';
@@ -724,7 +725,7 @@ final journeysRepositoryProvider = FutureProvider<JourneysRepository>((
     PowerSyncLocalStore(session.db),
     currentOrganizationId: () => ref.read(organizationProvider).value?.id,
   );
-});
+}, retry: noRetry);
 
 /// Every journey across the org, live from local SQLite (offline-first) —
 /// mirrors [activitiesStreamProvider]'s own org-dependent, never-erroring
@@ -735,7 +736,7 @@ final journeysStreamProvider = StreamProvider.autoDispose<List<Journey>>((
   final repo = await ref.watch(journeysRepositoryProvider.future);
   final org = await ref.watch(organizationProvider.future);
   yield* repo.watchAll(organizationId: org?.id);
-});
+}, retry: localReadRetry);
 
 /// Live single journey by id (#48, FR-JO-3) — the detail screen's read path.
 /// Family-keyed + autoDispose, mirroring [activityByIdProvider]'s/
@@ -746,6 +747,7 @@ final journeyByIdProvider = StreamProvider.autoDispose.family<Journey?, String>(
     final repo = await ref.watch(journeysRepositoryProvider.future);
     yield* repo.watchById(journeyId);
   },
+  retry: localReadRetry,
 );
 
 /// One journey's live [JourneyStats] (#49, FR-JO-1) — family-keyed +
@@ -756,7 +758,7 @@ final journeyStatsProvider = StreamProvider.autoDispose
     .family<JourneyStats, String>((ref, journeyId) async* {
       final repo = await ref.watch(journeysRepositoryProvider.future);
       yield* repo.watchStats(journeyId);
-    });
+    }, retry: localReadRetry);
 
 /// Every journey's planned apiary ids across the org (#47), live from local
 /// SQLite — the progress-badge input journeys_list_screen.dart needs

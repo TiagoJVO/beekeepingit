@@ -10,6 +10,7 @@
 // Outputs: client/web/icons/Icon-{192,512}.png
 //          client/web/icons/Icon-maskable-{192,512}.png
 //          client/web/favicon.png
+//          client/web/brand/email-logo.png
 //          docs/brand/logos/*.png
 //
 // Usage:
@@ -51,7 +52,7 @@ const PAD_FRACTION = 0.02;
 const SILHOUETTE_MIN_ALPHA = 8;
 
 /** Brand amber — also the manifest's `theme_color`/`background_color`. */
-const BRAND_AMBER = "#F0A81F";
+const BRAND_AMBER = "#FCAE1A";
 
 /**
  * The shipped set. `fill` is the fraction of the canvas's shorter side the bee
@@ -167,6 +168,20 @@ function whiten(bee) {
   return canvas;
 }
 
+/**
+ * `image` halved until the next halving would go below `width` x `height`. One big
+ * reduction samples too few source pixels and leaves jagged edges.
+ */
+function halveTowards(image, width, height) {
+  let current = image;
+  while (current.width >= 2 * width && current.height >= 2 * height) {
+    const next = createCanvas(Math.ceil(current.width / 2), Math.ceil(current.height / 2));
+    next.getContext("2d").drawImage(current, 0, 0, next.width, next.height);
+    current = next;
+  }
+  return current;
+}
+
 /** Centre `bee` on a `size`-square amber tile, spanning `fill` of the canvas. */
 function renderIcon(bee, size, fill) {
   const canvas = createCanvas(size, size);
@@ -176,7 +191,7 @@ function renderIcon(bee, size, fill) {
   const scale = (size * fill) / Math.max(bee.width, bee.height);
   const w = bee.width * scale;
   const h = bee.height * scale;
-  cx.drawImage(bee, (size - w) / 2, (size - h) / 2, w, h);
+  cx.drawImage(halveTowards(bee, w, h), (size - w) / 2, (size - h) / 2, w, h);
   return canvas.toBuffer("image/png");
 }
 
@@ -194,6 +209,28 @@ async function renderLogo(name, width) {
   );
   const canvas = createCanvas(width, height);
   canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+  return canvas.toBuffer("image/png");
+}
+
+/**
+ * The logo the emails show, on their own cream ground (BrandTokens.cream): a mail app that
+ * darkens the page must not leave plum letters on black.
+ */
+const EMAIL_LOGO = {
+  file: "client/web/brand/email-logo.png",
+  logo: "beekeepingit-on-light",
+  width: 480,
+  margin: 16,
+  ground: "#F6F3EC",
+};
+
+async function renderEmailLogo({ logo, width, margin, ground }) {
+  const picture = await loadImage(await renderLogo(logo, width));
+  const canvas = createCanvas(width + 2 * margin, picture.height + 2 * margin);
+  const cx = canvas.getContext("2d");
+  cx.fillStyle = ground;
+  cx.fillRect(0, 0, canvas.width, canvas.height);
+  cx.drawImage(picture, margin, margin);
   return canvas.toBuffer("image/png");
 }
 
@@ -233,6 +270,7 @@ async function main() {
   const bee = whiten(cropBee(page, box));
 
   const files = OUTPUTS.map(({ file, size, fill }) => ({ file, png: renderIcon(bee, size, fill) }));
+  files.push({ file: EMAIL_LOGO.file, png: await renderEmailLogo(EMAIL_LOGO) });
   for (const [name, width] of Object.entries(LOGO_WIDTHS)) {
     files.push({ file: `${LOGOS}/${name}.png`, png: await renderLogo(name, width) });
   }

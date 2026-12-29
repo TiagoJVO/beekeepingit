@@ -4,13 +4,17 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/calendar_days.dart';
 import '../../core/l10n/locale_formatting.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/content_column.dart';
 import '../../core/widgets/field_action_button.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
+import '../activities/activities_repository.dart';
 import '../activities/activity_types.dart';
+import '../apiaries/apiaries_repository.dart';
 import '../apiaries/apiary_visit_recency.dart';
 import '../journeys/journey_status.dart';
 import '../journeys/journeys_repository.dart';
@@ -631,32 +635,34 @@ class _SectionFooterLink extends StatelessWidget {
 /// substitute; it reports *connection* state, and a dead local store is
 /// perfectly compatible with being online.
 ///
-/// Offers no action. Unlike a rejected write there is no specific record to
-/// fix, and unlike first-run there is nothing safe to create — a write into a
-/// store that will not open cannot be honoured.
+/// It offers only "Try again": unlike first-run there is nothing safe to
+/// create, since a write into a store that will not open cannot be honoured.
 ///
-/// Scrollable and centred for the same reason [_AllClearState] is: at high
-/// text scales the message outgrows a 375x667 viewport, and a bare
-/// [EmptyState] is a fixed [Column] that would clip it (FR-AX-1).
-class _UnavailableState extends StatelessWidget {
+/// [LoadErrorView] scrolls, so the message is not clipped at high text scales
+/// (FR-AX-1).
+class _UnavailableState extends ConsumerWidget {
   const _UnavailableState();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
 
     // ContentColumn (#650) narrows this to BrandDimens.maxWidthList on a
-    // wide viewport; the inner Center still centres vertically within that
-    // narrowed column, unchanged from before.
+    // wide viewport.
     return ContentColumn(
-      child: Center(
-        child: SingleChildScrollView(
-          key: const Key('home-unavailable'),
-          child: EmptyState(
-            message: l10n.homeUnavailableMessage,
-            icon: Icons.cloud_off_outlined,
-          ),
-        ),
+      child: LoadErrorView(
+        key: const Key('home-unavailable'),
+        message: l10n.homeUnavailableMessage,
+        onRetry: () => retryLoad(ref, [
+          todosRepositoryProvider,
+          journeysRepositoryProvider,
+          apiariesRepositoryProvider,
+          activitiesRepositoryProvider,
+          todosStreamProvider,
+          journeysStreamProvider,
+          apiariesStreamProvider,
+          activitiesStreamProvider,
+        ]),
       ),
     );
   }

@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/locale_formatting.dart';
+import '../../core/sync/retry_load.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_theme.dart';
@@ -53,7 +55,6 @@ class HistorySection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
     final historyAsync = ref.watch(
       entityHistoryProvider(
         HistoryTarget(entityType: entityType, entityId: entityId),
@@ -75,6 +76,7 @@ class HistorySection extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
           ),
           historyAsync.when(
+            skipLoadingOnRefresh: !historyAsync.hasError,
             // A bounded, non-spinner loading state: the local query resolves
             // in a frame or two, and a spinner inside a shrink-wrapped
             // section both janks the page and (per apiary_detail_screen_test's
@@ -82,12 +84,17 @@ class HistorySection extends ConsumerWidget {
             loading: () => const SizedBox.shrink(),
             error: (err, _) => Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-              child: Text(
-                l10n.historyError('$err'),
+              child: LoadErrorView(
                 key: const Key('history-error'),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
+                compact: true,
+                message: l10n.historyError,
+                error: err,
+                onRetry: () => retryLoad(ref, [
+                  historyRepositoryProvider,
+                  entityHistoryProvider(
+                    HistoryTarget(entityType: entityType, entityId: entityId),
+                  ),
+                ]),
               ),
             ),
             data: (entries) => HistoryTimelineList(

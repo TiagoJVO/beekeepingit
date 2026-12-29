@@ -103,8 +103,8 @@ class _PrimaryActionButtonState extends State<PrimaryActionButton> {
     // `busy` also disables the button, and a disabled FilledButton drops the
     // honey fill for Material's `onSurface @ 12%` grey — so the spinner is
     // drawn in `onSurface`, the ink that ground is built from. Left to
-    // inherit `colorScheme.primary` it was honey on that grey (1.46:1 in
-    // light); pinned to the on-honey ink it would be 1.15:1 in dark.
+    // inherit `colorScheme.primary` it was honey on that grey (1.34:1 in
+    // light); pinned to the on-honey ink it would be 1.18:1 in dark.
     final child = widget.busy
         ? SizedBox(
             width: 24,
@@ -122,8 +122,8 @@ class _PrimaryActionButtonState extends State<PrimaryActionButton> {
 
     // The honey fill lives here (and in the FAB theme), not in
     // `colorScheme.primary`: honey reads as a background paired with the dark
-    // `onHoney` ink (6.5:1), but not as a foreground on a light ground
-    // (1.84:1 on cream), so the scheme's accent role is plum instead (#627).
+    // `onHoney` ink (7.09:1), but not as a foreground on a light ground
+    // (1.69:1 on cream), so the scheme's accent role is plum instead (#627).
     // "Honey is the only primary action" — docs/design/prototype.md.
     final style = FilledButton.styleFrom(
       minimumSize: minimumSize,

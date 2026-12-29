@@ -2,15 +2,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/content_column.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
+import '../activities/activities_repository.dart';
 import '../activities/activity_list_widgets.dart';
 import '../activities/activity_types.dart';
 import 'journey_filters.dart';
 import 'journey_list_widgets.dart';
 import 'journey_status.dart';
+import 'journeys_repository.dart';
 
 /// The main Journeys tab (#45/#47/#658, FR-JO-4/FR-JO-2, D-35): every
 /// journey in the caller's organization, offline-first over the local
@@ -143,12 +147,18 @@ class _JourneysListScreenState extends ConsumerState<JourneysListScreen> {
           ),
           Expanded(
             child: viewModelAsync.when(
+              skipLoadingOnRefresh: !viewModelAsync.hasError,
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (err, _) => Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(l10n.journeysError('$err')),
-                ),
+              error: (err, _) => LoadErrorView(
+                message: l10n.journeysError,
+                error: err,
+                onRetry: () => retryLoad(ref, [
+                  journeysRepositoryProvider,
+                  journeysStreamProvider,
+                  journeyPlanApiariesByJourneyProvider,
+                  activitiesRepositoryProvider,
+                  activitiesStreamProvider,
+                ]),
               ),
               data: (vm) {
                 if (!vm.hasAnyJourneys) {

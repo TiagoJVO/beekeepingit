@@ -4,10 +4,12 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/locale_formatting.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/content_column.dart';
 import '../../core/widgets/field_error.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
@@ -54,7 +56,7 @@ class StockDeclarationsScreen extends ConsumerWidget {
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
           onPressed: () => context.go(backLocation),
         ),
-        title: Text(l10n.stockDeclarationsTitle),
+        title: ScreenTitle(l10n.stockDeclarationsTitle),
       ),
       // ContentColumn (#650): caps the log at BrandDimens.maxWidthList on a
       // wide desktop viewport rather than stretching it across the window.
@@ -80,25 +82,39 @@ class StockDeclarationsScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 24),
             ...switch (declarations) {
+              // Loading again after a failure.
+              AsyncValue(isLoading: true, hasError: true) => _loading,
               AsyncData(:final value) => _groups(
                 context,
                 ref,
                 declarations: value,
                 apiaries: apiaries.value ?? const [],
               ),
-              AsyncError() => [Text(l10n.stockDeclarationsEmpty)],
-              _ => const [
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Center(child: CircularProgressIndicator()),
+              AsyncError(:final error) => [
+                LoadErrorView(
+                  compact: true,
+                  message: l10n.stockDeclarationsLoadError,
+                  error: error,
+                  onRetry: () => retryLoad(ref, [
+                    stockDeclarationsRepositoryProvider,
+                    stockDeclarationsStreamProvider,
+                  ]),
                 ),
               ],
+              _ => _loading,
             },
           ],
         ),
       ),
     );
   }
+
+  static const _loading = [
+    Padding(
+      padding: EdgeInsets.symmetric(vertical: 24),
+      child: Center(child: CircularProgressIndicator()),
+    ),
+  ];
 
   /// One block per registration number.
   ///
@@ -367,8 +383,8 @@ class _RecordDeclarationDialogState extends State<_RecordDeclarationDialog> {
       // A RenderFlex overflow does not just look wrong — the clipped part is
       // unreachable, which here is the Note field (FR-AX-1, D-18).
       content: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
+        child: AnnouncedForm(
+          formKey: _formKey,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -403,8 +419,6 @@ class _RecordDeclarationDialogState extends State<_RecordDeclarationDialog> {
                   inputFormatters: [_notesLimit],
                   buildCounter: characterCounter(_notesController),
                   autovalidateMode: AutovalidateMode.onUserInteraction,
-                  // Announced, not just painted (#750, FR-AX-1, D-18).
-                  errorBuilder: announcedFieldError,
                   validator: characterLimitValidator(
                     2000,
                     l10n.activityFieldTooLong,

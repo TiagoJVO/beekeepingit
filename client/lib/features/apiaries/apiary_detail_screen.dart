@@ -3,11 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/diagnostics/log.dart';
 import '../../core/sync/powersync_schema.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/actions_speed_dial.dart';
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../core/widgets/unsaved_changes.dart';
+import '../../features/activities/activities_repository.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
 import '../../theming/app_theme.dart';
@@ -61,12 +65,15 @@ class ApiaryDetailScreen extends ConsumerWidget {
 
     return Scaffold(
       body: apiaryAsync.when(
+        skipLoadingOnRefresh: !apiaryAsync.hasError,
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(l10n.apiariesError('$err')),
-          ),
+        error: (err, _) => LoadErrorView(
+          message: l10n.apiariesError,
+          error: err,
+          onRetry: () => retryLoad(ref, [
+            apiariesRepositoryProvider,
+            apiaryByIdProvider(apiaryId),
+          ]),
         ),
         data: (apiary) {
           if (apiary == null) {
@@ -296,6 +303,10 @@ class _ApiaryActivitiesSection extends ConsumerWidget {
           ),
           ActivityListView(
             viewModel: viewModel,
+            onRetry: () => retryLoad(ref, [
+              activitiesRepositoryProvider,
+              activitiesByApiaryProvider(apiaryId),
+            ]),
             emptyText: l10n.apiaryActivitiesEmpty,
             shrinkWrap: true,
             maxItems: _previewLimit,
@@ -546,10 +557,11 @@ class _CountersSectionState extends ConsumerState<_CountersSection> {
         _saving = false;
         _editingType = null;
       });
-    } catch (e) {
+    } catch (e, st) {
+      appLog('apiary save failed', name: 'apiaries', error: e, stackTrace: st);
       if (!mounted) return;
       setState(() => _saving = false);
-      showAppToast(messenger, l10n.apiarySaveError('$e'));
+      showAppToast(messenger, l10n.apiarySaveError);
     }
   }
 
@@ -654,7 +666,29 @@ class _CountersSectionState extends ConsumerState<_CountersSection> {
               ),
             ),
         ],
-        if (addable.isNotEmpty) ...[
+        if (counters.hasError && !counters.hasValue && !counters.isLoading) ...[
+          const SizedBox(height: 12),
+          // Its own surface: the view's colours are not made for the hero card.
+          Material(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: BorderRadius.circular(14),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: LoadErrorView(
+                compact: true,
+                message: l10n.apiaryCountersLoadError,
+                error: counters.error,
+                onRetry: () => retryLoad(ref, [
+                  apiariesRepositoryProvider,
+                  apiaryCountersProvider(apiary.id),
+                ]),
+              ),
+            ),
+          ),
+        ],
+        // Only over counters that were read: adding one that is already
+        // stored would overwrite its value.
+        if (counters.hasValue && addable.isNotEmpty) ...[
           const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerLeft,
@@ -817,7 +851,8 @@ class _CounterEditor extends StatelessWidget {
                   fontFamily: AppTheme.bodyFontFamily,
                   fontWeight: FontWeight.w700,
                   fontSize: 18,
-                  color: brand.onHeroSurface,
+                  // The field paints its own fill, not the hero's plum.
+                  color: Theme.of(context).colorScheme.onSurface,
                 ),
                 decoration: const InputDecoration(isDense: true),
               ),

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
 import 'core/diagnostics/log.dart';
+import 'core/widgets/crash_screen.dart';
 
 void main() {
   runGuarded(() {
@@ -84,23 +85,9 @@ void configureGlobalErrorHandlers({bool releaseMode = kReleaseMode}) {
   };
 
   if (releaseMode) {
-    // The default ErrorWidget renders the raw exception/stack trace, which
-    // is useful in debug but not something a beekeeper in the field should
-    // ever see. A release build shows a plain, translated-later-if-needed
-    // fallback instead.
-    ErrorWidget.builder = (FlutterErrorDetails details) => const ColoredBox(
-      color: Colors.black,
-      child: Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
-            'Something went wrong.',
-            style: TextStyle(color: Colors.white),
-            textAlign: TextAlign.center,
-          ),
-        ),
-      ),
-    );
+    // The default ErrorWidget renders the raw exception and stack trace,
+    // which a beekeeper in the field should never see.
+    ErrorWidget.builder = (FlutterErrorDetails details) => const CrashScreen();
   }
 }
 

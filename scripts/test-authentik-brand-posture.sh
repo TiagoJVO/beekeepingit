@@ -39,11 +39,12 @@ seed_tree() {
   cp -R "${repo_root}/${chart_rel}/files/fonts" "${root}/${chart_rel}/files/" 2>/dev/null || true
   cp "${repo_root}/docs/brand/logos/beekeepingit-on-dark.svg" "${root}/docs/brand/logos/"
   cp "${repo_root}/${chart_rel}/files/beekeepingit-logo.svg" "${root}/${chart_rel}/files/" 2>/dev/null || true
-  cp "${repo_root}/${chart_rel}/files/beekeepingit-name.svg" "${root}/${chart_rel}/files/" 2>/dev/null || true
   cp "${repo_root}/.sourceignore" "${root}/"
   cp "${repo_root}/${chart_rel}/files/beekeepingit.blueprint.yaml" "${root}/${chart_rel}/files/"
   cp "${repo_root}/${chart_rel}/files/beekeepingit-mark.png" "${root}/${chart_rel}/files/"
-  cp "${repo_root}/${chart_rel}/files/email/account_confirmation.html" "${root}/${chart_rel}/files/email/"
+  cp "${repo_root}/${chart_rel}/files/email/account_confirmation.html" \
+    "${repo_root}/${chart_rel}/files/email/password_reset.html" "${root}/${chart_rel}/files/email/"
+  cp "${repo_root}/${chart_rel}/templates/email-templates-configmap.yaml" "${root}/${chart_rel}/templates/"
   cp "${repo_root}/${chart_rel}/values.yaml" "${root}/${chart_rel}/"
   cp "${repo_root}/${chart_rel}/templates/config-secret.yaml" "${root}/${chart_rel}/templates/"
   cp "${repo_root}/${chart_rel}/templates/media-configmap.yaml" "${root}/${chart_rel}/templates/" 2>/dev/null || true
@@ -137,13 +138,13 @@ expect_reject "the lookup of the invalidation flow writes to it" \
 
 # --- the honey primary action --------------------------------------------------------------
 expect_reject "primary button back to a Bootstrap blue" \
-  'sed -i "s/\.pf-c-button\.pf-m-primary{background:#F0A81F/.pf-c-button.pf-m-primary{background:#0066CC/" "$BP"'
+  'sed -i "s/\.pf-c-button\.pf-m-primary{background:#FCAE1A/.pf-c-button.pf-m-primary{background:#0066CC/" "$BP"'
 expect_reject "primary-button rule deleted outright" \
   'sed -i "/^        \.pf-c-button\.pf-m-primary{background:/d" "$BP"'
 
 # --- brand values stay tokens ---------------------------------------------------------------
 expect_reject "an invented ground hex on the flow pages" \
-  'sed -i "s/--bkit-ground:#4A3F63/--bkit-ground:#1a120b/" "$BP"'
+  'sed -i "s/--bkit-ground:#50446D/--bkit-ground:#1a120b/" "$BP"'
 expect_reject "an invented hex in the branded email" \
   'sed -i "s/#F6F3EC/#EFEAE0/g" "$ET"'
 
@@ -159,11 +160,15 @@ expect_reject "a comment of several lines in the {# #} form (its text is mailed,
 expect_reject "the blocktrans block re-indented to match the surrounding HTML (msgid miss)" \
   'sed -i "s/^    {% blocktrans with url=url %}/                {% blocktrans with url=url %}/" "$ET"'
 
-# --- the mark ---------------------------------------------------------------------------------
+# --- the logo and the tab icon ------------------------------------------------------------------
 expect_reject ".Files.Get path renamed (renders an EMPTY data URI, no error)" \
-  'sed -i "s|files/beekeepingit-mark.png|files/missing-mark.png|" "$BP"'
+  'sed -i "s|files/beekeepingit-logo.svg|files/missing-logo.svg|" "$BP"'
 expect_reject "logo swapped for a remote URL (off-origin fetch on the password page)" \
-  'sed -i "s|url(\"data:image/png;base64.*b64enc }}\")|url(\"https://example.invalid/logo.png\")|" "$BP"'
+  'sed -i "s|url(\"data:image/svg+xml;base64.*b64enc }}\")|url(\"https://example.invalid/logo.svg\")|" "$BP"'
+expect_reject "logo inlined without a size" \
+  'sed -i "s/ | replace \"viewBox=\".*| b64enc }}/ | b64enc }}/" "$BP"'
+expect_reject "logo without its text alternative" \
+  'sed -i "s|content:var(--bkit-logo) / \"BeekeepingIT by Melargil\"|content:var(--bkit-logo)|" "$BP"'
 expect_reject "chart copy of the mark drifts from the client icon" \
   'printf drift >> "$MK"'
 expect_reject "Flux no longer keeps the chart's images" \
@@ -182,6 +187,22 @@ expect_reject "blocktrans link msgid reworded" \
   'sed -i "s/If that doesn.t work, copy and paste the following link in your browser: {{ url }}/Link: {{ url }}/" "$ET"'
 expect_reject "branded email template deleted" \
   'rm -f "$ET"'
+
+# --- the mails' logo (#1079) ----------------------------------------------------------------------
+RT="${chart_rel}/files/email/password_reset.html"
+EC="${chart_rel}/templates/email-templates-configmap.yaml"
+expect_reject "the logo dropped from the confirmation mail" \
+  'sed -i "/<img /d" "$ET"'
+expect_reject "the logo of the reset mail carries a query (says who opened it)" \
+  'sed -i "s|email-logo\.png|email-logo.png?u={{ user.pk }}|" "$R/'"${RT}"'"'
+expect_reject "the logo of the reset mail loses its text alternative" \
+  'sed -i "s| alt=\"BeekeepingIT by Melargil\"||" "$R/'"${RT}"'"'
+expect_reject "the logo sends a referrer" \
+  'sed -i "s| referrerpolicy=\"no-referrer\"||" "$ET"'
+expect_reject "a second image in a mail" \
+  'printf "<img src=\"https://example.invalid/p.gif\">\n" >> "$ET"'
+expect_reject "the ConfigMap no longer fills in the app's address" \
+  'sed -i "s/ | replace \"__APP_ORIGIN__\".*| nindent 2 }}/ | nindent 2 }}/" "$R/'"${EC}"'"'
 
 # --- the sender -----------------------------------------------------------------------------------
 expect_reject "fromName removed" \
@@ -261,17 +282,13 @@ expect_reject "logo read from a path not in the chart" \
   'sed -i "s|files/beekeepingit-logo.svg|files/missing-logo.svg|" "$MC"'
 expect_reject "chart copy of the logo drifts from the brand's" \
   'printf drift >> "$R/'"${chart_rel}"'/files/beekeepingit-logo.svg"'
-expect_reject "the name is not the lettering of the logo" \
-  'sed -i "s/M154\.72 13\.36/M154.72 13.37/" "$R/'"${chart_rel}"'/files/beekeepingit-name.svg"'
-expect_reject "the name no longer inlined" \
-  'sed -i "s|files/beekeepingit-name.svg|files/missing-name.svg|g" "$BP"'
 expect_reject "the Google button is honey again" \
   'sed -i "/source-item-promoted/d" "$BP"'
 
 # --- the app's ground and faces (#1082) ----------------------------------------------------------
 F="${chart_rel}/files/fonts"
 expect_reject "the ground is not the app's plum" \
-  'sed -i "s/--bkit-ground:#4A3F63/--bkit-ground:#221D31/" "$BP"'
+  'sed -i "s/--bkit-ground:#50446D/--bkit-ground:#221D31/" "$BP"'
 expect_reject "a chart font differs from what was made of the client's" \
   'printf drift >> "$R/'"$F"'/Archivo-Regular.woff2"'
 expect_reject "the client's font changed and the chart's copy was not remade" \

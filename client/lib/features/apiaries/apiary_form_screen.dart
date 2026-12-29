@@ -5,11 +5,14 @@ import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart' as ll;
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/diagnostics/log.dart';
 import '../../core/geo/device_location.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -123,6 +126,11 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
   final _pickerMapController = MapController();
   bool _busy = false;
 
+  /// Set when the record to edit could not be shown. There is then no form:
+  /// saving an empty one would write blanks over the record (#1077).
+  Object? _loadError;
+  bool _notOnDevice = false;
+
   /// The pin's current position, or null when no location is set — mirrors
   /// [Apiary.hasLocation]'s "both or neither" convention. Editable/clearable
   /// per #252's AC via [_LocationPicker]'s tap handler, the "use current
@@ -137,9 +145,8 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
   /// description's own `location`/`location_lat`/`location_lon` rules, which
   /// this form's single map pin stands for). Cleared as soon as a location is
   /// set (map tap / use-current-location) so the error never lingers past the
-  /// fix. Manual rather than a [TextFormField] validator because the location
-  /// isn't a text field — it's a map pin held in [_location] outside the
-  /// [Form]'s field tree.
+  /// fix. The location is a map pin held in [_location], not a text field, so
+  /// a bare [FormField] carries this error.
   String? _locationError;
 
   /// Whether the inline map picker is expanded. Collapsed by default for
@@ -211,7 +218,11 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
   Future<void> _loadExisting() => loadWithoutMarkingDirty(_loadExistingInner);
 
   Future<void> _loadExistingInner() async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _loadError = null;
+      _notOnDevice = false;
+    });
     // HIGH finding: this used to have no error handling at all — a thrown
     // repository/lookup failure left `_busy` stuck true forever (an
     // indefinite spinner, no way out) with no message. l10n/messenger are
@@ -234,7 +245,9 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
         organizationId: org?.id,
       );
       if (!mounted) return;
-      if (existing != null) {
+      if (existing == null) {
+        _notOnDevice = true;
+      } else {
         _nameController.text = existing.name;
         _notesController.text = existing.notes ?? '';
         _placeLabelController.text = existing.placeLabel ?? '';
@@ -248,10 +261,10 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
           _mapPickerExpanded = true;
         }
       }
-    } catch (e) {
+    } catch (e, st) {
+      appLog('apiary load failed', name: 'apiaries', error: e, stackTrace: st);
       if (!mounted) return;
-      final l10n = AppLocalizations.of(context);
-      showAppToast(ScaffoldMessenger.of(context), l10n.apiaryLoadError('$e'));
+      _loadError = e;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -445,11 +458,12 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
         context.go('/apiaries');
       }
       showAppToast(messenger, l10n.apiarySaveSuccess);
-    } catch (e) {
+    } catch (e, st) {
+      appLog('apiary save failed', name: 'apiaries', error: e, stackTrace: st);
       releaseExit();
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.apiarySaveError('$e'));
+      showAppToast(messenger, l10n.apiarySaveError);
     }
   }
 
@@ -493,11 +507,17 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
       clearUnsavedChanges();
       context.go('/apiaries');
       showAppToast(messenger, l10n.apiaryDeleteSuccess);
-    } catch (e) {
+    } catch (e, st) {
+      appLog(
+        'apiary delete failed',
+        name: 'apiaries',
+        error: e,
+        stackTrace: st,
+      );
       releaseExit();
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.apiaryDeleteError('$e'));
+      showAppToast(messenger, l10n.apiaryDeleteError);
     }
   }
 
@@ -508,6 +528,16 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
     // pushed inside the app shell's Apiaries tab (FR-UX-2, #197), which
     // already renders the contextual back button + screen title in its own
     // header — a second AppBar here would double up that chrome.
+    if (_loadError != null || _notOnDevice) {
+      return LoadErrorView(
+        message: _notOnDevice ? l10n.errorNotOnDevice : l10n.apiaryLoadError,
+        error: _loadError,
+        onRetry: () {
+          retryLoad(ref, [apiariesRepositoryProvider]);
+          _loadExisting();
+        },
+      );
+    }
     return _busy
         ? const Center(child: CircularProgressIndicator())
         // Still a `Center`, not the `Align(topCenter)` #630/#769 gave the
@@ -537,8 +567,8 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                   Expanded(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
-                      child: Form(
-                        key: _formKey,
+                      child: AnnouncedForm(
+                        formKey: _formKey,
                         // Any field edit arms the unsaved-changes guard (#345);
                         // edits outside the field tree (the map pin) call
                         // markUnsavedChanges directly. It also drops the last
@@ -559,8 +589,9 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                           // not enough on a form that doesn't autovalidate.
                           // Only ever reached while a blocked save's errors
                           // are already on screen, so it can't turn this into
-                          // a validate-as-you-type form.
-                          _formKey.currentState?.validate();
+                          // a validate-as-you-type form. Not `validate()`,
+                          // which would announce the other errors again.
+                          _formKey.currentState?.validateGranularly();
                         },
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -591,12 +622,6 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                 // whatever the shared sync description says
                                 // about this column (#597), which also covers
                                 // a name that did not come from typing.
-                                // Announced, not just painted (#750,
-                                // FR-AX-1, D-18) — including a save-time
-                                // sync-validation message, which is never
-                                // the FIRST error the SDK announces once
-                                // another field also failed.
-                                errorBuilder: announcedFieldError,
                                 validator: (v) =>
                                     (v == null || v.trim().isEmpty)
                                     ? l10n.apiaryNameRequired
@@ -620,79 +645,97 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                 decoration: InputDecoration(
                                   hintText: l10n.apiaryPlaceLabelHint,
                                 ),
-                                // Announced, not just painted (#750,
-                                // FR-AX-1, D-18).
-                                errorBuilder: announcedFieldError,
                                 validator: (_) =>
                                     _syncErrors.messageFor(l10n, 'place_label'),
                               ),
                             ),
                             const SizedBox(height: 16),
                             // Location is a GROUP, not one control — the
-                            // status line below, then the errors, the
-                            // toggle, the picker and its own buttons, all
-                            // of which announce themselves. So the label
-                            // stays purely visual here (`labelsChild:
-                            // false`) rather than being folded onto the
-                            // live-region status line.
+                            // status line and errors below, then the toggle,
+                            // the picker and its own buttons, all of which
+                            // announce themselves. So the label stays purely
+                            // visual here (`labelsChild: false`) rather than
+                            // being folded onto the live-region status line.
                             LabeledField(
                               label: l10n.apiaryLocationSectionLabel,
                               labelsChild: false,
-                              child: Semantics(
-                                liveRegion: true,
-                                child: Text(
-                                  _location == null
-                                      ? l10n.apiaryFormLocationNotSet
-                                      : l10n.apiaryFormLocationSet(
-                                          _location!.latitude.toStringAsFixed(
-                                            5,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      _location == null
+                                          ? l10n.apiaryFormLocationNotSet
+                                          : l10n.apiaryFormLocationSet(
+                                              _location!.latitude
+                                                  .toStringAsFixed(5),
+                                              _location!.longitude
+                                                  .toStringAsFixed(5),
+                                            ),
+                                      key: const Key('apiary-location-status'),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall,
+                                    ),
+                                  ),
+                                  if (_locationPermissionDenied) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      l10n.apiaryFormLocationPermissionDenied,
+                                      key: const Key(
+                                        'apiary-location-permission-denied',
+                                      ),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .error,
                                           ),
-                                          _location!.longitude.toStringAsFixed(
-                                            5,
+                                    ),
+                                  ],
+                                  // Location-required validation error
+                                  // (FR-AP-7, #341). A FormField, so that
+                                  // [AnnouncedForm] speaks it in screen order.
+                                  FormField<void>(
+                                    forceErrorText: _locationError,
+                                    // [_save] sets it just before validate().
+                                    validator: (_) => _locationError,
+                                    builder: (field) => _locationError == null
+                                        ? const SizedBox.shrink()
+                                        : Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 4,
+                                            ),
+                                            child: Semantics(
+                                              // As a field's own error does
+                                              // without announcements.
+                                              liveRegion:
+                                                  !MediaQuery.supportsAnnounceOf(
+                                                    field.context,
+                                                  ),
+                                              child: Text(
+                                                _locationError!,
+                                                key: const Key(
+                                                  'apiary-location-required-error',
+                                                ),
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .bodySmall
+                                                    ?.copyWith(
+                                                      color: Theme.of(context)
+                                                          .colorScheme
+                                                          .error,
+                                                    ),
+                                              ),
+                                            ),
                                           ),
-                                        ),
-                                  key: const Key('apiary-location-status'),
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
-                            if (_locationPermissionDenied) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                l10n.apiaryFormLocationPermissionDenied,
-                                key: const Key(
-                                  'apiary-location-permission-denied',
-                                ),
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .error,
-                                    ),
-                              ),
-                            ],
-                            // Location-required validation error (FR-AP-7, #341):
-                            // shown when the user tries to save without a location.
-                            // liveRegion so a screen reader announces it when it
-                            // appears (WCAG 2.2 AA).
-                            if (_locationError != null) ...[
-                              const SizedBox(height: 4),
-                              Semantics(
-                                liveRegion: true,
-                                child: Text(
-                                  _locationError!,
-                                  key: const Key(
-                                    'apiary-location-required-error',
-                                  ),
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .error,
-                                      ),
-                                ),
-                              ),
-                            ],
                             // Location capture is COLLAPSED by default: only a
                             // single compact "set on map" toggle shows until the
                             // user opts in. This is a density choice — a fresh
@@ -766,9 +809,6 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                 decoration: InputDecoration(
                                   hintText: l10n.apiaryNotesHint,
                                 ),
-                                // Announced, not just painted (#750,
-                                // FR-AX-1, D-18).
-                                errorBuilder: announcedFieldError,
                                 validator: (_) =>
                                     _syncErrors.messageFor(l10n, 'notes'),
                               ),
@@ -802,9 +842,6 @@ class _ApiaryFormScreenState extends ConsumerState<ApiaryFormScreen>
                                 decoration: InputDecoration(
                                   hintText: l10n.apiaryRegistrationNumberHint,
                                 ),
-                                // Announced, not just painted (#750,
-                                // FR-AX-1, D-18).
-                                errorBuilder: announcedFieldError,
                                 validator: (_) => _syncErrors.messageFor(
                                   l10n,
                                   'registration_number',

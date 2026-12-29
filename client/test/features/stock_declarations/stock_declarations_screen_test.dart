@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:beekeepingit_client/core/l10n/locale_formatting.dart';
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/features/apiaries/apiaries_repository.dart';
@@ -73,6 +75,73 @@ Widget _buildScreen({
 
 void main() {
   _recordFlowTests();
+
+  testWidgets('Try again shows that it is loading again (#1077)', (
+    tester,
+  ) async {
+    var reads = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          organizationProvider.overrideWith(
+            () => _FakeOrganizationController(
+              registrationNumber: '',
+              role: 'admin',
+            ),
+          ),
+          apiariesStreamProvider.overrideWith((ref) => Stream.value(const [])),
+          stockDeclarationsStreamProvider.overrideWith(
+            (ref) => reads++ == 0
+                ? Stream<List<StockDeclaration>>.error(StateError('boom'))
+                : StreamController<List<StockDeclaration>>().stream,
+          ),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: kSupportedLocales,
+          home: StockDeclarationsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('load-error-retry')));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('Could not load the declarations.'), findsNothing);
+  });
+
+  // #1077: a failed load must not say nothing was ever declared.
+  testWidgets('a failed load says so, not that there are none', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          organizationProvider.overrideWith(
+            () => _FakeOrganizationController(
+              registrationNumber: '',
+              role: 'admin',
+            ),
+          ),
+          apiariesStreamProvider.overrideWith((ref) => Stream.value(const [])),
+          stockDeclarationsStreamProvider.overrideWith(
+            (ref) => Stream<List<StockDeclaration>>.error(StateError('boom')),
+          ),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: kSupportedLocales,
+          home: StockDeclarationsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Could not load the declarations.'), findsOneWidget);
+    expect(find.text('No declarations recorded yet.'), findsNothing);
+    expect(find.textContaining('boom'), findsNothing);
+  });
 
   testWidgets(
     "states up front that nothing is filed on the beekeeper's behalf — "
@@ -492,7 +561,7 @@ void _recordFlowTests() {
 
       // Still the empty state — the stream override never changes, so the only
       // observable effect of a write would be the snackbar, which must not appear.
-      expect(find.text('Declaration recorded'), findsNothing);
+      expect(find.text('Declaration recorded.'), findsNothing);
     });
 
     testWidgets("the dialog's actions meet the 44x44 gloves-friendly minimum "
@@ -572,7 +641,7 @@ void _recordFlowTests() {
         find.byKey(const Key('stock-declaration-notes-field')),
         findsOneWidget,
       );
-      expect(find.text('This text is too long'), findsOneWidget);
+      expect(find.text('This text is too long.'), findsOneWidget);
     });
 
     testWidgets('exactly the limit closes the dialog', (tester) async {
@@ -594,7 +663,7 @@ void _recordFlowTests() {
   });
 
   // #773 (FR-UX-2, FR-AX-1): the log is a plain `ListView` that reserved
-  // nothing at the bottom, so the "Declaration recorded" toast this screen
+  // nothing at the bottom, so the "Declaration recorded." toast this screen
   // raises landed on the last registration-number card — the very block it
   // was confirming a save to. Outside the shell (no bottom navigation, no
   // FAB), so the band it needs is the toast's own height.
@@ -635,7 +704,7 @@ void _recordFlowTests() {
 
           // `stockDeclarationSaved` — the copy this screen actually shows
           // once a declaration is recorded (app_en.arb).
-          await showToast(tester, message: 'Declaration recorded');
+          await showToast(tester, message: 'Declaration recorded.');
 
           expectToastClearsLastRow(
             tester,

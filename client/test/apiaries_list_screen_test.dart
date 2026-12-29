@@ -1004,13 +1004,10 @@ void main() {
     ];
 
     for (final (locale, expected) in const [
-      (
-        Locale('en'),
-        'No apiaries yet. Create your first apiary to get started.',
-      ),
+      (Locale('en'), 'No apiaries yet. Add your first apiary to get started.'),
       (
         Locale('pt'),
-        'Ainda não há apiários. Crie o seu primeiro apiário para começar.',
+        'Ainda não há apiários. Adicione o seu primeiro apiário para começar.',
       ),
     ]) {
       testWidgets(

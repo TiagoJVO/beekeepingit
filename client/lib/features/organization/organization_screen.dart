@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/diagnostics/log.dart';
+import '../../core/l10n/error_messages.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
@@ -78,22 +80,39 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
       // organization is exactly the case a task list can't answer: it has no
       // tasks yet, so Home's first-run state greets it instead.
       context.go('/home');
-    } on ApiException catch (e) {
+    } on ApiException catch (e, st) {
+      appLog(
+        'organisation create failed',
+        name: 'organization',
+        error: e,
+        stackTrace: st,
+      );
       if (!mounted) return;
       setState(() {
-        _fieldErrors = {for (final fe in e.fieldErrors) fe.field: fe.message};
+        _fieldErrors = {
+          for (final fe in e.fieldErrors)
+            fe.field: serverFieldErrorMessage(l10n, fe),
+        };
       });
       if (_fieldErrors.isEmpty) {
-        showAppToast(
-          ScaffoldMessenger.of(context),
-          l10n.organizationSaveError(e.detail),
-        );
+        final failed = l10n.organizationSaveError;
+        showAppToast(ScaffoldMessenger.of(context), switch (e.statusCode) {
+          403 => '$failed ${l10n.organizationEmailUnconfirmed}',
+          409 => '$failed ${l10n.organizationAlreadyMember}',
+          _ => actionErrorMessage(l10n, failed, e),
+        });
       }
-    } catch (e) {
+    } catch (e, st) {
+      appLog(
+        'organisation create failed',
+        name: 'organization',
+        error: e,
+        stackTrace: st,
+      );
       if (!mounted) return;
       showAppToast(
         ScaffoldMessenger.of(context),
-        l10n.organizationSaveError('$e'),
+        actionErrorMessage(l10n, l10n.organizationSaveError, e),
       );
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -105,7 +124,7 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
     final l10n = AppLocalizations.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.organizationTitle)),
+      appBar: AppBar(title: ScreenTitle(l10n.organizationTitle)),
       // Horizontally centred (so the 480px column stays middle-of-page on a
       // wide window) but TOP-aligned: a plain `Center` split the leftover
       // height into equal bands and left dead space under the header on a
@@ -133,8 +152,8 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
               24,
               BrandDimens.scrollBottomInsetOf(context),
             ),
-            child: Form(
-              key: _formKey,
+            child: AnnouncedForm(
+              formKey: _formKey,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -174,19 +193,8 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
                       // address.
                       autovalidateMode: AutovalidateMode.onUserInteraction,
                       onChanged: (_) => _clearFieldError('name'),
-                      // Both messages — the local validator's and the
-                      // server's 422 — are announced, not just painted
-                      // (#750, FR-AX-1, D-18). The server one travels as
-                      // `forceErrorText:` so it also sets
-                      // `FormFieldState.hasError`, which is what marks the
-                      // field `validationResult: invalid`; a decoration-only
-                      // `error:`/`errorText:` would leave it reading as
-                      // VALID under a visibly red message. It overrides the
-                      // validator and blocks the next save until the value
-                      // changes — see field_error.dart, and `onChanged`
-                      // above, which is what releases it.
+                      // The server's verdict; editing the field releases it.
                       forceErrorText: _fieldErrors['name'],
-                      errorBuilder: announcedFieldError,
                       validator: (v) => (v == null || v.trim().isEmpty)
                           ? l10n.organizationNameRequired
                           : characterLimitValidator(
@@ -207,12 +215,8 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
                       inputFormatters: [_addressLimit],
                       buildCounter: characterCounter(_addressController),
                       onChanged: (_) => _clearFieldError('address'),
-                      // The server can still reject the address: that 422
-                      // message must be announced AND mark the field invalid
-                      // (#750, FR-AX-1, D-18), which only `forceErrorText`
-                      // does.
+                      // The server's verdict; editing the field releases it.
                       forceErrorText: _fieldErrors['address'],
-                      errorBuilder: announcedFieldError,
                       validator: characterLimitValidator(
                         500,
                         l10n.activityFieldTooLong,

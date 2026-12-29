@@ -95,7 +95,7 @@ class _FakeJourneysRepository extends JourneysRepository {
   final bool throwOnClose;
   final bool throwOnReopen;
   final bool throwOnDelete;
-  final bool throwOnGetById;
+  bool throwOnGetById;
   final Journey? existing;
 
   final List<_CreatedJourney> created = [];
@@ -247,7 +247,7 @@ void _useTallViewport(WidgetTester tester) {
 
 void main() {
   testWidgets(
-    'the Journeys tab has a "New journey" entry point (#45, FR-JO-4)',
+    'the Journeys tab has a "Add journey" entry point (#45, FR-JO-4)',
     (tester) async {
       _useTallViewport(tester);
       await tester.pumpWidget(_buildApp(repo: _FakeJourneysRepository()));
@@ -273,7 +273,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(repo.created, isEmpty);
-      expect(find.text('Name is required'), findsOneWidget);
+      expect(find.text('Name is required.'), findsOneWidget);
     });
 
     testWidgets(
@@ -388,7 +388,11 @@ void main() {
 
         expect(find.byKey(const Key('journey-name-field')), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
-        expect(find.textContaining('boom-create'), findsOneWidget);
+        expect(
+          find.text('Could not save the journey. Try again.'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('boom'), findsNothing);
       },
     );
   });
@@ -619,9 +623,44 @@ void main() {
 
         expect(find.byKey(const Key('journey-name-field')), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
-        expect(find.textContaining('boom-update'), findsOneWidget);
+        expect(
+          find.text('Could not save the journey. Try again.'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('boom'), findsNothing);
       },
     );
+
+    testWidgets('no form when the record cannot be read, and Try again '
+        'loads it (#1077)', (tester) async {
+      final repo = _FakeJourneysRepository(throwOnGetById: true);
+      await goToEditForm(tester, repo);
+
+      expect(find.byKey(const Key('journey-name-field')), findsNothing);
+      expect(find.byKey(const Key('journey-save-button')), findsNothing);
+
+      repo.throwOnGetById = false;
+      await tester.tap(find.byKey(const Key('load-error-retry')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Could not load the journey.'), findsNothing);
+    });
+
+    testWidgets('no form for a record that is not on this device (#1077)', (
+      tester,
+    ) async {
+      final repo = _FakeJourneysRepository();
+      await goToEditForm(tester, repo);
+
+      expect(
+        find.text(
+          'This record is not on this device. It may not have synced yet.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('journey-name-field')), findsNothing);
+      expect(find.byKey(const Key('journey-save-button')), findsNothing);
+    });
 
     testWidgets(
       'a failing load resets busy and shows an error, not an indefinite '
@@ -631,7 +670,8 @@ void main() {
         await goToEditForm(tester, repo);
 
         expect(find.byType(CircularProgressIndicator), findsNothing);
-        expect(find.textContaining('boom-load'), findsOneWidget);
+        expect(find.text('Could not load the journey.'), findsOneWidget);
+        expect(find.textContaining('boom'), findsNothing);
       },
     );
 
@@ -697,7 +737,7 @@ void main() {
       expect(repo.closeCalled, isTrue);
       expect(find.byKey(const Key('journey-close-button')), findsNothing);
       expect(find.byKey(const Key('journey-reopen-button')), findsOneWidget);
-      expect(find.textContaining('Journey closed'), findsOneWidget);
+      expect(find.textContaining('Journey closed.'), findsOneWidget);
     });
 
     testWidgets('a failing close() keeps the form open and shows an error', (
@@ -711,7 +751,11 @@ void main() {
 
       await confirmClose(tester);
 
-      expect(find.textContaining('boom-close'), findsOneWidget);
+      expect(
+        find.text('Could not close the journey. Try again.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('boom'), findsNothing);
       // Still open — the close action is still offered.
       expect(find.byKey(const Key('journey-close-button')), findsOneWidget);
     });
@@ -729,7 +773,7 @@ void main() {
       expect(repo.reopenCalled, isTrue);
       expect(find.byKey(const Key('journey-reopen-button')), findsNothing);
       expect(find.byKey(const Key('journey-close-button')), findsOneWidget);
-      expect(find.textContaining('Journey reopened'), findsOneWidget);
+      expect(find.textContaining('Journey reopened.'), findsOneWidget);
     });
 
     testWidgets('a failing reopen() shows an error and stays closed', (
@@ -744,7 +788,11 @@ void main() {
       await tester.tap(find.byKey(const Key('journey-reopen-button')));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('boom-reopen'), findsOneWidget);
+      expect(
+        find.text('Could not reopen the journey. Try again.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('boom'), findsNothing);
       expect(find.byKey(const Key('journey-reopen-button')), findsOneWidget);
     });
 
@@ -873,7 +921,11 @@ void main() {
       await tester.tap(find.byKey(const Key('journey-delete-confirm-delete')));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('boom-delete'), findsOneWidget);
+      expect(
+        find.text('Could not delete the journey. Try again.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('boom'), findsNothing);
       expect(find.byKey(const Key('journey-name-field')), findsOneWidget);
     });
   });
@@ -1005,7 +1057,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(repo.created, isEmpty);
-      expect(find.text('This text is too long'), findsOneWidget);
+      expect(find.text('This text is too long.'), findsOneWidget);
     });
 
     testWidgets(

@@ -158,7 +158,7 @@ void main() {
       expect(find.text('42'), findsOneWidget);
       expect(find.text('18.5 kg'), findsOneWidget);
       expect(find.text('1.6'), findsOneWidget);
-      expect(find.text('2 apiaries missing'), findsOneWidget);
+      expect(find.text('2 apiaries still missing'), findsOneWidget);
     });
 
     testWidgets(
@@ -221,7 +221,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Apiários visitados'), findsOneWidget);
-      expect(find.text('Colmeias trabalhadas'), findsOneWidget);
+      expect(find.text('Colmeias colhidas'), findsOneWidget);
       expect(find.text('Mel colhido'), findsOneWidget);
       expect(find.text('Média alças/colmeia'), findsOneWidget);
       expect(

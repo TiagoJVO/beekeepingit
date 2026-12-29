@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/sync/retry_load.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/option_row.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -107,13 +109,22 @@ class _ApiaryMultiSelectFieldState
         ),
         const SizedBox(height: 8),
         apiariesAsync.when(
+          skipLoadingOnRefresh: !apiariesAsync.hasError,
           loading: () => const Padding(
             padding: EdgeInsets.all(16),
             child: Center(child: CircularProgressIndicator()),
           ),
           error: (err, _) => Padding(
             padding: const EdgeInsets.all(16),
-            child: Text(l10n.apiariesError('$err')),
+            child: LoadErrorView(
+              compact: true,
+              message: l10n.apiariesError,
+              error: err,
+              onRetry: () => retryLoad(ref, [
+                apiariesRepositoryProvider,
+                apiariesStreamProvider,
+              ]),
+            ),
           ),
           data: (apiaries) {
             if (apiaries.isEmpty) {

@@ -118,7 +118,7 @@ class BrandTheme extends ThemeExtension<BrandTheme> {
     trailingIcon: BrandTokens.plum600,
     cresta: ActivityTypeVisual(
       color: Color(0xFFE0B44E),
-      tint: Color(0x33B0862B),
+      tint: Color(0x3396690F),
     ),
     feeding: ActivityTypeVisual(
       color: Color(0xFF7BC98A),
@@ -130,7 +130,7 @@ class BrandTheme extends ThemeExtension<BrandTheme> {
     ),
     generic: ActivityTypeVisual(
       color: BrandTokens.darkOnSurfaceVariant,
-      tint: Color(0x33574B73),
+      tint: Color(0x3363567F),
     ),
   );
 

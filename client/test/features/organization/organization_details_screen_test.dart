@@ -120,6 +120,21 @@ class _FakeLocalPrefs implements LocalPrefs {
   void remove(String key) => _store.remove(key);
 }
 
+class _FailingOrganizationController extends _FakeOrganizationController {
+  @override
+  Future<Organization?> build() async => throw StateError('boom');
+}
+
+/// Fails once; the next read never answers.
+class _FailsOnceOrganizationController extends _FakeOrganizationController {
+  var _reads = 0;
+
+  @override
+  Future<Organization?> build() => _reads++ == 0
+      ? Future.error(StateError('boom'))
+      : Completer<Organization?>().future;
+}
+
 Widget _buildScreen(_FakeOrganizationController controller) {
   return ProviderScope(
     overrides: [organizationProvider.overrideWith(() => controller)],
@@ -171,6 +186,38 @@ const _numberField = Key('organization-details-registration-number-field');
 const _saveButton = Key('organization-details-save-button');
 
 void main() {
+  // #1077: a failed load used to tell an admin that only admins may edit.
+  testWidgets('a failed load says so, not that only admins can edit', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildScreen(_FailingOrganizationController()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Could not load your organisation.'), findsOneWidget);
+    expect(
+      find.byKey(const Key('organization-details-admin-only-note')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const Key('organization-details-name-field')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('Try again shows that it is loading again (#1077)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildScreen(_FailsOnceOrganizationController()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('load-error-retry')));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('Could not load your organisation.'), findsNothing);
+  });
+
   // Typing stops at the limit, but a word still being composed can run over it
   // (#1030). Set directly for that reason.
   testWidgets(
@@ -192,12 +239,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(controller.saved, isNull);
-      expect(find.text('This text is too long'), findsOneWidget);
+      expect(find.text('This text is too long.'), findsOneWidget);
 
       await tester.enterText(find.byKey(field), '🐝' * 200);
       await tester.pumpAndSettle();
 
-      expect(find.text('This text is too long'), findsNothing);
+      expect(find.text('This text is too long.'), findsNothing);
     },
   );
   // Typing stops at the limit, but a word still being composed can run over it
@@ -221,12 +268,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(controller.saved, isNull);
-      expect(find.text('This text is too long'), findsOneWidget);
+      expect(find.text('This text is too long.'), findsOneWidget);
 
       await tester.enterText(find.byKey(field), '🐝' * 500);
       await tester.pumpAndSettle();
 
-      expect(find.text('This text is too long'), findsNothing);
+      expect(find.text('This text is too long.'), findsNothing);
     },
   );
   // Typing stops at the limit, but a word still being composed can run over it
@@ -250,12 +297,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(controller.saved, isNull);
-      expect(find.text('This text is too long'), findsOneWidget);
+      expect(find.text('This text is too long.'), findsOneWidget);
 
       await tester.enterText(find.byKey(field), '🐝' * 50);
       await tester.pumpAndSettle();
 
-      expect(find.text('This text is too long'), findsNothing);
+      expect(find.text('This text is too long.'), findsNothing);
     },
   );
 
@@ -365,7 +412,7 @@ void main() {
     expect(controller.saved?.name, 'Apiários do Norte');
     expect(controller.saved?.address, 'Bragança');
     expect(controller.saved?.registrationNumber, 'PT-654321');
-    expect(find.text('Organisation details saved'), findsOneWidget);
+    expect(find.text('Organisation details saved.'), findsOneWidget);
   });
 
   testWidgets('hands the save the organization it SEEDED from, so the '
@@ -542,7 +589,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Could not save the organisation details'),
+      find.text('Could not save the organisation details.'),
       findsOneWidget,
     );
   });
@@ -691,8 +738,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(patchBodies, isEmpty);
-      expect(find.text('Organisation details saved'), findsNothing);
-      expect(find.text('No changes to save'), findsOneWidget);
+      expect(find.text('Organisation details saved.'), findsNothing);
+      expect(find.text('No changes to save.'), findsOneWidget);
     });
   });
 
@@ -810,7 +857,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text('Could not save the organisation details'),
+        find.text('Could not save the organisation details.'),
         findsNothing,
       );
       expect(
@@ -882,7 +929,7 @@ void main() {
   });
 
   // #789 (FR-UX-2, FR-AX-1): this form padded a flat 24 at the bottom, so
-  // nothing stood between the "Organisation details saved" toast it raises
+  // nothing stood between the "Organisation details saved." toast it raises
   // and the Save button it reports on. Outside the shell (no bottom
   // navigation, no FAB), so the band is the toast's own height plus the
   // home-indicator inset its bar carries out here.

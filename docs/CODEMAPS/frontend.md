@@ -60,7 +60,7 @@ StatefulShellRoute (AppShell, 5-tab bottom nav below BrandDimens.breakpointExpan
   side NavigationRail at/above it (#650) — lib/shell/app_shell.dart; per-tab FAB config
   in `_fabConfigByTab`, generalized #52 to a primary + optional secondary tonal FAB, an
   `onPressed(context)` action rather than only a route — Apiaries tab: primary "Add apiary"
-  + secondary "New todo" routing to /todos/new (#389), no pre-filled apiary)
+  + secondary "Add todo" routing to /todos/new (#389), no pre-filled apiary)
   NOTE (#658, D-35, #650): `AppShell.tabs` is the SINGLE source for both chromes — the
   NavigationBar destinations, the NavigationRail destinations, and the `tabs[currentIndex]`
   active-tab lookup — so **tab position IS branch position** — the branch order below must
@@ -333,15 +333,20 @@ arrive JSON-encoded as TEXT, same convention as `activities.attributes`).
 
 ## Theming / brand
 
+Errors (#1077): `core/l10n/error_messages.dart` words a server failure from its code;
+`core/widgets/load_error_view.dart` is every failed load, and its "Try again" calls
+`core/sync/retry_load.dart`'s `retryLoad`, which re-runs only providers that hold an error. Local
+read providers retry with `localReadRetry`. Forms are `AnnouncedForm` (`core/widgets/field_error.dart`).
+
 Content width (#650): `core/widgets/content_column.dart`'s `ContentColumn` caps list/content
 screens at `BrandDimens.maxWidthList` (720) or `.maxWidthContent` (480) on a wide viewport —
 `Align.topCenter` + `ConstrainedBox`, no breakpoint (the constraint is a no-op below the cap).
 See `docs/design/melargil-flutter-style.md`'s scale section for why 720, not 480, is load-bearing.
 
 `lib/theming/` — `app_theme.dart` (light/dark, system mode), `brand_tokens.dart`.
-One brand mark (#686): `BrandMark` (`brand_widgets.dart`) draws the bundled
-`assets/brand/app-icon-512.png`, a byte-identical copy of the PWA icon `web/icons/Icon-512.png`,
-so the in-app mark and the installed app's icon cannot diverge (`test/brand_mark_asset_test.dart`).
+Brand pictures (#686, #1079): `BrandMark` (the bee, header) and `ProductLogo` (`brand_widgets.dart`)
+draw copies of `docs/brand/logos/` files (`test/brand_mark_asset_test.dart`). Start-up screen:
+`web/index.html` + `web/splash.js`; crash screen: `core/widgets/crash_screen.dart`.
 Bundled fonts (offline, no CDN): Archivo (body), Playfair Display (display). Melargil brand (D-18).
 Plus Roboto — not a brand face: it is the family CanvasKit downloads from `fonts.gstatic.com` on
 every cold load unless one is bundled, and the app's glyph fallback (#620). `web/flutter_bootstrap.js`

@@ -23,6 +23,9 @@
 
 ### Colour
 
+These are the prototype's own values. The product uses the approved ones in
+[`docs/brand/palette.md`](../brand/palette.md), which win.
+
 | Token               | Hex                               | Use                                              |
 | ------------------- | --------------------------------- | ------------------------------------------------ |
 | Plum 950            | `#221D31`                         | app frame / darkest ground                       |

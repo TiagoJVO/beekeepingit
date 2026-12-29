@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:beekeepingit_client/core/api/api_client.dart';
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/core/sync/local_store.dart';
@@ -138,6 +140,36 @@ void main() {
       find.text('Changed: Declaration date, Total hives, Breakdown by apiary'),
       findsNWidgets(7),
     );
+  });
+
+  testWidgets('Try again shows that it is loading again (#1077)', (
+    tester,
+  ) async {
+    var reads = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          stockDeclarationsStreamProvider.overrideWith(
+            (ref) => reads++ == 0
+                ? Stream<List<StockDeclaration>>.error(StateError('boom'))
+                : StreamController<List<StockDeclaration>>().stream,
+          ),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: kSupportedLocales,
+          home: StockDeclarationDetailScreen(declarationId: 'd1'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('load-error-retry')));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byKey(const Key('load-error-retry')), findsNothing);
   });
 
   testWidgets('an unknown id says so and offers a way back', (tester) async {

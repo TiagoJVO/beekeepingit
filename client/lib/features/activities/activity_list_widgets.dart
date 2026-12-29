@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/locale_formatting.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
@@ -186,6 +187,7 @@ class ActivityListView extends ConsumerWidget {
   const ActivityListView({
     required this.viewModel,
     required this.emptyText,
+    required this.onRetry,
     this.showApiary = false,
     this.apiaryNameOf,
     this.shrinkWrap = false,
@@ -198,6 +200,9 @@ class ActivityListView extends ConsumerWidget {
 
   final AsyncValue<ActivitiesViewModel> viewModel;
   final String emptyText;
+
+  /// Loads [viewModel]'s sources again after it failed.
+  final VoidCallback onRetry;
   final bool showApiary;
   final String? Function(String apiaryId)? apiaryNameOf;
   final bool shrinkWrap;
@@ -238,12 +243,13 @@ class ActivityListView extends ConsumerWidget {
         ref.watch(memberNamesProvider).value ?? const <String, String>{};
 
     return viewModel.when(
+      skipLoadingOnRefresh: !viewModel.hasError,
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (err, _) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(l10n.activitiesError('$err')),
-        ),
+      error: (err, _) => LoadErrorView(
+        compact: shrinkWrap,
+        message: l10n.activitiesError,
+        error: err,
+        onRetry: onRetry,
       ),
       data: (vm) {
         if (!vm.hasAnyActivities) {

@@ -19,6 +19,10 @@ import 'package:flutter/widgets.dart'
 /// floor (`tap_target.dart`), the larger value wins — every height named here
 /// is already at or above that floor.
 abstract final class BrandDimens {
+  /// Below this window width, times the text scale, the header's sync pill is
+  /// an icon, so that the screen title is not cut.
+  static const double breakpointCompactHeader = 600;
+
   // --- Corner radii (prototype: 12–20px) ---
 
   /// Inputs / selects / small controls — the 14px field radius.
@@ -38,21 +42,6 @@ abstract final class BrandDimens {
 
   /// Small status pills / badges (priority, role, journey state) — 8px.
   static const double radiusBadge = 8;
-
-  /// The brand mark's default edge length — 96px (#686).
-  static const double sizeBrandMark = 96;
-
-  /// The brand mark's squircle — 28px at [sizeBrandMark] (#686).
-  ///
-  /// Deliberately outside the prototype's 12–20px content range: this is the
-  /// app-icon tile, and it is rounded to read like the icon the operating
-  /// system draws for the installed app, not like a card.
-  ///
-  /// It is a *proportion*, not a fixed inset: `BrandMark` scales it with the
-  /// requested size, because a radius held at 28 would clamp to half the box
-  /// (`RRect`'s own rule) and turn any mark at or below 56px into a plain
-  /// circle — the one shape the app icon is not.
-  static const double radiusBrandMark = 28;
 
   /// Pill radius for chips and the sync/nav pills — large enough that a
   /// [heightChip]-tall chip renders as a full pill.

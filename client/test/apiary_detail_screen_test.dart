@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:beekeepingit_client/app.dart';
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/sync/local_store.dart';
@@ -13,6 +15,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/a11y_matchers.dart';
+import 'support/contrast.dart';
 import 'support/fab_clearance.dart';
 
 /// Fixtures mirroring widget_test.dart's/app_shell_test.dart's own — kept
@@ -125,6 +128,7 @@ Widget _buildApp({
   ApiariesRepository? apiariesRepository,
   String orgRegistrationNumber = '',
   Stream<Apiary?> Function()? detailStream,
+  Stream<List<ApiaryCounter>> Function()? countersStream,
 }) {
   return ProviderScope(
     overrides: [
@@ -172,6 +176,7 @@ Widget _buildApp({
       // rendering pass a fixed list here.
       apiaryCountersProvider.overrideWith(
         (ref, apiaryId) =>
+            countersStream?.call() ??
             Stream.value(counters[apiaryId] ?? const <ApiaryCounter>[]),
       ),
       // The activities section (#42) watches this family provider per
@@ -219,6 +224,58 @@ void main() {
       tester,
       fab: find.byKey(const Key('actions-speed-dial-toggle')),
       target: find.byKey(const Key('activity-filter-date-range-field')),
+    );
+  });
+
+  testWidgets('counters that cannot be read offer Try again, not Add counter '
+      '(#1077)', (tester) async {
+    var broken = true;
+    await tester.pumpWidget(
+      _buildApp(
+        apiaries: const [Apiary(id: 'a1', name: 'Serra Norte', hiveCount: 3)],
+        // An Error is not retried, so it shows at once.
+        countersStream: () => broken
+            ? Stream.error(StateError('boom'))
+            : Stream.value(const <ApiaryCounter>[]),
+      ),
+    );
+    await tester.pumpAndSettle();
+    GoRouter.of(tester.element(find.byType(Scaffold).first)).go('/apiaries/a1');
+    await tester.pumpAndSettle();
+
+    const addKey = Key('apiary-detail-add-counter-button');
+    expect(find.text('Could not load the counters.'), findsOneWidget);
+    expect(find.byKey(addKey), findsNothing);
+
+    broken = false;
+    final retry = find.byKey(const Key('load-error-retry'));
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Could not load the counters.'), findsNothing);
+    expect(find.byKey(addKey), findsOneWidget);
+  });
+
+  testWidgets('counters still loading offer no Add counter (#1077)', (
+    tester,
+  ) async {
+    final never = StreamController<List<ApiaryCounter>>();
+    addTearDown(never.close);
+    await tester.pumpWidget(
+      _buildApp(
+        apiaries: const [Apiary(id: 'a1', name: 'Serra Norte', hiveCount: 3)],
+        countersStream: () => never.stream,
+      ),
+    );
+    await tester.pumpAndSettle();
+    GoRouter.of(tester.element(find.byType(Scaffold).first)).go('/apiaries/a1');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('apiary-detail-hive-count')), findsOneWidget);
+    expect(
+      find.byKey(const Key('apiary-detail-add-counter-button')),
+      findsNothing,
     );
   });
 
@@ -499,6 +556,40 @@ void main() {
       expect(find.textContaining('7'), findsNothing);
     },
   );
+
+  for (final brightness in Brightness.values) {
+    testWidgets('the counter shows its digits while edited, in '
+        '${brightness.name} (#1076)', (tester) async {
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      await tester.pumpWidget(
+        _buildApp(
+          apiaries: [
+            const Apiary(id: 'a1', name: 'Serra Norte', hiveCount: 12),
+          ],
+        ),
+      );
+      await _openApiaryDetail(tester);
+      await tester.tap(find.byKey(const Key('apiary-detail-hive-count')));
+      await tester.pumpAndSettle();
+
+      final field = find.byKey(const Key('apiary-counter-edit-field'));
+      final digits = tester
+          .widget<EditableText>(
+            find.descendant(of: field, matching: find.byType(EditableText)),
+          )
+          .style
+          .color!;
+      final decorator = tester.widget<InputDecorator>(
+        find.descendant(of: field, matching: find.byType(InputDecorator)),
+      );
+      expect(decorator.decoration.filled, isTrue);
+      expect(
+        contrastRatio(digits, decorator.decoration.fillColor!),
+        greaterThanOrEqualTo(4.5),
+      );
+    });
+  }
 
   // --- Counter management: edit + add (#346, FR-AP-7, D-20) ---
 
@@ -1241,7 +1332,7 @@ void main() {
       // from the route's own `?apiaryId=a1` (app_router.dart's `todoNew`
       // builder).
       expect(find.byKey(const Key('todo-title-field')), findsOneWidget);
-      expect(find.text('New todo'), findsWidgets);
+      expect(find.text('Add todo'), findsWidgets);
       expect(find.text('Serra Norte'), findsOneWidget);
     });
 
@@ -1459,7 +1550,7 @@ void _layoutTests() {
 
       expectVerticallyCentredIn(
         tester,
-        find.textContaining('boom'),
+        loadErrorContent(),
         region: tester.getRect(find.byType(StatefulNavigationShell)),
         label: 'a lone error message',
       );

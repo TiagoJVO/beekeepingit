@@ -645,11 +645,11 @@ void main() {
   });
 
   group('create (#52/#389, FR-TD-1, FR-UX-1)', () {
-    testWidgets('the Todos tab shows a FAB labeled "New todo"', (tester) async {
+    testWidgets('the Todos tab shows a FAB labeled "Add todo"', (tester) async {
       await _openTodosTab(tester, todos: const []);
 
       expect(find.byKey(const Key('shell-fab')), findsOneWidget);
-      expect(find.text('New todo'), findsOneWidget);
+      expect(find.text('Add todo'), findsOneWidget);
     });
 
     testWidgets('tapping the FAB routes to the full create form (#389)', (

@@ -263,7 +263,8 @@ Future<({_Organization organization, _Profile profile})> _open(
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
-  final local = store ?? _Store();
+  // An edit form only renders when its record is found (#1077).
+  final local = store ?? _Store(records: form.location.endsWith('/edit'));
   final organization = _Organization();
   final profile = _Profile();
   final apiaries = [
@@ -792,7 +793,8 @@ void main() {
 
           store.gate!.completeError(Exception('full'));
           await tester.pumpAndSettle();
-          expect(find.textContaining('full'), findsOneWidget);
+          expect(find.textContaining('Could not $action the'), findsOneWidget);
+          expect(find.textContaining('full'), findsNothing);
           expect(find.text(record.form('1').value), findsOneWidget);
           expect(tester.takeException(), isNull);
 

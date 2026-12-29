@@ -1,9 +1,10 @@
-import 'dart:math' as math;
-
 import 'package:beekeepingit_client/theming/app_theme.dart';
 import 'package:beekeepingit_client/theming/brand_theme.dart';
+import 'package:beekeepingit_client/theming/brand_tokens.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../support/contrast.dart';
 
 /// WCAG 2.2 AA contrast checks for `AppTheme` (#79, D-18, #243).
 /// The color scheme is now hand-built from the Melargil brand tokens
@@ -14,41 +15,12 @@ import 'package:material_ui/material_ui.dart';
 /// upgrade that alters a default role) that regresses contrast fails CI
 /// instead of shipping a low-contrast pair.
 ///
-/// Formula: WCAG 2.x relative luminance + contrast ratio
-/// (https://www.w3.org/TR/WCAG22/#contrast-minimum), reimplemented directly
-/// against the sRGB channel values rather than pulled from a package, so the
-/// math is auditable here.
-double _relativeLuminance(Color c) {
-  double channel(double v) {
-    return v <= 0.03928
-        ? v / 12.92
-        : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
-  }
-
-  final r = channel(c.r);
-  final g = channel(c.g);
-  final b = channel(c.b);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-double _contrastRatio(Color a, Color b) {
-  final la = _relativeLuminance(a) + 0.05;
-  final lb = _relativeLuminance(b) + 0.05;
-  return la > lb ? la / lb : lb / la;
-}
-
 /// WCAG 2.2 AA for normal text: 4.5:1 (the checklist's "Color contrast ...
 /// meet WCAG 2.2 AA" AC, #79).
 const double _kMinNormalTextContrast = 4.5;
 
 /// WCAG 2.2's non-text/graphical floor (SC 1.4.11 "Non-text Contrast": UI
 /// components and graphical objects need 3:1, not the 4.5:1 body-text bar).
-/// `tertiary`/`onTertiary` is used for a single small map-pin badge
-/// (`apiary_map_screen.dart`'s "Você"/"You" user-location marker) rather
-/// than for body copy, so it's held to this floor instead — matching
-/// `brand_tokens.dart`'s own precedent of documenting where a brand token
-/// (there, [BrandTokens.gold]) intentionally falls short of the text-AA bar
-/// for a decorative/non-body role.
 const double _kMinNonTextContrast = 3.0;
 
 /// A comfortable margin above the 4.5:1 AA floor (WCAG 2.2 AAA for normal
@@ -68,7 +40,7 @@ void _expectAaContrast(
   Color background, {
   double minRatio = _kMinNormalTextContrast,
 }) {
-  final ratio = _contrastRatio(foreground, background);
+  final ratio = contrastRatio(foreground, background);
   expect(
     ratio,
     greaterThanOrEqualTo(minRatio),
@@ -135,7 +107,7 @@ void _checkBadgeTextPair(String themeName, ColorScheme scheme) {
 /// ground it sits on (`surface`): its label/icon draws `primary` and its
 /// border draws `outline` (Material 3's `OutlinedButton` defaults). Neither
 /// pair was in the list above, which is how light mode ended up rendering
-/// secondary buttons as honey-on-cream at ~1.84:1 (#627) — honey is a *fill*
+/// secondary buttons as honey-on-cream at ~1.69:1 (#627) — honey is a *fill*
 /// color (it pairs with the dark `onHoney` ink), never a foreground on a light
 /// ground. Asserting them here applies `brand_tokens.dart`'s own "AppTheme
 /// picks a different token for that role" rule to the roles Material sprays
@@ -174,8 +146,8 @@ void _checkFocusRing(String themeName, ThemeData theme) {
     scheme.surface,
     minRatio: _kMinNonTextContrast,
   );
-  final focusRatio = _contrastRatio(focused.borderSide.color, scheme.surface);
-  final restRatio = _contrastRatio(enabled.borderSide.color, scheme.surface);
+  final focusRatio = contrastRatio(focused.borderSide.color, scheme.surface);
+  final restRatio = contrastRatio(enabled.borderSide.color, scheme.surface);
   expect(
     focusRatio,
     greaterThanOrEqualTo(restRatio),
@@ -252,18 +224,11 @@ void main() {
     _checkBadgeTextPair('dark', AppTheme.dark().colorScheme);
   });
 
-  test('light theme tertiary/onTertiary meets the non-text 3:1 floor, not '
-      'full text AA (#79, matches brand_tokens.dart\'s gold-as-body-text '
-      'precedent)', () {
-    // Gold-on-paper (light tertiary/onTertiary) measures ~3.3:1 — below
-    // the 4.5:1 text bar, but this pair is only ever used for a small
-    // map-pin badge (apiary_map_screen.dart's "Você" marker), not body
-    // text, so it's asserted against WCAG 2.2 SC 1.4.11's non-text/UI
-    // component floor instead of forced to artificially pass 4.5:1.
+  test('light theme tertiary/onTertiary meets WCAG 2.2 AA (4.5:1)', () {
     _checkTertiaryPair(
       'light',
       AppTheme.light().colorScheme,
-      minRatio: _kMinNonTextContrast,
+      minRatio: _kMinNormalTextContrast,
     );
   });
 
@@ -280,7 +245,7 @@ void main() {
   test('outlined-control roles (surface/primary, surface/outline) are legible '
       'on the surface in both brightnesses (#627)', () {
     // An outlined secondary button's label draws `primary` and its border
-    // draws `outline`. In light mode `primary` was honey — 1.84:1 on cream —
+    // draws `outline`. In light mode `primary` was honey — 1.69:1 on cream —
     // so the label was effectively invisible in the sunlight the field app is
     // used in, and `outline` (the prototype's #D8D1C0 hairline) sat at 1.37:1,
     // below SC 1.4.11's 3:1 floor for a control boundary.
@@ -302,7 +267,7 @@ void main() {
       'dimmer than the resting border (#627)', () {
     // Lifting the dark `outline` to plum 500 without touching the focus ring
     // would have inverted the two in dark mode: focusing a field would have
-    // made its border dimmer (2.06:1) than when unfocused (3.51:1).
+    // made its border dimmer (2.46:1) than when unfocused (4.41:1).
     _checkFocusRing('light', AppTheme.light());
     _checkFocusRing('dark', AppTheme.dark());
   });
@@ -335,14 +300,12 @@ void main() {
     }
   });
 
-  test('BrandTheme activity-type icon tints meet the non-text 3:1 floor '
-      '(graphical), except the decorative gold cresta pair', () {
-    // The type icon tiles are graphical objects; in light mode their tints are
-    // opaque so contrast is meaningful (dark-mode tints are translucent washes
-    // over the plum card, so a raw-token ratio would be misleading and is not
-    // asserted here). feeding/treatment/generic clear the 3:1 non-text floor.
+  test('BrandTheme activity-type icon tints meet the non-text 3:1 floor', () {
+    // Light only: the dark tints are translucent washes, so a raw-token ratio
+    // would mislead.
     final brand = AppTheme.light().extension<BrandTheme>()!;
     for (final (name, v) in <(String, ActivityTypeVisual)>[
+      ('cresta and open todo', brand.cresta),
       ('feeding', brand.feeding),
       ('treatment', brand.treatment),
       ('generic', brand.generic),
@@ -354,20 +317,29 @@ void main() {
         minRatio: _kMinNonTextContrast,
       );
     }
-    // Cresta is honey/gold-on-sand (~2.85:1), below even the 3:1 non-text
-    // floor — the same documented gold-as-decorative exception brand_tokens
-    // and the tertiary pair above already call out. It's exempt from SC
-    // 1.4.11 because the icon is DECORATIVE: the activity type is always
-    // shown as an adjacent text label (and the apiary/hive name carries the
-    // row's meaning), so the tinted icon never solely conveys content. Guard
-    // only that it hasn't regressed to invisibly-low contrast.
-    final cresta = _contrastRatio(brand.cresta.color, brand.cresta.tint);
-    expect(
-      cresta,
-      greaterThan(1.3),
-      reason:
-          'cresta icon-on-tint ($cresta:1) — decorative, but should stay '
-          'visibly distinct from its tile',
-    );
+  });
+
+  test('the header signals reach 3:1 on the sync pill, white text 4.5:1', () {
+    // The pill paints a 12% wash of the header foreground over the header.
+    for (final theme in [AppTheme.light(), AppTheme.dark()]) {
+      final header = theme.appBarTheme.backgroundColor!;
+      final pill = Color.alphaBlend(
+        theme.appBarTheme.foregroundColor!.withValues(alpha: 0.12),
+        header,
+      );
+      for (final (name, color) in <(String, Color)>[
+        ('online', BrandTokens.online),
+        ('honey', BrandTokens.honey),
+        ('dangerDark', BrandTokens.dangerDark),
+      ]) {
+        _expectAaContrast(
+          '$name on the pill',
+          color,
+          pill,
+          minRatio: _kMinNonTextContrast,
+        );
+      }
+      _expectAaContrast('white on the pill', BrandTokens.paper, pill);
+    }
   });
 }

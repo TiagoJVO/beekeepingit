@@ -99,12 +99,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(sent, isNull);
-      expect(find.text('This text is too long'), findsOneWidget);
+      expect(find.text('This text is too long.'), findsOneWidget);
 
       await tester.enterText(find.byKey(field), '🐝' * 200);
       await tester.pump();
 
-      expect(find.text('This text is too long'), findsNothing);
+      expect(find.text('This text is too long.'), findsNothing);
     },
   );
   // Typing stops at the limit, but a word still being composed can run over it
@@ -133,12 +133,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(sent, isNull);
-      expect(find.text('This text is too long'), findsOneWidget);
+      expect(find.text('This text is too long.'), findsOneWidget);
 
       await tester.enterText(find.byKey(field), '🐝' * 500);
       await tester.pump();
 
-      expect(find.text('This text is too long'), findsNothing);
+      expect(find.text('This text is too long.'), findsNothing);
     },
   );
 
@@ -296,6 +296,7 @@ void main() {
         );
       },
     );
+    final announced = captureAnnouncements(tester);
     await tester.pumpWidget(_buildScreen(controller));
     await tester.pumpAndSettle();
 
@@ -306,17 +307,19 @@ void main() {
     await tester.tap(find.byKey(const Key('organization-save-button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('name must be at most 200 characters'), findsOneWidget);
+    expect(find.text('This text is too long.'), findsOneWidget);
 
-    // #750 (FR-AX-1, D-18): a server-supplied field error never passes
-    // through `Form.validate()`, so the SDK's own announcement path never
-    // sees it — it must carry the live region itself.
-    expectLiveRegion(tester, find.text('name must be at most 200 characters'));
+    // Spoken once, and kept on the field's own node (#801, #802).
+    expect(announced, ['Organisation name: This text is too long.']);
     expect(
       tester
-          .getSemantics(find.text('name must be at most 200 characters'))
-          .label,
-      'name must be at most 200 characters',
+          .getSemantics(find.byKey(const Key('organization-name-field')))
+          .hint,
+      'This text is too long.',
+    );
+    expect(
+      tester.getSemantics(find.text('This text is too long.')).label,
+      'This text is too long.',
     );
     // ...and the field must READ as failing, not just look it. Only
     // `forceErrorText` sets `FormFieldState._errorText`, which is what
@@ -374,13 +377,13 @@ void main() {
     await tester.tap(find.byKey(const Key('organization-save-button')));
     await tester.pumpAndSettle();
     expect(submissions, 1);
-    expect(find.text('that name is reserved'), findsOneWidget);
+    expect(find.text('This value is not valid.'), findsOneWidget);
 
     // Same value, second tap: the client already knows the answer.
     await tester.tap(find.byKey(const Key('organization-save-button')));
     await tester.pumpAndSettle();
     expect(submissions, 1);
-    expect(find.text('that name is reserved'), findsOneWidget);
+    expect(find.text('This value is not valid.'), findsOneWidget);
 
     // Edit it, and the block is released — the user is never stuck.
     await tester.enterText(
@@ -388,7 +391,7 @@ void main() {
       'Dev Apiary Cooperative',
     );
     await tester.pumpAndSettle();
-    expect(find.text('that name is reserved'), findsNothing);
+    expect(find.text('This value is not valid.'), findsNothing);
 
     await tester.tap(find.byKey(const Key('organization-save-button')));
     await tester.pumpAndSettle();
@@ -453,8 +456,8 @@ void main() {
           fieldErrors: [
             ApiFieldError(
               field: 'name',
-              code: 'too_long',
-              message: 'name must be at most 200 characters',
+              code: 'required',
+              message: 'name must not be empty',
             ),
             ApiFieldError(
               field: 'address',
@@ -474,7 +477,7 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('organization-save-button')));
     await tester.pumpAndSettle();
-    expect(find.text('address must be at most 500 characters'), findsOneWidget);
+    expect(find.text('This text is too long.'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const Key('organization-name-field')),
@@ -482,9 +485,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('address must be at most 500 characters'), findsOneWidget);
+    expect(find.text('This text is too long.'), findsOneWidget);
     // ...and the name's own server verdict goes, because that value changed.
-    expect(find.text('name must be at most 200 characters'), findsNothing);
+    expect(find.text('Fill in this field.'), findsNothing);
   });
 
   // The other half of #649: a save-time verdict from the server is just as
@@ -520,7 +523,7 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('organization-save-button')));
     await tester.pumpAndSettle();
-    expect(find.text('address must be at most 500 characters'), findsOneWidget);
+    expect(find.text('This text is too long.'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const Key('organization-address-field')),
@@ -528,7 +531,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('address must be at most 500 characters'), findsNothing);
+    expect(find.text('This text is too long.'), findsNothing);
   });
 
   group('layout at 375x812 (#630, FR-UX-1)', () {

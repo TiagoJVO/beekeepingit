@@ -371,10 +371,13 @@ test("the shell is precached online, and the app renders from it with the networ
       "means the probe path was in the cache instead, and says nothing about the network)",
   ).toEqual({ cached: false, outcome: "rejected" });
 
-  // A bundled image must show too (#948): the login screen's brand mark. The
-  // screen's labels appear without it, so wait for the image's own response.
-  const brandMark = page.waitForResponse(
-    (response) => response.url().endsWith("app-icon-512.png"),
+  // A bundled image must show too (#948): the login screen's logo. The screen's
+  // labels appear without it, so wait for the image's own response — Flutter's
+  // fetch, not the start-up screen's <img> of the same file.
+  const brandLogo = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("beekeepingit-on-dark.png") &&
+      response.request().resourceType() === "fetch",
     {
       timeout: 120_000,
     },
@@ -395,7 +398,7 @@ test("the shell is precached online, and the app renders from it with the networ
     page.getByRole("button", { name: /sign in/i }),
     "the shell document came back, but Flutter never rendered its login screen",
   ).toBeVisible({ timeout: 120_000 });
-  expect((await brandMark).ok(), "the brand mark did not load offline").toBe(true);
+  expect((await brandLogo).ok(), "the logo did not load offline").toBe(true);
 
   const offline = await page.evaluate(() => ({
     controller: navigator.serviceWorker.controller?.scriptURL ?? null,

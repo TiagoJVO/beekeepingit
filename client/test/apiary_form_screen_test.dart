@@ -78,7 +78,7 @@ class _FakeApiariesRepository extends ApiariesRepository {
   final bool throwOnCreate;
   final bool throwOnUpdate;
   final bool throwOnDelete;
-  final bool throwOnGetById;
+  bool throwOnGetById;
   final Apiary? existing;
 
   final List<Apiary> created = [];
@@ -266,6 +266,65 @@ Future<void> _setLocationViaCurrentLocation(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('a blocked save speaks the location error in screen order, and '
+      'again on the next save (#802, FR-AX-1)', (tester) async {
+    final announced = captureAnnouncements(tester);
+    await tester.pumpWidget(
+      _buildApp(
+        apiaries: const [],
+        repositoryOverride: _FakeApiariesRepository(),
+        locationService: const _FakeDeviceLocationService(
+          DeviceLocationAvailable(lon: -8, lat: 39.5),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('shell-tab-apiaries')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('actions-speed-dial-toggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('shell-fab-new-apiary')));
+    await tester.pumpAndSettle();
+    tester
+            .widget<EditableText>(
+              find.descendant(
+                of: find.byKey(const Key('apiary-notes-field')),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .controller
+            .text =
+        'x' * 10001;
+
+    final save = find.byKey(const Key('apiary-save-button'));
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    expect(announced, hasLength(1));
+    final name = announced.single.indexOf('Name: Enter a name.');
+    final location = announced.single.indexOf(
+      "Location: Set the apiary's location before saving.",
+    );
+    final notes = announced.single.indexOf('Notes: ');
+    expect(name, isNonNegative);
+    expect(location, greaterThan(name));
+    expect(notes, greaterThan(location));
+
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(announced, [announced.first, announced.first]);
+
+    await _setLocationViaCurrentLocation(tester);
+    expect(
+      find.byKey(const Key('apiary-location-required-error')),
+      findsNothing,
+    );
+    announced.clear();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(announced.single, isNot(contains("apiary's location")));
+  });
+
   _registrationNumberFormTests();
   _oneFieldLabelPatternTests();
   group('the primary actions stay reachable with the map picker expanded '
@@ -276,7 +335,7 @@ void main() {
     // fold on a short viewport, behind a map whose gesture region swallows
     // the drag that would scroll it back. CI reproduced exactly this: a
     // fully valid form (name + notes + "Location set: …"), Save clicked,
-    // silent no-op, still parked on "New apiary". Save now lives in a pinned
+    // silent no-op, still parked on "Add apiary". Save now lives in a pinned
     // action bar OUTSIDE the scroll view, so these tests deliberately never
     // scroll it into view before tapping it — `ensureVisible` is used only
     // for the in-form location controls, which legitimately scroll.
@@ -422,14 +481,10 @@ void main() {
       expect(error, findsOneWidget);
       expect(repo.created, isEmpty);
 
-      // Announced, not just painted (#750, FR-AX-1, D-18). Location is a
-      // GROUP rather than one field, so this message is rendered OUTSIDE any
-      // `InputDecoration` and wears its own `Semantics(liveRegion: true)`
-      // instead of going through `announcedFieldError` — the one error path
-      // in the app that does. It is held to the same bar as the fields'.
+      // Spoken with the form's one message (#802), so not a live region.
       final handle = tester.ensureSemantics();
       await tester.pumpAndSettle();
-      expectLiveRegion(tester, error);
+      expectLiveRegion(tester, error, isLiveRegion: false);
       handle.dispose();
     });
   });
@@ -681,7 +736,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // The Apiaries tab now exposes an expandable Actions speed dial (#347),
-      // so open it first, then tap the primary "New apiary" action.
+      // so open it first, then tap the primary "Add apiary" action.
       await tester.tap(find.byKey(const Key('actions-speed-dial-toggle')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('shell-fab-new-apiary')));
@@ -738,7 +793,7 @@ void main() {
         findsNothing,
       );
       expect(
-        find.text('No location set — tap the map to place a pin'),
+        find.text('No location set — tap the map to place a pin.'),
         findsOneWidget,
       );
 
@@ -779,7 +834,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text('No location set — tap the map to place a pin'),
+        find.text('No location set — tap the map to place a pin.'),
         findsNothing,
       );
 
@@ -796,7 +851,7 @@ void main() {
         findsNothing,
       );
       expect(
-        find.text('No location set — tap the map to place a pin'),
+        find.text('No location set — tap the map to place a pin.'),
         findsOneWidget,
       );
 
@@ -1180,7 +1235,7 @@ void main() {
 
         // No location yet on the form.
         expect(
-          find.text('No location set — tap the map to place a pin'),
+          find.text('No location set — tap the map to place a pin.'),
           findsOneWidget,
         );
 
@@ -1232,7 +1287,7 @@ void main() {
         // the status text flipped off "not set" and the clear action appeared.
         expect(find.byKey(const Key('apiary-fullscreen-picker')), findsNothing);
         expect(
-          find.text('No location set — tap the map to place a pin'),
+          find.text('No location set — tap the map to place a pin.'),
           findsNothing,
         );
         expect(
@@ -1638,6 +1693,21 @@ void main() {
 
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.textContaining('Could not load the apiary'), findsOneWidget);
+      // No form to save blanks over the record with (#1077).
+      expect(find.byKey(const Key('apiary-name-field')), findsNothing);
+      expect(find.byKey(const Key('apiary-save-button')), findsNothing);
+
+      repo.throwOnGetById = false;
+      await tester.tap(find.byKey(const Key('load-error-retry')));
+      await tester.pumpAndSettle();
+      // Read again, and this repository has no such record.
+      expect(
+        find.text(
+          'This record is not on this device. It may not have synced yet.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('apiary-name-field')), findsNothing);
     });
   });
 
