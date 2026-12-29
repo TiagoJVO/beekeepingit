@@ -242,7 +242,7 @@ void main() {
     test('explains a superseded entry', () {
       expect(
         historyDetailText(_l10n, _entry(kind: HistoryEventKind.superseded)),
-        'Replaced by a newer version from another device',
+        'Replaced by a newer version from another device.',
       );
     });
 

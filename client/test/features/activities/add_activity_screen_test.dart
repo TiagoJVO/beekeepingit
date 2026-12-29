@@ -96,7 +96,7 @@ class _FakeActivitiesRepository extends ActivitiesRepository {
   final bool throwOnCreate;
   final bool throwOnUpdate;
   final bool throwOnDelete;
-  final bool throwOnGetById;
+  bool throwOnGetById;
   final Activity? existing;
 
   final List<_CreatedActivity> created = [];
@@ -203,6 +203,9 @@ class _FakeJourneysRepository extends JourneysRepository {
   final bool throwOnAddApiaryToPlan;
   final Map<String, Journey> journeysById;
 
+  /// Thrown by [getById] when set.
+  Object? getByIdFailure;
+
   final List<_CreatedJourney> created = [];
 
   /// Records [addApiaryToPlan] calls (#440, D-31) so the plan-growth-on-save
@@ -230,7 +233,10 @@ class _FakeJourneysRepository extends JourneysRepository {
   }
 
   @override
-  Future<Journey?> getById(String id) async => journeysById[id];
+  Future<Journey?> getById(String id) async {
+    if (getByIdFailure case final failure?) throw failure;
+    return journeysById[id];
+  }
 
   @override
   Future<String> create({
@@ -1069,7 +1075,7 @@ void main() {
         // Before submission, no validation error is shown (validators only
         // run on validate()/user interaction — this proves the "This field is
         // required" assertion below can't be a pre-existing cosmetic string).
-        expect(find.text('This field is required'), findsNothing);
+        expect(find.text('This field is required.'), findsNothing);
 
         // Harvest is already selected; honey_supers (required) is left empty.
         final saveButton = find.byKey(const Key('activity-save-button'));
@@ -1082,7 +1088,7 @@ void main() {
         // (Save button still present), and the required-field error now shows.
         expect(repo.created, isEmpty);
         expect(find.byKey(const Key('activity-save-button')), findsOneWidget);
-        expect(find.text('This field is required'), findsOneWidget);
+        expect(find.text('This field is required.'), findsOneWidget);
       },
     );
 
@@ -1126,7 +1132,7 @@ void main() {
         expect(repo.created, isEmpty);
         expect(find.byKey(const Key('activity-save-button')), findsOneWidget);
         // At least one required-field error is shown (feed_type/feed_amount).
-        expect(find.text('This field is required'), findsWidgets);
+        expect(find.text('This field is required.'), findsWidgets);
       },
     );
 
@@ -1209,7 +1215,7 @@ void main() {
         expect(find.byKey(const Key('activity-save-button')), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(
-          find.textContaining("Couldn't save the activity"),
+          find.textContaining('Could not save the activity'),
           findsOneWidget,
         );
       },
@@ -1479,7 +1485,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(repo.created, isEmpty);
-        expect(find.text('This text is too long'), findsOneWidget);
+        expect(find.text('This text is too long.'), findsOneWidget);
       });
     }
   });
@@ -2124,7 +2130,7 @@ void main() {
     });
 
     testWidgets(
-      'the "Create a new journey" row uses the accent (tertiary) color, not '
+      'the "Add a new journey" row uses the accent (tertiary) color, not '
       'the muted secondary color that reads as disabled (#381)',
       (tester) async {
         tester.view.physicalSize = const Size(1200, 2400);
@@ -2319,7 +2325,7 @@ void main() {
         );
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(
-          find.textContaining("Couldn't save the journey"),
+          find.textContaining('Could not save the journey'),
           findsOneWidget,
         );
       },
@@ -2708,7 +2714,7 @@ void main() {
 
         expect(repo.updated, isEmpty);
         expect(find.byKey(const Key('activity-save-button')), findsOneWidget);
-        expect(find.text('This field is required'), findsOneWidget);
+        expect(find.text('This field is required.'), findsOneWidget);
       },
     );
 
@@ -2743,6 +2749,37 @@ void main() {
       },
     );
 
+    testWidgets('no form when the record cannot be read, and Try again '
+        'loads it (#1077)', (tester) async {
+      final repo = _FakeActivitiesRepository(throwOnGetById: true);
+      await goToEditForm(tester, repo);
+
+      expect(find.byKey(const Key('activity-save-button')), findsNothing);
+      expect(find.byKey(const Key('activity-save-button')), findsNothing);
+
+      repo.throwOnGetById = false;
+      await tester.tap(find.byKey(const Key('load-error-retry')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Could not load the activity.'), findsNothing);
+    });
+
+    testWidgets('no form for a record that is not on this device (#1077)', (
+      tester,
+    ) async {
+      final repo = _FakeActivitiesRepository();
+      await goToEditForm(tester, repo);
+
+      expect(
+        find.text(
+          'This record is not on this device. It may not have synced yet.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('activity-save-button')), findsNothing);
+      expect(find.byKey(const Key('activity-save-button')), findsNothing);
+    });
+
     testWidgets(
       'a failing load resets busy and shows an error, not an indefinite spinner',
       (tester) async {
@@ -2751,7 +2788,7 @@ void main() {
 
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(
-          find.textContaining("Couldn't load the activity"),
+          find.textContaining('Could not load the activity'),
           findsOneWidget,
         );
       },
@@ -2781,7 +2818,7 @@ void main() {
         expect(find.byKey(const Key('activity-save-button')), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(
-          find.textContaining("Couldn't save the activity"),
+          find.textContaining('Could not save the activity'),
           findsOneWidget,
         );
       },
@@ -2796,6 +2833,44 @@ void main() {
         attributes: {'honey_supers': 5},
         journeyId: 'j1',
       );
+
+      testWidgets('an Error looking up the journey name does not block the '
+          'form (#1077)', (tester) async {
+        final journeysRepo = _FakeJourneysRepository(matches: [openJourney])
+          ..getByIdFailure = StateError('boom');
+        await goToEditForm(
+          tester,
+          _FakeActivitiesRepository(existing: existingHarvestWithJourney),
+          journeysRepo: journeysRepo,
+        );
+
+        expect(find.byKey(const Key('activity-save-button')), findsOneWidget);
+        expect(find.byKey(const Key('load-error-retry')), findsNothing);
+      });
+
+      testWidgets('a journey that cannot be read at save shows the save error '
+          'and writes nothing (#1077)', (tester) async {
+        tester.view.physicalSize = const Size(1200, 2400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final journeysRepo = _FakeJourneysRepository(matches: [openJourney]);
+        final repo = _FakeActivitiesRepository(
+          existing: existingHarvestWithJourney,
+        );
+        await goToEditForm(tester, repo, journeysRepo: journeysRepo);
+
+        journeysRepo.getByIdFailure = Exception('boom');
+        await tester.tap(find.byKey(const Key('activity-save-button')));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(
+          find.textContaining('Could not save the activity'),
+          findsOneWidget,
+        );
+        expect(repo.updated, isEmpty);
+      });
 
       testWidgets(
         'renders the stored journey — NOT an auto-match — even when a '
@@ -3151,7 +3226,7 @@ void main() {
         expect(find.byKey(const Key('activity-delete-button')), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(
-          find.textContaining("Couldn't delete the activity"),
+          find.textContaining('Could not delete the activity'),
           findsOneWidget,
         );
       },
@@ -3401,7 +3476,7 @@ void main() {
         await save(tester);
 
         expect(repo.created, isEmpty);
-        expect(find.text('Este valor não é válido'), findsWidgets);
+        expect(find.text('Este valor não é válido.'), findsWidgets);
       },
     );
 
@@ -3490,7 +3565,7 @@ void main() {
         await save(tester);
 
         expect(repo.created, isEmpty);
-        expect(find.text('Este valor não é válido'), findsWidgets);
+        expect(find.text('Este valor não é válido.'), findsWidgets);
       },
     );
 

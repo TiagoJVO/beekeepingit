@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../api/client";
+import { errorText } from "../i18n/errorText";
+import { LoadError } from "./LoadError";
 import { ORG_ADDRESS_MAX_LENGTH, ORG_NAME_MAX_LENGTH } from "../api/organizations";
 import type { Organization } from "../api/organizations";
 import type { AppConfig } from "../config/env";
@@ -126,10 +128,10 @@ export function OrganizationSettings({ config, orgId }: OrganizationSettingsProp
         messages[err.field] =
           err.code === "required" || err.code === "too_long"
             ? messageForCode(err.field, err.code)
-            : err.message;
+            : t("orgSettings.errors.invalidValue");
       } else {
         // Field-less or unknown-field errors (e.g. the "(body)" minProperties rule).
-        bodyError = err.message || t("orgSettings.errors.saveFailed");
+        bodyError = t("orgSettings.errors.saveFailed");
       }
     }
     if (Object.keys(messages).length === 0 && !bodyError) {
@@ -189,11 +191,7 @@ export function OrganizationSettings({ config, orgId }: OrganizationSettingsProp
         applyServerValidation(error.problem);
         return;
       }
-      setFormError(
-        error instanceof ApiError && error.kind === "network"
-          ? t("error.network")
-          : t("orgSettings.errors.saveFailed"),
-      );
+      setFormError(errorText(t, error, "orgSettings.errors.saveFailed"));
     }
   }
 
@@ -228,14 +226,11 @@ export function OrganizationSettings({ config, orgId }: OrganizationSettingsProp
   }
 
   if (query.isError || !org) {
-    const kind = query.error instanceof ApiError ? query.error.kind : undefined;
     return (
-      <div className="stack" role="alert">
-        <p>{kind === "network" ? t("error.network") : t("orgSettings.errors.loadFailed")}</p>
-        <button type="button" className="btn btn-secondary" onClick={() => void query.refetch()}>
-          {t("error.retry")}
-        </button>
-      </div>
+      <LoadError
+        message={errorText(t, query.error, "orgSettings.errors.loadFailed")}
+        onRetry={() => void query.refetch()}
+      />
     );
   }
 

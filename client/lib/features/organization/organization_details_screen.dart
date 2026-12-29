@@ -4,10 +4,13 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/diagnostics/log.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
@@ -69,7 +72,8 @@ class _OrganizationDetailsScreenState
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final organization = ref.watch(organizationProvider).value;
+    final organizationAsync = ref.watch(organizationProvider);
+    final organization = organizationAsync.value;
 
     // Seed the controllers from the loaded organization, and RE-seed whenever
     // a newer one arrives — but never over an open edit. Seeding only once per
@@ -101,7 +105,15 @@ class _OrganizationDetailsScreenState
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _leave();
       },
-      child: _buildScaffold(context, l10n, isAdmin, editable),
+      child: _buildScaffold(
+        context,
+        l10n,
+        isAdmin,
+        editable,
+        // Without the organisation there is nothing to say who may edit it.
+        loadError: organization == null ? organizationAsync.error : null,
+        retrying: organizationAsync.isLoading,
+      ),
     );
   }
 
@@ -109,8 +121,10 @@ class _OrganizationDetailsScreenState
     BuildContext context,
     AppLocalizations l10n,
     bool isAdmin,
-    bool editable,
-  ) {
+    bool editable, {
+    Object? loadError,
+    bool retrying = false,
+  }) {
     return Scaffold(
       appBar: AppBar(
         // Same dead end #639 fixed on the stock-declaration log, and for the
@@ -131,133 +145,146 @@ class _OrganizationDetailsScreenState
       // leftover height into equal bands and left a measured 178.5px of dead
       // space under the header on a 375x812 phone — this three-field form is
       // shorter than a handset viewport, so the band was always on screen.
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            maxWidth: BrandDimens.maxWidthContent,
-          ),
-          child: SingleChildScrollView(
-            // The bottom gutter is the chrome band, not a gutter (#789):
-            // nothing stood between the "Organization details saved" toast
-            // this screen raises and the Save button it reports on. Three
-            // fields do not fill a 375x812 phone, so the band is inert there
-            // today — it earns its place on a shorter window, and the moment
-            // a fourth field lands. No FAB and no bottom navigation here —
-            // the route is declared outside the shell — so the band is the
-            // toast's own height, which out here includes the home-indicator
-            // inset the toast's bar carries; `scrollBottomInsetOf` adds it.
-            //
-            // What it deliberately does NOT do is clear that message at 200%
-            // text: `organizationDetailsSaved` wraps to three lines there and
-            // measures 182, past any fixed band. That is #790, and no
-            // per-screen padding closes it.
-            padding: EdgeInsets.fromLTRB(
-              24,
-              24,
-              24,
-              BrandDimens.scrollBottomInsetOf(context),
-            ),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (!isAdmin) ...[
-                    NotesCard(
-                      key: const Key('organization-details-admin-only-note'),
-                      icon: Icons.info_outlined,
-                      text: l10n.organizationDetailsAdminOnly,
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  // One label pattern throughout (#629, FR-UX-1): every label
-                  // sits ABOVE its field, never animated into the box border.
-                  LabeledField(
-                    label: l10n.organizationNameLabel,
-                    child: TextFormField(
-                      key: const Key('organization-details-name-field'),
-                      controller: _nameController,
-                      autovalidateMode: AutovalidateMode.onUserInteraction,
-                      maxLength: 200,
-                      maxLengthEnforcement: MaxLengthEnforcement.none,
-                      inputFormatters: [_nameLimit],
-                      buildCounter: characterCounter(_nameController),
-                      enabled: editable,
-                      onChanged: (_) => markUnsavedChanges(),
-                      // Announced, not just painted (#750, FR-AX-1, D-18).
-                      errorBuilder: announcedFieldError,
-                      validator: (v) => (v == null || v.trim().isEmpty)
-                          ? l10n.organizationNameRequired
-                          : characterLimitValidator(
-                              200,
+      // Loading again after a failure: the error must not stay up.
+      body: loadError != null && retrying
+          ? const Center(child: CircularProgressIndicator())
+          : loadError != null
+          ? LoadErrorView(
+              message: l10n.organizationLoadError,
+              error: loadError,
+              onRetry: () => retryLoad(ref, [organizationProvider]),
+            )
+          : Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: BrandDimens.maxWidthContent,
+                ),
+                child: SingleChildScrollView(
+                  // The bottom gutter is the chrome band, not a gutter (#789):
+                  // nothing stood between the "Organization details saved" toast
+                  // this screen raises and the Save button it reports on. Three
+                  // fields do not fill a 375x812 phone, so the band is inert there
+                  // today — it earns its place on a shorter window, and the moment
+                  // a fourth field lands. No FAB and no bottom navigation here —
+                  // the route is declared outside the shell — so the band is the
+                  // toast's own height, which out here includes the home-indicator
+                  // inset the toast's bar carries; `scrollBottomInsetOf` adds it.
+                  //
+                  // What it deliberately does NOT do is clear that message at 200%
+                  // text: `organizationDetailsSaved` wraps to three lines there and
+                  // measures 182, past any fixed band. That is #790, and no
+                  // per-screen padding closes it.
+                  padding: EdgeInsets.fromLTRB(
+                    24,
+                    24,
+                    24,
+                    BrandDimens.scrollBottomInsetOf(context),
+                  ),
+                  child: AnnouncedForm(
+                    formKey: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (!isAdmin) ...[
+                          NotesCard(
+                            key: const Key(
+                              'organization-details-admin-only-note',
+                            ),
+                            icon: Icons.info_outlined,
+                            text: l10n.organizationDetailsAdminOnly,
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        // One label pattern throughout (#629, FR-UX-1): every label
+                        // sits ABOVE its field, never animated into the box border.
+                        LabeledField(
+                          label: l10n.organizationNameLabel,
+                          child: TextFormField(
+                            key: const Key('organization-details-name-field'),
+                            controller: _nameController,
+                            autovalidateMode:
+                                AutovalidateMode.onUserInteraction,
+                            maxLength: 200,
+                            maxLengthEnforcement: MaxLengthEnforcement.none,
+                            inputFormatters: [_nameLimit],
+                            buildCounter: characterCounter(_nameController),
+                            enabled: editable,
+                            onChanged: (_) => markUnsavedChanges(),
+                            validator: (v) => (v == null || v.trim().isEmpty)
+                                ? l10n.organizationNameRequired
+                                : characterLimitValidator(
+                                    200,
+                                    l10n.activityFieldTooLong,
+                                  )(v),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        LabeledField(
+                          label: l10n.organizationAddressLabel,
+                          child: TextFormField(
+                            key: const Key(
+                              'organization-details-address-field',
+                            ),
+                            controller: _addressController,
+                            autovalidateMode:
+                                AutovalidateMode.onUserInteraction,
+                            maxLength: 500,
+                            maxLengthEnforcement: MaxLengthEnforcement.none,
+                            inputFormatters: [_addressLimit],
+                            buildCounter: characterCounter(_addressController),
+                            enabled: editable,
+                            onChanged: (_) => markUnsavedChanges(),
+                            validator: characterLimitValidator(
+                              500,
                               l10n.activityFieldTooLong,
-                            )(v),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        LabeledField(
+                          label: l10n.organizationRegistrationNumberLabel,
+                          child: TextFormField(
+                            key: const Key(
+                              'organization-details-registration-number-field',
+                            ),
+                            controller: _registrationNumberController,
+                            enabled: editable,
+                            onChanged: (_) => markUnsavedChanges(),
+                            autovalidateMode:
+                                AutovalidateMode.onUserInteraction,
+                            maxLength: 50,
+                            maxLengthEnforcement: MaxLengthEnforcement.none,
+                            inputFormatters: [_registrationNumberLimit],
+                            buildCounter: characterCounter(
+                              _registrationNumberController,
+                            ),
+                            validator: characterLimitValidator(
+                              50,
+                              l10n.activityFieldTooLong,
+                            ),
+                            decoration: InputDecoration(
+                              helperText:
+                                  l10n.organizationRegistrationNumberHint,
+                            ),
+                          ),
+                        ),
+                        if (isAdmin) ...[
+                          const SizedBox(height: 24),
+                          PrimaryActionButton(
+                            key: const Key('organization-details-save-button'),
+                            label: MaterialLocalizations.of(context)
+                                .saveButtonLabel,
+                            busy: _busy,
+                            onPressed: _save,
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  LabeledField(
-                    label: l10n.organizationAddressLabel,
-                    child: TextFormField(
-                      key: const Key('organization-details-address-field'),
-                      controller: _addressController,
-                      autovalidateMode: AutovalidateMode.onUserInteraction,
-                      maxLength: 500,
-                      maxLengthEnforcement: MaxLengthEnforcement.none,
-                      inputFormatters: [_addressLimit],
-                      buildCounter: characterCounter(_addressController),
-                      enabled: editable,
-                      onChanged: (_) => markUnsavedChanges(),
-                      errorBuilder: announcedFieldError,
-                      validator: characterLimitValidator(
-                        500,
-                        l10n.activityFieldTooLong,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  LabeledField(
-                    label: l10n.organizationRegistrationNumberLabel,
-                    child: TextFormField(
-                      key: const Key(
-                        'organization-details-registration-number-field',
-                      ),
-                      controller: _registrationNumberController,
-                      enabled: editable,
-                      onChanged: (_) => markUnsavedChanges(),
-                      autovalidateMode: AutovalidateMode.onUserInteraction,
-                      maxLength: 50,
-                      maxLengthEnforcement: MaxLengthEnforcement.none,
-                      inputFormatters: [_registrationNumberLimit],
-                      buildCounter: characterCounter(
-                        _registrationNumberController,
-                      ),
-                      // Announced, not just painted (#750, FR-AX-1, D-18).
-                      errorBuilder: announcedFieldError,
-                      validator: characterLimitValidator(
-                        50,
-                        l10n.activityFieldTooLong,
-                      ),
-                      decoration: InputDecoration(
-                        helperText: l10n.organizationRegistrationNumberHint,
-                      ),
-                    ),
-                  ),
-                  if (isAdmin) ...[
-                    const SizedBox(height: 24),
-                    PrimaryActionButton(
-                      key: const Key('organization-details-save-button'),
-                      label: MaterialLocalizations.of(context).saveButtonLabel,
-                      busy: _busy,
-                      onPressed: _save,
-                    ),
-                  ],
-                ],
+                ),
               ),
             ),
-          ),
-        ),
-      ),
     );
   }
 
@@ -305,7 +332,13 @@ class _OrganizationDetailsScreenState
             ? l10n.organizationDetailsSaved
             : l10n.organizationDetailsNoChanges,
       );
-    } on ApiException catch (e) {
+    } on ApiException catch (e, st) {
+      appLog(
+        'organisation save failed',
+        name: 'organization',
+        error: e,
+        stackTrace: st,
+      );
       // A 409 means the `If-Match` this save carried is stale: another admin
       // changed the organization since this screen read it (#601). That is
       // the one failure with different advice — "try again" would either lose
@@ -319,7 +352,13 @@ class _OrganizationDetailsScreenState
             ? l10n.organizationDetailsSaveConflict
             : l10n.organizationDetailsSaveFailed,
       );
-    } on Exception {
+    } on Exception catch (e, st) {
+      appLog(
+        'organisation save failed',
+        name: 'organization',
+        error: e,
+        stackTrace: st,
+      );
       // Offline, a 403 for a non-admin, or a 422 for an over-long value — all
       // surface the same way rather than leaving the button spinning. The
       // specific cause is not actionable to the beekeeper beyond "try again".

@@ -169,7 +169,7 @@ void main() {
 
       expect(
         find.text(
-          'No activities yet. Record your first activity with the button below.',
+          'No activities yet. Add your first activity with the button below.',
         ),
         findsOneWidget,
       );
@@ -270,7 +270,7 @@ void main() {
         expect(find.text('No activities match your filters.'), findsOneWidget);
         expect(
           find.text(
-            'No activities yet. Record your first activity with the button below.',
+            'No activities yet. Add your first activity with the button below.',
           ),
           findsNothing,
         );

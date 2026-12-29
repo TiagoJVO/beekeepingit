@@ -1,143 +1,174 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Renders a form field's inline validation error as a screen-reader LIVE
-/// REGION, so the message is SPOKEN when it appears instead of only being
-/// painted in red under the field (#750, FR-AX-1, FR-UX-1, D-18 — WCAG 2.2
-/// AA). Wire it into every field that can show an error:
+import '../../theming/brand_widgets.dart';
+
+/// The app's [Form] (#801, #802, FR-AX-1, D-18). Fields keep the SDK's own
+/// error text, which puts the message on the field's node as its `hint`; this
+/// speaks the errors, ONE message per event:
 ///
-/// ```dart
-/// TextFormField(
-///   errorBuilder: announcedFieldError,
-///   validator: (v) => ...,
-/// )
-/// ```
+///  - [FormState.validate]: every current error, in screen order;
+///  - otherwise (a server error through `forceErrorText`, or validation while
+///    typing): only the errors that are new or changed.
 ///
-/// A field that also has a `maxLength` follows character_limit.dart.
+/// Each message is spoken as "label: message", after the [LabeledField] around
+/// its field.
 ///
-/// The signature matches [FormFieldErrorBuilder] exactly, which is why call
-/// sites read `errorBuilder: announcedFieldError` with no closure. Both
-/// [TextFormField] and [DropdownButtonFormField] support it.
+/// One message and no live regions because on web they all share one element,
+/// where the last one in a frame wins. Where the platform has no
+/// announcements, `InputDecorator`'s live region speaks instead. On iOS it is
+/// sent a second late, as the SDK does, or it would be interrupted.
 ///
-/// **Server-supplied (422) messages go through [FormField.forceErrorText],
-/// not the decoration.** A field that shows a server verdict pairs the two:
-///
-/// ```dart
-/// TextFormField(
-///   forceErrorText: _fieldErrors['name'],   // null = no server error
-///   errorBuilder: announcedFieldError,
-///   validator: (v) => ...,
-/// )
-/// ```
-///
-/// `forceErrorText` sets `FormFieldState._errorText`, so the message flows
-/// through this same `errorBuilder` (it keeps the live region) AND
-/// `FormFieldState.hasError` becomes true. That second half is the reason
-/// it is not `InputDecoration.error:` or `errorText:`: the field's
-/// `Semantics(validationResult:)` is derived from `hasError`, and neither
-/// decoration property touches it. A server error pushed in through the
-/// decoration therefore leaves the field marked
-/// `SemanticsValidationResult.valid` — on web, `aria-invalid="false"` under
-/// a visibly red error, which is worse for an assistive technology than the
-/// plain `errorText` this replaced.
-///
-/// Two consequences of `forceErrorText`, both deliberate:
-///
-///  1. it OVERRIDES the validator — `validator` is not called at all while
-///     it is non-null (`FormFieldState._validate`). The server has seen the
-///     value and rejected it; its verdict is the more specific one.
-///  2. `Form.validate()` returns FALSE while it stands, so pressing Save
-///     again WITHOUT editing the field is blocked client-side instead of
-///     re-issuing a request the server has already refused for that exact
-///     value. Every screen that sets `forceErrorText` therefore MUST also
-///     drop the verdict when the user edits the field (#649's
-///     `onChanged: _clearFieldError`), or the button is dead for the rest
-///     of the session.
-///
-/// **Why the SDK does not already do this.** `InputDecorator` DOES wrap the
-/// error in `Semantics(container: true, liveRegion:
-/// !MediaQuery.supportsAnnounceOf(context))` — but `supportsAnnounce` is
-/// true on web and iOS, so on this app's own target (a Flutter Web PWA,
-/// D-10) that live region is switched OFF. In its place the SDK relies on
-/// `FormState.validate()` calling `SemanticsService.sendAnnouncement`, and
-/// that path covers only the FIRST error, and only when `Form.validate()` is
-/// explicitly called. It therefore misses exactly the cases #750 reported:
-///
-///  - a server-side 422 error (profile, organization, account, members) —
-///    it never passes through `Form.validate()` at all;
-///  - the 2nd..nth error of a single blocked save;
-///  - an error raised by per-field `AutovalidateMode.onUserInteraction`
-///    (#649), which is not a `validate()` call either.
-///
-/// **Why this is not `LabeledField`'s job.** The label wrapper cannot know
-/// the error string — that lives in the `FormFieldState` created BELOW it —
-/// and the field's accessible NAME is already correct (#629). The live
-/// region has to sit on the MESSAGE node, not on the field node: a live
-/// region on the field would make an assistive technology re-read the whole
-/// field (name, value, error) on every keystroke.
-///
-/// **Accepted trade-off 1: the field node loses the `hint` copy.** Supplying
-/// a custom error widget leaves `decoration.errorText` null, so the field's
-/// own semantics node no longer mirrors the message into its `hint`. That is
-/// a duplicate of what the live region now speaks;
-/// `validationResult: invalid` still marks the field as failing, and the
-/// message node still sits inside the field's subtree.
-/// `input_decorator.dart` acknowledges the same gap in its own TODO about
-/// custom error widgets.
-///
-/// **Accepted trade-off 2: a blocked save speaks its FIRST error twice.**
-/// `FormState._validate` sends an ASSERTIVE
-/// `SemanticsService.sendAnnouncement` of the first invalid field's message
-/// whenever `MediaQuery.supportsAnnounce` is true (web/iOS — our target),
-/// and this live region then announces it politely. Net effect of a blocked
-/// save: error #1 is spoken twice, errors #2..n once each — versus, before
-/// #750, error #1 once and every other error silent. The only lever that
-/// would suppress the SDK's half is overriding `MediaQueryData
-/// .supportsAnnounce` to false, which would misrepresent a platform
-/// capability app-wide and break any legitimate future
-/// `SemanticsService.sendAnnouncement`; a duplicate is strictly better than
-/// a silence, so this is accepted rather than suppressed. It is pinned by a
-/// test in `client/test/core/widgets/field_error_test.dart` that captures
-/// `SystemChannels.accessibility`, so an SDK change cannot quietly make it
-/// worse.
-///
-/// **Constraint on call sites: no `errorMaxLines`, no custom `textAlign`.**
-/// `InputDecorator` forwards `textAlign` and `errorMaxLines` only to the
-/// DEFAULT `Text` it builds from `errorText`; a custom error widget receives
-/// neither. A field wired to `announcedFieldError` must therefore not set
-/// `errorMaxLines:` or a non-default `textAlign:`, or the setting will be
-/// silently ignored on its error line. No field in `client/lib` does today —
-/// there is no `errorMaxLines` anywhere, and the one field with a custom
-/// `textAlign` (`apiary-counter-edit-field`, a bare `TextField`) shows no
-/// error at all.
-///
-/// No style or colour is set here on purpose: `_HelperError` wraps whatever
-/// this returns in `DefaultTextStyle(style: errorStyle)`, so the existing
-/// red error styling — and the fade/slide transition and the red field
-/// border — are unchanged.
-Widget announcedFieldError(BuildContext context, String errorText) {
-  return Semantics(
-    liveRegion: true,
-    child: Text(errorText, overflow: TextOverflow.ellipsis),
-  );
+/// A server error goes through `forceErrorText`, never the decoration, so the
+/// field reads as invalid. It also keeps `validate()` false, so the screen
+/// must drop it when the user edits the field (#649).
+class AnnouncedForm extends StatelessWidget {
+  const AnnouncedForm({
+    super.key,
+    required this.formKey,
+    this.onChanged,
+    required this.child,
+  });
+
+  final GlobalKey<FormState> formKey;
+  final VoidCallback? onChanged;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    // `FormState` sends its own announcement of the first error, and only an
+    // override around the Form stops it. The fields get the real value back.
+    return MediaQuery(
+      data: media.copyWith(supportsAnnounce: false),
+      child: _Form(
+        key: formKey,
+        onChanged: onChanged,
+        supportsAnnounce: media.supportsAnnounce,
+        child: MediaQuery(data: media, child: child),
+      ),
+    );
+  }
 }
 
-/// The `n/max` counter for a field with both `maxLength` and [errorBuilder].
-/// Every such field must set it, or `characterCounter`, which wraps it:
+class _Form extends Form {
+  const _Form({
+    super.key,
+    super.onChanged,
+    required this.supportsAnnounce,
+    required super.child,
+  });
+
+  final bool supportsAnnounce;
+
+  @override
+  FormState createState() => _FormState();
+}
+
+class _FormState extends FormState {
+  Map<FormFieldState<Object?>, String> _announced = {};
+
+  /// The message waiting to be sent on iOS.
+  Timer? _pending;
+
+  @override
+  void dispose() {
+    _pending?.cancel();
+    super.dispose();
+  }
+
+  @override
+  bool validate() {
+    final valid = super.validate();
+    _announce(all: true);
+    return valid;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _announce(all: false);
+    });
+    return super.build(context);
+  }
+
+  void _announce({required bool all}) {
+    final failing = [
+      for (final field in fields)
+        if (field.errorText != null) (field: field, at: _position(field)),
+    ];
+    // `fields` is in registration order; a field can appear above older ones.
+    failing.sort((a, b) {
+      final byRow = a.at.dy.compareTo(b.at.dy);
+      return byRow != 0 ? byRow : a.at.dx.compareTo(b.at.dx);
+    });
+    final current = {
+      for (final (:field, at: _) in failing) field: field.errorText!,
+    };
+    // A message still waiting is replaced, so the new one repeats it all.
+    final replaces =
+        (_pending?.isActive ?? false) && !mapEquals(current, _announced);
+    final messages = [
+      for (final (:field, at: _) in failing)
+        if (all || replaces || _announced[field] != field.errorText)
+          _spoken(field),
+    ];
+    _announced = current;
+    if (current.isEmpty) _pending?.cancel();
+    if (messages.isEmpty || !(widget as _Form).supportsAnnounce) return;
+    _send(messages.join(' '));
+  }
+
+  void _send(String message) {
+    final view = View.of(context);
+    final direction = Directionality.of(context);
+    // Assertive, so that a toast's polite live region cannot overwrite it.
+    void send() => SemanticsService.sendAnnouncement(
+      view,
+      message,
+      direction,
+      assertiveness: Assertiveness.assertive,
+    );
+    _pending?.cancel();
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      _pending = Timer(const Duration(seconds: 1), send);
+    } else {
+      send();
+    }
+  }
+
+  /// The message with its field's label, since it is heard away from the field.
+  String _spoken(FormFieldState<Object?> field) {
+    final label = field.context
+        .findAncestorWidgetOfExactType<LabeledField>()
+        ?.label;
+    return label == null ? field.errorText! : '$label: ${field.errorText!}';
+  }
+
+  Offset _position(FormFieldState<Object?> field) {
+    final box = field.context.findRenderObject();
+    return box is RenderBox && box.hasSize
+        ? box.localToGlobal(Offset.zero)
+        : Offset.zero;
+  }
+}
+
+/// The `n/max` counter for a field with `maxLength`, used through
+/// `characterCounter`, which counts what the limit counts:
 ///
 /// ```dart
 /// TextFormField(
 ///   maxLength: 200,
 ///   buildCounter: characterCounter(controller),
-///   errorBuilder: announcedFieldError,
 /// )
 /// ```
 ///
-/// With the built-in counter, a value over `maxLength` (loaded from storage,
-/// since typing is capped) that also has an error trips an assertion in
-/// `InputDecorator`: the SDK adds its own `errorText` next to the error
-/// widget (#803). A counter built here skips that path. It also skips the
-/// SDK's over-limit styling: a value over the limit with no other error turns
-/// only the counter red, not the field's border.
+/// It skips the SDK's over-limit styling: a value over the limit (loaded from
+/// storage, since typing is capped) with no other error turns only the counter
+/// red, not the field's border (#803).
 Widget? fieldCounter(
   BuildContext context, {
   required int currentLength,

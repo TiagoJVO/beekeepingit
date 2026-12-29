@@ -150,12 +150,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(sent, isNull);
-      expect(find.text('This text is too long'), findsOneWidget);
+      expect(find.text('This text is too long.'), findsOneWidget);
 
       await tester.enterText(find.byKey(field), '🐝' * 200);
       await tester.pump();
 
-      expect(find.text('This text is too long'), findsNothing);
+      expect(find.text('This text is too long.'), findsNothing);
     },
   );
 
@@ -314,7 +314,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.textContaining('email is read-only; change it at your provider'),
+        find.text('Could not save your profile. This value is not valid.'),
         findsOneWidget,
       );
     },
@@ -511,6 +511,7 @@ void main() {
         );
       },
     );
+    final announced = captureAnnouncements(tester);
     await tester.pumpWidget(_buildScreen(controller));
     await tester.pumpAndSettle();
 
@@ -521,18 +522,19 @@ void main() {
     await tester.tap(find.byKey(const Key('profile-save-button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('name must not be empty'), findsOneWidget);
+    expect(find.text('This value is not valid.'), findsOneWidget);
 
-    // #750 (FR-AX-1, D-18): a server-supplied field error never passes
-    // through `Form.validate()`, so the SDK's own announcement path never
-    // sees it — it must carry the live region itself, or a screen-reader
-    // user is told nothing at all about why the save was rejected.
-    expectLiveRegion(tester, find.text('name must not be empty'));
+    // Spoken once, and kept on the field's own node (#801, #802).
+    expect(announced, ['Name: This value is not valid.']);
+    expect(
+      tester.getSemantics(find.byKey(const Key('profile-name-field'))).hint,
+      'This value is not valid.',
+    );
     // And it announces the MESSAGE only — not the field's name a second
     // time (#629).
     expect(
-      tester.getSemantics(find.text('name must not be empty')).label,
-      'name must not be empty',
+      tester.getSemantics(find.text('This value is not valid.')).label,
+      'This value is not valid.',
     );
     // The other half of #750, and the reason the server message travels as
     // `forceErrorText:` rather than `InputDecoration.error:`: only
@@ -585,12 +587,12 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('profile-save-button')));
     await tester.pumpAndSettle();
-    expect(find.text('name must be at most 200 characters'), findsOneWidget);
+    expect(find.text('This text is too long.'), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('profile-name-field')), 'Ana');
     await tester.pumpAndSettle();
 
-    expect(find.text('name must be at most 200 characters'), findsNothing);
+    expect(find.text('This text is too long.'), findsNothing);
   });
 
   testWidgets(
@@ -613,10 +615,7 @@ void main() {
     await tester.pumpWidget(_buildScreen(_ErrorProfileController()));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('Something went wrong. Please try again.'),
-      findsOneWidget,
-    );
+    expect(find.text('Could not load your profile.'), findsOneWidget);
     expect(find.textContaining('is not a subtype'), findsNothing);
     expect(find.textContaining('StateError'), findsNothing);
   });
@@ -646,7 +645,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text('Something went wrong. Please try again.'),
+        find.text('Could not save your profile. Try again.'),
         findsOneWidget,
       );
       expect(find.textContaining('is not a subtype'), findsNothing);
@@ -691,15 +690,13 @@ void main() {
 
       // 'name' has a dedicated field, so its error renders as that field's
       // errorText.
-      expect(find.text('name must not be empty'), findsOneWidget);
+      expect(find.text('This value is not valid.'), findsOneWidget);
       // 'locale' has no dedicated errorText wiring on the dropdown — before
       // the fix this error was silently dropped entirely (the generic
       // snackbar was suppressed because `_fieldErrors` was non-empty). It
       // must still be visibly surfaced, via the snackbar.
       expect(
-        find.text(
-          'Could not save your profile: locale must be one of: en-GB, pt-PT',
-        ),
+        find.text('Could not save your profile. This value is not valid.'),
         findsOneWidget,
       );
     },

@@ -7,6 +7,7 @@ import '../../core/sync/local_store.dart';
 import '../../core/sync/powersync_local_store.dart';
 import '../../core/sync/powersync_schema.dart';
 import '../../core/sync/powersync_service.dart';
+import '../../core/sync/retry_load.dart';
 
 /// The kind of change one [HistoryEntry] records (history.md §3/§6).
 ///
@@ -343,7 +344,7 @@ final historyRepositoryProvider = FutureProvider<HistoryRepository>((
     PowerSyncLocalStore(session.db),
     ref.watch(apiClientProvider),
   );
-});
+}, retry: noRetry);
 
 /// The per-entity timeline, local-first with a one-shot online fallback.
 ///
@@ -390,4 +391,4 @@ final entityHistoryProvider = StreamProvider.autoDispose
         }
         yield remote;
       }
-    });
+    }, retry: localReadRetry);

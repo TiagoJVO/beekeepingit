@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError } from "../api/client";
+import { errorText } from "../i18n/errorText";
+import { LoadError } from "./LoadError";
 import type { OrganizationSummary } from "../api/organizations";
 import type { useOrganizations } from "../hooks/useOrganizations";
 import { isolated } from "./memberIdentity";
@@ -47,8 +48,6 @@ export function OrganizationPicker({
     onSearchChange(searchInput.trim());
   }
 
-  const errorKind = query.error instanceof ApiError ? query.error.kind : undefined;
-
   return (
     <div>
       <header className="topbar">
@@ -88,16 +87,10 @@ export function OrganizationPicker({
                 {t("orgPicker.loading")}
               </p>
             ) : query.isError ? (
-              <div className="stack" role="alert">
-                <p>{errorKind === "network" ? t("error.network") : t("orgPicker.loadFailed")}</p>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => void query.refetch()}
-                >
-                  {t("error.retry")}
-                </button>
-              </div>
+              <LoadError
+                message={errorText(t, query.error, "orgPicker.loadFailed")}
+                onRetry={() => void query.refetch()}
+              />
             ) : organizations.length === 0 ? (
               <p className="muted">{t("orgPicker.empty")}</p>
             ) : (

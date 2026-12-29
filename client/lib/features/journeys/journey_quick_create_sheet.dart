@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/diagnostics/log.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
@@ -158,10 +159,11 @@ class _JourneyQuickCreateSheetState
       if (!mounted) return;
       Navigator.of(context)
           .pop((id: id, name: name, defaultAttributes: defaultAttributes));
-    } catch (e) {
+    } catch (e, st) {
+      appLog('journey save failed', name: 'journeys', error: e, stackTrace: st);
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.journeySaveError('$e'));
+      showAppToast(messenger, l10n.journeySaveError);
     }
   }
 
@@ -189,8 +191,8 @@ class _JourneyQuickCreateSheetState
           children: [
             Flexible(
               child: SingleChildScrollView(
-                child: Form(
-                  key: _formKey,
+                child: AnnouncedForm(
+                  formKey: _formKey,
                   // Drops the last attempt's parity verdict (#597): the name
                   // field autovalidates on interaction, so a stale message
                   // would otherwise sit under a value the user has already
@@ -218,9 +220,6 @@ class _JourneyQuickCreateSheetState
                           inputFormatters: [_nameLimit],
                           buildCounter: characterCounter(_nameController),
                           autovalidateMode: AutovalidateMode.onUserInteraction,
-                          // Announced, not just painted (#750, FR-AX-1,
-                          // D-18).
-                          errorBuilder: announcedFieldError,
                           validator: (v) => (v == null || v.trim().isEmpty)
                               ? l10n.journeyNameRequired
                               : _syncErrors.messageFor(l10n, 'name'),

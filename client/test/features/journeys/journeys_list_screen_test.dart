@@ -6,10 +6,12 @@ import 'package:beekeepingit_client/features/apiaries/apiaries_repository.dart';
 import 'package:beekeepingit_client/features/journeys/journey_filters.dart';
 import 'package:beekeepingit_client/features/journeys/journey_stats.dart';
 import 'package:beekeepingit_client/features/journeys/journey_status.dart';
+import 'package:beekeepingit_client/features/journeys/journeys_list_screen.dart';
 import 'package:beekeepingit_client/features/journeys/journeys_repository.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
 import 'package:beekeepingit_client/features/profile/profile_repository.dart';
 import 'package:beekeepingit_client/features/todos/todos_repository.dart';
+import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:beekeepingit_client/routing/app_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -159,7 +161,7 @@ void main() {
       await _openJourneysTab(tester);
 
       expect(
-        find.text('No journeys yet. Tap “New journey” to create one.'),
+        find.text('No journeys yet. Tap “Add journey” to create one.'),
         findsOneWidget,
       );
     },
@@ -193,6 +195,55 @@ void main() {
     expect(find.text('Old Journey'), findsOneWidget);
     expect(find.text('Open'), findsOneWidget);
     expect(find.text('Closed'), findsOneWidget);
+  });
+
+  testWidgets('Try again re-runs everything the list is built from (#1077)', (
+    tester,
+  ) async {
+    expect(journeyPlanApiariesByJourneyProvider.retry, isNull);
+    var repository = 0;
+    var activities = 0;
+    var plans = 0;
+    // An Error is not retried, so each runs once until Try again.
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          organizationProvider.overrideWith(
+            _ExistingOrganizationController.new,
+          ),
+          journeysStreamProvider.overrideWith(
+            (ref) => Stream.error(StateError('boom')),
+          ),
+          activitiesRepositoryProvider.overrideWith((ref) async {
+            repository++;
+            throw StateError('boom');
+          }),
+          activitiesStreamProvider.overrideWith((ref) {
+            activities++;
+            ref.watch(activitiesRepositoryProvider);
+            return Stream.error(StateError('boom'));
+          }),
+          journeyPlanApiariesByJourneyProvider.overrideWith((ref) {
+            plans++;
+            return Stream.error(StateError('boom'));
+          }),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: JourneysListScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final before = (repository, activities, plans);
+
+    await tester.tap(find.byKey(const Key('load-error-retry')));
+    await tester.pumpAndSettle();
+
+    expect(repository, greaterThan(before.$1));
+    expect(activities, greaterThan(before.$2));
+    expect(plans, greaterThan(before.$3));
   });
 
   testWidgets(
@@ -338,7 +389,7 @@ void main() {
 
         expect(find.text('No journeys match your filters.'), findsOneWidget);
         expect(
-          find.text('No journeys yet. Tap “New journey” to create one.'),
+          find.text('No journeys yet. Tap “Add journey” to create one.'),
           findsNothing,
         );
       },
@@ -520,7 +571,7 @@ void main() {
 
       expect(find.text('No journeys match your filters.'), findsOneWidget);
       expect(
-        find.text('No journeys yet. Tap “New journey” to create one.'),
+        find.text('No journeys yet. Tap “Add journey” to create one.'),
         findsNothing,
       );
     });

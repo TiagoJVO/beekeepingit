@@ -39,13 +39,8 @@ class ApiException implements Exception {
   final int statusCode;
   final String code;
 
-  /// Free-text, server-supplied and **not localized** to the app's EN/PT
-  /// locales (MEDIUM-5) — genuinely translating it would need a shared
-  /// translation-key protocol between every backend service and this client
-  /// (RFC 9457 `detail` is prose, not a key), which is out of scope here.
-  /// UI code should prefer branching on [code] (already the documented
-  /// pattern above) and showing its own localized copy, falling back to
-  /// [detail] only as a last-resort, un-translated diagnostic string.
+  /// Server-supplied English prose, never shown to a person: the UI words a
+  /// failure from [code] (core/l10n/error_messages.dart, #1077).
   final String detail;
   final List<ApiFieldError> fieldErrors;
 

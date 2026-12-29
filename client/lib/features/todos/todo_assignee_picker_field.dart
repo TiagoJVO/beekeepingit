@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/sync/retry_load.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/option_row.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
@@ -52,20 +54,32 @@ class TodoAssigneePickerField extends ConsumerWidget {
       // announce their own member name (#629).
       labelsChild: false,
       child: memberNamesAsync.when(
+        skipLoadingOnRefresh: !memberNamesAsync.hasError,
         loading: () => const Padding(
           padding: EdgeInsets.all(16),
           child: Center(child: CircularProgressIndicator()),
         ),
-        // Best-effort by design (mirrors memberNamesProvider's own doc
-        // comment): a lookup failure degrades to the same empty-roster
-        // rendering below rather than an error screen blocking the rest of
-        // the form.
-        error: (_, _) => _RosterList(
-          l10n: l10n,
-          theme: theme,
-          memberNames: const {},
-          selectedAssigneeId: selectedAssigneeId,
-          onChanged: onChanged,
+        // Says so, and keeps the list: "Unassigned" and the current assignee
+        // still work.
+        error: (error, _) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LoadErrorView(
+              compact: true,
+              message: l10n.todoAssigneeLoadError,
+              error: error,
+              onRetry: () => retryLoad(ref, [memberNamesProvider]),
+            ),
+            const SizedBox(height: 8),
+            _RosterList(
+              l10n: l10n,
+              theme: theme,
+              memberNames: const {},
+              loadFailed: true,
+              selectedAssigneeId: selectedAssigneeId,
+              onChanged: onChanged,
+            ),
+          ],
         ),
         data: (memberNames) => _RosterList(
           l10n: l10n,
@@ -86,8 +100,10 @@ class _RosterList extends StatelessWidget {
     required this.memberNames,
     required this.selectedAssigneeId,
     required this.onChanged,
+    this.loadFailed = false,
   });
 
+  final bool loadFailed;
   final AppLocalizations l10n;
   final ThemeData theme;
   final Map<String, String> memberNames;
@@ -135,7 +151,7 @@ class _RosterList extends StatelessWidget {
             selected: selected == null || selected.isEmpty,
             onTap: () => onChanged(null),
           ),
-          if (entries.isEmpty)
+          if (entries.isEmpty && !loadFailed)
             Padding(
               key: const Key('todo-assignee-empty'),
               padding: const EdgeInsets.all(16),

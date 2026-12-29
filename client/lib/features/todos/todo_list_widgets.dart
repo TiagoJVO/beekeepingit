@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/locale_formatting.dart';
+import '../../core/sync/retry_load.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/app_theme.dart';
 import '../../theming/brand_dimens.dart';
@@ -17,21 +19,22 @@ import 'todos_repository.dart';
 /// `hasAnyActivities` vs. "filters matched nothing" split — here "zero
 /// todos at all" vs. "the current filters matched none", #53 AC), and the
 /// list itself, one row per todo distinguishing open/overdue/done (#53 AC).
-class TodoListView extends StatelessWidget {
+class TodoListView extends ConsumerWidget {
   const TodoListView({required this.viewModel, super.key});
 
   final AsyncValue<TodosViewModel> viewModel;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     return viewModel.when(
+      skipLoadingOnRefresh: !viewModel.hasError,
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (err, _) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(l10n.todosError('$err')),
-        ),
+      error: (err, _) => LoadErrorView(
+        message: l10n.todosError,
+        error: err,
+        onRetry: () =>
+            retryLoad(ref, [todosRepositoryProvider, todosStreamProvider]),
       ),
       data: (vm) {
         if (!vm.hasAnyTodos) {

@@ -8,6 +8,7 @@ import '../../core/sync/lww_delete.dart';
 import '../../core/sync/powersync_local_store.dart';
 import '../../core/sync/powersync_schema.dart';
 import '../../core/sync/powersync_service.dart';
+import '../../core/sync/retry_load.dart';
 
 /// One apiary's contribution to a declaration, captured **at record time**
 /// (FR-AP-10, #298).
@@ -218,11 +219,11 @@ final stockDeclarationsRepositoryProvider =
     FutureProvider<StockDeclarationsRepository>((ref) async {
       final session = await ref.watch(powerSyncProvider.future);
       return StockDeclarationsRepository(PowerSyncLocalStore(session.db));
-    });
+    }, retry: noRetry);
 
 final stockDeclarationsStreamProvider = StreamProvider<List<StockDeclaration>>((
   ref,
 ) async* {
   final repo = await ref.watch(stockDeclarationsRepositoryProvider.future);
   yield* repo.watchAll();
-});
+}, retry: localReadRetry);

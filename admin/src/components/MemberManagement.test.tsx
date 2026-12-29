@@ -298,6 +298,24 @@ describe("MemberManagement — invite (FR-ONB-3, D-3)", () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it("says in plain words that no more invitation emails can be sent (429)", async () => {
+    useAuthMock.mockReturnValue(authenticated());
+    vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember]));
+    vi.spyOn(members, "createInvitation").mockRejectedValue(
+      new ApiError("rate-limited", 429, "raw server text"),
+    );
+
+    await renderMembers();
+    await screen.findByText("Member user-ada");
+    await userEvent.type(screen.getByLabelText(/email address/i), "new@hive.co");
+    await userEvent.click(screen.getByRole("button", { name: /send invitation/i }));
+    await settle();
+
+    expect(
+      await screen.findByText("No more invitation emails can be sent right now. Try again later."),
+    ).toBeInTheDocument();
+  });
+
   it("blocks the invite when the email is malformed and never calls the API (validation)", async () => {
     useAuthMock.mockReturnValue(authenticated());
     vi.spyOn(members, "listMembers").mockResolvedValue(page([adminMember]));
@@ -443,7 +461,7 @@ describe("MemberManagement — change role (NFR-ROL-1, D-3)", () => {
     // Dialog closes, success is announced, and the roster reflects the new role after refetch.
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(
-      await screen.findByText(/\u2068Member user-bob\u2069 is now admin/i),
+      await screen.findByText(/\u2068Member user-bob\u2069 now has the role admin/i),
     ).toBeInTheDocument();
     const table = screen.getByRole("table", { name: /current members/i });
     await waitFor(() =>
@@ -475,7 +493,7 @@ describe("MemberManagement — change role (NFR-ROL-1, D-3)", () => {
     expect(await within(dialog).findByText(/can't demote the last admin/i)).toBeInTheDocument();
     // The dialog stays open so the admin sees why; no success announced.
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
-    expect(screen.queryByText(/is now/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/now has the role/i)).not.toBeInTheDocument();
   });
 
   it("surfaces a 404 (no longer a member) and a 403 (not permitted) with distinct messages", async () => {

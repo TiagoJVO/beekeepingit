@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:beekeepingit_client/core/api/api_client.dart';
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
+import 'package:beekeepingit_client/core/widgets/field_error.dart';
 import 'package:beekeepingit_client/features/members/members_repository.dart';
 import 'package:beekeepingit_client/features/members/members_screen.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
@@ -73,8 +74,13 @@ class _FakeMembersController extends MembersController {
   final Future<void> Function()? onLoadMoreMembers;
   final Future<void> Function()? onLoadMoreInvitations;
 
+  int refreshes = 0;
+
   @override
   Future<MembersState> build() async => _initial;
+
+  @override
+  Future<void> refreshKeepingList() async => refreshes++;
 
   @override
   Future<Invitation> invite({
@@ -223,7 +229,7 @@ void main() {
     ) async {
       await pumpForm(tester);
 
-      expectNoFloatingFieldLabels(tester, find.byType(Form));
+      expectNoFloatingFieldLabels(tester, find.byType(AnnouncedForm));
     });
 
     testWidgets('its label sits above the field, via LabeledField', (
@@ -592,7 +598,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.textContaining('already has a pending invitation'),
+      find.text('That person already has a pending invitation.'),
       findsOneWidget,
     );
   });
@@ -623,6 +629,7 @@ void main() {
         );
       },
     );
+    final announced = captureAnnouncements(tester);
     await tester.pumpWidget(_buildScreen(controller));
     await tester.pumpAndSettle();
 
@@ -633,13 +640,18 @@ void main() {
     await tester.tap(find.byKey(const Key('invite-submit-button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('that domain is not allowed'), findsOneWidget);
-    expectLiveRegion(tester, find.text('that domain is not allowed'));
+    expect(find.text('This value is not valid.'), findsOneWidget);
+    // Spoken once, and kept on the field's own node (#801, #802).
+    expect(announced, ['Email to invite: This value is not valid.']);
+    expect(
+      tester.getSemantics(find.byKey(const Key('invite-email-field'))).hint,
+      'This value is not valid.',
+    );
     // The message only — the field's name is already announced by its own
     // node and must not be folded in a second time (#629).
     expect(
-      tester.getSemantics(find.text('that domain is not allowed')).label,
-      'that domain is not allowed',
+      tester.getSemantics(find.text('This value is not valid.')).label,
+      'This value is not valid.',
     );
     expect(
       tester
@@ -689,14 +701,14 @@ void main() {
     await tester.tap(find.byKey(const Key('invite-submit-button')));
     await tester.pumpAndSettle();
     expect(invites, 1);
-    expect(find.text('that domain is not allowed'), findsOneWidget);
+    expect(find.text('This value is not valid.'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const Key('invite-email-field')),
       'ok@example.com',
     );
     await tester.pumpAndSettle();
-    expect(find.text('that domain is not allowed'), findsNothing);
+    expect(find.text('This value is not valid.'), findsNothing);
 
     await tester.tap(find.byKey(const Key('invite-submit-button')));
     await tester.pumpAndSettle();
@@ -794,10 +806,86 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.textContaining('invitation is no longer pending'),
+      find.text(
+        'Could not revoke the invitation. This invitation is no longer available.',
+      ),
       findsOneWidget,
     );
   });
+
+  // #985: each refusal in the app's language, never the server's own text.
+  for (final locale in const [Locale('en', 'GB'), Locale('pt', 'PT')]) {
+    final l10n = lookupAppLocalizations(locale);
+    const raw = 'raw server text';
+    ApiException refusal(int status, [String code = 'something.new']) =>
+        ApiException(statusCode: status, code: code, detail: raw);
+    final send = l10n.membersInviteError;
+    final revoke = l10n.membersRevokeError;
+    final cases = <(String, Object, String)>[
+      ('invite', refusal(409), l10n.invitationAlreadyPending),
+      ('invite', refusal(404), '$send ${l10n.invitationOrganizationGone}'),
+      ('invite', refusal(403), '$send ${l10n.invitationAdminOnly}'),
+      ('invite', refusal(429), l10n.invitationRateLimited),
+      ('invite', refusal(500), l10n.invitationUnconfirmed),
+      (
+        'invite',
+        const ApiNetworkException(raw),
+        l10n.invitationUnconfirmedOffline,
+      ),
+      ('invite', refusal(418), '$send ${l10n.errorTryAgain}'),
+      ('resend', refusal(404), '$send ${l10n.invitationGone}'),
+      ('resend', refusal(409), '$send ${l10n.invitationResendRefused}'),
+      ('resend', refusal(429), l10n.invitationRateLimited),
+      ('resend', refusal(500), l10n.invitationUnconfirmed),
+      (
+        'resend',
+        const ApiNetworkException(raw),
+        l10n.invitationUnconfirmedOffline,
+      ),
+      ('revoke', refusal(404), '$revoke ${l10n.invitationGone}'),
+      ('revoke', refusal(403), '$revoke ${l10n.invitationAdminOnly}'),
+      (
+        'revoke',
+        const ApiNetworkException(raw),
+        '$revoke ${l10n.errorNetwork}',
+      ),
+      ('revoke', refusal(418), '$revoke ${l10n.errorTryAgain}'),
+    ];
+    for (final (action, error, expected) in cases) {
+      final name = error is ApiException ? '${error.statusCode}' : 'offline';
+      testWidgets('${locale.languageCode}: a refused $action ($name) is '
+          'explained in the app\'s words', (tester) async {
+        final controller = _FakeMembersController(
+          MembersState(members: const [], invitations: [_invitation()]),
+          onInvite: ({required email, role = 'user'}) async => throw error,
+          onResend: (_) async => throw error,
+          onRevoke: (_) async => throw error,
+        );
+        await tester.pumpWidget(_buildScreen(controller, locale: locale));
+        await tester.pumpAndSettle();
+
+        if (action == 'invite') {
+          await tester.enterText(
+            find.byKey(const Key('invite-email-field')),
+            'dup@example.com',
+          );
+          await tester.tap(find.byKey(const Key('invite-submit-button')));
+        } else {
+          await tester.tap(find.byKey(Key('$action-invitation-inv-1')));
+        }
+        await tester.pumpAndSettle();
+
+        expect(find.text(expected), findsOneWidget);
+        expect(find.textContaining(raw), findsNothing);
+        // Unconfirmed: the list is read again.
+        final unconfirmed =
+            action != 'revoke' &&
+            (error is ApiNetworkException ||
+                (error is ApiException && error.statusCode >= 500));
+        expect(controller.refreshes, unconfirmed ? 1 : 0);
+      });
+    }
+  }
 
   testWidgets('an accepted invitation has no revoke action', (tester) async {
     await tester.pumpWidget(
@@ -1135,9 +1223,7 @@ void main() {
             'a failure with no reason is exactly the dead end #641 is about',
       );
       expect(
-        find.text(
-          'The email could not be handed to the mail server. Try again later.',
-        ),
+        find.text('The email could not be sent. Try again later.'),
         findsOneWidget,
       );
     });

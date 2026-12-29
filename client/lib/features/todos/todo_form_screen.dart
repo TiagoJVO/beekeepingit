@@ -3,11 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/diagnostics/log.dart';
 import '../../core/l10n/locale_formatting.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -92,6 +95,11 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
   String _status = 'open';
   bool _busy = false;
 
+  /// Set when the record to edit could not be shown. There is then no form:
+  /// saving an empty one would write blanks over the record (#1077).
+  Object? _loadError;
+  bool _notOnDevice = false;
+
   /// Whatever the save-time validation-parity check found last time [_save]
   /// ran (#597, FR-OF-2, D-12): the same evaluator and the same shared
   /// description the pre-push pass uses, run here so a rule the server would
@@ -132,12 +140,18 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
   Future<void> _loadExisting() => loadWithoutMarkingDirty(_loadExistingInner);
 
   Future<void> _loadExistingInner() async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _loadError = null;
+      _notOnDevice = false;
+    });
     try {
       final repo = await ref.read(todosRepositoryProvider.future);
       final existing = await repo.getById(widget.todoId!);
       if (!mounted) return;
-      if (existing != null) {
+      if (existing == null) {
+        _notOnDevice = true;
+      } else {
         _titleController.text = existing.title;
         _descriptionController.text = existing.description ?? '';
         _priority = existing.priority;
@@ -148,10 +162,10 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
         _apiaryId = existing.apiaryId;
         _status = existing.status;
       }
-    } catch (e) {
+    } catch (e, st) {
+      appLog('todo load failed', name: 'todos', error: e, stackTrace: st);
       if (!mounted) return;
-      final l10n = AppLocalizations.of(context);
-      showAppToast(ScaffoldMessenger.of(context), l10n.todoLoadError('$e'));
+      _loadError = e;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -239,11 +253,12 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
       clearUnsavedChanges();
       context.go('/todos/$savedId');
       showAppToast(messenger, l10n.todoSaveSuccess);
-    } catch (e) {
+    } catch (e, st) {
+      appLog('todo save failed', name: 'todos', error: e, stackTrace: st);
       releaseExit();
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.todoSaveError('$e'));
+      showAppToast(messenger, l10n.todoSaveError);
     }
   }
 
@@ -269,11 +284,12 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
         messenger,
         wasDone ? l10n.todoReopenSuccess : l10n.todoCompleteSuccess,
       );
-    } catch (e) {
+    } catch (e, st) {
+      appLog('todo reopen failed', name: 'todos', error: e, stackTrace: st);
       if (!mounted) return;
       showAppToast(
         messenger,
-        wasDone ? l10n.todoReopenError('$e') : l10n.todoCompleteError('$e'),
+        wasDone ? l10n.todoReopenError : l10n.todoCompleteError,
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -305,11 +321,12 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
       clearUnsavedChanges();
       context.go('/todos');
       showAppToast(messenger, l10n.todoDeleteSuccess);
-    } catch (e) {
+    } catch (e, st) {
+      appLog('todo delete failed', name: 'todos', error: e, stackTrace: st);
       releaseExit();
       if (!mounted) return;
       setState(() => _busy = false);
-      showAppToast(messenger, l10n.todoDeleteError('$e'));
+      showAppToast(messenger, l10n.todoDeleteError);
     }
   }
 
@@ -321,6 +338,16 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
     final l10n = AppLocalizations.of(context);
     final isDone = _status == 'done';
 
+    if (_loadError != null || _notOnDevice) {
+      return LoadErrorView(
+        message: _notOnDevice ? l10n.errorNotOnDevice : l10n.todoLoadError,
+        error: _loadError,
+        onRetry: () {
+          retryLoad(ref, [todosRepositoryProvider]);
+          _loadExisting();
+        },
+      );
+    }
     if (_busy && widget.isEdit && _titleController.text.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -371,8 +398,8 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
                     BrandDimens.gutterForm,
                     8,
                   ),
-                  child: Form(
-                    key: _formKey,
+                  child: AnnouncedForm(
+                    formKey: _formKey,
                     // Any field edit arms the unsaved-changes guard (#345); the
                     // pickers/date below (outside the field tree) call it directly.
                     // It also drops the last save attempt's parity verdict (#597):
@@ -405,11 +432,6 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
                             // the shared sync description says about this column
                             // (#597), which also covers a
                             // value that did not come from typing.
-                            // Announced, not just painted (#750, FR-AX-1,
-                            // D-18) — this field autovalidates per
-                            // interaction, which the SDK's own
-                            // `Form.validate()` announcement never covers.
-                            errorBuilder: announcedFieldError,
                             validator: (v) => (v == null || v.trim().isEmpty)
                                 ? l10n.todoTitleRequired
                                 : _syncErrors.messageFor(l10n, 'title'),
@@ -430,9 +452,6 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
                               _descriptionController,
                             ),
                             textInputAction: TextInputAction.newline,
-                            // Announced, not just painted (#750, FR-AX-1,
-                            // D-18).
-                            errorBuilder: announcedFieldError,
                             validator: (_) =>
                                 _syncErrors.messageFor(l10n, 'description'),
                           ),
@@ -469,9 +488,6 @@ class _TodoFormScreenState extends ConsumerState<TodoFormScreen>
                             onChanged: (v) {
                               if (v != null) setState(() => _priority = v);
                             },
-                            // Announced, not just painted (#750, FR-AX-1,
-                            // D-18).
-                            errorBuilder: announcedFieldError,
                             validator: (_) =>
                                 _syncErrors.messageFor(l10n, 'priority'),
                           ),

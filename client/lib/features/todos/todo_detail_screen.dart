@@ -2,9 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/diagnostics/log.dart';
 import '../../core/l10n/locale_formatting.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/field_action_button.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../routing/branch_local_navigation.dart';
 import '../../theming/app_theme.dart';
@@ -75,11 +78,17 @@ class _TodoDetailScreenState extends ConsumerState<TodoDetailScreen> {
         messenger,
         todo.isDone ? l10n.todoReopenSuccess : l10n.todoCompleteSuccess,
       );
-    } catch (e) {
+    } catch (e, st) {
+      appLog(
+        'todo status change failed',
+        name: 'todos',
+        error: e,
+        stackTrace: st,
+      );
       if (!mounted) return;
       showAppToast(
         messenger,
-        todo.isDone ? l10n.todoReopenError('$e') : l10n.todoCompleteError('$e'),
+        todo.isDone ? l10n.todoReopenError : l10n.todoCompleteError,
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -93,12 +102,15 @@ class _TodoDetailScreenState extends ConsumerState<TodoDetailScreen> {
 
     return Scaffold(
       body: todoAsync.when(
+        skipLoadingOnRefresh: !todoAsync.hasError,
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(l10n.todosError('$err')),
-          ),
+        error: (err, _) => LoadErrorView(
+          message: l10n.todosError,
+          error: err,
+          onRetry: () => retryLoad(ref, [
+            todosRepositoryProvider,
+            todoByIdProvider(widget.todoId),
+          ]),
         ),
         data: (todo) {
           if (todo == null) {

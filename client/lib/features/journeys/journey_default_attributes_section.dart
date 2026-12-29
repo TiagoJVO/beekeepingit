@@ -2,7 +2,6 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/widgets/character_limit.dart';
-import '../../core/widgets/field_error.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
@@ -206,8 +205,6 @@ class JourneyDefaultAttributesSection extends StatelessWidget {
               inputFormatters: [controller.lotBatchLimit],
               buildCounter: characterCounter(controller.lotBatchController),
               autovalidateMode: AutovalidateMode.onUserInteraction,
-              // Announced, not just painted (#750, FR-AX-1, D-18).
-              errorBuilder: announcedFieldError,
               validator: characterLimitValidator(
                 100,
                 l10n.activityFieldTooLong,

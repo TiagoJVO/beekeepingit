@@ -7,6 +7,7 @@ import '../../core/sync/lww_delete.dart';
 import '../../core/sync/powersync_local_store.dart';
 import '../../core/sync/powersync_schema.dart';
 import '../../core/sync/powersync_service.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/sync/sync_op_draft.dart';
 import '../organization/organization_repository.dart';
 
@@ -369,7 +370,7 @@ final todosRepositoryProvider = FutureProvider<TodosRepository>((ref) async {
     PowerSyncLocalStore(session.db),
     currentOrganizationId: () => ref.read(organizationProvider).value?.id,
   );
-});
+}, retry: noRetry);
 
 /// Live single todo by id — mirrors [activityByIdProvider]'s family +
 /// autoDispose pattern (activities_repository.dart).
@@ -379,7 +380,7 @@ final todoByIdProvider = StreamProvider.autoDispose.family<Todo?, String>((
 ) async* {
   final repo = await ref.watch(todosRepositoryProvider.future);
   yield* repo.watchById(todoId);
-});
+}, retry: localReadRetry);
 
 /// Every todo across the org (#53), live from local SQLite (offline-first)
 /// — depends on [organizationProvider] so it naturally re-scopes if the org
@@ -392,7 +393,7 @@ final todosStreamProvider = StreamProvider.autoDispose<List<Todo>>((
   final repo = await ref.watch(todosRepositoryProvider.future);
   final org = await ref.watch(organizationProvider.future);
   yield* repo.watchAll(organizationId: org?.id);
-});
+}, retry: localReadRetry);
 
 /// Count of open (not done) todos associated with one apiary — derived from
 /// [todosStreamProvider] so it stays live/offline-first for free (#388, the

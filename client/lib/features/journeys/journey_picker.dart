@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/sync/retry_load.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/app_theme.dart';
@@ -28,7 +30,7 @@ final journeyMatchesProvider = StreamProvider.autoDispose
         activityType: args.activityType,
         organizationId: org?.id,
       );
-    });
+    }, retry: localReadRetry);
 
 /// Live relaxed candidate journeys for one (apiary, activity type) pair
 /// (#440, D-31) — the data source for the picker's "attach to a journey that
@@ -47,7 +49,7 @@ final journeyUnplannedMatchesProvider = StreamProvider.autoDispose
         activityType: args.activityType,
         organizationId: org?.id,
       );
-    });
+    }, retry: localReadRetry);
 
 /// The result of a picker session (#46 AC: deselect / switch / create-new),
 /// returned by [showJourneyPickerSheet]. `null` (no outcome at all) means the
@@ -170,13 +172,25 @@ class _JourneyPickerSheetState extends ConsumerState<_JourneyPickerSheet> {
             const SizedBox(height: 8),
             Flexible(
               child: matchesAsync.when(
+                skipLoadingOnRefresh: !matchesAsync.hasError,
                 loading: () => const Padding(
                   padding: EdgeInsets.all(24),
                   child: Center(child: CircularProgressIndicator()),
                 ),
                 error: (err, _) => Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Text(l10n.journeyPickerError('$err')),
+                  child: LoadErrorView(
+                    compact: true,
+                    message: l10n.journeyPickerError,
+                    error: err,
+                    onRetry: () => retryLoad(ref, [
+                      journeysRepositoryProvider,
+                      journeyMatchesProvider((
+                        apiaryId: widget.apiaryId,
+                        activityType: widget.activityType,
+                      )),
+                    ]),
+                  ),
                 ),
                 data: (matches) {
                   final candidates = splitJourneyCandidates(matches);

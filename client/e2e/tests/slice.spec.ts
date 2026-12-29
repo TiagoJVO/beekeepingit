@@ -189,7 +189,7 @@ async function setApiaryLocation(page: Page) {
   // semantics node is an absolutely-positioned mirror, so
   // scrollIntoViewIfNeeded moves the page, not the form) — the symptom was a
   // silent no-op: Save clicked, no validation error, still parked on
-  // "New apiary". Since location became mandatory (#341) every creation has to
+  // "Add apiary". Since location became mandatory (#341) every creation has to
   // expand the picker, so that workaround was hiding a real defect. Save now
   // lives in a pinned action bar outside the scroll view (FR-UX-1, D-18), and
   // saving with the map still open is exactly what this test must guard.

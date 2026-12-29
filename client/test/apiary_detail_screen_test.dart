@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:beekeepingit_client/app.dart';
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/sync/local_store.dart';
@@ -126,6 +128,7 @@ Widget _buildApp({
   ApiariesRepository? apiariesRepository,
   String orgRegistrationNumber = '',
   Stream<Apiary?> Function()? detailStream,
+  Stream<List<ApiaryCounter>> Function()? countersStream,
 }) {
   return ProviderScope(
     overrides: [
@@ -173,6 +176,7 @@ Widget _buildApp({
       // rendering pass a fixed list here.
       apiaryCountersProvider.overrideWith(
         (ref, apiaryId) =>
+            countersStream?.call() ??
             Stream.value(counters[apiaryId] ?? const <ApiaryCounter>[]),
       ),
       // The activities section (#42) watches this family provider per
@@ -220,6 +224,58 @@ void main() {
       tester,
       fab: find.byKey(const Key('actions-speed-dial-toggle')),
       target: find.byKey(const Key('activity-filter-date-range-field')),
+    );
+  });
+
+  testWidgets('counters that cannot be read offer Try again, not Add counter '
+      '(#1077)', (tester) async {
+    var broken = true;
+    await tester.pumpWidget(
+      _buildApp(
+        apiaries: const [Apiary(id: 'a1', name: 'Serra Norte', hiveCount: 3)],
+        // An Error is not retried, so it shows at once.
+        countersStream: () => broken
+            ? Stream.error(StateError('boom'))
+            : Stream.value(const <ApiaryCounter>[]),
+      ),
+    );
+    await tester.pumpAndSettle();
+    GoRouter.of(tester.element(find.byType(Scaffold).first)).go('/apiaries/a1');
+    await tester.pumpAndSettle();
+
+    const addKey = Key('apiary-detail-add-counter-button');
+    expect(find.text('Could not load the counters.'), findsOneWidget);
+    expect(find.byKey(addKey), findsNothing);
+
+    broken = false;
+    final retry = find.byKey(const Key('load-error-retry'));
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Could not load the counters.'), findsNothing);
+    expect(find.byKey(addKey), findsOneWidget);
+  });
+
+  testWidgets('counters still loading offer no Add counter (#1077)', (
+    tester,
+  ) async {
+    final never = StreamController<List<ApiaryCounter>>();
+    addTearDown(never.close);
+    await tester.pumpWidget(
+      _buildApp(
+        apiaries: const [Apiary(id: 'a1', name: 'Serra Norte', hiveCount: 3)],
+        countersStream: () => never.stream,
+      ),
+    );
+    await tester.pumpAndSettle();
+    GoRouter.of(tester.element(find.byType(Scaffold).first)).go('/apiaries/a1');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('apiary-detail-hive-count')), findsOneWidget);
+    expect(
+      find.byKey(const Key('apiary-detail-add-counter-button')),
+      findsNothing,
     );
   });
 
@@ -1276,7 +1332,7 @@ void main() {
       // from the route's own `?apiaryId=a1` (app_router.dart's `todoNew`
       // builder).
       expect(find.byKey(const Key('todo-title-field')), findsOneWidget);
-      expect(find.text('New todo'), findsWidgets);
+      expect(find.text('Add todo'), findsWidgets);
       expect(find.text('Serra Norte'), findsOneWidget);
     });
 
@@ -1494,7 +1550,7 @@ void _layoutTests() {
 
       expectVerticallyCentredIn(
         tester,
-        find.textContaining('boom'),
+        loadErrorContent(),
         region: tester.getRect(find.byType(StatefulNavigationShell)),
         label: 'a lone error message',
       );

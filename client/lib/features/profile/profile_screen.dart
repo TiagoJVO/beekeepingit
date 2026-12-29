@@ -5,12 +5,16 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/config/app_config.dart';
+import '../../core/diagnostics/log.dart';
+import '../../core/l10n/error_messages.dart';
 import '../../core/l10n/supported_locales.dart';
 import '../../core/platform/external_link_platform.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
@@ -97,41 +101,38 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         // currently require.
         context.go('/home');
       }
-    } on ApiException catch (e) {
+    } on ApiException catch (e, st) {
+      appLog('profile save failed', name: 'profile', error: e, stackTrace: st);
       if (!mounted) return;
       setState(() {
-        _fieldErrors = {for (final fe in e.fieldErrors) fe.field: fe.message};
+        _fieldErrors = {
+          for (final fe in e.fieldErrors)
+            fe.field: serverFieldErrorMessage(l10n, fe),
+        };
       });
       // Only `name` has a field on this form that renders its own error
-      // below. Any other field the server rejects (e.g.
-      // `locale`, which has no dedicated error slot) would otherwise be
-      // silently dropped entirely once `_fieldErrors` is non-empty (the
-      // generic snackbar below used to be suppressed whenever *any* field
-      // error came back) — surface those unrendered field errors via the
-      // snackbar too.
+      // below. A field the server rejects without one (e.g. `locale`) would
+      // otherwise be silently dropped, so the toast reports those.
       final unrendered = _fieldErrors.keys.where((k) => k != 'name');
       if (_fieldErrors.isEmpty || unrendered.isNotEmpty) {
-        final msg = unrendered.isNotEmpty
-            ? unrendered.map((k) => _fieldErrors[k]).join('\n')
-            : e.detail;
-        showAppToast(ScaffoldMessenger.of(context), l10n.profileSaveError(msg));
+        final reasons = {for (final k in unrendered) _fieldErrors[k]};
+        showAppToast(
+          ScaffoldMessenger.of(context),
+          reasons.isEmpty
+              ? actionErrorMessage(l10n, l10n.profileSaveError, e)
+              : '${l10n.profileSaveError} ${reasons.join(' ')}',
+        );
       }
-    } on Exception catch (_) {
+    } on Exception catch (e, st) {
       // Narrowed to `Exception` (not a bare `catch`, which also matches
-      // `Error` subtypes): a programming bug surfacing as an `Error` (e.g. a
-      // null-check/type failure) should propagate — visible as a crash/error
-      // report — rather than being swallowed and rendered as if it were a
-      // normal, expected failure. And even for a genuine `Exception`, show a
-      // fixed, localized message instead of its raw `toString()`: only
-      // `ApiException.detail`/field messages above are structured enough to
-      // show to the user verbatim.
+      // `Error` subtypes): a programming bug surfacing as an `Error` should
+      // propagate rather than be rendered as an expected failure.
+      appLog('profile save failed', name: 'profile', error: e, stackTrace: st);
       if (!mounted) return;
-      // Fixed copy rather than server text, but bounded all the same: at 200%
-      // text on a 375x812 phone this one measured 188 logical pixels in EN and
-      // 148 in PT, over the 136 band `BrandDimens.scrollBottomInset` reserves
-      // (#813). Every toast routes through the bounded content since #640, so
-      // the cap covers this one without a special case.
-      showAppToast(ScaffoldMessenger.of(context), l10n.profileGenericError);
+      showAppToast(
+        ScaffoldMessenger.of(context),
+        actionErrorMessage(l10n, l10n.profileSaveError, e),
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -145,13 +146,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     return Scaffold(
       appBar: AppBar(title: ScreenTitle(l10n.profileTitle)),
       body: profileAsync.when(
+        skipLoadingOnRefresh: !profileAsync.hasError,
         loading: () => const Center(child: CircularProgressIndicator()),
-        // A fixed, localized message — never the raw error object. This is
-        // a rendering callback rather than a `catch`, so it can't be
-        // narrowed the way `_save`'s error handling above is, but an
-        // unexpected profile-load failure (e.g. a decode bug) is the same
-        // shape of leak and gets the same fix.
-        error: (_, _) => Center(child: Text(l10n.profileGenericError)),
+        error: (err, _) => LoadErrorView(
+          message: l10n.profileLoadError,
+          error: err,
+          onRetry: () => retryLoad(ref, [profileProvider]),
+        ),
         data: (profile) {
           _syncFromProfile(profile);
           // Horizontally centred (so the 480px column stays middle-of-page on
@@ -185,8 +186,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   24,
                   BrandDimens.scrollBottomInsetOf(context),
                 ),
-                child: Form(
-                  key: _formKey,
+                child: AnnouncedForm(
+                  formKey: _formKey,
                   child: _ProfileFormFields(
                     l10n: l10n,
                     nameController: _nameController,
@@ -284,17 +285,8 @@ class _ProfileFormFields extends StatelessWidget {
             // soon as any one of them is touched.
             autovalidateMode: AutovalidateMode.onUserInteraction,
             onChanged: (_) => onFieldEdited('name'),
-            // Both messages — the local validator's and the server's 422 —
-            // are announced, not just painted (#750, FR-AX-1, D-18). The
-            // server one travels as `forceErrorText:` so it also sets
-            // `FormFieldState.hasError`, which is what marks the field
-            // `validationResult: invalid`; a decoration-only `error:`/
-            // `errorText:` would leave it reading as VALID under a visibly
-            // red message. It overrides the validator and blocks the next
-            // save until the value changes — see field_error.dart, and
-            // `onChanged` above, which is what releases it.
+            // The server's verdict; editing the field releases it.
             forceErrorText: fieldErrors['name'],
-            errorBuilder: announcedFieldError,
             // The server counts the name after cleaning it.
             validator: (v) {
               final name = sanitizedMemberName(v);

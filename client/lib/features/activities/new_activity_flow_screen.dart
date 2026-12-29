@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/field_action_button.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/option_row.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/app_theme.dart';
@@ -74,8 +76,16 @@ class _NewActivityFlowScreenState extends ConsumerState<NewActivityFlowScreen> {
     return ref
         .watch(apiariesStreamProvider)
         .when(
+          skipLoadingOnRefresh: !ref.watch(apiariesStreamProvider).hasError,
           loading: () => const Center(child: CircularProgressIndicator()),
-          error: (err, _) => Center(child: Text(l10n.apiariesError('$err'))),
+          error: (err, _) => LoadErrorView(
+            message: l10n.apiariesError,
+            error: err,
+            onRetry: () => retryLoad(ref, [
+              apiariesRepositoryProvider,
+              apiariesStreamProvider,
+            ]),
+          ),
           data: (apiaries) {
             if (apiaries.isEmpty) return const _NoApiariesStep();
             if (apiaries.length == 1) {

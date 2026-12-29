@@ -68,6 +68,44 @@ void main() {
     });
   });
 
+  testWidgets('Try again also re-runs the badge count, which keeps the '
+      'default retry (#1077)', (tester) async {
+    expect(syncNeedsFixCountProvider.retry, isNull);
+    var counts = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          memberNamesProvider.overrideWith((ref) async => <String, String>{}),
+          syncRejectedRepositoryProvider.overrideWith(
+            (ref) => SyncRejectedRepository(_FakeRejectedStore([])),
+          ),
+          syncRejectedOpsProvider.overrideWith(
+            (ref) => Stream.error(StateError('boom')),
+          ),
+          syncNeedsFixCountProvider.overrideWith((ref) {
+            counts++;
+            return Stream.error(StateError('boom'));
+          }),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: kSupportedLocales,
+          home: SyncNeedsFixScreen(),
+        ),
+      ),
+    );
+    // The header badge is what listens to it in the app.
+    ProviderScope.containerOf(tester.element(find.byType(SyncNeedsFixScreen)))
+        .listen(syncNeedsFixCountProvider, (_, _) {});
+    await tester.pumpAndSettle();
+    expect(counts, 1);
+
+    await tester.tap(find.byKey(const Key('load-error-retry')));
+    await tester.pumpAndSettle();
+
+    expect(counts, 2);
+  });
+
   group('edits of records the server does not have (#990)', () {
     const gone =
         'This record is no longer on the server, so your change was not saved.';
@@ -383,9 +421,7 @@ void main() {
 
       expect(find.textContaining('12'), findsOneWidget);
       expect(
-        find.text(
-          'Activities, to-dos and journey plans are not created again.',
-        ),
+        find.text('Activities, todos and journey plans are not created again.'),
         findsOneWidget,
       );
     });

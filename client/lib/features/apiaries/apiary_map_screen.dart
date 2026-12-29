@@ -8,7 +8,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/geo/device_location.dart';
 import '../../core/geo/haversine.dart';
 import '../../core/l10n/locale_formatting.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_tokens.dart';
@@ -219,12 +221,15 @@ class _ApiaryMapScreenState extends ConsumerState<ApiaryMapScreen> {
     };
 
     return apiariesAsync.when(
+      skipLoadingOnRefresh: !apiariesAsync.hasError,
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (err, _) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(l10n.apiariesError('$err')),
-        ),
+      error: (err, _) => LoadErrorView(
+        message: l10n.apiariesError,
+        error: err,
+        onRetry: () => retryLoad(ref, [
+          apiariesRepositoryProvider,
+          apiariesStreamProvider,
+        ]),
       ),
       data: (apiaries) {
         final located = apiaries.where((a) => a.hasLocation).toList();
@@ -494,15 +499,9 @@ class _Map extends StatelessWidget {
               Marker(
                 key: const Key('apiary-map-user-marker'),
                 point: userLocation!,
-                // 56x56 (matching _ApiaryPin's own marker box below), not the
-                // previous 44x44: that box was too tight for the badge+icon
-                // column at ANY font size (a pre-existing overflow —
-                // Column overflowed by 20+ pixels — that no prior test
-                // caught, since none previously rendered this marker with an
-                // actually-available location; surfaced by this PR's new
-                // theme-token coverage).
-                width: 56,
-                height: 56,
+                // As wide as an apiary pin, for the label.
+                width: 132,
+                height: 60,
                 child: _UserPin(label: userLocationLabel),
               ),
           ],
@@ -618,6 +617,8 @@ class _UserPin extends StatelessWidget {
             ),
             child: Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: theme.textTheme.labelSmall?.copyWith(
                 color: theme.colorScheme.onTertiary,
                 fontWeight: FontWeight.bold,

@@ -8,7 +8,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/geo/device_location.dart';
 import '../../core/geo/haversine.dart';
 import '../../core/l10n/locale_formatting.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/content_column.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
@@ -314,13 +316,16 @@ class _ApiariesListScreenState extends ConsumerState<ApiariesListScreen>
             children: [
               ContentColumn(
                 child: viewModel.when(
+                  skipLoadingOnRefresh: !viewModel.hasError,
                   loading: () =>
                       const Center(child: CircularProgressIndicator()),
-                  error: (err, _) => Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(l10n.apiariesError('$err')),
-                    ),
+                  error: (err, _) => LoadErrorView(
+                    message: l10n.apiariesError,
+                    error: err,
+                    onRetry: () => retryLoad(ref, [
+                      apiariesRepositoryProvider,
+                      apiariesStreamProvider,
+                    ]),
                   ),
                   data: (vm) {
                     if (!vm.hasAnyApiaries) {
@@ -567,6 +572,31 @@ class _LocationFallbackBanner extends ConsumerWidget {
     };
     if (reason == null) return const SizedBox.shrink();
 
+    final message = Row(
+      children: [
+        Icon(
+          Icons.info_outline,
+          size: 18,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(reason, style: Theme.of(context).textTheme.bodySmall),
+        ),
+      ],
+    );
+    final button = TextButton(
+      key: const Key('apiaries-location-retry-button'),
+      style: TextButton.styleFrom(
+        minimumSize: const Size(kMinTapTarget, kMinTapTarget),
+      ),
+      onPressed: () => ref.read(deviceLocationProvider.notifier).retry(),
+      child: Text(l10n.apiariesLocationRetry),
+    );
+    // At large text the button beside the message would leave it a few
+    // characters wide, so it goes below.
+    final stacked = MediaQuery.textScalerOf(context).scale(10) > 13;
+
     return Container(
       key: const Key('apiaries-location-fallback-banner'),
       width: double.infinity,
@@ -576,27 +606,17 @@ class _LocationFallbackBanner extends ConsumerWidget {
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.info_outline,
-            size: 18,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(reason, style: Theme.of(context).textTheme.bodySmall),
-          ),
-          TextButton(
-            key: const Key('apiaries-location-retry-button'),
-            style: TextButton.styleFrom(
-              minimumSize: const Size(kMinTapTarget, kMinTapTarget),
+      child: stacked
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [message, button],
+            )
+          : Row(
+              children: [
+                Expanded(child: message),
+                button,
+              ],
             ),
-            onPressed: () => ref.read(deviceLocationProvider.notifier).retry(),
-            child: Text(l10n.apiariesLocationRetry),
-          ),
-        ],
-      ),
     );
   }
 }

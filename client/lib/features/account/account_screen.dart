@@ -6,12 +6,16 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/auth_controller.dart';
 import '../../core/config/app_config.dart';
+import '../../core/diagnostics/log.dart';
+import '../../core/l10n/error_messages.dart';
 import '../../core/l10n/supported_locales.dart';
 import '../../core/platform/external_link_platform.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
+import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../shell/sync_status.dart';
@@ -115,20 +119,28 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
       saved = true;
       if (!mounted) return;
       showAppToast(ScaffoldMessenger.of(context), l10n.profileSaveSuccess);
-    } on ApiException catch (e) {
+    } on ApiException catch (e, st) {
+      appLog('profile save failed', name: 'account', error: e, stackTrace: st);
       if (!mounted) return;
       setState(() {
-        _fieldErrors = {for (final fe in e.fieldErrors) fe.field: fe.message};
+        _fieldErrors = {
+          for (final fe in e.fieldErrors)
+            fe.field: serverFieldErrorMessage(l10n, fe),
+        };
       });
       if (_fieldErrors.isEmpty) {
         showAppToast(
           ScaffoldMessenger.of(context),
-          l10n.profileSaveError(e.detail),
+          actionErrorMessage(l10n, l10n.profileSaveError, e),
         );
       }
-    } catch (e) {
+    } catch (e, st) {
+      appLog('profile save failed', name: 'account', error: e, stackTrace: st);
       if (!mounted) return;
-      showAppToast(ScaffoldMessenger.of(context), l10n.profileSaveError('$e'));
+      showAppToast(
+        ScaffoldMessenger.of(context),
+        actionErrorMessage(l10n, l10n.profileSaveError, e),
+      );
     } finally {
       if (mounted) {
         if (!saved) markUnsavedChanges();
@@ -159,9 +171,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
       await ref.read(syncNowProvider)();
       if (!mounted) return;
       showAppToast(messenger, l10n.accountSyncNowTriggered);
-    } catch (e) {
+    } catch (e, st) {
+      appLog('sync now failed', name: 'account', error: e, stackTrace: st);
       if (!mounted) return;
-      showAppToast(messenger, l10n.accountSyncNowError('$e'));
+      showAppToast(messenger, l10n.accountSyncNowError);
     } finally {
       if (mounted) setState(() => _syncing = false);
     }
@@ -201,8 +214,13 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
         title: ScreenTitle(l10n.accountTitle),
       ),
       body: profileAsync.when(
+        skipLoadingOnRefresh: !profileAsync.hasError,
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, _) => Center(child: Text(l10n.profileSaveError('$err'))),
+        error: (err, _) => LoadErrorView(
+          message: l10n.profileLoadError,
+          error: err,
+          onRetry: () => retryLoad(ref, [profileProvider]),
+        ),
         data: (profile) {
           _syncFromProfile(profile);
           // Horizontally centred (so the 480px column stays middle-of-page on
@@ -247,8 +265,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                     const SizedBox(height: 24),
                     SectionHeader(l10n.accountProfileSectionTitle),
                     const SizedBox(height: 16),
-                    Form(
-                      key: _formKey,
+                    AnnouncedForm(
+                      formKey: _formKey,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -270,21 +288,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                                 _clearFieldError('name');
                                 markUnsavedChanges();
                               },
-                              // Both messages — the local validator's and
-                              // the server's 422 — are announced, not just
-                              // painted (#750, FR-AX-1, D-18). The server
-                              // one travels as `forceErrorText:` so it also
-                              // sets `FormFieldState.hasError`, which is
-                              // what marks the field
-                              // `validationResult: invalid`; a
-                              // decoration-only `error:`/`errorText:` would
-                              // leave it reading as VALID under a visibly
-                              // red message. It overrides the validator and
-                              // blocks the next save until the value
-                              // changes — `onChanged` above is what
-                              // releases it (see field_error.dart).
+                              // The server's verdict; editing the field releases it.
                               forceErrorText: _fieldErrors['name'],
-                              errorBuilder: announcedFieldError,
                               // The server counts the name after cleaning it.
                               validator: (v) {
                                 final name = sanitizedMemberName(v);

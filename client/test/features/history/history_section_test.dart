@@ -217,7 +217,7 @@ void main() {
       // event, not silently overwritten".
       expect(find.text('Superseded'), findsOneWidget);
       expect(
-        find.text('Replaced by a newer version from another device'),
+        find.text('Replaced by a newer version from another device.'),
         findsOneWidget,
       );
     });
@@ -231,7 +231,7 @@ void main() {
       await _scrollToHistory(tester);
 
       expect(find.byKey(const Key('history-empty')), findsOneWidget);
-      expect(find.text('No changes recorded yet'), findsOneWidget);
+      expect(find.text('No changes recorded yet.'), findsOneWidget);
       expect(find.byKey(const Key('history-view-all-button')), findsNothing);
     });
 
@@ -317,7 +317,7 @@ void main() {
       // WCAG 2.2 AA: the visually-separate event/actor/time lines collapse
       // into a single announcement instead of three orphaned fragments.
       expect(
-        find.bySemanticsLabel(RegExp('^Created by \u2068You\u2069, .+')),
+        find.bySemanticsLabel(RegExp('^Created, \u2068You\u2069, .+')),
         findsOneWidget,
       );
       handle.dispose();
@@ -346,11 +346,11 @@ void main() {
     await _scrollToHistory(tester);
 
     expect(
-      find.bySemanticsLabel(RegExp('^Updated by .+, Changed: Name')),
+      find.bySemanticsLabel(RegExp('^Updated, .+, Changed: Name')),
       findsOneWidget,
     );
     expect(
-      find.bySemanticsLabel(RegExp('^Superseded by .+, .*newer')),
+      find.bySemanticsLabel(RegExp('^Superseded, .+, .*newer')),
       findsOneWidget,
     );
     handle.dispose();

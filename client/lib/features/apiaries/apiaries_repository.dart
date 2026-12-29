@@ -9,6 +9,7 @@ import '../../core/sync/lww_delete.dart';
 import '../../core/sync/powersync_local_store.dart';
 import '../../core/sync/powersync_schema.dart';
 import '../../core/sync/powersync_service.dart';
+import '../../core/sync/retry_load.dart';
 import '../../core/sync/sync_op_draft.dart';
 import '../organization/organization_repository.dart';
 import 'counter_types.dart';
@@ -551,7 +552,7 @@ final apiariesRepositoryProvider = FutureProvider<ApiariesRepository>((
 ) async {
   final session = await ref.watch(powerSyncProvider.future);
   return ApiariesRepository(PowerSyncLocalStore(session.db));
-});
+}, retry: noRetry);
 
 /// Live list of the org's apiaries, straight from local SQLite
 /// (offline-first) — depends on [organizationProvider] so the query is
@@ -562,7 +563,7 @@ final apiariesStreamProvider = StreamProvider<List<Apiary>>((ref) async* {
   final repo = await ref.watch(apiariesRepositoryProvider.future);
   final org = await ref.watch(organizationProvider.future);
   yield* repo.watchAll(organizationId: org?.id);
-});
+}, retry: localReadRetry);
 
 /// Live counter rows for one apiary (#256) — what the detail screen's
 /// generic counters section watches. Family-keyed by apiary id; overridable
@@ -571,7 +572,7 @@ final apiaryCountersProvider = StreamProvider.autoDispose
     .family<List<ApiaryCounter>, String>((ref, apiaryId) async* {
       final repo = await ref.watch(apiariesRepositoryProvider.future);
       yield* repo.watchCountersFor(apiaryId);
-    });
+    }, retry: localReadRetry);
 
 /// Live single apiary by id (HIGH finding) — what the detail screen watches
 /// instead of the whole-org [apiariesStreamProvider]. Family-keyed +
@@ -584,7 +585,7 @@ final apiaryByIdProvider = StreamProvider.autoDispose.family<Apiary?, String>((
   final repo = await ref.watch(apiariesRepositoryProvider.future);
   final org = await ref.watch(organizationProvider.future);
   yield* repo.watchById(apiaryId, organizationId: org?.id);
-});
+}, retry: localReadRetry);
 
 /// Client-side search over the locally-synced apiary set (FR-AP-6, D-17:
 /// client-side, apiaries-only, matches on name and location). Originally

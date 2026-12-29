@@ -373,7 +373,7 @@ void main() {
 
       await _tapMarker(tester, Key('apiary-marker-${_serraNorte.id}'));
       expect(
-        find.text('Selected Serra Norte. Tap another apiary to measure.'),
+        find.text('Selected: Serra Norte. Tap another apiary to measure.'),
         findsOneWidget,
       );
 
@@ -420,7 +420,7 @@ void main() {
 
     await _tapMarker(tester, Key('apiary-marker-${_serraNorte.id}'));
     expect(
-      find.text('Selected Serra Norte. Tap another apiary to measure.'),
+      find.text('Selected: Serra Norte. Tap another apiary to measure.'),
       findsOneWidget,
     );
 
@@ -854,7 +854,7 @@ void main() {
         final userMarker = find.byKey(const Key('apiary-map-user-marker'));
         final theme = Theme.of(tester.element(userMarker));
         final labelText = tester.widget<Text>(
-          find.descendant(of: userMarker, matching: find.text('You')),
+          find.descendant(of: userMarker, matching: find.text('Your location')),
         );
 
         expect(
@@ -1001,7 +1001,7 @@ void main() {
           findsNothing,
         );
         expect(
-          find.text('Selected You. Tap another apiary to measure.'),
+          find.text('Selected: Your location. Tap another apiary to measure.'),
           findsOneWidget,
         );
 
@@ -1018,7 +1018,9 @@ void main() {
           decimalDigits: 2,
         ).format(km);
         expect(
-          find.textContaining('You to ${_valeDasEguas.name}: $enFormatted'),
+          find.textContaining(
+            'Your location to ${_valeDasEguas.name}: $enFormatted',
+          ),
           findsOneWidget,
         );
       },
@@ -1049,7 +1051,7 @@ void main() {
 
       await _tapMarker(tester, Key('apiary-marker-${_serraNorte.id}'));
       expect(
-        find.text('Selected Serra Norte. Tap another apiary to measure.'),
+        find.text('Selected: Serra Norte. Tap another apiary to measure.'),
         findsOneWidget,
       );
 
