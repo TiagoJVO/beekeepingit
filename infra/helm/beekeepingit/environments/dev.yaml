@@ -42,7 +42,7 @@ authentik:
 
 # Per-IP limits on the login/registration API (#416). On here so CI exercises them; k3d hides
 # client addresses, so locally all browsers share one bucket. The whole browser suite signs in
-# through it at once, so `auth-flows` gets twice the chart's burst here, and only here (#958).
+# through it at once, so `auth-flows` gets three times the chart's burst here, and only here (#958, #964).
 # Helm replaces lists whole, hence every field.
 gateway:
   authRateLimits:
@@ -52,7 +52,7 @@ gateway:
         path: /api/v3/flows/executor
         average: 2
         period: 1m
-        burst: 200
+        burst: 300
       - name: auth-enrollment
         path: /api/v3/flows/executor/beekeepingit-enrollment
         average: 1

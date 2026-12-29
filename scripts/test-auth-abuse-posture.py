@@ -369,6 +369,9 @@ def two_step_problems(text, by_id, bound, require, live):
     for name, stage in (("stage-two-step-validate", ours), ("the stock code page", stock)):
         if field(stage, "static_otp_throttling_factor") != "0":
             found.append(f"{name} must set static_otp_throttling_factor: 0")
+        # "Remember this device" would sign in for a while without the second step.
+        if field(stage, "last_auth_threshold") not in (None, "seconds=0"):
+            found.append(f"{name} must ask every time: no last_auth_threshold")
     # A stage picked in a validation stage runs with no policy of its own.
     if any("configuration_stages" in e or "not_configured_action: configure" in e for e in by_id["__all__"]):
         found.append("no validation stage may configure: set-up stages are bound directly")
@@ -1932,6 +1935,11 @@ class Posture(unittest.TestCase):
         self.assertTrue(problems(self.text + bypass))
         for old, new, count in (
             ("      static_otp_throttling_factor: 0\n", "      static_otp_throttling_factor: 1\n", 2),
+            (
+                "      static_otp_throttling_factor: 0\n",
+                "      static_otp_throttling_factor: 0\n      last_auth_threshold: days=30\n",
+                2,
+            ),
             ("      not_configured_action: skip\n", "      not_configured_action: configure\n", 1),
             ("      device_classes: [static, totp, webauthn]\n", "      device_classes: [totp]\n", 1),
             ("    id: binding-totp-setup-stock\n    state: created\n", "    id: binding-totp-setup-stock\n", 1),

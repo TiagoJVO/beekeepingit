@@ -142,9 +142,19 @@ def two_step_wiring():
     )
     if deciding != ["beekeepingit-internal-user-type", "beekeepingit-login-own-account"]:
         return f"the Google login stage has {deciding}"
+    if not PolicyBinding.objects.filter(
+        target__in=FlowStageBinding.objects.filter(
+            target__slug="beekeepingit-source-enrollment", order=100
+        ),
+        policy__name="beekeepingit-login-own-account",
+        enabled=True,
+    ).exists():
+        return "the Google sign-up login stage has no check"
     validate = AuthenticatorValidateStage.objects
     for name in ("default-authentication-mfa-validation", "beekeepingit-two-step-validate"):
         stage = validate.filter(name=name).first()
+        if stage and stage.last_auth_threshold != "seconds=0":
+            return f"{name} does not ask every time"
         if not stage or (stage.static_otp_throttling_factor, stage.not_configured_action) != (0, "skip"):
             return f"{name} is not as it must be"
     return None

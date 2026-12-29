@@ -151,6 +151,7 @@ Widget _buildScreen(
   int needsFixCount = 0,
   LocalPrefs? settingsPrefs,
   ExternalLinkPlatform? links,
+  Locale? locale,
 }) {
   final prefs = settingsPrefs ?? _FakeLocalPrefs();
   return ProviderScope(
@@ -192,10 +193,11 @@ Widget _buildScreen(
         NotificationPreferencesRepository(prefs: prefs),
       ),
     ],
-    child: const MaterialApp(
+    child: MaterialApp(
+      locale: locale,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: kSupportedLocales,
-      home: AccountScreen(),
+      home: const AccountScreen(),
     ),
   );
 }
@@ -370,6 +372,21 @@ void main() {
       links.opened.single,
       'https://auth.beekeepingit.local:8443/if/user/settings/credentials',
     );
+  });
+
+  testWidgets('pt: two-step verification is offered in Portuguese (#896)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _buildScreen(
+        _FakeProfileController(_profile()),
+        locale: const Locale('pt'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Verificação em dois passos'), findsOneWidget);
+    expect(find.textContaining('escolha Inscrever'), findsOneWidget);
   });
 
   testWidgets('does not show a subscription/billing section (D-4)', (
