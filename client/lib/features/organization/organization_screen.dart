@@ -10,6 +10,7 @@ import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
+import '../../core/widgets/pinned_action_bar.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
@@ -224,16 +225,6 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
                     ),
                   ),
                   const SizedBox(height: 24),
-                  PrimaryActionButton(
-                    key: const Key('organization-save-button'),
-                    label: l10n.organizationSaveButton,
-                    busy: _saving,
-                    onPressed: () => _save(l10n),
-                  ),
-                  // AFTER the save button on purpose: the a11y focus-order
-                  // test asserts name -> address -> save, and this must not
-                  // come between them.
-                  const SizedBox(height: 12),
                   SecondaryActionButton(
                     key: const Key('organization-join-instead-button'),
                     label: l10n.organizationJoinInsteadButton,
@@ -244,6 +235,14 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
               ),
             ),
           ),
+        ),
+      ),
+      bottomNavigationBar: PinnedActionBar(
+        child: PrimaryActionButton(
+          key: const Key('organization-save-button'),
+          label: l10n.organizationSaveButton,
+          busy: _saving,
+          onPressed: () => _save(l10n),
         ),
       ),
     );

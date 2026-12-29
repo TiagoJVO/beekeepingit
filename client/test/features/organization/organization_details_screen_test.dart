@@ -946,8 +946,8 @@ void main() {
   // what this test pins.
   group('the bottom chrome band (#789, FR-UX-2)', () {
     for (final textScale in [1.0, 2.0]) {
-      testWidgets('the form reserves the bottom chrome band under Save, at '
-          '${textScale}x text', (tester) async {
+      testWidgets('the form reserves the bottom chrome band under its fields, '
+          'at ${textScale}x text', (tester) async {
         useFieldPhone(tester, textScale: textScale);
 
         await tester.pumpWidget(_buildScreen(_FakeOrganizationController()));
@@ -958,10 +958,12 @@ void main() {
 
         expectReservesBottomBand(
           tester,
-          lastRow: find.byKey(_saveButton),
+          lastRow: find.byKey(
+            const Key('organization-details-registration-number-field'),
+          ),
           scrollable: scroll,
           reason:
-              'the form must leave a toast a band of its own below Save, '
+              'the form must leave a toast a band of its own below its fields, '
               'not end flush against the window bottom',
         );
       });

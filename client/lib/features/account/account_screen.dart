@@ -16,6 +16,7 @@ import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../core/widgets/load_error_view.dart';
+import '../../core/widgets/pinned_action_bar.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../shell/sync_status.dart';
@@ -203,6 +204,15 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
     AppLocalizations l10n,
     AsyncValue<Profile> profileAsync,
   ) {
+    // Most of this screen saves by itself, so the form's button shows only
+    // from the first unsaved edit until the save ends.
+    final showsSave = profileAsync.when(
+      skipLoadingOnRefresh: !profileAsync.hasError,
+      loading: () => false,
+      error: (_, _) => false,
+      data: (_) => hasUnsavedChanges || _saving,
+    );
+
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -307,6 +317,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                             label: l10n.profileLocaleLabel,
                             child: DropdownButtonFormField<String>(
                               key: const Key('account-locale-field'),
+                              isExpanded: true,
                               initialValue: _locale,
                               // Endonyms, deliberately untranslated: each
                               // option must read correctly to a speaker of
@@ -329,13 +340,6 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                                 markUnsavedChanges();
                               },
                             ),
-                          ),
-                          const SizedBox(height: 24),
-                          PrimaryActionButton(
-                            key: const Key('account-save-button'),
-                            label: l10n.profileSaveButton,
-                            busy: _saving,
-                            onPressed: () => _save(l10n),
                           ),
                         ],
                       ),
@@ -441,6 +445,16 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
           );
         },
       ),
+      bottomNavigationBar: showsSave
+          ? PinnedActionBar(
+              child: PrimaryActionButton(
+                key: const Key('account-save-button'),
+                label: l10n.profileSaveButton,
+                busy: _saving,
+                onPressed: () => _save(l10n),
+              ),
+            )
+          : null,
     );
   }
 }
