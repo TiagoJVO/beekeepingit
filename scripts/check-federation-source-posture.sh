@@ -242,7 +242,7 @@ awk -v MAPPING="${link_mapping_id}" -v ENROLL_FLOW="${enroll_flow_id}" \
 
   # Authentik`s own set-up stage of `kind`, by its name.
   function setup_stage(kind) {
-    return body ~ ("(^|[^A-Za-z0-9_-])stage[[:space:]]*:[[:space:]]*!Find[[:space:]]*[[][[:space:]]*authentik_stages_authenticator_" kind "[.]authenticator" kind "stage,[[:space:]]*[[]name,[[:space:]]*default-authenticator-" kind "-setup[]][]]")
+    return body ~ ("(^|[^A-Za-z0-9_-])stage[[:space:]]*:[[:space:]]*!Find[[:space:]]*[[][[:space:]]*authentik_stages_authenticator_" kind "[.]authenticator" kind "stage,[[:space:]]*[[]name,[[:space:]]*default-authenticator-" kind "-setup[]],?[[:space:]]*[]]")
   }
 
   function flush() {

@@ -982,6 +982,8 @@ entries:
         .pf-c-login__main{--pf-global--BackgroundColor--100:var(--bkit-ground);--bkit-field-height:56px;--bkit-field-radius:14px;--bkit-align:center;--bkit-label-gap:6px}
         .pf-c-card{--pf-global--BackgroundColor--dark-100:#3D3454;border-radius:16px}
         select.pf-c-form-control{padding-left:16px!important}
+        .primary-content .username{min-width:0;overflow-wrap:anywhere}
+        input.pf-c-form-control.pf-m-monospace{font-family:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif}
         .pf-c-form-control{--pf-c-form-control--PaddingLeft:16px;height:auto;min-height:var(--bkit-field-height,44px);border:1px solid var(--bkit-border)!important;border-radius:var(--bkit-field-radius,12px)!important}
         .pf-c-button{border-radius:12px}
         a.pf-c-button{display:inline-flex;align-items:center;justify-content:center}
@@ -3791,7 +3793,11 @@ entries:
     id: binding-auth-two-step-setup
     identifiers:
       target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
-      stage: !Find [authentik_stages_authenticator_totp.authenticatortotpstage, [name, default-authenticator-totp-setup]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_totp.authenticatortotpstage,
+          [name, default-authenticator-totp-setup],
+        ]
       order: 32
     attrs:
       evaluate_on_plan: false
@@ -3800,7 +3806,11 @@ entries:
     id: binding-auth-two-step-codes
     identifiers:
       target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
-      stage: !Find [authentik_stages_authenticator_static.authenticatorstaticstage, [name, default-authenticator-static-setup]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_static.authenticatorstaticstage,
+          [name, default-authenticator-static-setup],
+        ]
       order: 34
     attrs:
       evaluate_on_plan: false
@@ -3818,7 +3828,11 @@ entries:
     id: binding-source-authentication-two-step-setup
     identifiers:
       target: !KeyOf flow-source-authentication
-      stage: !Find [authentik_stages_authenticator_totp.authenticatortotpstage, [name, default-authenticator-totp-setup]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_totp.authenticatortotpstage,
+          [name, default-authenticator-totp-setup],
+        ]
       order: -30
     attrs:
       evaluate_on_plan: false
@@ -3827,7 +3841,11 @@ entries:
     id: binding-source-authentication-two-step-codes
     identifiers:
       target: !KeyOf flow-source-authentication
-      stage: !Find [authentik_stages_authenticator_static.authenticatorstaticstage, [name, default-authenticator-static-setup]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_static.authenticatorstaticstage,
+          [name, default-authenticator-static-setup],
+        ]
       order: -20
     attrs:
       evaluate_on_plan: false
@@ -3838,25 +3856,41 @@ entries:
     state: created
     identifiers:
       target: !Find [authentik_flows.flow, [slug, default-authenticator-totp-setup]]
-      stage: !Find [authentik_stages_authenticator_totp.authenticatortotpstage, [name, default-authenticator-totp-setup]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_totp.authenticatortotpstage,
+          [name, default-authenticator-totp-setup],
+        ]
   - model: authentik_flows.flowstagebinding
     id: binding-webauthn-setup-stock
     state: created
     identifiers:
       target: !Find [authentik_flows.flow, [slug, default-authenticator-webauthn-setup]]
-      stage: !Find [authentik_stages_authenticator_webauthn.authenticatorwebauthnstage, [name, default-authenticator-webauthn-setup]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_webauthn.authenticatorwebauthnstage,
+          [name, default-authenticator-webauthn-setup],
+        ]
   - model: authentik_flows.flowstagebinding
     id: binding-static-setup-stock
     state: created
     identifiers:
       target: !Find [authentik_flows.flow, [slug, default-authenticator-static-setup]]
-      stage: !Find [authentik_stages_authenticator_static.authenticatorstaticstage, [name, default-authenticator-static-setup]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_static.authenticatorstaticstage,
+          [name, default-authenticator-static-setup],
+        ]
   # The account page: codes after a first app or passkey, and an app before codes on their own.
   - model: authentik_flows.flowstagebinding
     id: binding-totp-setup-codes
     identifiers:
       target: !Find [authentik_flows.flow, [slug, default-authenticator-totp-setup]]
-      stage: !Find [authentik_stages_authenticator_static.authenticatorstaticstage, [name, default-authenticator-static-setup]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_static.authenticatorstaticstage,
+          [name, default-authenticator-static-setup],
+        ]
       order: 10
     attrs:
       evaluate_on_plan: false
@@ -3865,7 +3899,11 @@ entries:
     id: binding-webauthn-setup-codes
     identifiers:
       target: !Find [authentik_flows.flow, [slug, default-authenticator-webauthn-setup]]
-      stage: !Find [authentik_stages_authenticator_static.authenticatorstaticstage, [name, default-authenticator-static-setup]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_static.authenticatorstaticstage,
+          [name, default-authenticator-static-setup],
+        ]
       order: 10
     attrs:
       evaluate_on_plan: false
@@ -3874,7 +3912,11 @@ entries:
     id: binding-static-setup-app
     identifiers:
       target: !Find [authentik_flows.flow, [slug, default-authenticator-static-setup]]
-      stage: !Find [authentik_stages_authenticator_totp.authenticatortotpstage, [name, default-authenticator-totp-setup]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_totp.authenticatortotpstage,
+          [name, default-authenticator-totp-setup],
+        ]
       order: -5
     attrs:
       evaluate_on_plan: false

@@ -156,8 +156,7 @@ Widget _buildScreen(
   return ProviderScope(
     overrides: [
       profileProvider.overrideWith(() => controller),
-      if (links != null)
-        externalLinkPlatformProvider.overrideWithValue(links),
+      if (links != null) externalLinkPlatformProvider.overrideWithValue(links),
       isAuthenticatedProvider.overrideWithValue(true),
       organizationProvider.overrideWith(
         () => _FixedOrganizationController(role: orgRole),

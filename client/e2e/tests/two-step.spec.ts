@@ -100,6 +100,16 @@ test("a passkey added on the account page is asked for at the next sign-in", asy
     )
     .toEqual(["static", "webauthn"]);
   expect(page.url()).toContain("/if/flow/");
+  // A long address beside the avatar breaks: it made the page wider than a small phone.
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect
+    .poll(() =>
+      page
+        .locator(".ak-v2-c-drawer__content")
+        .first()
+        .evaluate((box) => box.scrollWidth - box.clientWidth),
+    )
+    .toBeLessThanOrEqual(0);
   await page.getByRole("button", { name: /security key/i }).click();
   await page.waitForURL(/\/if\/user\//, { timeout: 60_000 });
   // In the page: only the browser resolves the provider's host name here.

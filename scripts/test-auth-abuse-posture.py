@@ -125,6 +125,12 @@ NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
 def entries(text):
     """Every blueprint entry as comment-free text, in file order."""
     live = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    # A long `!Find` that Prettier broke over lines, back on one.
+    live = re.sub(
+        r":\n\s+(!Find \[\n(?:\s+.+,\n)+\s+\])",
+        lambda m: ": " + " ".join(m[1].split()).replace("[ ", "[").replace(", ]", "]"),
+        live,
+    )
     return re.split(r"^  - (?=model:)", live, flags=re.M)[1:]
 
 
