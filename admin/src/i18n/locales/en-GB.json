@@ -61,6 +61,7 @@
         "emailRequired": "Email address is required.",
         "invalidEmail": "Enter a valid email address.",
         "alreadyInvited": "That person already has a pending invitation.",
+        "rateLimited": "No more invitation emails can be sent right now. Try again later.",
         "failed": "We could not send the invitation. Please try again."
       }
     },
@@ -107,7 +108,7 @@
     },
     "changeRole": {
       "selectLabel": "Change role for {{member}}",
-      "success": "{{member}} is now {{role}}.",
+      "success": "{{member}} now has the role {{role}}.",
       "confirm": {
         "title": "Change this member's role?",
         "body": "{{member}} will change from {{from}} to {{to}}. The new permissions apply the next time they use BeekeepingIT.",
@@ -124,7 +125,7 @@
     },
     "roleCapabilities": {
       "heading": "What can each role do?",
-      "intro": "Every member of this organisation has one of two roles. Admins manage the organisation; members work with the shared hive data. These roles apply within this organisation only.",
+      "intro": "Every member of this organisation has one of two roles. Admins manage the organisation; members work with the shared apiary data. These roles apply within this organisation only.",
       "allowed": "Allowed",
       "notAllowed": "Not allowed",
       "columns": {
@@ -172,6 +173,7 @@
     "network": "We could not reach the server. Check your connection and try again.",
     "generic": "Something went wrong. Please try again.",
     "forbidden": "You do not have permission to do this.",
+    "unauthorized": "Your session has ended. Sign in again.",
     "rateLimited": "Too many requests. Wait a moment and try again.",
     "server": "The server had a problem. Try again later.",
     "retry": "Try again"

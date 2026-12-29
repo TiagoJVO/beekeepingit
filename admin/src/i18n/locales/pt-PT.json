@@ -61,6 +61,7 @@
         "emailRequired": "O endereço de email é obrigatório.",
         "invalidEmail": "Introduza um endereço de email válido.",
         "alreadyInvited": "Essa pessoa já tem um convite pendente.",
+        "rateLimited": "De momento não é possível enviar mais emails de convite. Tente novamente mais tarde.",
         "failed": "Não foi possível enviar o convite. Por favor, tente novamente."
       }
     },
@@ -107,7 +108,7 @@
     },
     "changeRole": {
       "selectLabel": "Alterar a função de {{member}}",
-      "success": "{{member}} é agora {{role}}.",
+      "success": "{{member}} tem agora a função {{role}}.",
       "confirm": {
         "title": "Alterar a função deste membro?",
         "body": "{{member}} passará de {{from}} para {{to}}. As novas permissões aplicam-se da próxima vez que essa pessoa usar o BeekeepingIT.",
@@ -124,7 +125,7 @@
     },
     "roleCapabilities": {
       "heading": "O que pode fazer cada função?",
-      "intro": "Cada membro desta organização tem uma de duas funções. Os administradores gerem a organização; os membros trabalham com os dados partilhados do apiário. Estas funções aplicam-se apenas a esta organização.",
+      "intro": "Cada membro desta organização tem uma de duas funções. Os administradores gerem a organização; os membros trabalham com os dados partilhados dos apiários. Estas funções aplicam-se apenas a esta organização.",
       "allowed": "Permitido",
       "notAllowed": "Não permitido",
       "columns": {
@@ -140,11 +141,11 @@
     }
   },
   "quotasSeam": {
-    "navLabel": "Limites de utilização (em breve)"
+    "navLabel": "Limites de utilização (mais tarde)"
   },
   "orgPicker": {
     "heading": "Escolha uma organização para administrar",
-    "intro": "Sessão iniciada como {{name}}. É um operador da plataforma — pesquise uma organização e selecione-a para gerir os seus detalhes, membros e funções.",
+    "intro": "Sessão iniciada como {{name}}. É um operador da plataforma — pesquise uma organização e selecione-a para gerir os dados, os membros e as funções dessa organização.",
     "searchLabel": "Pesquisar organizações por nome",
     "search": "Pesquisar",
     "loading": "A carregar organizações…",
@@ -172,6 +173,7 @@
     "network": "Não foi possível contactar o servidor. Verifique a sua ligação e tente novamente.",
     "generic": "Ocorreu um erro. Por favor, tente novamente.",
     "forbidden": "Não tem permissão para fazer isto.",
+    "unauthorized": "A sessão terminou. Inicie sessão novamente.",
     "rateLimited": "Demasiados pedidos. Aguarde um momento e tente novamente.",
     "server": "Ocorreu um problema no servidor. Tente novamente mais tarde.",
     "retry": "Tentar novamente"

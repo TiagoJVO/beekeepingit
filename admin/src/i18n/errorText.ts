@@ -8,6 +8,7 @@ import { ApiError } from "../api/client";
 export function errorText(t: TFunction, error: unknown, fallbackKey: ParseKeys): string {
   if (error instanceof ApiError) {
     if (error.kind === "network") return t("error.network");
+    if (error.kind === "unauthorized") return t("error.unauthorized");
     if (error.kind === "forbidden") return t("error.forbidden");
     if (error.kind === "rate-limited") return t("error.rateLimited");
     if (error.status >= 500) return t("error.server");

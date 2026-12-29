@@ -143,6 +143,10 @@ export function MemberManagement({ config, orgId }: MemberManagementProps) {
       setInviteError(t("members.invite.errors.alreadyInvited"));
       return;
     }
+    if (error instanceof ApiError && error.kind === "rate-limited") {
+      setInviteError(t("members.invite.errors.rateLimited"));
+      return;
+    }
     setInviteError(errorText(t, error, "members.invite.errors.failed"));
   }
 

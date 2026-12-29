@@ -10,6 +10,7 @@ describe.each(["en-GB", "pt-PT"])("errorText in %s (#1077)", (language) => {
 
   it.each([
     [new ApiError("network", 0, raw), "error.network"],
+    [new ApiError("unauthorized", 401, raw), "error.unauthorized"],
     [new ApiError("forbidden", 403, raw), "error.forbidden"],
     [new ApiError("rate-limited", 429, raw), "error.rateLimited"],
     [new ApiError("http", 503, raw), "error.server"],
