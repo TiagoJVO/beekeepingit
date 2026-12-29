@@ -330,7 +330,7 @@ org_id, timestamps — #50, plain scalar columns, no JSON-encoded column needed 
 polymorphic on (entity_type, entity_id), so one table per log kind serves every entity's
 timeline and BOTH `apiaries.*` and `activities.*` stream into them; JSONB/TEXT[] columns
 arrive JSON-encoded as TEXT, same convention as `activities.attributes`).
-`deleted_at` is not a local column (Sync Rules exclude tombstones). See [data.md](data.md).
+`deleted_at` is not a local column (Sync Streams exclude tombstones). See [data.md](data.md).
 
 ## Theming / brand
 

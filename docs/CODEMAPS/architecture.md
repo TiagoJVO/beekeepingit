@@ -50,7 +50,7 @@ UI mutation → ApiariesRepository → local SQLite (PowerSync CRUD queue)
    ← 200 applied | 422 rejected→dead-letter | 5xx/502 retry (stays queued)
 ```
 
-Down-sync: Postgres → PowerSync Sync Rules → device SQLite → Riverpod streams → UI.
+Down-sync: Postgres → PowerSync Sync Streams → device SQLite → Riverpod streams → UI.
 The client **never** calls REST write handlers directly — every write rides sync.
 
 ## Key cross-cutting concerns
