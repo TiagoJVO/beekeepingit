@@ -756,6 +756,14 @@ awaiting response_ (FR-ONB-3 says the admin "can invite members by email"; #641)
   message is ours** — `services/shared/mail` (SMTP transport, header-injection rejection,
   RFC 2047 headers, multipart/alternative) plus
   `services/organizations/api/invitation_email.go` (the EN/PT catalogs).
+- **The mail (#1084, #971).** The HTML part sits in the same frame as the sign-in server's mails
+  (§8.19), from `api/email_frame.html`; the posture check keeps the two copies equal. The
+  organisation and the inviter come first, under the heading; one honey button opens the sign-in
+  page, and the address is also under the card. The text part says the same without markup.
+  Portuguese guesses nobody's gender. A name written right to left does not reorder its line: the
+  subject and every text line with a name start with our own words and end with the name, the HTML
+  also wraps each name in `dir="auto"`, and no direction mark is added, since a mail app that does
+  not know one shows a box. The subject is "Invitation to join {organisation}".
 - **Two independent states, not one.** `invitations.status` stays the **lifecycle** the
   invitee drives (`pending`/`accepted`/`expired`/`revoked`); migration 00008 adds
   `delivery_status` (`pending`/`sent`/`failed`), `delivery_error`, `delivery_attempts` and
@@ -806,8 +814,8 @@ awaiting response_ (FR-ONB-3 says the admin "can invite members by email"; #641)
   first admin). Both narrow to `en-GB`/`pt-PT`; anything else degrades to English rather than
   failing a send. This message is our own template in both languages, not a Django catalog.
 - **Security posture.** The invited address, the organization name and the inviter name are
-  all user-typed. Names are scrubbed of control characters and length-capped before reaching
-  the Subject, `html/template` escapes them in the HTML part, and `services/shared/mail`
+  all user-typed. Names are scrubbed of control characters and direction marks and length-capped
+  before reaching the Subject, `html/template` escapes them in the HTML part, and `services/shared/mail`
   **rejects** (never sanitizes) any CR/LF that still reaches a header. The sign-up link is
   `APP_BASE_URL` + a constant `/login` path — no request input, so no open-redirect surface,
   and deliberately **no token**: acceptance is still accept-on-login, so a forwarded or
@@ -982,9 +990,9 @@ makes the claim mean something and revives that gate.
   `environments/*.yaml`). NetworkPolicy grew an `ingressOnly` edge kind for
   it (Authentik's pods are excluded from default-deny, so only the sink-side ingress allow may
   render — the mirror of `egressOnly`).
-- **EN/PT email content (NFR-I18N-1).** Authentik 2026.11.1 ships `en` and `pt_PT` catalogs for the
-  account-confirmation template, and the stage subject is the catalog msgid `Account Confirmation`
-  (pt_PT: "Confirmação de Conta"), so it is translated too. Mail uses the recipient's saved locale
+- **EN/PT email content (NFR-I18N-1).** The words of the confirmation mail are ours, in both
+  languages (§8.19). Its subject is Authentik's catalog msgid `Account Confirmation` (pt_PT:
+  "Confirmação de Conta"), so it is translated too. Mail uses the recipient's saved locale
   (`attributes.settings.locale`, set on the account page), and without one the language of the
   request (read in the source, not tested with a mail). `pt-PT` negotiates to `pt`, which gettext
   expands to `pt_PT` ([#412](https://github.com/TiagoJVO/beekeepingit/issues/412)).
@@ -1138,9 +1146,9 @@ path, relative>` — the same URL `reverse_with_qs` produces for the "Sign up" l
 - **i18n (NFR-I18N-1).** Prompt labels, placeholders and flow titles are DB strings Authentik
   renders without a gettext lookup, and the flow executor UI's own strings translate only into the
   shipped **web** catalogs, which at the pinned 2026.11.1 include `pt-BR` but **no `pt-PT`**. So for a
-  pt-PT browser the registration screens show English titles, field names in European Portuguese
-  (§8.26), and Authentik's own texts in Brazilian Portuguese
-  ([#860](https://github.com/TiagoJVO/beekeepingit/issues/860); re-check on version bumps). The
+  pt-PT browser the registration screens show titles (§8.27) and field names (§8.26) in European
+  Portuguese, and Authentik's own texts in Brazilian Portuguese
+  ([#1083](https://github.com/TiagoJVO/beekeepingit/issues/1083); re-check on version bumps). The
   verification email does have Portuguese (§8.10). The app's own screens (login copy, onboarding)
   are fully EN/PT via gen-l10n.
 - **A11y (D-18).** The registration UI is Authentik's flow executor (PatternFly) — the same
@@ -1376,7 +1384,7 @@ true` — so the invariant survives without extending this flow.)_ That flow als
   and the surrounding template translates only into the web catalogs Authentik ships — which at
   2026.11.1 include `pt-BR` but **no `pt-PT`** — so for a pt-PT browser the IdP's own login card shows
   Brazilian Portuguese. Tracked in
-  [#860](https://github.com/TiagoJVO/beekeepingit/issues/860); re-check on version bumps. The app's
+  [#1083](https://github.com/TiagoJVO/beekeepingit/issues/1083); re-check on version bumps. The app's
   own screens are fully EN/PT via gen-l10n.
 - **Sign-out is unaffected (verified, not assumed).** Logout is a front-channel `end_session` GET
   with `id_token_hint` (§8.5), and federation changes neither the token nor the session model —
@@ -1558,7 +1566,7 @@ issuance. Everything is config-as-code in the blueprint
   is unchanged (#363's `loginWithGoogleButton`, EN/PT, 56px target, WCAG 2.2 AA) and every refusal
   renders Authentik's own access-denied page, which carries the same upstream-owned localization
   posture already documented in §8.11/§8.13 and tracked in
-  [#860](https://github.com/TiagoJVO/beekeepingit/issues/860).
+  [#1083](https://github.com/TiagoJVO/beekeepingit/issues/1083).
 - **Testing (NFR-TST-1) — the probe is where this actually gets proven.** A live e2e through real
   Google remains unautomatable, so [`infra/ci/authentik-federation-probe.py`](../../infra/ci/authentik-federation-probe.py)
   (run by `helm-e2e.yml` through `ak shell` in the worker) grew from a posture check into the real
@@ -2400,7 +2408,7 @@ appear nowhere in the app. They read as brand colours and were nobody's brand. E
 branded surfaces is now a token in
 [`client/lib/theming/brand_tokens.dart`](../../client/lib/theming/brand_tokens.dart) — honey
 `#FCAE1A` / honeyHover `#FFC24D` / onHoney `#3A2E14` / plum700 `#50446D` / cream `#F6F3EC` on the
-flow pages, plus paper, ink, muted and hairline in the email — which is the file that carries the
+flow pages, plus paper, ink, muted, hairline, plum950 and plum800 in the mails — which is the file that carries the
 measured contrast ratios and the role rules, so the primary control on the password page is the
 **same** honey fill as the app's `PrimaryActionButton`. The faces are the app's: Archivo, with
 Playfair Display for page titles, the client's own files as whole WOFF2 copies in `files/fonts/`,
@@ -2410,17 +2418,23 @@ a third party. The system stacks stay as fallback.
 Accessibility (D-18) rides along — stock PatternFly controls are ~36px and the flow footer links have
 no hit box, so a 44x44 floor and a 3px `:focus-visible` ring are applied to these pages too.
 
-**The confirmation email.** `files/email/account_confirmation.html` shadows Authentik's built-in
-template because Django searches `TEMPLATES[0]["DIRS"]` — `[CONFIG.get("email.template_dir")]`,
-i.e. `AUTHENTIK_EMAIL__TEMPLATE_DIR` — **before** the per-app loader, so the email stage keeps
-pointing at the same template **name** and nothing about the flow changes. That direction is
-deliberate: if the file is not mounted, the built-in template renders and mail still goes out. An
-error in the file itself does stop the mail, and with it every sign-up (#973), so the posture check
-refuses a tag Django would misread and `authentik-abuse-probe.py` reads a delivered mail. It does **not** `{% extends %}`
-upstream's `email/base.html` — those block names are internal API that moves between releases, and
-extending it would inherit the very logo and footer this issue removes.
+**The mails.** Our templates in `files/email/` are served because Django searches
+`TEMPLATES[0]["DIRS"]` — `[CONFIG.get("email.template_dir")]`, i.e. `AUTHENTIK_EMAIL__TEMPLATE_DIR`
+— **before** the per-app loader, so each email stage keeps pointing at the same template **name** and
+nothing about the flow changes. That direction is deliberate: if a file is not mounted, Authentik's
+own template renders and mail still goes out. An error in a file does stop the mail, and with it every
+sign-up (#973), so the posture check refuses a tag Django would misread, the pages test renders every
+mail in both languages and `authentik-abuse-probe.py` reads a delivered one.
 
-**The logo in the mails (#1079).** The confirmation and reset mails show one picture,
+Every mail `{% extends %}` our own `beekeepingit_frame.html`, never upstream's `email/base.html`:
+those block names are internal API that moves between releases, and that file carries the logo and
+footer of another product. The frame holds the logo on a cream plate, the card, the text under it, the
+language of the mail and dark-mode rules (`prefers-color-scheme`, on palette pairs; the button stays
+honey). A mail app that drops `<style>` shows the light mail. Outlook's desktop app squares the
+corners, and its width and dark mode are only known by looking. Each mail has a `.txt` with the same
+words and the link on its own line, with `autoescape off` so that the link stays whole.
+
+**The logo in the mails (#1079).** Each mail shows one picture,
 `{appOrigin}/brand/email-logo.png`: the logo for light grounds on its own cream, drawn by the icon
 generator. The ConfigMap fills the address in at render (`replace`, never `tpl`: the files are Django
 templates). Gmail and Outlook block `data:` images, and Authentik's `cid:logo` attachment reads a
@@ -2428,20 +2442,16 @@ file from its own image, which only a mount in the gitops repo could replace. A 
 images shows the styled `alt` text, "BeekeepingIT by Melargil". The trade-off: loading the picture
 shows our own server an IP address and a time, unless the mail app proxies it. Nothing identifies the
 reader, since the address is one constant, with no query and no referrer. An environment whose app
-address is wrong or down shows the text. The invitation and linked-sign-in mails get the logo with
-their frame (#1084).
+address is wrong or down shows the text. Every mail takes it from the frame (#1084), the invitation
+from `APP_BASE_URL`.
 
-The password-reset mail (§8.24) overrides `email/password_reset.html` and `.txt` the same way.
-
-**i18n (NFR-I18N-1, D-34).** Nothing here introduces a translatable string. The only literal on the
-flow pages is the product name (also the logo's alternative text), a proper noun in both `en-GB` and `pt-PT`; every visible string in
-the email is one of Authentik's **own** msgids, copied byte-for-byte from the template it shadows, so
-the shipped `pt_PT` catalogue keeps translating it (see §8.10 — `pt-PT` negotiates to `pt`, and
-Python's gettext expands `pt` to the `pt_PT` catalogue). The flow **titles** ("Sign in", "Create your
-account", "Signing you in") remain English for everybody. This is a limit of the pinned version
-(#860, checked at 2026.11.1): `Flow.title` is one database string, `ChallengeStageView.format_title`
-(`flows/stage.py`) only fills in `%(app)s` and `%(user)s`, nothing looks it up in a catalogue, and the
-web interface ships `pt-BR` but no `pt-PT`. Re-check on a version bump.
+**i18n (NFR-I18N-1, D-34).** The only literal on the flow pages is the product name (also the logo's
+alternative text). The mails carry our own words in both languages, chosen by the language Authentik
+renders them in; the two stage mails keep Authentik's subjects, which its `pt_PT` catalogue
+translates (see §8.10 — `pt-PT` negotiates to `pt`, and Python's gettext expands `pt` to `pt_PT`).
+The flow titles are set per request (§8.27). Authentik's own texts in the web interface ship in
+`pt-BR` but no `pt-PT` ([#1083](https://github.com/TiagoJVO/beekeepingit/issues/1083)); re-check on a
+version bump.
 
 **The sign-in title stays ours (#955).** Authentik's login file writes "Welcome to authentik!" each
 time it is applied. The `beekeepingit-login-title` policy, on the sign-in flow next to the
@@ -2468,12 +2478,12 @@ run by `task repo:lint`, asserts one live, unquoted, un-gated brand entry (a quo
 `state: absent` and `conditions:` are each a way to look present and do nothing — see §8.18), its
 `default` line and three pinned flows, the dark theme, the logo equal to
 `docs/brand/logos/beekeepingit-on-dark.svg`, inlined on the sign-in pages with a size and a text
-alternative, one logo `<img>` in each mail, the primary control filled with honey and the Google
-button outlined, every hex present as a token in `brand_tokens.dart`, the tab icon
+alternative, the primary control filled with honey and the Google button outlined, every hex present as a token in `brand_tokens.dart`, the tab icon
 byte-identical to `client/web/icons/Icon-192.png` (Helm's
 `.Files.Get` returns the **empty string** for a missing path and raises nothing, so a renamed file
-ships an empty data URI and a green render), the email override wired and still on Authentik's
-msgids, and the sender still split. Since #858 it also pins `email.templateDir` **by value** (§8.20)
+ships an empty data URI and a green render), the email override wired, every mail in the one frame
+with a text part, its own words in both languages and no other product's name, the organizations
+service's copy of the frame equal to it, and the sender still split. Since #858 it also pins `email.templateDir` **by value** (§8.20)
 and checks the three brand image fields against Authentik's own `validate_file_name` whenever they
 are set. Its negative cases run with it
 ([`scripts/test-authentik-brand-posture.sh`](../../scripts/test-authentik-brand-posture.sh)), for the
@@ -2512,6 +2522,11 @@ Django's `cached.Loader` caches a resolved template per name for the life of the
 projecting a ConfigMap into a running pod does not restart it, so the chart tag carrying the ConfigMap
 must reach a cluster before the mount does). The verification is a captured mail in the Mailpit sink,
 never a pod that came up.
+
+**A changed mail needs a restart.** With `DEBUG` off, Django keeps a loaded template for the life of
+the process, and nothing restarts Authentik when the ConfigMap changes. After a release that changes
+a mail, the owner runs `kubectl rollout restart` on the Authentik server and worker; until then the
+old words go out, and a mail that extends a new frame can still find the old one.
 
 **CI proves it (#863).** `infra/ci/authentik-abuse-probe.py` reads the real confirmation and
 reset mails from Mailpit and fails without the honey fill `#FCAE1A` and the logo's address, which
@@ -2743,9 +2758,8 @@ password page carries none, and ends on Authentik's own page.
 | Signed out only, and the refusal says to sign out first                                      | a policy on the flow, and on the email and new-password stages for a link opened in a signed-in browser (a restored plan is not planned again). That link is then used up |
 | A later request in the same browser does not spoil an earlier link                           | the link sets the pending account back to its own                                                                                                                         |
 
-The mail is our `password_reset.html` and `.txt` (§8.20): authentik's translated greeting, button and
-expiry sentence, and the product named only in the logo and the sender. The greeting keeps the
-username, because two accounts may share an address (§8.11) and the reset goes to the first one
+The mail is our `password_reset.html` and `.txt` (§8.19), with authentik's translated subject. The
+greeting keeps the username, because two accounts may share an address (§8.11) and the reset goes to the first one
 found: to reach the other, enter its username.
 
 **What a reset does not do.**
@@ -2772,8 +2786,9 @@ stage's recovery flow, and delete that binding.
 
 The account's address is told when a federation source is linked to it (FR-ONB-1, NFR-SEC-1, D-7):
 a first Google sign-in that finds the account (§8.14), or a link made from an open session. One
-plain-text mail in English and Portuguese, naming the source and the time (UTC). The worker has no
-browser to take a language from.
+mail in English and Portuguese, naming the source and the time (UTC): the worker has no browser to
+take a language from. It is `source_linked.html` and `.txt` in our frame (§8.19); if the design
+cannot be rendered, the policy sends the same words as plain text.
 
 Authentik's `source_linked` event runs the notification rule `beekeepingit-source-linked`. The rule
 has **no transport**: authentik's notification mail cannot name the source. Its one policy,
@@ -2799,7 +2814,8 @@ has **no transport**: authentik's notification mail cannot name the source. Its 
 **Tests.** `scripts/check-federation-source-posture.sh` (the wiring) and
 `infra/ci/authentik-federation-probe.py` (Helm CI: both ways of linking send one mail, signing up
 sends none, a left-open flow and the daily limit). `scripts/test-auth-abuse-posture.py` (the
-allowance), `scripts/check-gateway-connection-edits.py` (rendered routes) and a `curl` step in Helm
+allowance), `infra/ci/authentik-sign-in-pages-test.py` (the framed mail and its plain fallback),
+`scripts/check-gateway-connection-edits.py` (rendered routes) and a `curl` step in Helm
 E2E (the refusal at the gateway). Google is off in CI, so the stand-in source is the proof.
 
 **Undo.** Authentik keeps rows removed from the file: ship the rule with `state: absent`, or delete
@@ -2820,8 +2836,8 @@ back when the language changes on an open form.
 | Sign-up, change of password | `policy-portuguese-prompt`, the only policy on the stage    | the stage stays as it was, and a line is logged |
 | Password reset              | `policy-recovery-proof`, after its checks; no second policy | the stage stays as it was, and a line is logged |
 
-**What stays as it was.** Page titles (#860: one database string per flow) and Authentik's own texts,
-which its web interface has in Brazilian Portuguese only, the buttons included.
+**What stays as it was.** Authentik's own texts, which its web interface has in Brazilian Portuguese
+only, the buttons included ([#1083](https://github.com/TiagoJVO/beekeepingit/issues/1083)).
 
 **Tests.** `scripts/test-auth-abuse-posture.py` holds each twin equal to its English form, rules
 included. `infra/ci/authentik-sign-in-pages-test.py` asks a real Authentik in both languages and with
@@ -2834,6 +2850,67 @@ admin interface. After a revert the policy is gone from the file, so such an ent
 binding with `!Find`, not `!KeyOf`. Until the bindings are removed, a later change to the English
 password rule does not reach the Portuguese form. The reset page follows the reverted
 `policy-recovery-proof` by itself.
+
+## 8.27 Page titles and mail in the reader's language
+
+A browser set to Portuguese sees the titles of the sign-in, sign-up, password-reset and
+password-change pages in European Portuguese (#860, NFR-I18N-1, D-34). The mails are described in
+§8.19 and §8.25.
+
+**How.** A flow's title is one database string, which Authentik does not look up in a catalogue. For
+each request the flow executor loads its own copy of the flow and runs the pending stage's policies
+before it builds the page (`format_flow_title`). A policy reaches that copy through
+`http_request.parser_context["view"].flow` and sets the title on it. Nothing saves it, and the rows
+keep the English titles.
+
+| Flow            | English             | Portuguese              |
+| --------------- | ------------------- | ----------------------- |
+| Sign in         | Sign in             | Iniciar sessão          |
+| Sign up         | Create your account | Criar conta             |
+| Password reset  | Reset your password | Redefinir palavra-passe |
+| Password change | Change password     | Alterar palavra-passe   |
+
+**Every gate votes as before.** `beekeepingit-page-title` never votes: it always returns `False`, it
+reads and writes no database, and an error gives the binding's default, also `False`. Bindings are in
+any-mode, so each stage runs exactly when its other policies say so.
+
+| Page                                   | Who decides the stage                   | Who sets the title  |
+| -------------------------------------- | --------------------------------------- | ------------------- |
+| Sign-in, the name                      | `policy-always-run`                     | `policy-page-title` |
+| Sign-in, password and code             | Authentik's own policy                  | `policy-page-title` |
+| Sign-in, check your email              | `policy-needs-email-verification`       | `policy-page-title` |
+| Sign-up, the form                      | `policy-portuguese-prompt` (always yes) | the same            |
+| Sign-up, check your email              | `policy-always-run`                     | `policy-page-title` |
+| Password reset, the name and the email | `policy-always-run`                     | `policy-page-title` |
+| Password reset, the new password       | `policy-recovery-proof`                 | the same            |
+| Password change, the current password  | `policy-has-password`                   | `policy-page-title` |
+| Password change, the new password      | `policy-portuguese-prompt` (always yes) | the same            |
+
+The two identification stages ran with no policy. With one that never votes they would be skipped, so
+each also has `policy-always-run`; blueprint apply is atomic, so the pair lands together. The sign-in
+one is Authentik's own binding, claimed like the password one (no `order`).
+
+**Limits.**
+
+- The tab and the first paint show the English title until the first challenge arrives.
+- A refusal before any stage, the page behind an emailed link that asks to continue, the Google
+  flows' refusal pages and Authentik's own two-step set-up flows keep an English title.
+- A version bump can break the mechanism without an error. The result is English titles, and the
+  pages test fails on that bump's pull request.
+
+**Tests.** `scripts/test-auth-abuse-posture.py` holds the policy's shape and bindings and runs it.
+`infra/ci/authentik-sign-in-pages-test.py` asks a real Authentik for every page in both languages,
+checks that the rows keep their titles, and walks a sign-in with the policy failing: the same pages
+and the same end. [`sign-in-portuguese.spec.ts`](../../client/e2e/tests/sign-in-portuguese.spec.ts)
+reads the browser tab.
+
+**A release that changes a mail** needs a restart of Authentik's server and worker (§8.20).
+
+**Undo.** Authentik keeps rows that leave the file, so after a revert the title bindings stay and keep
+working. To stop them, ship `beekeepingit-page-title` with the expression `return False`, or one
+release that marks its eight bindings and the two `policy-always-run` identification bindings
+`state: absent`, named with `!Find`. Never remove the `policy-always-run` pair alone: identification
+would be skipped.
 
 ## 9. Acceptance-criteria traceability (#109)
 
