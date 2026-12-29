@@ -326,8 +326,8 @@ class JourneysRepository {
         current.mainActivityType != mainActivityType ||
         _encodeDefaultAttributes(current.defaultAttributes) !=
             encodedDefaultAttributes;
-    // One transaction: the plan given here is the whole plan, so it replaces
-    // the refused items the list holds as well.
+    // One transaction: the plan given here is the whole plan, and what the
+    // needs-fix list holds of it changes with it.
     await atomically(_store, (write, read) async {
       // A refused create that has left the device is saved whole, even when
       // nothing changed: that is what sends it again (#1014).
@@ -376,7 +376,15 @@ class JourneysRepository {
           await _insertPlanItem(id, apiaryId, now, write);
         }
       }
+      // A held item whose own row is still there and still wanted is not
+      // queued again here: its entry stays, and goes out with a put of the
+      // journey. Every other one is replaced by this plan.
+      final stillPlanned = {
+        for (final row in existing)
+          if (desired.contains(row['apiary_id'])) row['id'] as String,
+      };
       for (final item in (await _heldPlanItems(read, id)).keys) {
+        if (stillPlanned.contains(item)) continue;
         await write('DELETE FROM $rejectedOpsTable WHERE $dedupKeyColumn = ?', [
           item,
         ]);

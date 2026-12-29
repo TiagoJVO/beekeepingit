@@ -826,6 +826,97 @@ void main() {
       ]);
     });
 
+    Future<List<String>> heldItems() async => [
+      for (final o in await repo.watchAll().first)
+        if (o.entityType == journeyPlanItemEntityType) o.recordId,
+    ];
+
+    Future<void> save(String name, List<String> apiaryIds) =>
+        JourneysRepository(store).update(
+          _id,
+          name: name,
+          mainActivityType: 'harvest',
+          apiaryIds: apiaryIds,
+          defaultAttributes: const {},
+        );
+
+    test('saved before the refused rows left the device, the journey goes out '
+        'with its whole plan', () async {
+      await journeyRefused();
+
+      await save('Summer', [_id, _itemId]);
+      answers.add(http.Response('{"results":[]}', 200));
+      await uploadAll();
+
+      expect(
+        pushed.last.map((o) => o['id']),
+        unorderedEquals([_id, _counterId, _itemId]),
+      );
+      expect(await repo.watchAll().first, isEmpty);
+    });
+
+    test('an apiary taken out of the plan before the rows left drops its held '
+        'item', () async {
+      await journeyRefused();
+
+      await save('Summer', [_itemId]);
+      answers.add(http.Response('{"results":[]}', 200));
+      await uploadAll();
+
+      final puts = pushed.last.where((o) => o['op'] == 'put');
+      expect(puts.map((o) => o['id']), unorderedEquals([_id, _itemId]));
+      expect(await repo.watchAll().first, isEmpty);
+    });
+
+    /// A journey the server has, with one plan item it then refuses.
+    Future<void> itemRefused({String? rename}) async {
+      await db.execute(
+        'INSERT INTO $journeysTable (id, name, main_activity_type, status, '
+        'updated_at) VALUES (?, ?, ?, ?, ?)',
+        [_id, 'Spring', 'harvest', 'open', '2026-07-14T09:00:00.000Z'],
+      );
+      await forgetQueue();
+      await db.writeTransaction((tx) async {
+        if (rename != null) {
+          await tx.execute(
+            'UPDATE $journeysTable SET name = ?, updated_at = ? WHERE id = ?',
+            [rename, '2026-07-14T10:00:00.000Z', _id],
+          );
+        }
+        await tx.execute(
+          'INSERT INTO $journeyPlanItemsTable (id, journey_id, apiary_id) '
+          'VALUES (?, ?, ?)',
+          [_counterId, _id, _itemId],
+        );
+      });
+      answers.add(
+        refused('data.apiary_id', 'not_found', op: rename == null ? 0 : 1),
+      );
+      await uploadAll();
+    }
+
+    for (final rename in [null, 'Summer']) {
+      test('on a journey the server has, saving never drops a refused item '
+          '(${rename == null ? 'alone' : 'with an edit'})', () async {
+        await itemRefused(rename: rename);
+
+        await save('Autumn', [_itemId]);
+        answers.add(http.Response('{"results":[]}', 200));
+        await uploadAll();
+
+        expect(await heldItems(), [_counterId]);
+
+        // Once its row has left, saving sends the apiary again.
+        await leaveDevice(journeyPlanItemsTable);
+        await save('Autumn', [_itemId]);
+        answers.add(http.Response('{"results":[]}', 200));
+        await uploadAll();
+
+        expect(pushed.last.single['data'], containsPair('apiary_id', _itemId));
+        expect(await heldItems(), isEmpty);
+      });
+    }
+
     test('a journey still on the device shows the held plan items that are '
         'not', () async {
       await journeyRefused();
