@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en-GB">
 <head>
   <!--
     If you are serving your web app in a path other than the root, change the
@@ -39,8 +39,21 @@
 
   <title>BeekeepingIT</title>
   <link rel="manifest" href="manifest.json">
+
+  <!-- The start-up screen (#1079): the app's sign-in ground, BrandTokens.plum700. -->
+  <style>
+    #splash{position:fixed;inset:0;z-index:1;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;padding:32px;background:#50446D;color:#FFFFFF;font:16px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif;text-align:center}
+    #splash img{width:100%;max-width:296px;height:auto}
+    #splash p{margin:0}
+  </style>
 </head>
 <body>
+  <div id="splash">
+    <!-- The bundled asset, the same file the app then draws. -->
+    <img src="assets/assets/brand/beekeepingit-on-dark.png" alt="BeekeepingIT by Melargil" width="1320" height="246">
+    <p id="splash-text" role="status">Starting…</p>
+  </div>
+  <script src="splash.js"></script>
   <script src="flutter_bootstrap.js" async></script>
   <!-- Registers our own app-shell service worker (#619, FR-OF-1, FR-PL-1).
        Flutter's generated flutter_service_worker.js is a self-unregistering

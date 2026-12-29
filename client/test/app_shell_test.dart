@@ -22,6 +22,7 @@ import 'package:beekeepingit_client/features/todos/todos_repository.dart';
 import 'package:beekeepingit_client/shell/sync_status.dart';
 import 'package:beekeepingit_client/theming/brand_dimens.dart';
 import 'package:beekeepingit_client/theming/brand_tokens.dart';
+import 'package:beekeepingit_client/theming/brand_widgets.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1888,6 +1889,24 @@ void main() {
             .tooltip,
         contains('120'),
       );
+    });
+
+    testWidgets('the bee leads the header on a tab root, and the back arrow '
+        'takes its place on a pushed screen (#1079)', (tester) async {
+      await _pumpShellOnApiaries(tester);
+
+      final bee = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byType(BrandMark),
+      );
+      expect(tester.getSize(bee), const Size(28, 28));
+      expect(find.byKey(const Key('shell-back-button')), findsNothing);
+
+      GoRouter.of(tester.element(bee)).go('/apiaries/new');
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('shell-back-button')), findsOneWidget);
+      expect(bee, findsNothing);
     });
 
     testWidgets('the screen title is 22 px semibold', (tester) async {

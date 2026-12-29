@@ -1,7 +1,6 @@
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:beekeepingit_client/theming/app_theme.dart';
-import 'package:beekeepingit_client/theming/brand_dimens.dart';
 import 'package:beekeepingit_client/theming/brand_widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -391,52 +390,52 @@ void main() {
     expect(tappedOrg, isTrue);
   });
 
-  group('BrandMark (#686)', () {
-    testWidgets('renders the bundled bee artwork — the same file the app icon '
-        'ships — rather than a Material glyph', (tester) async {
-      await tester.pumpWidget(_localizedHost(const BrandMark()));
+  group('BrandMark (#686, #1079)', () {
+    testWidgets('draws the brand\'s amber bee, bare', (tester) async {
+      await tester.pumpWidget(_localizedHost(const BrandMark(size: 28)));
       await tester.pumpAndSettle();
 
       final image = tester.widget<Image>(find.byType(Image));
       expect(assetNameOf(image), kBrandMarkAsset);
-      // The honeycomb glyph it replaces must not come back alongside it.
-      expect(find.byIcon(Icons.hive_rounded), findsNothing);
+      expect(tester.getSize(find.byType(BrandMark)), const Size(28, 28));
+      expect(find.byType(ClipRRect), findsNothing);
     });
 
     testWidgets('carries a localized semantic label (FR-AX-1, NFR-I18N-1)', (
       tester,
     ) async {
-      await tester.pumpWidget(_localizedHost(const BrandMark()));
+      await tester.pumpWidget(_localizedHost(const BrandMark(size: 28)));
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel('BeekeepingIT logo'), findsOneWidget);
 
       await tester.pumpWidget(
-        _localizedHost(const BrandMark(), locale: const Locale('pt', 'PT')),
+        _localizedHost(
+          const BrandMark(size: 28),
+          locale: const Locale('pt', 'PT'),
+        ),
       );
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel('Logótipo BeekeepingIT'), findsOneWidget);
     });
+  });
 
-    testWidgets('honours the requested size and keeps the icon squircle at it '
-        '— a fixed radius would clamp to a circle below 56px', (tester) async {
-      await tester.pumpWidget(_localizedHost(const BrandMark(size: 48)));
-      await tester.pumpAndSettle();
-
-      expect(tester.getSize(find.byType(BrandMark)), const Size(48, 48));
-      final clip = tester.widget<ClipRRect>(find.byType(ClipRRect));
-      // 28/96 of 48 = 14 — still a squircle. Half of 48 (24) would be a
-      // circle, which is the one shape the app icon is not.
-      expect(
-        clip.borderRadius,
-        BorderRadius.circular(
-          48 * (BrandDimens.radiusBrandMark / BrandDimens.sizeBrandMark),
+  group('ProductLogo (#1079)', () {
+    testWidgets('draws the logo for plum, holding its shape before the picture '
+        'is decoded, with a text alternative', (tester) async {
+      await tester.pumpWidget(
+        _localizedHost(
+          const Center(child: SizedBox(width: 264, child: ProductLogo())),
         ),
       );
+
       expect(
-        (clip.borderRadius as BorderRadius).topLeft.x,
-        lessThan(24),
-        reason: 'a radius of half the box would render a circle',
+        assetNameOf(tester.widget<Image>(find.byType(Image))),
+        kProductLogoAsset,
       );
+      final size = tester.getSize(find.byType(ProductLogo));
+      expect(size.width, 264);
+      expect(size.height, closeTo(264 * 246 / 1320, 0.5));
+      expect(find.bySemanticsLabel('BeekeepingIT by Melargil'), findsOneWidget);
     });
   });
 }

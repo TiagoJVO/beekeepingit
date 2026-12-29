@@ -109,6 +109,18 @@ abstract class AppLocalizations {
   /// **'BeekeepingIT logo'**
   String get appLogoLabel;
 
+  /// Screen-reader label for the product logo (#1079): the two names it shows
+  ///
+  /// In en, this message translates to:
+  /// **'BeekeepingIT by Melargil'**
+  String get brandLogoLabel;
+
+  /// Shown under the logo in place of a part of the app that failed (#1079)
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong.'**
+  String get crashMessage;
+
   /// Text above the login actions. Deliberately says nothing about creating an account: since #647 the screen carries its own "Create account" action, so the instructional workaround copy that told a new user to tap "Sign in" and find the provider's "Sign up" link is gone
   ///
   /// In en, this message translates to:

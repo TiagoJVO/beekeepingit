@@ -15,6 +15,7 @@ on:
     paths:
       - "client/web/icons/**"
       - "client/web/favicon.png"
+      - "client/web/brand/**"
       - "client/tool/icons/**"
       - "docs/brand/logos/**"
       - ".github/workflows/app-icons.yml"
@@ -23,6 +24,7 @@ on:
     paths:
       - "client/web/icons/**"
       - "client/web/favicon.png"
+      - "client/web/brand/**"
       - "client/tool/icons/**"
       - "docs/brand/logos/**"
       - ".github/workflows/app-icons.yml"

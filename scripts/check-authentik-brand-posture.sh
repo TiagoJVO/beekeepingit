@@ -33,15 +33,13 @@
 #      contrast ratios and the role rules. This is the assertion that keeps "where did this
 #      colour come from" answerable a year from now.
 #
-#   4. THE MARK IS THE APP'S MARK, INLINE. The logo is the PWA's own icon, inlined as a
-#      data URI through `.Files.Get` — inline because the password-entry page must fetch
-#      NOTHING from a third party or from another origin (NFR-SEC-1), and because a remote
-#      logo turns the login page into a dependency on the app's static hosting. Helm's
-#      `.Files.Get` returns the EMPTY STRING for a path that is not in the chart and raises
-#      nothing, so a moved or renamed file ships `url("data:image/png;base64,")` — a login
-#      page with no logo, and a green render. The copy is also checked byte-for-byte against
-#      the client's icon: a chart cannot read files outside itself, so the duplicate is
-#      unavoidable, and an unguarded duplicate drifts.
+#   4. THE LOGO IS THE BRAND'S, INLINE. The product logo, inlined as a data URI through
+#      `.Files.Get` — inline because the password-entry page must fetch NOTHING from a third
+#      party or from another origin (NFR-SEC-1). Helm's `.Files.Get` returns the EMPTY STRING
+#      for a path that is not in the chart and raises nothing, so a moved or renamed file
+#      ships a login page with no logo, and a green render. The chart's copies of the logo and
+#      of the tab icon are checked byte-for-byte against their sources: a chart cannot read
+#      files outside itself, so an unguarded duplicate drifts.
 #
 #   5. THE EMAIL OVERRIDE STAYS AN OVERRIDE, AND STAYS TRANSLATED. The branded
 #      account-confirmation template only takes effect because Django searches
@@ -94,13 +92,14 @@ blueprint="${chart}/files/beekeepingit.blueprint.yaml"
 chart_values="${chart}/values.yaml"
 config_secret="${chart}/templates/config-secret.yaml"
 email_template="${chart}/files/email/account_confirmation.html"
+reset_template="${chart}/files/email/password_reset.html"
+email_configmap="${chart}/templates/email-templates-configmap.yaml"
 mark_chart="${chart}/files/beekeepingit-mark.png"
 mark_source="${repo_root}/client/web/icons/Icon-192.png"
 tokens="${repo_root}/client/lib/theming/brand_tokens.dart"
 media_configmap="${chart}/templates/media-configmap.yaml"
 logo_chart="${chart}/files/beekeepingit-logo.svg"
 logo_source="${repo_root}/docs/brand/logos/beekeepingit-on-dark.svg"
-name_chart="${chart}/files/beekeepingit-name.svg"
 fonts="${chart}/files/fonts"
 
 fail() {
@@ -112,7 +111,7 @@ fail() {
 
 for f in "${blueprint}" "${chart_values}" "${config_secret}" "${email_template}" \
   "${mark_chart}" "${mark_source}" "${tokens}" "${media_configmap}" \
-  "${logo_chart}" "${logo_source}" "${name_chart}"; do
+  "${logo_chart}" "${logo_source}" "${reset_template}" "${email_configmap}"; do
   [ -f "${f}" ] || fail "missing file: ${f}"
 done
 
@@ -215,8 +214,8 @@ case "${primary_rule}" in
 esac
 
 # --- (3) no invented brand values: every hex is a token ------------------------------------
-# Both branded surfaces are checked with one loop — the flow CSS and the email template.
-hexes="$(printf '%s\n%s\n' "${css}" "$(cat "${email_template}")" \
+# Both branded surfaces are checked with one loop — the flow CSS and the email templates.
+hexes="$(printf '%s\n%s\n' "${css}" "$(cat "${email_template}" "${reset_template}")" \
   | grep -oE '#[0-9A-Fa-f]{6}' | tr '[:lower:]' '[:upper:]' | sort -u)"
 [ -n "${hexes}" ] || fail "no colours found on the branded surfaces at all."
 while IFS= read -r hex; do
@@ -267,12 +266,15 @@ if [ -n "${offsite}" ]; then
     "sign-in to whoever serves it, and makes the login page fail when that host is down."
 fi
 
-# --- (4) the mark is the app's mark, inlined through .Files.Get ---------------------------
-grep -qF 'url("data:image/png;base64,{{ .Files.Get "files/beekeepingit-mark.png" | required "the sign-in logo is not in the chart: see .sourceignore" | b64enc }}")' <<<"${css}" || fail \
-  "the brand mark is no longer inlined from \`files/beekeepingit-mark.png\` via \`.Files.Get\`." \
-  "A remote URL would make the password page fetch from another origin (NFR-SEC-1) and" \
-  "depend on that origin being up; a changed path renders an EMPTY data URI, because" \
-  "Helm's .Files.Get returns \"\" for a missing path and raises nothing, so \`required\` stays."
+# --- (4) the logo is the brand's, inlined through .Files.Get --------------------------------
+# The size is added at render: without one the picture is drawn at a browser's default.
+grep -qF 'url("data:image/svg+xml;base64,{{ .Files.Get "files/beekeepingit-logo.svg" | required "the sign-in logo is not in the chart: see .sourceignore" | replace "viewBox=" "width=\"240\" height=\"45\" viewBox=" | b64enc }}")' <<<"${css}" || fail \
+  "the sign-in logo is no longer inlined from \`files/beekeepingit-logo.svg\` via \`.Files.Get\`." \
+  "A remote URL would make the password page fetch from another origin (NFR-SEC-1); a changed" \
+  "path renders an EMPTY data URI, because Helm's .Files.Get returns \"\" for a missing path" \
+  "and raises nothing, so \`required\` stays."
+grep -qF 'content:var(--bkit-logo) / "BeekeepingIT by Melargil"' <<<"${css}" || fail \
+  "the sign-in logo has lost its text alternative."
 # Flux drops every image from the chart it fetches, unless `.sourceignore` keeps it. Staging had no
 # logo for that reason, while CI, which renders the checkout, was green.
 grep -qxF '!infra/helm/**/*.png' "${repo_root}/.sourceignore" 2>/dev/null || fail \
@@ -281,7 +283,7 @@ grep -qxF '!infra/helm/**/*.png' "${repo_root}/.sourceignore" 2>/dev/null || fai
 cmp -s "${mark_chart}" "${mark_source}" || fail \
   "files/beekeepingit-mark.png has drifted from client/web/icons/Icon-192.png." \
   "A Helm chart cannot read files outside itself, so the copy is unavoidable — but an" \
-  "unguarded copy means the login page keeps showing the OLD app icon after a rebrand." \
+  "unguarded copy means the sign-in tab keeps showing the OLD app icon after a rebrand." \
   "Re-copy it: cp client/web/icons/Icon-192.png ${mark_chart#"${repo_root}/"}"
 
 # --- (5) the email override is wired, and stays on authentik's msgids ---------------------
@@ -353,6 +355,20 @@ if [ "${actual_blocktrans}" != "${expected_blocktrans}" ]; then
     "silently makes that line English for every Portuguese recipient. Expected, verbatim:" \
     "${expected_blocktrans}"
 fi
+
+# The mails' logo (#1079): one constant address on this environment's app, no query, no
+# referrer, and a text alternative for a client that blocks images.
+for template in "${email_template}" "${reset_template}"; do
+  [ "$(grep -oE '<img [^>]*>' "${template}" | wc -l | tr -d '[:space:]')" = "1" ] || fail \
+    "$(basename "${template}") must have exactly one <img>: the logo."
+  img="$(grep -oE '<img [^>]*>' "${template}")"
+  for want in 'src="__APP_ORIGIN__/brand/email-logo.png"' 'alt="BeekeepingIT by Melargil"' \
+    'referrerpolicy="no-referrer"'; do
+    grep -qF -- "${want}" <<<"${img}" || fail "$(basename "${template}"): the logo lacks ${want}."
+  done
+done
+grep -qF '(.Files.Glob "files/email/*").AsConfig | replace "__APP_ORIGIN__" (required ' "${email_configmap}" || fail \
+  "the email ConfigMap no longer fills in __APP_ORIGIN__, so the mails ask for a broken picture."
 
 # --- (6) the sender stays split, named, and placeholder-marked -----------------------------
 grep -qE '^[[:space:]]*fromName:[[:space:]]*BeekeepingIT[[:space:]]*$' "${chart_values}" || fail \
@@ -501,16 +517,6 @@ grep -qxF '  logo.svg: {{ .Files.Get "files/beekeepingit-logo.svg" | b64enc }}' 
   "the media ConfigMap no longer carries the logo under the key \`logo.svg\`."
 cmp -s "${logo_chart}" "${logo_source}" || fail \
   "files/beekeepingit-logo.svg differs from docs/brand/logos/beekeepingit-on-dark.svg."
-# The name on the sign-in pages is the logo's own lettering, never retyped or redrawn.
-paths=0
-while IFS= read -r line; do
-  grep -qxF -- "${line}" "${logo_source}" || fail \
-    "files/beekeepingit-name.svg has a path that is not a line of the logo."
-  paths=$((paths + 1))
-done < <(grep '^<path' "${name_chart}")
-[ "${paths}" -ge 1 ] || fail "files/beekeepingit-name.svg has no path."
-grep -qF '{{ .Files.Get "files/beekeepingit-name.svg" | required' <<<"${css}" || fail \
-  "the name is no longer inlined from \`files/beekeepingit-name.svg\`."
 # Only the main button is honey: the promoted Google button is outlined.
 grep -qF '.pf-c-button.pf-m-primary[part~="source-item-promoted"]{background:transparent!important' <<<"${css}" || fail \
   "the Google button is no longer outlined, so the sign-in page has two honey buttons."

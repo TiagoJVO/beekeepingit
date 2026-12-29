@@ -36,39 +36,29 @@ Widget _buildLoginScreen({required List<Override> overrides}) {
 }
 
 void main() {
-  testWidgets(
-    'the sign-in screen shows the SAME brand mark the app icon ships — the '
-    'bee, not the honeycomb glyph it used to draw (#686)',
-    (tester) async {
-      await tester.pumpWidget(
-        _buildLoginScreen(
-          overrides: [
-            oidcIssuerProvider.overrideWith(
-              (ref) => Future<Issuer>.error(Exception('not reached')),
-            ),
-          ],
-        ),
-      );
-      await tester.pumpAndSettle();
+  testWidgets('the sign-in screen shows the product logo, not a typed name '
+      '(#1079)', (tester) async {
+    await tester.pumpWidget(
+      _buildLoginScreen(
+        overrides: [
+          oidcIssuerProvider.overrideWith(
+            (ref) => Future<Issuer>.error(Exception('not reached')),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      // The mark on this screen is the bundled copy of web/icons/Icon-512.png
-      // (byte-identity pinned by test/brand_mark_asset_test.dart), so the
-      // installed app's title bar and the screen under it cannot disagree.
-      expect(find.byType(BrandMark), findsOneWidget);
-      final image = tester.widget<Image>(
-        find.descendant(
-          of: find.byType(BrandMark),
-          matching: find.byType(Image),
-        ),
-      );
-      expect(assetNameOf(image), kBrandMarkAsset);
-      // The pre-#686 mark: a Material honeycomb on a honey tile.
-      expect(find.byIcon(Icons.hive_rounded), findsNothing);
-      // Decorative-but-named: a screen reader announces the brand, from the
-      // ARB files, never a literal (FR-AX-1, NFR-I18N-1).
-      expect(find.bySemanticsLabel('BeekeepingIT logo'), findsOneWidget);
-    },
-  );
+    final image = tester.widget<Image>(
+      find.descendant(
+        of: find.byType(ProductLogo),
+        matching: find.byType(Image),
+      ),
+    );
+    expect(assetNameOf(image), kProductLogoAsset);
+    expect(find.text('BeekeepingIT'), findsNothing);
+    expect(find.bySemanticsLabel('BeekeepingIT by Melargil'), findsOneWidget);
+  });
 
   testWidgets(
     'tapping "Sign in" while offline (discovery fails) shows an error '

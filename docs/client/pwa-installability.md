@@ -96,14 +96,13 @@ The geometry, in short — the master is the whole logo, but the icon is the bee
   fills **62%** of the canvas so it survives Android's circle/squircle crop, the plain pair
   fills **86%**, and the 32 px favicon **92%** because it has no pixels to spare.
 
-**The in-app mark is the same file (#686).** The login screen used to draw a Material honeycomb
-glyph on a honey tile, so an installed launch put a bee in the title bar and a honeycomb on the
-screen below it within a second of each other. It now renders `BrandMark`
-(`client/lib/theming/brand_widgets.dart`), which draws
-`client/assets/brand/app-icon-512.png` — a byte-identical copy of `web/icons/Icon-512.png`.
-A copy rather than a reference because `web/` is the web platform folder, not an asset root;
-`client/test/brand_mark_asset_test.dart` fails if the two ever diverge, so **regenerating the
-icon set (#682) must re-copy it**.
+**In the app, the brand's own files (#686, #1079).** The header shows the bee and the sign-in screen
+the product logo, both bundled copies of files in `docs/brand/logos/`.
+
+**Start-up (#1079).** Until Flutter draws its first frame, `web/index.html` shows the logo on plum
+with "Starting…" or "A iniciar…", in the browser's language. `web/splash.js` sets the language and
+removes it on `flutter-first-frame`; it is a file because the CSP refuses inline scripts. Both are in
+the offline shell. `web/brand/email-logo.png` is not: only mail apps ask for it.
 
 ## 2. Served caching policy (as built)
 

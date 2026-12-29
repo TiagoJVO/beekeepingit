@@ -10,6 +10,7 @@
 // Outputs: client/web/icons/Icon-{192,512}.png
 //          client/web/icons/Icon-maskable-{192,512}.png
 //          client/web/favicon.png
+//          client/web/brand/email-logo.png
 //          docs/brand/logos/*.png
 //
 // Usage:
@@ -211,6 +212,28 @@ async function renderLogo(name, width) {
   return canvas.toBuffer("image/png");
 }
 
+/**
+ * The logo the emails show, on their own cream ground (BrandTokens.cream): a mail app that
+ * darkens the page must not leave plum letters on black.
+ */
+const EMAIL_LOGO = {
+  file: "client/web/brand/email-logo.png",
+  logo: "beekeepingit-on-light",
+  width: 480,
+  margin: 16,
+  ground: "#F6F3EC",
+};
+
+async function renderEmailLogo({ logo, width, margin, ground }) {
+  const picture = await loadImage(await renderLogo(logo, width));
+  const canvas = createCanvas(width + 2 * margin, picture.height + 2 * margin);
+  const cx = canvas.getContext("2d");
+  cx.fillStyle = ground;
+  cx.fillRect(0, 0, canvas.width, canvas.height);
+  cx.drawImage(picture, margin, margin);
+  return canvas.toBuffer("image/png");
+}
+
 /** How far one colour channel may differ before two pixels count as different. */
 const CHANNEL_TOLERANCE = 2;
 
@@ -247,6 +270,7 @@ async function main() {
   const bee = whiten(cropBee(page, box));
 
   const files = OUTPUTS.map(({ file, size, fill }) => ({ file, png: renderIcon(bee, size, fill) }));
+  files.push({ file: EMAIL_LOGO.file, png: await renderEmailLogo(EMAIL_LOGO) });
   for (const [name, width] of Object.entries(LOGO_WIDTHS)) {
     files.push({ file: `${LOGOS}/${name}.png`, png: await renderLogo(name, width) });
   }

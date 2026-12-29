@@ -30,13 +30,14 @@ task web:icons-check   # verify
 
 ## What it produces
 
-| File                              | Size | Bee fills | Why                                                               |
-| --------------------------------- | ---- | --------- | ----------------------------------------------------------------- |
-| `web/icons/Icon-192.png`          | 192² | 86%       | `purpose: any` — drawn as-is, so it can fill the tile             |
-| `web/icons/Icon-512.png`          | 512² | 86%       | as above; also the splash-screen source                           |
-| `web/icons/Icon-maskable-192.png` | 192² | 62%       | `purpose: maskable` — must survive Android's circle/squircle crop |
-| `web/icons/Icon-maskable-512.png` | 512² | 62%       | as above                                                          |
-| `web/favicon.png`                 | 32²  | 92%       | browser tab — tiny, so it needs every pixel it can get            |
+| File                              | Size    | Bee fills | Why                                                               |
+| --------------------------------- | ------- | --------- | ----------------------------------------------------------------- |
+| `web/icons/Icon-192.png`          | 192²    | 86%       | `purpose: any` — drawn as-is, so it can fill the tile             |
+| `web/icons/Icon-512.png`          | 512²    | 86%       | as above; also the splash-screen source                           |
+| `web/icons/Icon-maskable-192.png` | 192²    | 62%       | `purpose: maskable` — must survive Android's circle/squircle crop |
+| `web/icons/Icon-maskable-512.png` | 512²    | 62%       | as above                                                          |
+| `web/favicon.png`                 | 32²     | 92%       | browser tab — tiny, so it needs every pixel it can get            |
+| `web/brand/email-logo.png`        | 512×121 | —         | the emails' logo, the one for light grounds on its own cream      |
 
 It also writes one transparent PNG beside each logo SVG in `docs/brand/logos/`, for places that
 cannot show an SVG, such as email. A file whose pixels did not change is left untouched.
@@ -52,7 +53,7 @@ won because it only meant regenerating this set, while changing honey meant re-c
 contrast pairs pinned against it. `client/test/brand_mark_asset_test.dart` fails if the manifest,
 `index.html` or this generator drifts from it.
 
-**One copy is made by hand elsewhere**, besides the in-app mark: the sign-in pages inline
+**One copy is made by hand elsewhere**: the sign-in server's tab icon,
 `infra/helm/beekeepingit/charts/authentik/files/beekeepingit-mark.png`, a copy of
 `web/icons/Icon-192.png` (a chart cannot read files outside itself). After regenerating, re-copy
 it; `task repo:authentik-brand-posture` fails if the two differ.

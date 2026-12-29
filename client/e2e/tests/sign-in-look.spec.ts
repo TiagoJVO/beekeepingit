@@ -118,8 +118,9 @@ async function look(page: Page, name: string) {
   }
   const drawn = await page
     .locator(".pf-c-login__main-header.pf-c-brand")
-    .evaluate((row) => getComputedStyle(row, "::after").content);
-  expect.soft(drawn, `${name}: the name`).toContain("data:image/svg+xml");
+    .evaluate((row) => getComputedStyle(row, "::before").content);
+  expect.soft(drawn, `${name}: the logo`).toContain("data:image/svg+xml");
+  expect.soft(drawn, `${name}: its text alternative`).toContain("BeekeepingIT by Melargil");
 
   await expectFaces(page, name);
   await expectNoSidewaysScroll(page, name);

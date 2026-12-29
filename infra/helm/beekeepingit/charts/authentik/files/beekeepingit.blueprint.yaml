@@ -822,7 +822,7 @@ entries:
       # `ConfigMap beekeepingit-authentik-media` (templates/media-configmap.yaml).
       branding_favicon: beekeepingit/favicon.png
       # The logo of the account page (#1082), from the same ConfigMap. The flow pages inline their
-      # mark in the CSS instead, so the password page keeps it without the mount.
+      # logo in the CSS instead, so the password page keeps it without the mount.
       branding_logo: beekeepingit/logo.svg
       # --- The whole user-visible skin of the IdP (#648, FR-ONB-1, FR-UX-1, NFR-SEC-1,
       # D-18). ONE brand row skins EVERY page authentik renders under this domain, which
@@ -840,7 +840,7 @@ entries:
       # `default_validators = [validate_file_name]`. Their value has to NAME something the
       # AUTHENTIK pod can serve, and this chart owns no such pod (ADR-0012/ADR-0016). A value
       # the serializer rejects fails the WHOLE blueprint (Importer.apply is atomic: no
-      # provider, no application, no login). So the colours and the mark of the flow pages
+      # provider, no application, no login). So the colours and the logo of the flow pages
       # live in `branding_custom_css`; the tab icon and the account page's logo, which CSS
       # cannot reach, are files. The background keeps its default.
       #
@@ -908,7 +908,7 @@ entries:
       # `.pf-c-login__main-footer-links-itemu003Ea`, which matches nothing — valid CSS, no
       # console error, and the D-18 hit-target floor for the flow footer links silently
       # absent. Descendant selectors say the same thing here, so nothing is lost. The
-      # base64 mark is unaffected: none of those three characters is in the base64 alphabet,
+      # base64 logo is unaffected: none of those three characters is in the base64 alphabet,
       # and `"` is not in the escape table.
       #
       # THEME (#1082). `settings.theme.base: dark` below fixes Authentik's dark theme whatever
@@ -944,10 +944,9 @@ entries:
         @font-face{font-family:'Archivo';font-weight:700;font-display:swap;src:url("data:font/woff2;base64,{{ .Files.Get "files/fonts/Archivo-Bold.woff2" | required "the sign-in fonts are not in the chart" | b64enc }}") format("woff2")}
         @font-face{font-family:'Playfair Display';font-weight:600;font-display:swap;src:url("data:font/woff2;base64,{{ .Files.Get "files/fonts/PlayfairDisplay-SemiBold.woff2" | required "the sign-in fonts are not in the chart" | b64enc }}") format("woff2")}
         .pf-c-brand img{display:none!important}
-        .pf-c-brand{display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:20px}
-        .pf-c-brand::before{content:'';flex:0 0 96px;width:96px;height:96px;border-radius:28px;background:url("data:image/png;base64,{{ .Files.Get "files/beekeepingit-mark.png" | required "the sign-in logo is not in the chart: see .sourceignore" | b64enc }}") center/contain no-repeat}
-        .pf-c-brand::after{--bkit-name:url("data:image/svg+xml;base64,{{ .Files.Get "files/beekeepingit-name.svg" | required "the sign-in name is not in the chart: see .sourceignore" | b64enc }}");content:var(--bkit-name);line-height:0}
-        @supports (content:'a' / 'b'){.pf-c-brand::after{content:var(--bkit-name) / "BeekeepingIT"}}
+        .pf-c-brand{display:flex!important;flex-direction:column;align-items:center;justify-content:center}
+        .pf-c-brand::before{--bkit-logo:url("data:image/svg+xml;base64,{{ .Files.Get "files/beekeepingit-logo.svg" | required "the sign-in logo is not in the chart: see .sourceignore" | replace "viewBox=" "width=\"240\" height=\"45\" viewBox=" | b64enc }}");content:var(--bkit-logo);line-height:0}
+        @supports (content:'a' / 'b'){.pf-c-brand::before{content:var(--bkit-logo) / "BeekeepingIT by Melargil"}}
         .pf-c-login__footer{display:none!important}
         :root{--ak-global--background-image:none!important;--bkit-ground:#50446D;--bkit-border:#B7AFC7;--bkit-error:#F2C7C3}
         .pf-c-background-image,.pf-c-background-image::before{background:var(--bkit-ground)!important;background-image:none!important}
@@ -990,8 +989,6 @@ entries:
         .pf-c-page{--ak-user-interface--slant-m-dark:var(--bkit-ground)!important;--ak-user-interface--slant-m-light:var(--bkit-ground)!important}
         .pf-c-page__header-brand .pf-c-brand{height:36px!important;width:auto}
         @media (max-width:600px){ak-form-element-horizontal::part(form-group){grid-template-columns:[label control] 1fr}}
-        @media (max-height:440px){.pf-c-login__main-header.pf-c-brand{flex-direction:row;gap:8px;padding-left:32px}.pf-c-login__main-header.pf-c-brand::before{flex-basis:40px;width:40px;height:40px;border-radius:12px}}
-        @media (max-height:440px) and (max-width:360px){.pf-c-login__main-header.pf-c-brand{zoom:.8}}
   # --- Email verification at login (#361, NFR-SEC-1, NFR-I18N-1) ---
   # Built when accounts were exclusively invite/admin-provisioned (registration
   # disabled), so verification couldn't ride an enrollment flow — it's injected

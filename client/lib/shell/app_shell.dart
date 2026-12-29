@@ -17,6 +17,7 @@ import '../features/sync/sync_rejected_repository.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../theming/brand_dimens.dart';
 import '../theming/brand_tokens.dart';
+import '../theming/brand_widgets.dart';
 import 'sync_status.dart';
 
 /// One quick-action's config (FR-UX-2), fed to the shell's [ActionsSpeedDial].
@@ -685,8 +686,10 @@ class _ShellHeader extends ConsumerWidget implements PreferredSizeWidget {
     // opening, like the rest of the header's always-available state.
     final needsFixCount = ref.watch(syncNeedsFixCountProvider).value ?? 0;
     return AppBar(
+      // The bee on a tab root (#1079); the back arrow takes its place deeper.
+      leadingWidth: onBack == null ? 44 : null,
       leading: onBack == null
-          ? null
+          ? const Center(child: BrandMark(size: 28))
           : IconButton(
               key: const Key('shell-back-button'),
               icon: const Icon(Icons.arrow_back),
@@ -694,7 +697,7 @@ class _ShellHeader extends ConsumerWidget implements PreferredSizeWidget {
               onPressed: onBack,
             ),
       automaticallyImplyLeading: false,
-      titleSpacing: onBack == null ? null : 0,
+      titleSpacing: onBack == null ? 4 : 0,
       // The Playfair Display screen-title font + plum-header color come from
       // the theme's appBarTheme.titleTextStyle now (AppTheme), replacing the
       // old inline `fontFamily: 'Playfair Display'` that had no bundled font

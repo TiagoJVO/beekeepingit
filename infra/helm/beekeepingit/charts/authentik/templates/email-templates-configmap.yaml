@@ -22,6 +22,10 @@ pins the value for that reason. Getting the mount wrong is silent in the safe di
 built-in template keeps rendering, so mail still goes out, just unbranded. Verify with a
 captured mail, not with a running pod.
 
+The logo is a picture the mail app fetches from this environment's app (#1079, auth.md §8.19):
+`__APP_ORIGIN__` in the HTML is filled in here, with `replace` and never `tpl`, since the files
+are Django templates full of braces.
+
 `.Files.Glob` rather than a hardcoded list so another template (or the text/plain part of one,
 such as password_reset.txt) is shipped by dropping the file in `files/email/`.
 `AsConfig` renders the whole glob as `key: |`-style data entries keyed by BASE NAME, which is
@@ -37,5 +41,5 @@ metadata:
     {{- include "beekeepingit.labels" . | nindent 4 }}
     app.kubernetes.io/name: authentik
 data:
-  {{- (.Files.Glob "files/email/*").AsConfig | nindent 2 }}
+  {{- (.Files.Glob "files/email/*").AsConfig | replace "__APP_ORIGIN__" (required "global.appOrigin is required" .Values.global.appOrigin) | nindent 2 }}
 {{- end }}
