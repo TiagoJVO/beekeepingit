@@ -19,6 +19,7 @@ on:
       - "infra/cluster/up.sh"
       - "infra/cluster/scw-backup-*.sh"
       - "infra/cluster/replace-certificates.sh"
+      - "infra/cluster/acme-requests.py"
       - "scripts/backup-watch.py"
       # The drill runs the commands of "Get back overwritten files".
       - "docs/operations/backups.md"
@@ -115,8 +116,8 @@ jobs:
         with:
           install_args: kubectl helm k3d
 
-      - name: Install certbot
-        run: sudo apt-get update && sudo apt-get install -y certbot
+      - name: Install python3-acme
+        run: sudo apt-get update && sudo apt-get install -y python3-acme
 
       - name: Bring up the cluster
         run: infra/cluster/up.sh

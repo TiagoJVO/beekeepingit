@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Replaces and revokes a site's certificate with infra/cluster/replace-certificates.sh (#1103), on a
-# throwaway k3d cluster whose ACME server is Pebble. Run by backup-drill.yml after
-# infra/cluster/up.sh. It needs docker, certbot, jq and openssl.
+# throwaway k3d cluster whose ACME server is Pebble. It starts from what an earlier incident and a
+# failed issuance leave behind. Run by backup-drill.yml after infra/cluster/up.sh. It needs docker,
+# python3-acme, jq and openssl.
 #
 # Not covered: Let's Encrypt itself, its limits and its revocation lists.
 set -Eeuo pipefail
@@ -145,17 +146,51 @@ serial() {
   k -n "$ns" get secret beekeepingit-gateway-tls -o 'jsonpath={.data.tls\.crt}' | base64 -d |
     openssl x509 -noout -serial | cut -d= -f2
 }
+key_of() { k -n "$2" get secret "$1" -o 'jsonpath={.data.tls\.key}' | base64 -d; }
 status() { curl -sS --cacert "$work/pebble.pem" "$management/cert-status-by-serial/$1" | jq -r .Status; }
 account() { k get clusterissuer pebble -o 'jsonpath={.status.acme.uri}'; }
+replace() { infra/cluster/replace-certificates.sh "$ns" "$@"; }
+
+# A cluster without the backup plugin, and cert-manager's own webhook CA.
+said="$(replace plugin)"
+grep -q "no Barman Cloud plugin" <<<"$said" || fail "without the plugin: $said"
+ca_of() { k -n cert-manager get secret cert-manager-webhook-ca -o 'jsonpath={.data.ca\.crt}'; }
+trusted() { k get validatingwebhookconfiguration cert-manager-webhook -o 'jsonpath={.webhooks[0].clientConfig.caBundle}'; }
+old_ca="$(ca_of)"
+replace cert-manager
+[ "$(ca_of)" != "$old_ca" ] || fail "cert-manager's webhook CA was not replaced"
+# Nothing puts the old one back.
+sleep 30
+[ "$(trusted)" = "$(ca_of)" ] || fail "the webhooks trust more than the new CA"
+
+# Left by an earlier incident: a certificate whose revocation failed, three days ago.
+earlier="$(serial)"
+[ "$(status "$earlier")" = Valid ] || fail "Pebble does not know the first certificate"
+kept="$work/old-certificate/$earlier"
+mkdir -p "$kept"
+k -n "$ns" get secret beekeepingit-gateway-tls -o 'jsonpath={.data.tls\.crt}' | base64 -d | openssl x509 >"$kept/tls.crt"
+key_of beekeepingit-gateway-tls "$ns" >"$kept/tls.key"
+echo "$earlier" >"$work/old-certificate/renewing"
+touch -d '3 days ago' "$work/old-certificate/renewing"
+k -n "$ns" delete secret beekeepingit-gateway-tls
+reissued() { local now; now="$(serial 2>/dev/null)" && [ -n "$now" ] && [ "$now" != "$earlier" ]; }
+retry 300 reissued || fail "cert-manager did not issue again"
+k -n "$ns" wait --for=condition=Ready certificate/beekeepingit-gateway-tls --timeout=300s
+# And an issuance that failed.
+k -n "$ns" patch certificate beekeepingit-gateway-tls --subresource=status --type=json -p "[{\"op\":\"add\",\"path\":\"/status/conditions/-\",\"value\":{\"type\":\"Issuing\",\"status\":\"False\",\"reason\":\"Failed\",\"message\":\"made up by the test\",\"lastTransitionTime\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}}]"
 
 old="$(serial)" old_account="$(account)"
-[ "$(status "$old")" = Valid ] || fail "Pebble does not know the first certificate"
-BK_SITE_ADDRESS="$site" BK_CERTIFICATE_DIR="$work/old-certificate" \
-  infra/cluster/replace-certificates.sh "$ns" site "$acme" "$work/pebble.pem"
+key_of pebble-account-key cert-manager >"$work/old-account.key"
+BK_SITE_ADDRESS="$site" BK_CERTIFICATE_DIR="$work/old-certificate" replace site "$acme" "$work/pebble.pem"
 new="$(serial)"
 [ "$new" != "$old" ] || fail "the certificate was not replaced"
-[ "$(account)" != "$old_account" ] || fail "the ACME account was not replaced"
 [ "$(status "$old")" = Revoked ] || fail "the old certificate is not revoked: $(status "$old")"
+[ "$(status "$earlier")" = Revoked ] || fail "the earlier one is not revoked: $(status "$earlier")"
 [ "$(status "$new")" = Valid ] || fail "the new certificate is not valid: $(status "$new")"
-[ ! -e "$work/old-certificate" ] || fail "the old key was left behind"
-echo "the site's certificate was replaced, $old revoked and $new served"
+[ ! -e "$work/old-certificate" ] || fail "an old key was left behind"
+[ "$(account)" != "$old_account" ] || fail "the ACME account was not replaced"
+# Pebble refuses the old account's key.
+said="$("${BK_PYTHON:-/usr/bin/python3}" infra/cluster/acme-requests.py "$acme" "$work/pebble.pem" deactivate \
+  "${acme%/dir}/$(cut -d/ -f4- <<<"$old_account")" "$work/old-account.key")"
+[ "$said" = "already deactivated" ] || fail "the old account was still usable: $said"
+echo "the site's certificate was replaced, $earlier and $old revoked, $new served, the old account deactivated"

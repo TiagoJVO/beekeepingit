@@ -5,14 +5,16 @@
 #
 #   replace-certificates.sh <namespace> databases   each database's CA, server and replication pair
 #   replace-certificates.sh <namespace> operator    CloudNativePG's CA and webhook pair
+#   replace-certificates.sh <namespace> cert-manager  cert-manager's webhook CA (before the two below)
 #   replace-certificates.sh <namespace> plugin      the Barman Cloud plugin's pairs (after databases)
 #   replace-certificates.sh <namespace> site [<ACME directory> <CA file>]
-#       the ACME account key, then the site's certificate, then revokes the old one. Both arguments
-#       are for a test ACME server only: without them the certificate's own issuer is used.
+#       deactivates and replaces the ACME account, replaces the site's certificate, then revokes the
+#       old one. Needs python3-acme. Both arguments are for a test ACME server only: without them the
+#       certificate's own issuer is used.
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 <namespace> databases|operator|plugin|site [<ACME directory> <CA file>]" >&2
+  echo "usage: $0 <namespace> databases|operator|cert-manager|plugin|site [<ACME directory> <CA file>]" >&2
   exit 1
 }
 die() {
@@ -22,7 +24,8 @@ die() {
 
 ns="${1:-}" what="${2:-}"
 [ -n "$ns" ] || usage
-case "$what" in databases | operator | plugin | site) ;; *) usage ;; esac
+case "$what" in databases | operator | cert-manager | plugin | site) ;; *) usage ;; esac
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 echo "kubectl context: $(kubectl config current-context)"
 work="$(mktemp -d)"
@@ -155,30 +158,73 @@ operator() {
 }
 
 # --- cert-manager ------------------------------------------------------------
-# renew <namespace> <certificate>: what `cmctl renew` does, without one more tool to install. The old
-# Secret serves until the new certificate is ready.
-renew() {
-  local issuing
-  issuing="$(kubectl -n "$1" get certificate "$2" -o 'jsonpath={.status.conditions[?(@.type=="Issuing")].status}')"
-  [ "$issuing" != True ] || return 0
-  kubectl -n "$1" patch certificate "$2" --subresource=status --type=json -p "[{\"op\":\"add\",\"path\":\"/status/conditions/-\",\"value\":{\"type\":\"Issuing\",\"status\":\"True\",\"reason\":\"ManuallyTriggered\",\"message\":\"replace-certificates.sh\",\"lastTransitionTime\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}}]"
+# cert-manager keeps the CA it had in the webhooks' bundle, beside the new one, so that a rotation is
+# smooth. After a leak it has to go: whoever has its key could still pose as the webhook.
+webhook_has_new_ca_only() {
+  local ca kind all i
+  ca="$(kubectl -n cert-manager get secret cert-manager-webhook-ca -o 'jsonpath={.data.ca\.crt}')" && [ -n "$ca" ] || return 1
+  for kind in validatingwebhookconfiguration mutatingwebhookconfiguration; do
+    all="$(kubectl get "$kind" cert-manager-webhook --ignore-not-found -o 'jsonpath={range .webhooks[*]}{.clientConfig.caBundle}{"\n"}{end}')" || return 1
+    i=0
+    while read -r bundle; do
+      [ -z "$bundle" ] || [ "$bundle" = "$ca" ] || kubectl patch "$kind" cert-manager-webhook --type=json \
+        -p "[{\"op\":\"replace\",\"path\":\"/webhooks/$i/clientConfig/caBundle\",\"value\":\"$ca\"}]" >/dev/null || return 1
+      i=$((i + 1))
+    done <<<"$all"
+  done
+  # A write that goes through the webhook, without writing anything: it serves a certificate of the
+  # new CA, which is now the only one trusted.
+  kubectl -n "$ns" apply --dry-run=server -f - >/dev/null 2>&1 <<YAML
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: replace-certificates-check }
+spec: { secretName: replace-certificates-check, dnsNames: [check.invalid], issuerRef: { name: check } }
+YAML
 }
+
+cert_manager() {
+  local ca
+  ca="$(uid cert-manager cert-manager-webhook-ca)"
+  kubectl -n cert-manager delete secret cert-manager-webhook-ca --ignore-not-found
+  poll "a new cert-manager-webhook-ca" remade cert-manager cert-manager-webhook-ca "$ca"
+  poll "cert-manager's webhook to answer with the new CA alone" webhook_has_new_ca_only
+  echo "cert-manager's webhook CA is replaced, the old one is trusted no more, and the webhook answers"
+}
+
 certificate_field() { kubectl -n "$1" get certificate "$2" -o "jsonpath=$3"; }
-changed() { # <namespace> <secret> <the certificate before>
+issuing_field() { certificate_field "$1" "$2" "{.status.conditions[?(@.type==\"Issuing\")].$3}"; }
+# renew <namespace> <certificate>: what `cmctl renew` does, without one more tool to install. The old
+# Secret serves until the new certificate is ready. A failed try leaves its condition behind, which
+# is replaced: there can be only one.
+renew() {
+  local at path condition
+  [ "$(issuing_field "$1" "$2" status)" != True ] || return 0
+  at="$(certificate_field "$1" "$2" '{range .status.conditions[*]}{.type}{"\n"}{end}' | grep -nx Issuing | cut -d: -f1 || true)"
+  if [ -n "$at" ]; then path="/status/conditions/$((at - 1))" condition=replace; else path=/status/conditions/- condition=add; fi
+  kubectl -n "$1" patch certificate "$2" --subresource=status --type=json -p "[{\"op\":\"$condition\",\"path\":\"$path\",\"value\":{\"type\":\"Issuing\",\"status\":\"True\",\"reason\":\"ManuallyTriggered\",\"message\":\"replace-certificates.sh\",\"lastTransitionTime\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}}]"
+}
+# issued <namespace> <certificate> <secret> <the certificate before>. Stops when cert-manager gave up.
+issued() {
   local now
-  now="$(value "$1" "$2" 'tls\.crt')" && [ -n "$now" ] && [ "$now" != "$3" ]
+  [ "$(issuing_field "$1" "$2" status)" != False ] ||
+    die "cert-manager could not issue '$2': $(issuing_field "$1" "$2" message)"
+  now="$(value "$1" "$3" 'tls\.crt')" && [ -n "$now" ] && [ "$now" != "$4" ]
 }
 
 plugin() {
-  local name secret before=() secrets=() i=0
-  for name in barman-cloud-client barman-cloud-server; do
+  local name secret before=() secrets=() i=0 names=(barman-cloud-client barman-cloud-server)
+  if [ -z "$(kubectl -n cnpg-system get deployment plugin-barman-cloud --ignore-not-found -o name)" ]; then
+    echo "there is no Barman Cloud plugin here: skipped"
+    return 0
+  fi
+  for name in "${names[@]}"; do
     secret="$(certificate_field cnpg-system "$name" '{.spec.secretName}')"
     secrets+=("$secret")
     before+=("$(value cnpg-system "$secret" 'tls\.crt')")
     renew cnpg-system "$name"
   done
   for secret in "${secrets[@]}"; do
-    poll "a new certificate in $secret" changed cnpg-system "$secret" "${before[$i]}"
+    poll "a new certificate in $secret" issued cnpg-system "${names[$i]}" "$secret" "${before[$i]}"
     i=$((i + 1))
   done
   kubectl -n cnpg-system rollout restart deployment/plugin-barman-cloud
@@ -187,6 +233,8 @@ plugin() {
 }
 
 # --- the site ----------------------------------------------------------------
+# The system's python, which is where apt puts python3-acme.
+python="${BK_PYTHON:-/usr/bin/python3}"
 site_certificate=beekeepingit-gateway-tls
 issuer_field() { kubectl get clusterissuer "$issuer" -o "jsonpath=$1"; }
 new_account() { # <old account address>
@@ -195,66 +243,117 @@ new_account() { # <old account address>
     [ -n "$uri" ] && [ "$uri" != "$1" ] && [ "$ready" = True ]
 }
 serial_of() { openssl x509 -noout -serial -in "$1" | cut -d= -f2; }
+public_key() { openssl x509 -noout -pubkey -in "$1"; }
 serves() { # <host> <serial>
   local served
   served="$(openssl s_client -connect "${BK_SITE_ADDRESS:-$1:443}" -servername "$1" </dev/null 2>/dev/null |
     openssl x509 -noout -serial 2>/dev/null | cut -d= -f2)" && [ "$served" = "$2" ]
 }
+# recorded <file>: its content, when a run of the last day wrote it, so of this incident.
+recorded() { [ -n "$(find "$1" -mmin -1440 2>/dev/null)" ] && cat "$1"; }
+
+# keep_current: the certificate in the Secret and its key, in $keep/<serial>/. Written aside first and
+# checked, so that a run that stops never leaves half a key where a good one was.
+keep_current() {
+  local aside="$keep/aside" serial
+  rm -rf "$aside"
+  mkdir -p "$aside"
+  value "$ns" "$secret" 'tls\.crt' | openssl x509 >"$aside/tls.crt"
+  value "$ns" "$secret" 'tls\.key' >"$aside/tls.key"
+  [ "$(openssl pkey -pubout -in "$aside/tls.key" 2>/dev/null)" = "$(public_key "$aside/tls.crt")" ] || {
+    rm -rf "$aside"
+    die "the key and the certificate in the Secret '$secret' do not match: nothing was changed"
+  }
+  serial="$(serial_of "$aside/tls.crt")"
+  if [ -e "$keep/$serial" ]; then rm -rf "$aside"; else mv "$aside" "$keep/$serial"; fi
+}
+
+# Once per incident. The account is deactivated first: deleting its Secret alone leaves it valid,
+# and its key could revoke the new certificate, or order others for our hosts.
+replace_account() {
+  local account uri at
+  account="$(issuer_field '{.spec.acme.privateKeySecretRef.name}')"
+  uri="$(issuer_field '{.status.acme.uri}')"
+  if [ "$(recorded "$keep/account" || true)" = "$uri" ]; then
+    echo "the ACME account was replaced by an earlier run"
+    return 0
+  fi
+  if [ -n "$(uid cert-manager "$account")" ]; then
+    value cert-manager "$account" 'tls\.key' >"$work/account.key"
+    # A test server is reached under another name than the cluster knows it by.
+    at="$uri"
+    [ -z "$test_server" ] || at="$(cut -d/ -f1-3 <<<"$server")/$(cut -d/ -f4- <<<"$uri")"
+    "$python" "$script_dir/acme-requests.py" "$server" "$ca_file" deactivate "$at" "$work/account.key" ||
+      die "the old ACME account could not be deactivated; its key stays in the Secret '$account'"
+    kubectl -n cert-manager delete secret "$account"
+  fi
+  poll "a new ACME account" new_account "$uri"
+  issuer_field '{.status.acme.uri}' >"$keep/account"
+}
 
 site() {
-  local server="${1:-}" ca_file="${2:-}" host secret account uri old_serial new_serial
-  command -v certbot >/dev/null 2>&1 || die "certbot is not installed (sudo apt install certbot)"
+  local host before now new_serial from dir serial said failed=""
+  server="${1:-}" ca_file="${2:-}" test_server="${1:-}"
+  "$python" -c 'import acme' 2>/dev/null || die "python3-acme is not installed (sudo apt install python3-acme)"
   issuer="$(certificate_field "$ns" "$site_certificate" '{.spec.issuerRef.name}')"
   host="$(certificate_field "$ns" "$site_certificate" '{.spec.dnsNames[0]}')"
   secret="$(certificate_field "$ns" "$site_certificate" '{.spec.secretName}')"
-  account="$(issuer_field '{.spec.acme.privateKeySecretRef.name}')"
   [ -n "$server" ] || server="$(issuer_field '{.spec.acme.server}')"
-  [ -n "$account" ] && [ -n "$server" ] || die "the issuer '$issuer' is not an ACME issuer"
-  [ -z "$ca_file" ] || export REQUESTS_CA_BUNDLE="$ca_file"
+  [ -n "$server" ] && [ -n "$(issuer_field '{.spec.acme.privateKeySecretRef.name}')" ] ||
+    die "the issuer '$issuer' is not an ACME issuer"
 
-  # The certificate to revoke at the end, and its key. A run that already renewed it must not
-  # revoke the new one instead, so they are kept until the revocation worked.
-  local keep="${BK_CERTIFICATE_DIR:-$HOME/beekeepingit-old-certificate-$ns}"
-  if [ -f "$keep/tls.key" ]; then
-    echo "found the old certificate of an earlier run in $keep: going on with that one"
+  # The certificates to revoke stay here, one folder each, until their revocation worked.
+  keep="${BK_CERTIFICATE_DIR:-$HOME/beekeepingit-old-certificate-$ns}"
+  mkdir -p "$keep"
+  before="$(value "$ns" "$secret" 'tls\.crt')"
+  now="$(openssl x509 -noout -serial <<<"$before" | cut -d= -f2)"
+  from="$(recorded "$keep/renewing" || true)"
+  if [ -n "$from" ] && [ "$from" != "$now" ]; then
+    echo "not renewing: serial $now is already the replacement an earlier run of the last day made."
+    echo "If it has leaked since, remove $keep/renewing and run this again."
   else
-    mkdir -p "$keep"
-    value "$ns" "$secret" 'tls\.crt' | openssl x509 >"$keep/tls.crt"
-    value "$ns" "$secret" 'tls\.key' >"$keep/tls.key"
+    keep_current
+    from="$now"
   fi
-  old_serial="$(serial_of "$keep/tls.crt")"
-  value "$ns" "$secret" 'tls\.crt' | openssl x509 >"$work/now.crt"
 
-  # A new account first: whoever has the account's key could revoke the new certificate.
-  uri="$(issuer_field '{.status.acme.uri}')"
-  kubectl -n cert-manager delete secret "$account" --ignore-not-found
-  poll "a new ACME account" new_account "$uri"
+  replace_account
 
-  if [ "$(serial_of "$work/now.crt")" = "$old_serial" ]; then
-    local before
-    before="$(value "$ns" "$secret" 'tls\.crt')"
+  if [ "$from" = "$now" ]; then
+    echo "$now" >"$keep/renewing"
     renew "$ns" "$site_certificate"
-    poll "a new certificate in $secret" changed "$ns" "$secret" "$before"
+    poll "a new certificate in $secret" issued "$ns" "$site_certificate" "$secret" "$before"
   fi
   value "$ns" "$secret" 'tls\.crt' | openssl x509 >"$work/new.crt"
   new_serial="$(serial_of "$work/new.crt")"
-  [ "$(openssl x509 -noout -pubkey -in "$work/new.crt")" != "$(openssl x509 -noout -pubkey -in "$keep/tls.crt")" ] ||
-    die "the new certificate has the old key"
+  for dir in "$keep"/*/; do
+    [ ! -f "$dir/tls.crt" ] || [ "$(public_key "$work/new.crt")" != "$(public_key "$dir/tls.crt")" ] ||
+      die "the new certificate has the key of the one in $dir"
+  done
   poll "https://$host to serve the new certificate" serves "$host" "$new_serial"
   echo "the site serves the new certificate, serial $new_serial"
 
-  certbot revoke --non-interactive --no-delete-after-revoke --reason keycompromise --server "$server" \
-    --cert-path "$keep/tls.crt" --key-path "$keep/tls.key" \
-    --config-dir "$work/certbot" --work-dir "$work/certbot" --logs-dir "$work/certbot" ||
-    die "the old certificate was NOT revoked. Run this again; it is kept in $keep"
+  for dir in "$keep"/*/; do
+    [ -f "$dir/tls.crt" ] || continue
+    serial="$(serial_of "$dir/tls.crt")"
+    if ! openssl x509 -noout -checkend 0 -in "$dir/tls.crt" >/dev/null; then
+      said=expired
+    elif ! said="$("$python" "$script_dir/acme-requests.py" "$server" "$ca_file" revoke "$dir/tls.crt" "$dir/tls.key")"; then
+      echo "error: serial $serial was NOT revoked; it is kept in $dir" >&2
+      failed=1
+      continue
+    fi
+    echo "the old certificate, serial $serial: $said"
+    rm -rf "$dir"
+  done
+  [ -z "$failed" ] || die "run this again"
   rm -rf "$keep"
-  echo "revoked the old certificate, serial $old_serial"
-  openssl x509 -noout -ext crlDistributionPoints -in "$work/new.crt" || true
+  openssl x509 -noout -ext crlDistributionPoints -in "$work/new.crt" 2>/dev/null || true
 }
 
 case "$what" in
   databases) databases ;;
   operator) operator ;;
+  cert-manager) cert_manager ;;
   plugin) plugin ;;
   site) site "${3:-}" "${4:-}" ;;
 esac
