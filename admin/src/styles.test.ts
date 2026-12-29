@@ -154,6 +154,13 @@ describe("the rules that use the roles (#1087)", () => {
     [".operator-banner", "--focus", "var(--on-banner)"],
     [".brand-page", "background", "var(--brand-ground)"],
     [".product-logo", "width", "12rem"],
+    // Logo and area label do not fit side by side at 320px.
+    [".topbar-brand", "flex-wrap", "wrap"],
+    // A member id is compared by eye: it stays in one piece.
+    [".data-table code", "white-space", "nowrap"],
+    [".data-table .muted", "white-space", "nowrap"],
+    [".card > :first-child", "margin-top", "0"],
+    [".org-list", "margin", "1rem 0 0"],
     [".btn:disabled", "background", "var(--disabled)"],
     [".btn:disabled", "color", "var(--disabled-text)"],
     [".btn:disabled", "cursor", "not-allowed"],

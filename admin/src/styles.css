@@ -250,8 +250,9 @@ p {
 
 .topbar-brand {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.5rem 0.75rem;
   font-weight: 600;
 }
 
@@ -316,6 +317,14 @@ p {
   color: var(--badge-text);
   font-size: 0.8rem;
   font-weight: 600;
+}
+
+.card > :first-child {
+  margin-top: 0;
+}
+
+.card > :last-child {
+  margin-bottom: 0;
 }
 
 .stack > * + * {
@@ -434,9 +443,13 @@ code {
   font-weight: 600;
 }
 
+.data-table .muted {
+  white-space: nowrap;
+}
+
 .data-table code {
   font-size: 0.85rem;
-  word-break: break-all;
+  white-space: nowrap;
 }
 
 /* On a phone the roster's rows become blocks (#1087): name, then role and status, then the
@@ -511,6 +524,13 @@ code {
   flex-wrap: wrap;
 }
 
+/* Side by side once the column has its full width. */
+@media (min-width: 56rem) {
+  .roster .row-actions {
+    flex-wrap: nowrap;
+  }
+}
+
 /* An inline field (no full-width stretch) for the compact per-row role <select>. */
 .field-inline {
   gap: 0.25rem;
@@ -523,7 +543,7 @@ code {
 /* Organization picker (#469): each row is a full-width button naming the org + member count. */
 .org-list {
   list-style: none;
-  margin: 0;
+  margin: 1rem 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -572,6 +592,10 @@ code {
 
   .role-capabilities .data-table {
     font-size: 0.8rem;
+  }
+
+  /* Only the capability text may break; the role names above the marks stay whole. */
+  .role-capabilities tbody th {
     hyphens: auto;
     overflow-wrap: anywhere;
   }
