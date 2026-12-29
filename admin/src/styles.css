@@ -429,6 +429,7 @@ code {
 .data-table {
   width: 100%;
   border-collapse: collapse;
+  line-height: 1.5;
 }
 
 .data-table th,
@@ -562,13 +563,12 @@ code {
   font-weight: 600;
 }
 
-/* Role-capabilities reference: a collapsible panel documenting what each role can do (§5.3). */
+/* Role-capabilities reference: a collapsible panel documenting what each role can do (§5.3). The
+   summary keeps its own display, which is what draws the arrow. */
 .role-capabilities > summary {
   cursor: pointer;
   font-weight: 600;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
+  line-height: 44px;
 }
 
 .role-capabilities .capability-cell {
