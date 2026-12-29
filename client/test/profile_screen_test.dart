@@ -400,6 +400,26 @@ void main() {
     expect(find.text('Enter your name.'), findsOneWidget);
   });
 
+  testWidgets('the confirmation is in the language just saved', (tester) async {
+    await tester.pumpWidget(
+      _buildScreen(_FakeProfileController(_profile(name: 'Ana'))),
+    );
+    await tester.pumpAndSettle();
+
+    final language = find.byKey(const Key('profile-locale-field'));
+    await tester.ensureVisible(language);
+    await tester.tap(language);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Português').last);
+    await tester.pumpAndSettle();
+    final save = find.byKey(const Key('profile-save-button'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Perfil guardado.'), findsOneWidget);
+  });
+
   testWidgets('submits a valid name and shows success', (tester) async {
     await tester.pumpWidget(_buildScreen(_FakeProfileController(_profile())));
     await tester.pumpAndSettle();

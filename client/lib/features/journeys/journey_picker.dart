@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/sync/retry_load.dart';
+import '../../core/widgets/large_text.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -346,6 +347,7 @@ class _PickerRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final large = isLargeText(context);
     final scheme = Theme.of(context).colorScheme;
     return Material(
       type: MaterialType.transparency,
@@ -362,17 +364,29 @@ class _PickerRow extends StatelessWidget {
                 Icon(icon, color: iconColor),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      fontFamily: AppTheme.bodyFontFamily,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 16,
-                      color: scheme.onSurface,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontFamily: AppTheme.bodyFontFamily,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 16,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                      if (large && trailing != null) ...[
+                        const SizedBox(height: 8),
+                        trailing!,
+                      ],
+                    ],
                   ),
                 ),
-                if (trailing != null) ...[const SizedBox(width: 10), trailing!],
+                if (!large && trailing != null) ...[
+                  const SizedBox(width: 10),
+                  trailing!,
+                ],
               ],
             ),
           ),

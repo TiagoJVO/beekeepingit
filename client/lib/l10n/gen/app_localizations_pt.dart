@@ -506,7 +506,7 @@ class AppLocalizationsPt extends AppLocalizations {
       'Não foi possível carregar os contadores.';
 
   @override
-  String get apiariesSearchHint => 'Pesquisar apiários por nome';
+  String get apiariesSearchHint => 'Pesquisar por nome';
 
   @override
   String get accountLicencesButton => 'Licenças';

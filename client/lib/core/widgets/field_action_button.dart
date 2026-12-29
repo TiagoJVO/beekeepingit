@@ -115,7 +115,7 @@ class _PrimaryActionButtonState extends State<PrimaryActionButton> {
               color: Theme.of(context).colorScheme.onSurface,
             ),
           )
-        : Text(widget.label);
+        : Text(widget.label, textAlign: TextAlign.center);
 
     final minimumSize = widget.fullWidth
         ? const Size.fromHeight(BrandDimens.heightPrimaryButton)
@@ -240,7 +240,7 @@ class _SecondaryActionButtonState extends State<SecondaryActionButton> {
             height: 20,
             child: CircularProgressIndicator(strokeWidth: 2),
           )
-        : Text(widget.label);
+        : Text(widget.label, textAlign: TextAlign.center);
 
     final onPressed = disabled ? null : _handlePressed;
 

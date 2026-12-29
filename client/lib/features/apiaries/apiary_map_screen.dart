@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -104,6 +107,10 @@ class _ApiaryMapScreenState extends ConsumerState<ApiaryMapScreen> {
   /// [mapRulerModeProvider] is ON — see [_onApiaryTap].
   final List<_MeasureEndpoint> _selected = [];
 
+  /// Whether the camera still frames what arrives: apiaries that sync, or a
+  /// location found, after the map was built. Not once a person moved it.
+  bool _framesPoints = true;
+
   @override
   void dispose() {
     _mapController.dispose();
@@ -115,6 +122,7 @@ class _ApiaryMapScreenState extends ConsumerState<ApiaryMapScreen> {
   /// left needing a long-press. Ruler ON: the pre-#388 tap-to-select flow,
   /// now over [_MeasureEndpoint] rather than a bare [Apiary].
   void _onApiaryTap(Apiary apiary) {
+    _framesPoints = false;
     if (!ref.read(mapRulerModeProvider)) {
       showApiaryMapInfoSheet(context, apiary: apiary);
       return;
@@ -174,6 +182,7 @@ class _ApiaryMapScreenState extends ConsumerState<ApiaryMapScreen> {
     if (!mounted) return;
     switch (result) {
       case DeviceLocationAvailable(:final lon, :final lat):
+        _framesPoints = false;
         _mapController.move(ll.LatLng(lat, lon), _streetZoom);
       default:
         showAppToast(messenger, l10n.apiaryMapLocationPermissionDenied);
@@ -245,6 +254,8 @@ class _ApiaryMapScreenState extends ConsumerState<ApiaryMapScreen> {
               userLocation: userLocation,
               userLocationLabel: l10n.apiaryMapUserLocationLabel,
               layer: mapLayer,
+              framesPoints: () => _framesPoints,
+              onMovedByHand: () => _framesPoints = false,
               onApiaryTap: _onApiaryTap,
               onApiaryDetail: (apiary) => context.go('/apiaries/${apiary.id}'),
             ),
@@ -385,7 +396,7 @@ class _UserEndpoint extends _MeasureEndpoint {
   String displayName(AppLocalizations l10n) => l10n.apiaryMapUserLocationLabel;
 }
 
-class _Map extends StatelessWidget {
+class _Map extends StatefulWidget {
   const _Map({
     super.key,
     required this.controller,
@@ -394,6 +405,8 @@ class _Map extends StatelessWidget {
     required this.userLocation,
     required this.userLocationLabel,
     required this.layer,
+    required this.framesPoints,
+    required this.onMovedByHand,
     required this.onApiaryTap,
     required this.onApiaryDetail,
   });
@@ -404,6 +417,8 @@ class _Map extends StatelessWidget {
   final ll.LatLng? userLocation;
   final String userLocationLabel;
   final MapLayer layer;
+  final bool Function() framesPoints;
+  final VoidCallback onMovedByHand;
   final void Function(Apiary) onApiaryTap;
   final void Function(Apiary) onApiaryDetail;
 
@@ -418,102 +433,156 @@ class _Map extends StatelessWidget {
     ?userLocation,
   ];
 
+  @override
+  State<_Map> createState() => _MapState();
+}
+
+class _MapState extends State<_Map> {
+  /// The map's own, which a banner or the keyboard changes.
+  Size _size = Size.zero;
+
   bool _isSelected(Apiary a) =>
-      selected.any((s) => s is _ApiaryEndpoint && s.apiary.id == a.id);
+      widget.selected.any((s) => s is _ApiaryEndpoint && s.apiary.id == a.id);
+
+  /// Extra top/bottom padding keeps the initial fit clear of this screen's
+  /// own overlays — the permission-denied banner (top, when shown) and the
+  /// bottom-anchored column (attribution + tap-to-measure card) — so a
+  /// marker isn't first shown obscured (and untappable) underneath either
+  /// one.
+  ///
+  /// The bottom figure is bigger than the top one because that corner
+  /// carries MORE than the measure card: the Esri/OSM attribution rides
+  /// directly above it in the same Positioned column (see its own note
+  /// below), and a marker's icon is anchored at its centre, so half its
+  /// 60px box hangs below the point being framed. 96 only covered the card
+  /// itself, which left the southernmost marker sitting under the
+  /// attribution — visible, but swallowing every tap meant for the pin.
+  CameraFit? _fit() {
+    final points = widget._framedPoints;
+    if (points.isEmpty) return null;
+    final labelScaler = MediaQuery.textScalerOf(context);
+    // Half a name on each side, and the column of buttons on the right.
+    final name = labelScaler.scale(66) + 8;
+    // Enlarged, the attribution takes more lines, each of them taller.
+    final wanted = EdgeInsets.fromLTRB(
+      name,
+      96,
+      name + 56,
+      56 + labelScaler.scale(96),
+    );
+    // A small map keeps room for the points themselves: with none, the camera
+    // would show the whole world.
+    final across = math.min(1.0, _size.width * 0.85 / wanted.horizontal);
+    final down = math.min(1.0, _size.height * 0.7 / wanted.vertical);
+    return CameraFit.bounds(
+      bounds: LatLngBounds.fromPoints(points),
+      padding: EdgeInsets.fromLTRB(
+        wanted.left * across,
+        wanted.top * down,
+        wanted.right * across,
+        wanted.bottom * down,
+      ),
+      maxZoom: _focusedZoom,
+    );
+  }
+
+  @override
+  void didUpdateWidget(_Map old) {
+    super.didUpdateWidget(old);
+    if (!listEquals(old._framedPoints, widget._framedPoints)) _frameAgain();
+  }
+
+  void _frameAgain() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // With no room at all the map has no camera yet.
+      if (!mounted || _size.isEmpty || !widget.framesPoints()) return;
+      final fit = _fit();
+      if (fit != null) widget.controller.fitCamera(fit);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final points = _framedPoints;
     // A marker holds one line of text, which grows with the person's text size.
     final labelScaler = MediaQuery.textScalerOf(context);
     final markerHeight = 44 + labelScaler.scale(16);
-    // Extra top/bottom padding keeps the initial fit clear of this screen's
-    // own overlays — the permission-denied banner (top, when shown) and the
-    // bottom-anchored column (attribution + tap-to-measure card) — so a
-    // marker isn't first shown obscured (and untappable) underneath either
-    // one.
-    //
-    // The bottom figure is bigger than the top one because that corner
-    // carries MORE than the measure card: the Esri/OSM attribution rides
-    // directly above it in the same Positioned column (see its own note
-    // below), and a marker's icon is anchored at its centre, so half its
-    // 60px box hangs below the point being framed. 96 only covered the card
-    // itself, which left the southernmost marker sitting under the
-    // attribution — visible, but swallowing every tap meant for the pin.
-    final initialCameraFit = points.isEmpty
-        ? null
-        : CameraFit.bounds(
-            bounds: LatLngBounds.fromPoints(points),
-            padding: const EdgeInsets.fromLTRB(48, 96, 48, 152),
-            maxZoom: _focusedZoom,
-          );
-    return FlutterMap(
-      mapController: controller,
-      options: MapOptions(
-        interactionOptions: mapInteractionOptions,
-        backgroundGridOptions: mapBackgroundGridOptions,
-        initialCenter: points.isEmpty ? _fallbackCenter : points.first,
-        initialZoom: _fallbackZoom,
-        initialCameraFit: initialCameraFit,
-      ),
-      children: [
-        switch (layer) {
-          // Both templates come from map_tile_sources.dart rather than being
-          // written out here: their hosts have to be named in nginx.conf's CSP
-          // `connect-src` (flutter_map fetches tiles over package:http, i.e.
-          // XHR on web — so connect-src, not img-src), and a URL that lives in
-          // one place is a URL a test can hold that policy against. #671.
-          MapLayer.satellite => mapTileLayer(
-            key: const Key('apiary-map-tile-layer-satellite'),
-            urlTemplate: satelliteTileUrlTemplate,
+    final points = widget._framedPoints;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (_size != Size.zero && _size != constraints.biggest) _frameAgain();
+        _size = constraints.biggest;
+        return FlutterMap(
+          mapController: widget.controller,
+          options: MapOptions(
+            interactionOptions: mapInteractionOptions,
+            backgroundGridOptions: mapBackgroundGridOptions,
+            initialCenter: points.isEmpty ? _fallbackCenter : points.first,
+            initialZoom: _fallbackZoom,
+            initialCameraFit: _fit(),
+            onPositionChanged: (_, byHand) {
+              if (byHand) widget.onMovedByHand();
+            },
           ),
-          MapLayer.streets => mapTileLayer(
-            key: const Key('apiary-map-tile-layer-streets'),
-            urlTemplate: streetsTileUrlTemplate,
-          ),
-        },
-        MarkerLayer(
-          // Counter-rotate every marker to the map's own rotation (#383) —
-          // otherwise a two-finger map rotate tilts the apiary pins and the
-          // user-location pin right along with the tiles, when a marker is a
-          // fixed-orientation icon/label, not map content, and must stay
-          // upright regardless of camera bearing.
-          rotate: true,
-          markers: [
-            for (final apiary in apiaries)
-              Marker(
-                key: Key('apiary-marker-${apiary.id}'),
-                point: ll.LatLng(apiary.locationLat!, apiary.locationLon!),
-                // Wider than the bare 56px pin so the persistent name label
-                // (#344) has room to render on its own chipped row beneath
-                // the icon without overflowing the marker's bounds. Height
-                // shrunk from 82 (#383): the hive-count badge that used to
-                // sit above the icon is gone.
-                width: labelScaler.scale(132),
-                height: markerHeight,
-                // The name grows downwards, away from the pin.
-                alignment: Alignment(0, 1 - 60 / markerHeight),
-                child: _ApiaryPin(
-                  apiary: apiary,
-                  selected: _isSelected(apiary),
-                  onTap: () => onApiaryTap(apiary),
-                  onLongPress: () => onApiaryDetail(apiary),
-                ),
+          children: [
+            switch (widget.layer) {
+              // Both templates come from map_tile_sources.dart rather than being
+              // written out here: their hosts have to be named in nginx.conf's CSP
+              // `connect-src` (flutter_map fetches tiles over package:http, i.e.
+              // XHR on web — so connect-src, not img-src), and a URL that lives in
+              // one place is a URL a test can hold that policy against. #671.
+              MapLayer.satellite => mapTileLayer(
+                key: const Key('apiary-map-tile-layer-satellite'),
+                urlTemplate: satelliteTileUrlTemplate,
               ),
-            if (userLocation != null)
-              Marker(
-                key: const Key('apiary-map-user-marker'),
-                point: userLocation!,
-                // As wide as an apiary pin, for the label.
-                width: labelScaler.scale(132),
-                height: markerHeight,
-                // The label grows upwards, away from the disc.
-                alignment: Alignment(0, 60 / markerHeight - 1),
-                child: _UserPin(label: userLocationLabel),
+              MapLayer.streets => mapTileLayer(
+                key: const Key('apiary-map-tile-layer-streets'),
+                urlTemplate: streetsTileUrlTemplate,
               ),
+            },
+            MarkerLayer(
+              // Counter-rotate every marker to the map's own rotation (#383) —
+              // otherwise a two-finger map rotate tilts the apiary pins and the
+              // user-location pin right along with the tiles, when a marker is a
+              // fixed-orientation icon/label, not map content, and must stay
+              // upright regardless of camera bearing.
+              rotate: true,
+              markers: [
+                for (final apiary in widget.apiaries)
+                  Marker(
+                    key: Key('apiary-marker-${apiary.id}'),
+                    point: ll.LatLng(apiary.locationLat!, apiary.locationLon!),
+                    // Wider than the bare 56px pin so the persistent name label
+                    // (#344) has room to render on its own chipped row beneath
+                    // the icon without overflowing the marker's bounds. Height
+                    // shrunk from 82 (#383): the hive-count badge that used to
+                    // sit above the icon is gone.
+                    width: labelScaler.scale(132),
+                    height: markerHeight,
+                    // The name grows downwards, away from the pin.
+                    alignment: Alignment(0, 1 - 60 / markerHeight),
+                    child: _ApiaryPin(
+                      apiary: apiary,
+                      selected: _isSelected(apiary),
+                      onTap: () => widget.onApiaryTap(apiary),
+                      onLongPress: () => widget.onApiaryDetail(apiary),
+                    ),
+                  ),
+                if (widget.userLocation != null)
+                  Marker(
+                    key: const Key('apiary-map-user-marker'),
+                    point: widget.userLocation!,
+                    // As wide as an apiary pin, for the label.
+                    width: labelScaler.scale(132),
+                    height: markerHeight,
+                    // The label grows upwards, away from the disc.
+                    alignment: Alignment(0, 60 / markerHeight - 1),
+                    child: _UserPin(label: widget.userLocationLabel),
+                  ),
+              ],
+            ),
           ],
-        ),
-      ],
+        );
+      },
     );
   }
 }
@@ -732,6 +801,8 @@ class _MapLayerToggleSegment extends StatelessWidget {
       label: tooltip,
       child: Tooltip(
         message: tooltip,
+        // The label says it: on the web it would be spoken twice.
+        excludeFromSemantics: true,
         child: InkWell(
           key: itemKey,
           borderRadius: BorderRadius.circular(12),

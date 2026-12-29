@@ -92,9 +92,7 @@ const _shippedColumnHeightBudget = 108.0;
 const _increasedTextScale = TextScaler.linear(1.5);
 
 /// The outer end of that band — WCAG 2.2 AA's 200% resize obligation (SC
-/// 1.4.4, D-18). Covered as well as 1.5x because the compact row's whole
-/// design is `maxLines: 1`, so the failure mode at 2x is more truncation, not
-/// unbounded growth: if it holds at 1.5x there is no reason to stop there.
+/// 1.4.4, D-18).
 const _maxTextScale = TextScaler.linear(2.0);
 
 /// The rows-per-phone-screen floor at each scale, measured rather than
@@ -105,21 +103,13 @@ const _maxTextScale = TextScaler.linear(2.0);
 /// honestly per scale is the point — carrying eight forward unchanged would
 /// have been either a false claim or a vacuous assertion.
 ///
-/// The measured heights at 375x812 are 88px at the default scale (nine rows),
-/// 108px at 1.5x and 138px at 2x. 88 is [ListTile]'s own three-line minimum,
-/// so the default row has slack: text grows 50% while the row grows 23%,
-/// which is why the count degrades gently rather than halving. These floors
-/// exist so a change that inflates the scaled row — extra padding, a fourth
-/// line, an uncapped `Text` — fails here instead of quietly shortening the
-/// list for exactly the users who most need it.
-///
-/// Headroom, so a future font or engine-metrics bump is read correctly rather
-/// than shrugged at: 1.5x has the thinner margin (108px against the 116px at
-/// which seven rows would become six, ~8%); 2x has ~18%. If the 1.5x floor
-/// ever trips, the row got taller — check that before relaxing the number.
+/// A row of this length measures 88px at the default scale (nine rows), 108px
+/// at 1.5x and 192px at 2x, where the words wrap rather than be cut. These
+/// floors exist so that extra padding or a fourth line fails here instead of
+/// quietly shortening the list for the users who most need it.
 const _scaledRowsPerScreen = <(TextScaler, int)>[
   (_increasedTextScale, 7),
-  (_maxTextScale, 5),
+  (_maxTextScale, 4),
 ];
 
 /// Loads the app's real text fonts into the test binding.
@@ -195,6 +185,7 @@ Widget _buildList({
   // The embedded-preview shape (#42/#308): built up front inside an outer
   // scroll view, the way the apiary and journey detail pages mount it.
   bool shrinkWrap = false,
+  Map<String, String> memberNames = const {},
 }) {
   final list = ActivityListView(
     onRetry: () {},
@@ -209,7 +200,7 @@ Widget _buildList({
   return ProviderScope(
     overrides: [
       profileProvider.overrideWith(_StubProfileController.new),
-      memberNamesProvider.overrideWith((ref) async => const {}),
+      memberNamesProvider.overrideWith((ref) async => memberNames),
     ],
     child: MaterialApp(
       locale: locale,
@@ -275,6 +266,18 @@ void _expectEveryLineSingleAndEllipsized(WidgetTester tester, String id) {
       reason:
           '"${paragraph.text.toPlainText()}" must ellipsize rather than '
           'break mid-token',
+    );
+  }
+}
+
+/// Fails when a text in the row is cut: at large text it takes the lines it
+/// needs instead.
+void _expectNothingCut(WidgetTester tester, String id) {
+  for (final paragraph in _paragraphs(tester, id)) {
+    expect(
+      paragraph.didExceedMaxLines,
+      isFalse,
+      reason: '"${paragraph.text.toPlainText()}" is cut',
     );
   }
 }
@@ -538,6 +541,14 @@ void main() {
         lessThan(_threeLineHeightBudget),
       );
       _expectEveryLineSingleAndEllipsized(tester, 'a1');
+      // Only the name is cut: what was done is always read.
+      final type = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.text(' · Honey harvest'),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(type.didExceedMaxLines, isFalse);
     });
 
     testWidgets('Portuguese renders the same compact three-line row', (
@@ -649,6 +660,31 @@ void main() {
         findsOneWidget,
       );
       expect(tester.getSize(_row('a1')).height, lessThan(_wideHeightBudget));
+    });
+
+    testWidgets('a long member name leaves room for what was done', (
+      tester,
+    ) async {
+      _useViewport(tester, _wideViewport);
+      await tester.pumpWidget(
+        _buildList(
+          locale: const Locale('en', 'GB'),
+          rowWidth: 620,
+          activities: [_activity(performedBy: 'someone')],
+          memberNames: {'someone': 'Maria ' * 14},
+          apiaryNameOf: (_) =>
+              'An apiary with a deliberately very long name indeed',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getRect(find.text(' · Honey harvest')).right,
+        lessThan(
+          tester.getRect(find.byKey(const Key('activity-attribution'))).left,
+        ),
+      );
     });
 
     testWidgets('at 1280px Portuguese keeps the same wide layout', (
@@ -804,10 +840,7 @@ void main() {
 
         _expectNoOverflow(tester);
         _expectTextWithinRow(tester, 'a1');
-        // The compact form is unchanged in kind — still three capped,
-        // ellipsized lines. Truncating more of the summary is the correct
-        // response to bigger text; wrapping into an unbounded row is not.
-        _expectEveryLineSingleAndEllipsized(tester, 'a1');
+        _expectNothingCut(tester, 'a1');
       });
 
       for (final locale in const [Locale('en', 'GB'), Locale('pt', 'PT')]) {
@@ -853,7 +886,7 @@ void main() {
 
         _expectNoOverflow(tester);
         _expectTextWithinRow(tester, 'a1');
-        _expectEveryLineSingleAndEllipsized(tester, 'a1');
+        _expectNothingCut(tester, 'a1');
       });
 
       testWidgets('at $label Portuguese lays out too', (tester) async {
@@ -869,15 +902,15 @@ void main() {
 
         _expectNoOverflow(tester);
         _expectTextWithinRow(tester, 'a1');
-        _expectEveryLineSingleAndEllipsized(tester, 'a1');
+        _expectNothingCut(tester, 'a1');
       });
     }
 
-    testWidgets('an apiary-qualified title still fits on one line at 2.0x', (
+    testWidgets('an apiary-qualified title is shown whole at 2.0x', (
       tester,
     ) async {
       // The widest title this row can be asked to render, at the widest text
-      // the checklist covers — the case most likely to break the cap.
+      // the checklist covers.
       _useViewport(tester, _narrowViewport);
       await tester.pumpWidget(
         _buildList(
@@ -892,7 +925,7 @@ void main() {
 
       _expectNoOverflow(tester);
       _expectTextWithinRow(tester, 'a1');
-      _expectEveryLineSingleAndEllipsized(tester, 'a1');
+      _expectNothingCut(tester, 'a1');
     });
 
     testWidgets('the attribution keeps its screen-reader label at 2.0x '

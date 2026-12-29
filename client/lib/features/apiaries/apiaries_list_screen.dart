@@ -10,6 +10,7 @@ import '../../core/geo/haversine.dart';
 import '../../core/l10n/locale_formatting.dart';
 import '../../core/sync/retry_load.dart';
 import '../../core/widgets/content_column.dart';
+import '../../core/widgets/large_text.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -267,50 +268,50 @@ class _ApiariesListScreenState extends ConsumerState<ApiariesListScreen>
     final location = ref.watch(deviceLocationProvider);
     final view = ref.watch(apiariesViewProvider);
 
+    final searchField = TextField(
+      key: const Key('apiaries-search-field'),
+      decoration: apiarySearchDecoration(
+        l10n,
+        suffixIcon: query.isEmpty
+            ? null
+            : IconButton(
+                key: const Key('apiaries-search-clear-button'),
+                tooltip: l10n.apiariesSearchClearAction,
+                icon: const Icon(BrandIcons.close),
+                onPressed: () =>
+                    ref.read(apiariesSearchQueryProvider.notifier).state = '',
+              ),
+      ).copyWith(hintMaxLines: isLargeText(context) ? 2 : 1),
+      onChanged: (v) =>
+          ref.read(apiariesSearchQueryProvider.notifier).state = v,
+    );
+    final toggle = _ApiariesViewToggle(
+      view: view,
+      onChanged: (v) => ref.read(apiariesViewProvider.notifier).state = v,
+    );
+
     return Column(
       children: [
         ContentColumn(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    key: const Key('apiaries-search-field'),
-                    decoration: apiarySearchDecoration(
-                      l10n,
-                      suffixIcon: query.isEmpty
-                          ? null
-                          : IconButton(
-                              key: const Key('apiaries-search-clear-button'),
-                              tooltip: l10n.apiariesSearchClearAction,
-                              icon: const Icon(BrandIcons.close),
-                              onPressed: () =>
-                                  ref
-                                          .read(
-                                            apiariesSearchQueryProvider
-                                                .notifier,
-                                          )
-                                          .state =
-                                      '',
-                            ),
-                    ),
-                    onChanged: (v) =>
-                        ref.read(apiariesSearchQueryProvider.notifier).state =
-                            v,
+            // At large text the two side by side cut the hint to "Pesquis…".
+            child: isLargeText(context)
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 8,
+                    children: [searchField, toggle],
+                  )
+                : Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(child: searchField),
+                      toggle,
+                    ],
                   ),
-                ),
-                const SizedBox(width: 8),
-                _ApiariesViewToggle(
-                  view: view,
-                  onChanged: (v) =>
-                      ref.read(apiariesViewProvider.notifier).state = v,
-                ),
-              ],
-            ),
           ),
         ),
-        if (view == ApiariesView.list)
+        if (view == ApiariesView.list && !isLargeText(context))
           _LocationFallbackBanner(location: location),
         Expanded(
           child: IndexedStack(
@@ -368,11 +369,22 @@ class _ApiariesListScreenState extends ConsumerState<ApiariesListScreen>
                             BrandDimens.scrollBottomInset -
                                 BrandDimens.fabBandOf(context),
                           ),
-                          itemCount: vm.ordered.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: BrandDimens.gapCard),
+                          // The first is the location banner: enlarged, it
+                          // would leave the list no height if it stayed above.
+                          itemCount: vm.ordered.length + 1,
+                          separatorBuilder: (_, i) => SizedBox(
+                            height: i == 0 ? 0 : BrandDimens.gapCard,
+                          ),
                           itemBuilder: (context, i) {
-                            final apiary = vm.ordered[i];
+                            if (i == 0) {
+                              return isLargeText(context)
+                                  ? _LocationFallbackBanner(
+                                      location: location,
+                                      sideMargin: 0,
+                                    )
+                                  : const SizedBox.shrink();
+                            }
+                            final apiary = vm.ordered[i - 1];
                             final distanceText = _distanceSubtitle(
                               context,
                               l10n,
@@ -521,6 +533,8 @@ class _ToggleSegment extends StatelessWidget {
       label: tooltip,
       child: Tooltip(
         message: tooltip,
+        // The label says it: on the web it would be spoken twice.
+        excludeFromSemantics: true,
         child: InkWell(
           key: itemKey,
           borderRadius: BorderRadius.circular(12),
@@ -557,9 +571,10 @@ class _ToggleSegment extends StatelessWidget {
 /// a retry action. Silent while location is loading or available — the
 /// banner is only about the fallback case.
 class _LocationFallbackBanner extends ConsumerWidget {
-  const _LocationFallbackBanner({required this.location});
+  const _LocationFallbackBanner({required this.location, this.sideMargin = 16});
 
   final AsyncValue<DeviceLocation> location;
+  final double sideMargin;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -600,12 +615,12 @@ class _LocationFallbackBanner extends ConsumerWidget {
     );
     // At large text the button beside the message would leave it a few
     // characters wide, so it goes below.
-    final stacked = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final stacked = isLargeText(context);
 
     return Container(
       key: const Key('apiaries-location-fallback-banner'),
       width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      margin: EdgeInsets.fromLTRB(sideMargin, 4, sideMargin, 4),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,

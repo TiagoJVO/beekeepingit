@@ -15,6 +15,7 @@ import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
+import '../../core/widgets/large_text.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/pinned_action_bar.dart';
 import '../../core/widgets/unsaved_changes.dart';
@@ -116,12 +117,16 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
       _saving = true;
       _fieldErrors = {};
     });
+    final locale = _locale;
     try {
       await ref
           .read(profileProvider.notifier)
-          .submit(name: _nameController.text.trim(), locale: _locale);
+          .submit(name: _nameController.text.trim(), locale: locale);
       saved = true;
-      showAppToast(messenger, l10n.profileSaveSuccess);
+      showAppToast(
+        messenger,
+        localizationsFor(locale, orElse: l10n).profileSaveSuccess,
+      );
     } on ApiException catch (e, st) {
       appLog('profile save failed', name: 'account', error: e, stackTrace: st);
       if (!mounted) {
@@ -606,13 +611,20 @@ class _AccountAvatarCard extends StatelessWidget {
               color: BrandTokens.plum700,
               shape: BoxShape.circle,
             ),
-            child: Text(
-              _initials,
-              style: const TextStyle(
-                fontFamily: AppTheme.displayFontFamily,
-                fontWeight: FontWeight.w700,
-                fontSize: 22,
-                color: BrandTokens.honey,
+            // A picture of the name, which stands beside it at the full size.
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  _initials,
+                  style: const TextStyle(
+                    fontFamily: AppTheme.displayFontFamily,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 22,
+                    color: BrandTokens.honey,
+                  ),
+                ),
               ),
             ),
           ),
@@ -624,8 +636,8 @@ class _AccountAvatarCard extends StatelessWidget {
               children: [
                 Text(
                   profile.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: isLargeText(context) ? null : 1,
+                  overflow: isLargeText(context) ? null : TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFontFamily,
                     fontWeight: FontWeight.w700,
@@ -636,8 +648,8 @@ class _AccountAvatarCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   profile.email,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: isLargeText(context) ? null : 1,
+                  overflow: isLargeText(context) ? null : TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFontFamily,
                     fontSize: 14,

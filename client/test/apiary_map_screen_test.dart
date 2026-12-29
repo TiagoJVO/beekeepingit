@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:beekeepingit_client/app.dart';
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/geo/device_location.dart';
@@ -9,6 +11,7 @@ import 'package:beekeepingit_client/features/journeys/journeys_repository.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
 import 'package:beekeepingit_client/features/profile/profile_repository.dart';
 import 'package:beekeepingit_client/features/todos/todos_repository.dart';
+import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:beekeepingit_client/shell/app_shell.dart';
 import 'package:beekeepingit_client/theming/brand_tokens.dart';
 import 'package:flutter/gestures.dart';
@@ -17,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' as intl;
+import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:material_ui/material_ui.dart';
 
 import 'support/a11y_matchers.dart';
@@ -221,6 +225,98 @@ void main() {
       expect(find.byKey(Key('apiary-marker-${_semLocal.id}')), findsNothing);
     },
   );
+
+  for (final (size, scale) in [
+    (const Size(412, 839), 1.0),
+    (const Size(412, 839), 2.0),
+    (const Size(360, 800), 2.0),
+    (const Size(360, 640), 2.0),
+    (const Size(800, 360), 1.0),
+  ]) {
+    for (final located in [true, false]) {
+      testWidgets('the map opens on the apiaries at $size, text x$scale, '
+          'location ${located ? 'on' : 'off'}', (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await _goToMap(
+          tester,
+          locationService: _FakeDeviceLocationService(
+            located
+                ? const DeviceLocationAvailable(lon: -8.5, lat: 41.3)
+                : const DeviceLocationServicesDisabled(),
+          ),
+        );
+
+        final camera = tester
+            .widget<FlutterMap>(find.byType(FlutterMap))
+            .mapController!
+            .camera;
+        expect(camera.zoom, greaterThan(5));
+        final buttons = tester.getRect(
+          find.byKey(const Key('apiary-map-layer-toggle')),
+        );
+        for (final apiary in [_serraNorte, _valeDasEguas]) {
+          expect(
+            camera.visibleBounds.contains(
+              LatLng(apiary.locationLat!, apiary.locationLon!),
+            ),
+            isTrue,
+          );
+          final box = tester.renderObject<RenderBox>(
+            find.byKey(Key('apiary-marker-name-${apiary.id}')),
+          );
+          expect(
+            box.localToGlobal(box.size.topRight(Offset.zero)).dx,
+            lessThanOrEqualTo(buttons.left + 1),
+          );
+        }
+      });
+    }
+  }
+
+  testWidgets('apiaries that sync after the map was built are framed, until '
+      'the person moves the map', (tester) async {
+    final synced = StreamController<List<Apiary>>();
+    addTearDown(synced.close);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiariesStreamProvider.overrideWith((ref) => synced.stream),
+          deviceLocationServiceProvider.overrideWithValue(
+            const _FakeDeviceLocationService(
+              DeviceLocationAvailable(lon: -7.9, lat: 38.5),
+            ),
+          ),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: ApiaryMapScreen()),
+        ),
+      ),
+    );
+    synced.add([]);
+    await tester.pumpAndSettle();
+    final camera = tester
+        .widget<FlutterMap>(find.byType(FlutterMap))
+        .mapController!;
+    LatLng at(Apiary a) => LatLng(a.locationLat!, a.locationLon!);
+    expect(camera.camera.visibleBounds.contains(at(_serraNorte)), isFalse);
+
+    synced.add([_serraNorte]);
+    await tester.pumpAndSettle();
+    expect(camera.camera.visibleBounds.contains(at(_serraNorte)), isTrue);
+
+    await tester.drag(find.byType(FlutterMap), const Offset(80, 80));
+    await tester.pumpAndSettle();
+    final center = camera.camera.center;
+    synced.add([_serraNorte, _valeDasEguas]);
+    await tester.pumpAndSettle();
+    expect(camera.camera.center, center);
+  });
 
   testWidgets(
     'each located apiary marker surfaces its name as a visible label (#344, FR-AP-3)',

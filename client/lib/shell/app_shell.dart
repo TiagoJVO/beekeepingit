@@ -293,6 +293,8 @@ class AppShell extends ConsumerWidget {
                 NavigationRail(
                   key: const Key('shell-nav-rail'),
                   labelType: NavigationRailLabelType.all,
+                  // A phone on its side is too low for five enlarged names.
+                  scrollable: true,
                   selectedIndex: navigationShell.currentIndex,
                   onDestinationSelected: (index) => _onSelectTab(index),
                   destinations: [
@@ -357,19 +359,9 @@ class AppShell extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 const SizedBox(height: BrandDimens.gapToastNav),
-                NavigationBar(
-                  key: const Key('shell-bottom-nav'),
+                _BottomBar(
                   selectedIndex: navigationShell.currentIndex,
-                  onDestinationSelected: (index) => _onSelectTab(index),
-                  destinations: [
-                    for (final tab in tabs)
-                      NavigationDestination(
-                        key: Key('shell-tab-${tab.route}'),
-                        icon: Icon(tab.icon),
-                        selectedIcon: Icon(tab.selectedIcon),
-                        label: tab.label(l10n),
-                      ),
-                  ],
+                  onSelected: _onSelectTab,
                 ),
               ],
             ),
@@ -559,6 +551,90 @@ class AppShell extends ConsumerWidget {
       'notFound' => l10n.notFoundTitle,
       _ => activeTab.label(l10n),
     };
+  }
+}
+
+/// The bottom [NavigationBar], with names that are never broken inside a word.
+///
+/// Flutter's bar lets a name grow to 130% and wraps it, and a tab is only 72px
+/// wide on a 360px phone: "Atividades" was drawn as "Atividad/es". So the five
+/// names share the largest size, up to the one asked for, at which the widest
+/// is on one line. The bar's own long-press tooltip shows a name at the full
+/// text size (FR-AX-1, D-18).
+class _BottomBar extends StatelessWidget {
+  const _BottomBar({required this.selectedIndex, required this.onSelected});
+
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  /// [NavigationBar]'s own limit for its labels.
+  static const _maxLabelScale = 1.3;
+
+  /// What stays free at the sides of the widest name, in all.
+  static const _labelMargin = 2.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) => NavigationBar(
+        key: const Key('shell-bottom-nav'),
+        labelTextStyle: _fittedStyle(context, constraints.maxWidth, l10n),
+        selectedIndex: selectedIndex,
+        onDestinationSelected: onSelected,
+        destinations: [
+          for (final tab in AppShell.tabs)
+            NavigationDestination(
+              key: Key('shell-tab-${tab.route}'),
+              icon: Icon(tab.icon),
+              selectedIcon: Icon(tab.selectedIcon),
+              label: tab.label(l10n),
+            ),
+        ],
+      ),
+    );
+  }
+
+  WidgetStateProperty<TextStyle?> _fittedStyle(
+    BuildContext context,
+    double width,
+    AppLocalizations l10n,
+  ) {
+    final theme = Theme.of(context);
+    final themed = theme.navigationBarTheme.labelTextStyle!;
+    // As the bar draws it: over the default style of its Material, and bold
+    // when the system asks for bold text.
+    var drawn = theme.textTheme.bodyMedium!.merge(themed.resolve(const {}));
+    if (MediaQuery.boldTextOf(context)) {
+      drawn = drawn.copyWith(fontWeight: FontWeight.bold);
+    }
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context)
+          .clamp(maxScaleFactor: _maxLabelScale),
+    );
+    var widest = 0.0;
+    for (final tab in AppShell.tabs) {
+      painter
+        ..text = TextSpan(text: tab.label(l10n), style: drawn)
+        ..layout();
+      widest = math.max(widest, painter.width);
+    }
+    painter.dispose();
+
+    final room =
+        (width - MediaQuery.paddingOf(context).horizontal) /
+            AppShell.tabs.length -
+        _labelMargin;
+    final fit = math.min(1.0, room / widest);
+    return WidgetStateProperty.resolveWith(
+      (states) => themed
+          .resolve(states)!
+          .copyWith(
+            fontSize: drawn.fontSize! * fit,
+            letterSpacing: (drawn.letterSpacing ?? 0) * fit,
+          ),
+    );
   }
 }
 

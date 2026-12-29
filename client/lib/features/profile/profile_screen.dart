@@ -81,12 +81,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       _saving = true;
       _fieldErrors = {};
     });
+    final locale = _locale;
     try {
       await ref
           .read(profileProvider.notifier)
-          .submit(name: _nameController.text.trim(), locale: _locale);
+          .submit(name: _nameController.text.trim(), locale: locale);
       if (!mounted) return;
-      showAppToast(ScaffoldMessenger.of(context), l10n.profileSaveSuccess);
+      showAppToast(
+        ScaffoldMessenger.of(context),
+        localizationsFor(locale, orElse: l10n).profileSaveSuccess,
+      );
       final complete = ref.read(profileCompleteProvider);
       if (complete) {
         // Re-fetch the organization before moving on (#366): the answer given

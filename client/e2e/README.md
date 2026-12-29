@@ -120,6 +120,15 @@ suite shares one address at the gateway's per-address limit.
 The `ending every session` test in `tests/slice.spec.ts` (#980) runs `kubectl`, so it is skipped
 unless `E2E_KUBE_NAMESPACE` is set; CI runs it on its own, after the suite.
 
+**`tests/phone-look.spec.ts`** (#1081, FR-UX-1, FR-AX-1, NFR-I18N-1, D-18) opens every main screen as
+two phones show it (a Pixel 7 and a 360 by 800 Android), light and dark, in English and Portuguese, at
+100% and 200% text, in four passes that cover each value twice. It fails when a screen does not load,
+when a header, a bar or a floating button is beyond the left or right edge, when the Save button or a
+tab of the bottom bar is not on the screen, or when the confirmation of a new language is still in the
+old one. It cannot see a word that is cut or broken, or what is too wide inside a list: its pictures,
+in `phone-look/` and in the `phone-look` artifact of the CI run, are there for a person to look at. With
+`E2E_ADMIN_ORIGIN` it pictures the admin app at 375 pixels as well. CI runs it on its own.
+
 **`tests/admin-session.spec.ts`** (#891, NFR-ROL-2/NFR-SEC-1) logs into the admin app once, makes its
 access token look expired, and expects a reload to renew it with the **same** refresh token (no
 rotation, so the 8-hour session is not extended), then signs out and requires the provider to refuse

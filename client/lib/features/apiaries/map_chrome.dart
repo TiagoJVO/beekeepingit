@@ -186,6 +186,8 @@ class MapCircleControl extends StatelessWidget {
       label: tooltip,
       child: Tooltip(
         message: tooltip,
+        // The label says it: on the web it would be spoken twice.
+        excludeFromSemantics: true,
         child: Material(
           color: theme.colorScheme.surfaceContainerHighest,
           elevation: 2,

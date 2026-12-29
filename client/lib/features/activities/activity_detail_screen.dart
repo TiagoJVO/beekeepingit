@@ -8,6 +8,7 @@ import '../../core/sync/powersync_schema.dart';
 import '../../core/sync/retry_load.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/field_action_button.dart';
+import '../../core/widgets/large_text.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/unsaved_changes.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -165,7 +166,7 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
                 '/apiaries/${widget.apiaryId}/activities/${widget.activityId}/edit',
               ),
         icon: const Icon(BrandIcons.edit),
-        label: Text(l10n.editActivityAction),
+        label: FabLabel(l10n.editActivityAction),
       ),
     );
   }

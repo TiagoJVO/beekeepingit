@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/locale_formatting.dart';
+import '../../core/widgets/large_text.dart';
 import '../../core/widgets/load_error_view.dart';
 import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -70,8 +71,10 @@ class ActivityFilterBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    // Follows the text size: it holds the upper half of a field's name.
+    final gap = MediaQuery.textScalerOf(context).scale(8);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      padding: EdgeInsets.fromLTRB(16, gap, 16, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -96,7 +99,7 @@ class ActivityFilterBar extends StatelessWidget {
             ],
             onChanged: onTypeChanged,
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: gap),
           Row(
             children: [
               Expanded(
@@ -351,7 +354,7 @@ const double _kCompactRowBelowWidth = 600;
 /// row stays put, so the question stops reopening:
 ///
 /// Structural: [BrandRowCard] is a fixed two-line row — a `String` title and
-/// subtitle, `maxLines: 2` hardcoded on the subtitle (`brand_widgets.dart`)
+/// subtitle, two lines at most for the subtitle (`brand_widgets.dart`)
 /// — with no responsive variant. This row is three capped single lines below
 /// [_kCompactRowBelowWidth], and one line plus a trailing [Chip] above it.
 /// Adopting would mean adding a third-line slot, a `subtitleMaxLines`
@@ -424,6 +427,9 @@ class _ActivityTile extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < _kCompactRowBelowWidth;
+        final large = isLargeText(context);
+        final lines = large ? null : 1;
+        final overflow = large ? null : TextOverflow.ellipsis;
         // Compact: the date plus this type's headline metric(s) only — the
         // rest is one tap away on the detail screen. Wide: every attribute,
         // exactly as before, because at that width it still lands on one line.
@@ -476,13 +482,42 @@ class _ActivityTile extends StatelessWidget {
           // Capped + ellipsized at both widths (#632 AC: long values truncate
           // at a sensible boundary, never mid-token) — an uncapped `Text` soft-
           // wrapped a long apiary name or lot/batch id mid-word instead.
-          title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          //
+          // At large text a line holds too little to cut there.
+          title: !large && apiaryName != null
+              // Cut in the name, so that the type is always read.
+              ? Semantics(
+                  label: title,
+                  excludeSemantics: true,
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          apiaryName!,
+                          maxLines: 1,
+                          overflow: overflow,
+                        ),
+                      ),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: constraints.maxWidth / 2,
+                        ),
+                        child: Text(
+                          ' · $typeLabel',
+                          maxLines: 1,
+                          overflow: overflow,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : Text(title, maxLines: lines, overflow: overflow),
           subtitle: compact
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(summary, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(summary, maxLines: lines, overflow: overflow),
                     const SizedBox(height: 2),
                     // The actor moves BENEATH the text at this width instead of
                     // reserving a chip beside it: the fixed-width chip was what
@@ -498,14 +533,19 @@ class _ActivityTile extends StatelessWidget {
               : Semantics(
                   label: l10n.activityPerformedBySemanticLabel(attribution),
                   child: ExcludeSemantics(
-                    child: Chip(
-                      key: const Key('activity-attribution'),
-                      visualDensity: VisualDensity.compact,
-                      avatar: const Icon(Icons.person_outline, size: 16),
-                      label: Text(
-                        attribution,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth / 3,
+                      ),
+                      child: Chip(
+                        key: const Key('activity-attribution'),
+                        visualDensity: VisualDensity.compact,
+                        avatar: const Icon(Icons.person_outline, size: 16),
+                        label: Text(
+                          attribution,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                   ),
@@ -547,8 +587,8 @@ class _AttributionLine extends StatelessWidget {
             Flexible(
               child: Text(
                 attribution,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                maxLines: isLargeText(context) ? null : 1,
+                overflow: isLargeText(context) ? null : TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),

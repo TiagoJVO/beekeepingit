@@ -16,4 +16,16 @@ void main() {
     expect(viewports, hasLength(1));
     expect(viewports.single.group(0), isNot(contains('viewport-fit')));
   });
+
+  // Without it Chrome on Android ignores the text size set on the phone
+  // (FR-AX-1, D-18). A root font size of our own would defeat it.
+  test('index.html follows the text size of the phone', () {
+    final html = File('web/index.html').readAsStringSync();
+
+    expect(html, contains('<meta name="text-scale" content="scale">'));
+    expect(
+      RegExp(r'(html|:root)\s*\{[^}]*font(-size)?\s*:').hasMatch(html),
+      isFalse,
+    );
+  });
 }

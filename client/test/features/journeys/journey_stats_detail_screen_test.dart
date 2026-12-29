@@ -9,6 +9,7 @@ import 'package:beekeepingit_client/features/organization/organization_repositor
 import 'package:beekeepingit_client/features/profile/profile_repository.dart';
 import 'package:beekeepingit_client/features/todos/todos_repository.dart';
 import 'package:beekeepingit_client/shell/app_shell.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -525,5 +526,41 @@ void main() {
             'area; it started ${scrollTop - contentTop}px below it',
       );
     });
+  });
+
+  // FR-AX-1, D-18: the filter broke "Visitados" inside the word, and the badge
+  // left "Enco…" of the name.
+  testWidgets('at 200% text the filter and the names are whole', (
+    tester,
+  ) async {
+    const name = 'Encosta Nova do Vale das Éguas';
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await _openStats(
+      tester,
+      apiaries: const [Apiary(id: 'a1', name: name, hiveCount: 4)],
+      plannedApiaryIds: const ['a1'],
+      activities: const [],
+    );
+
+    final texts = [
+      for (final filter in ['all', 'visited', 'not-visited'])
+        find.byKey(Key('journey-stats-filter-$filter')),
+      find.text(name),
+    ];
+    for (final text in texts) {
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: text, matching: find.byType(RichText)),
+      );
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(
+        paragraph.getMinIntrinsicWidth(double.infinity),
+        lessThanOrEqualTo(paragraph.size.width),
+      );
+    }
+    expect(tester.takeException(), isNull);
   });
 }

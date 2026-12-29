@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/widgets/large_text.dart';
 import '../core/widgets/tap_target.dart';
 import '../l10n/gen/app_localizations.dart';
 import 'app_theme.dart';
@@ -68,10 +69,14 @@ class ScreenTitle extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => FittedBox(
-    fit: BoxFit.scaleDown,
-    alignment: AlignmentDirectional.centerStart,
-    child: Text(text),
+  Widget build(BuildContext context) => Padding(
+    // A long one stops short of the buttons.
+    padding: const EdgeInsetsDirectional.only(end: 8),
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerStart,
+      child: Text(text),
+    ),
   );
 }
 
@@ -366,7 +371,7 @@ class BrandRowCard extends StatelessWidget {
   final String? subtitle;
 
   /// Whether a long [title] takes as many lines as it needs instead of being
-  /// cut.
+  /// cut after the second.
   final bool wrapTitle;
 
   /// Below the subtitle: what would squeeze the words as [trailing]. Like
@@ -394,6 +399,10 @@ class BrandRowCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final brand = context.brand;
+    // At large text the words take the lines they need, and what stands beside
+    // them goes below: a badge there left "R…" of a title.
+    final large = isLargeText(context);
+    final wrap = wrapTitle || large;
     return BrandCard(
       onTap: onTap,
       // Blank parts are dropped, not joined: a caller computing the trailing
@@ -414,8 +423,8 @@ class BrandRowCard extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  maxLines: wrapTitle ? null : 1,
-                  overflow: wrapTitle ? null : TextOverflow.ellipsis,
+                  maxLines: wrap ? null : 2,
+                  overflow: wrap ? null : TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFontFamily,
                     fontWeight: FontWeight.w700,
@@ -427,8 +436,8 @@ class BrandRowCard extends StatelessWidget {
                   const SizedBox(height: 3),
                   Text(
                     subtitle!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                    maxLines: large ? null : 2,
+                    overflow: large ? null : TextOverflow.ellipsis,
                     style: TextStyle(
                       fontFamily: AppTheme.bodyFontFamily,
                       fontSize: 14,
@@ -436,11 +445,18 @@ class BrandRowCard extends StatelessWidget {
                     ),
                   ),
                 ],
+                if (large && trailing != null) ...[
+                  const SizedBox(height: 8),
+                  trailing!,
+                ],
                 if (footer != null) ...[const SizedBox(height: 8), footer!],
               ],
             ),
           ),
-          if (trailing != null) ...[const SizedBox(width: 10), trailing!],
+          if (!large && trailing != null) ...[
+            const SizedBox(width: 10),
+            trailing!,
+          ],
           if (showChevron && onTap != null)
             Padding(
               padding: const EdgeInsets.only(left: 6),
@@ -448,6 +464,57 @@ class BrandRowCard extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// The head of a card about one record: its name, whole, and a badge, which
+/// goes below the name at large text.
+class BrandNameRow extends StatelessWidget {
+  const BrandNameRow({
+    required this.icon,
+    required this.visual,
+    required this.name,
+    required this.badge,
+    super.key,
+  });
+
+  final IconData icon;
+  final ActivityTypeVisual visual;
+  final String name;
+  final Widget badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final large = isLargeText(context);
+    return Row(
+      children: [
+        LeadingIconTile(
+          icon: icon,
+          color: visual.color,
+          tint: visual.tint,
+          size: BrandDimens.sizeLeadingTileSmall,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name,
+                style: TextStyle(
+                  fontFamily: AppTheme.bodyFontFamily,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 16,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+              if (large) ...[const SizedBox(height: 8), badge],
+            ],
+          ),
+        ),
+        if (!large) ...[const SizedBox(width: 8), badge],
+      ],
     );
   }
 }

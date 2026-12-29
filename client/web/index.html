@@ -21,6 +21,9 @@
   <!-- No `viewport-fit=cover`: Flutter 3.50 honours it and draws under the notch and
        the home indicator, and the screens are not laid out for that (#909). -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Without it Chrome on Android ignores the text size set on the phone. Flutter takes that
+       size from the root font size, so never set one here. -->
+  <meta name="text-scale" content="scale">
   <meta name="description" content="Record your apiaries, activities, journeys and todos, even with no signal.">
 
   <!-- Matches manifest.json's theme_color — themes the browser address bar/omnibox

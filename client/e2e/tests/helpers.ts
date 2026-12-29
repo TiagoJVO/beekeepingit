@@ -48,7 +48,11 @@ export async function enableSemantics(page: Page) {
       const el =
         (document.querySelector("flt-semantics-placeholder") as HTMLElement | null) ??
         (document.querySelector('[aria-label="Enable accessibility"]') as HTMLElement | null);
-      el?.click();
+      // On a phone Flutter takes only a click at the very middle of it, as a screen reader makes.
+      const box = el?.getBoundingClientRect();
+      if (!el || !box) return;
+      const middle = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+      el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...middle }));
     })
     .catch(() => {});
   await page

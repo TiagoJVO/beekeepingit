@@ -15,6 +15,7 @@ import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:beekeepingit_client/shell/app_shell.dart';
 import 'package:beekeepingit_client/theming/app_theme.dart';
 import 'package:beekeepingit_client/theming/brand_widgets.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -1522,6 +1523,26 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Spring Harvest Round'), findsOneWidget);
+
+      // On a small phone with the text enlarged, its words stay whole.
+      tester.view.physicalSize = const Size(360, 2400);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      await tester.pumpAndSettle();
+      final words = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.byKey(const Key('activity-journey-attachment-name')),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(
+        words.size.width,
+        greaterThanOrEqualTo(
+          words.getMinIntrinsicWidth(double.infinity).floor(),
+        ),
+      );
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      await tester.pumpAndSettle();
 
       await tester.enterText(
         find.byKey(const Key('activity-honey-supers-field')),
