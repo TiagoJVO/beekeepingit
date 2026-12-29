@@ -1241,7 +1241,7 @@ void main() {
       // from the route's own `?apiaryId=a1` (app_router.dart's `todoNew`
       // builder).
       expect(find.byKey(const Key('todo-title-field')), findsOneWidget);
-      expect(find.text('New todo'), findsWidgets);
+      expect(find.text('Add todo'), findsWidgets);
       expect(find.text('Serra Norte'), findsOneWidget);
     });
 

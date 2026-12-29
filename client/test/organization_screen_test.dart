@@ -99,12 +99,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(sent, isNull);
-      expect(find.text('This text is too long'), findsOneWidget);
+      expect(find.text('This text is too long.'), findsOneWidget);
 
       await tester.enterText(find.byKey(field), '🐝' * 200);
       await tester.pump();
 
-      expect(find.text('This text is too long'), findsNothing);
+      expect(find.text('This text is too long.'), findsNothing);
     },
   );
   // Typing stops at the limit, but a word still being composed can run over it
@@ -133,12 +133,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(sent, isNull);
-      expect(find.text('This text is too long'), findsOneWidget);
+      expect(find.text('This text is too long.'), findsOneWidget);
 
       await tester.enterText(find.byKey(field), '🐝' * 500);
       await tester.pump();
 
-      expect(find.text('This text is too long'), findsNothing);
+      expect(find.text('This text is too long.'), findsNothing);
     },
   );
 

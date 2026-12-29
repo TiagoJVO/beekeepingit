@@ -1069,7 +1069,7 @@ void main() {
         // Before submission, no validation error is shown (validators only
         // run on validate()/user interaction — this proves the "This field is
         // required" assertion below can't be a pre-existing cosmetic string).
-        expect(find.text('This field is required'), findsNothing);
+        expect(find.text('This field is required.'), findsNothing);
 
         // Harvest is already selected; honey_supers (required) is left empty.
         final saveButton = find.byKey(const Key('activity-save-button'));
@@ -1082,7 +1082,7 @@ void main() {
         // (Save button still present), and the required-field error now shows.
         expect(repo.created, isEmpty);
         expect(find.byKey(const Key('activity-save-button')), findsOneWidget);
-        expect(find.text('This field is required'), findsOneWidget);
+        expect(find.text('This field is required.'), findsOneWidget);
       },
     );
 
@@ -1126,7 +1126,7 @@ void main() {
         expect(repo.created, isEmpty);
         expect(find.byKey(const Key('activity-save-button')), findsOneWidget);
         // At least one required-field error is shown (feed_type/feed_amount).
-        expect(find.text('This field is required'), findsWidgets);
+        expect(find.text('This field is required.'), findsWidgets);
       },
     );
 
@@ -1479,7 +1479,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(repo.created, isEmpty);
-        expect(find.text('This text is too long'), findsOneWidget);
+        expect(find.text('This text is too long.'), findsOneWidget);
       });
     }
   });
@@ -2124,7 +2124,7 @@ void main() {
     });
 
     testWidgets(
-      'the "Create a new journey" row uses the accent (tertiary) color, not '
+      'the "Add a new journey" row uses the accent (tertiary) color, not '
       'the muted secondary color that reads as disabled (#381)',
       (tester) async {
         tester.view.physicalSize = const Size(1200, 2400);
@@ -2708,7 +2708,7 @@ void main() {
 
         expect(repo.updated, isEmpty);
         expect(find.byKey(const Key('activity-save-button')), findsOneWidget);
-        expect(find.text('This field is required'), findsOneWidget);
+        expect(find.text('This field is required.'), findsOneWidget);
       },
     );
 
@@ -3432,7 +3432,7 @@ void main() {
         await save(tester);
 
         expect(repo.created, isEmpty);
-        expect(find.text('Este valor não é válido'), findsWidgets);
+        expect(find.text('Este valor não é válido.'), findsWidgets);
       },
     );
 
@@ -3521,7 +3521,7 @@ void main() {
         await save(tester);
 
         expect(repo.created, isEmpty);
-        expect(find.text('Este valor não é válido'), findsWidgets);
+        expect(find.text('Este valor não é válido.'), findsWidgets);
       },
     );
 

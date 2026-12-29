@@ -57,7 +57,7 @@
   "@apiariesTitle": {
     "description": "Apiaries list screen app bar title"
   },
-  "apiariesEmpty": "No apiaries yet. Create your first apiary to get started.",
+  "apiariesEmpty": "No apiaries yet. Add your first apiary to get started.",
   "@apiariesEmpty": {
     "description": "Empty state on the apiaries list. Describes the action instead of naming a control (#636, FR-UX-1): the Apiaries tab has two quick actions (#52), so the shell collapses them behind the “Actions” speed dial (#347) — “Add apiary” is not a label the user can see until that toggle is expanded."
   },
@@ -149,7 +149,7 @@
   "@counterIncrementLabel": {
     "description": "Accessibility label for the plus button in the inline counter value editor (#346)"
   },
-  "newApiaryTitle": "New apiary",
+  "newApiaryTitle": "Add apiary",
   "@newApiaryTitle": {
     "description": "Create form app bar title"
   },
@@ -229,7 +229,7 @@
   "@profileAccountEmailLabel": {
     "description": "Label for the read-only account email on the profile screen."
   },
-  "profileAccountEmailHint": "This is the email you signed in with. Change it with our sign-in provider, in a new tab.",
+  "profileAccountEmailHint": "This is the email you signed in with. Change it on your account page, in a new tab.",
   "@profileAccountEmailHint": {
     "description": "Explains that the account email is owned by the identity provider."
   },
@@ -427,15 +427,15 @@
   "@invitationDeliveryFailed": {
     "description": "Invitation state (#641) when the invitation email failed to send (delivery_status 'failed'); the reason follows on its own line"
   },
-  "invitationDeliveryErrorNotConfigured": "Sending email is not set up in this environment yet.",
+  "invitationDeliveryErrorNotConfigured": "Sending email is not set up yet.",
   "@invitationDeliveryErrorNotConfigured": {
     "description": "Explanation for the 'not_configured' delivery_error code (#641) — no SMTP relay is provisioned here (#417)"
   },
-  "invitationDeliveryErrorRejected": "The mail server refused this address or message.",
+  "invitationDeliveryErrorRejected": "The email was refused. Check the address.",
   "@invitationDeliveryErrorRejected": {
     "description": "Explanation for the 'rejected' delivery_error code (#641)"
   },
-  "invitationDeliveryErrorRelayUnavailable": "The email could not be handed to the mail server. Try again later.",
+  "invitationDeliveryErrorRelayUnavailable": "The email could not be sent. Try again later.",
   "@invitationDeliveryErrorRelayUnavailable": {
     "description": "Explanation for the 'relay_unavailable' delivery_error code (#641)"
   },
@@ -497,7 +497,7 @@
   "@accountSecuritySectionTitle": {
     "description": "Heading above the change-password action on the account settings screen"
   },
-  "accountChangePasswordHint": "Password changes are handled by our sign-in provider, in a new tab.",
+  "accountChangePasswordHint": "You change your password on your account page, in a new tab.",
   "@accountChangePasswordHint": {
     "description": "Explanatory text above the change-password button"
   },
@@ -551,7 +551,7 @@
       }
     }
   },
-  "offlineBannerMessage": "{count, plural, =0{No connection — changes are saved locally} =1{No connection — changes are saved locally (1 to sync)} other{No connection — changes are saved locally ({count} to sync)}}",
+  "offlineBannerMessage": "{count, plural, =0{No connection — changes are saved locally.} =1{No connection — changes are saved locally (1 to sync).} other{No connection — changes are saved locally ({count} to sync).}}",
   "@offlineBannerMessage": {
     "description": "Offline banner shown below the app-shell header with the pending-change count (#197; real pending-count wiring is #58)",
     "placeholders": {
@@ -600,7 +600,7 @@
   "@apiariesLocationUnavailable": {
     "description": "Fallback-order banner when the device location couldn't be determined for another reason (FR-AP-2, #33)"
   },
-  "apiariesLocationRetry": "Retry",
+  "apiariesLocationRetry": "Try again",
   "@apiariesLocationRetry": {
     "description": "Retry action on the location-fallback banner (FR-AP-2, #33)"
   },
@@ -754,7 +754,7 @@
   "@syncNeedsFixCreatedAgain": {
     "description": "Needs-fix list, edits of records the server does not have (#990)"
   },
-  "syncNeedsFixApiaryNotRecreated": "Activities, to-dos and journey plans are not created again.",
+  "syncNeedsFixApiaryNotRecreated": "Activities, todos and journey plans are not created again.",
   "@syncNeedsFixApiaryNotRecreated": {
     "description": "Needs-fix list, edits of records the server does not have (#990)"
   },
@@ -1109,7 +1109,7 @@
   "@apiaryMapEmpty": {
     "description": "Empty state on the map when no apiary has a stored location (#34 AC)"
   },
-  "apiaryMapUserLocationLabel": "You",
+  "apiaryMapUserLocationLabel": "Your location",
   "@apiaryMapUserLocationLabel": {
     "description": "Label/tooltip for the distinct user-location marker on the map (#34 AC, matches the Melargil prototype's \"Você\" marker)"
   },
@@ -1121,7 +1121,7 @@
   "@apiaryMapMeasureHintSelectFirst": {
     "description": "Hint shown on the map before any apiary is selected for the tap-to-measure flow (#37/D-15, matches the Melargil prototype's \"Toque em dois apiários para medir a distância entre eles.\")"
   },
-  "apiaryMapMeasureHintSelectSecond": "Selected {name}. Tap another apiary to measure.",
+  "apiaryMapMeasureHintSelectSecond": "Selected: {name}. Tap another apiary to measure.",
   "@apiaryMapMeasureHintSelectSecond": {
     "description": "Hint shown after the first apiary is selected for the tap-to-measure flow (#37/D-15)",
     "placeholders": {
@@ -1226,15 +1226,15 @@
   "@organizationRegistrationNumberHint": {
     "description": "Helper text under the organization registration number field (FR-AP-9, #296)"
   },
-  "organizationDetailsSaved": "Organisation details saved",
+  "organizationDetailsSaved": "Organisation details saved.",
   "@organizationDetailsSaved": {
     "description": "Confirmation shown after the organization's name, address and registration number are saved (#296)"
   },
-  "organizationDetailsNoChanges": "No changes to save",
+  "organizationDetailsNoChanges": "No changes to save.",
   "@organizationDetailsNoChanges": {
     "description": "Shown when Save is pressed on the organization-details screen but nothing differs from the loaded values, so no request is sent — deliberately distinct from the success message, which must never stand in for a save that never happened (#296, #298)"
   },
-  "organizationDetailsSaveFailed": "Could not save the organisation details",
+  "organizationDetailsSaveFailed": "Could not save the organisation details.",
   "@organizationDetailsSaveFailed": {
     "description": "Error shown when saving the organization details fails, e.g. offline or not an admin (#296)"
   },
@@ -1266,7 +1266,7 @@
   "@stockDeclarationRecordAction": {
     "description": "Action that records a stock declaration for a registration number, pre-filled from the current hive counts (#298)"
   },
-  "stockDeclarationSaved": "Declaration recorded",
+  "stockDeclarationSaved": "Declaration recorded.",
   "@stockDeclarationSaved": {
     "description": "Confirmation shown after a stock declaration is recorded (#298)"
   },
@@ -1379,7 +1379,7 @@
       }
     }
   },
-  "apiaryFormLocationNotSet": "No location set — tap the map to place a pin",
+  "apiaryFormLocationNotSet": "No location set — tap the map to place a pin.",
   "@apiaryFormLocationNotSet": {
     "description": "Status text on the apiary form's map-pin picker when no location is set yet (#252)"
   },
@@ -1597,19 +1597,19 @@
   "@activityNotesLabel": {
     "description": "Field label for an activity's free-text notes attribute, shared by every type (#38/#39, FR-AC-1)"
   },
-  "activityFieldRequired": "This field is required",
+  "activityFieldRequired": "This field is required.",
   "@activityFieldRequired": {
     "description": "Validation message for a required activity attribute left empty (#39, FR-AC-2 AC: required attributes are validated before save)"
   },
-  "activityFieldTooLong": "This text is too long",
+  "activityFieldTooLong": "This text is too long.",
   "@activityFieldTooLong": {
     "description": "Validation message for a text over its length limit, on any form (#1002, #1030)"
   },
-  "activityFieldInvalid": "This value isn't valid",
+  "activityFieldInvalid": "This value isn't valid.",
   "@activityFieldInvalid": {
     "description": "Generic validation message for an activity attribute the client-side mirror (activity_attributes.dart) rejects for a reason other than being required (#39)"
   },
-  "activitySaveSuccess": "Activity saved",
+  "activitySaveSuccess": "Activity saved.",
   "@activitySaveSuccess": {
     "description": "Confirmation toast after successfully saving a new activity, offline or online (#39, FR-OF-1)"
   },
@@ -1630,7 +1630,7 @@
       }
     }
   },
-  "activitiesEmpty": "No activities yet. Record your first activity with the button below.",
+  "activitiesEmpty": "No activities yet. Add your first activity with the button below.",
   "@activitiesEmpty": {
     "description": "Empty state on the main Activities tab when the organization has no activities at all yet (#43, FR-AC-6). Points at the tab's quick-add (#634) by describing the action and where it sits, NOT by naming a control: the shell renders a scope's single action as a direct FAB and two or more behind an “Actions” toggle (#347), so any hard-coded control label goes stale the moment the scope gains a second action (the same lesson as #636)."
   },
@@ -1642,7 +1642,7 @@
   "@newActivityApiaryPrompt": {
     "description": "Instruction under the heading of the new-activity apiary step (#634)"
   },
-  "newActivityNoApiaries": "An activity is always recorded at an apiary, and you have none yet. Create your first apiary to get started.",
+  "newActivityNoApiaries": "An activity is always recorded at an apiary, and you have none yet. Add your first apiary to get started.",
   "@newActivityNoApiaries": {
     "description": "Shown instead of the apiary step when the organization has no apiaries at all (#634): explains why the flow cannot continue and is paired with an action that opens the new-apiary form, so it is never a dead end"
   },
@@ -1741,7 +1741,7 @@
   "@deleteActivity": {
     "description": "Destructive button on the edit-activity form that opens the delete confirmation dialog (#41, FR-AC-4)"
   },
-  "activityDeleteSuccess": "Activity deleted",
+  "activityDeleteSuccess": "Activity deleted.",
   "@activityDeleteSuccess": {
     "description": "Confirmation toast after successfully deleting an activity, offline or online (#41, FR-OF-1)"
   },
@@ -1765,11 +1765,11 @@
   "@deleteActivityCancelAction": {
     "description": "Cancel action in the delete-activity confirmation dialog (#41 AC: cancel is a no-op)"
   },
-  "addJourney": "New journey",
+  "addJourney": "Add journey",
   "@addJourney": {
     "description": "Floating action button to create a journey (#45, FR-JO-4)"
   },
-  "newJourneyTitle": "New journey",
+  "newJourneyTitle": "Add journey",
   "@newJourneyTitle": {
     "description": "Create form app bar title (#45)"
   },
@@ -1777,7 +1777,7 @@
   "@editJourneyTitle": {
     "description": "Edit form app bar title (#45)"
   },
-  "journeysEmpty": "No journeys yet. Tap “New journey” to create one.",
+  "journeysEmpty": "No journeys yet. Tap “Add journey” to create one.",
   "@journeysEmpty": {
     "description": "Empty state on the main Journeys tab when the organization has no journeys at all yet (#45, FR-JO-4)"
   },
@@ -1845,7 +1845,7 @@
   "@journeyNameLabel": {
     "description": "Field label for a journey's name on the create/edit form (#45, FR-JO-4)"
   },
-  "journeyNameRequired": "Name is required",
+  "journeyNameRequired": "Name is required.",
   "@journeyNameRequired": {
     "description": "Validation message when a journey's name is left empty (#45)"
   },
@@ -1890,7 +1890,7 @@
   "@journeyLoadError": {
     "description": "Error toast when loading an existing journey for editing throws (#45)"
   },
-  "journeySaveSuccess": "Journey saved",
+  "journeySaveSuccess": "Journey saved.",
   "@journeySaveSuccess": {
     "description": "Success toast after creating or updating a journey (#45)"
   },
@@ -1902,7 +1902,7 @@
   "@closeJourneyAction": {
     "description": "Button on the edit-journey form that closes an open journey (#45, D-21)"
   },
-  "journeyCloseSuccess": "Journey closed",
+  "journeyCloseSuccess": "Journey closed.",
   "@journeyCloseSuccess": {
     "description": "Success toast after closing a journey (#45, D-21)"
   },
@@ -1926,7 +1926,7 @@
   "@reopenJourneyAction": {
     "description": "Button that reopens a closed journey, on the journey edit form"
   },
-  "journeyReopenSuccess": "Journey reopened",
+  "journeyReopenSuccess": "Journey reopened.",
   "@journeyReopenSuccess": {
     "description": "Toast shown after a journey is reopened"
   },
@@ -1955,7 +1955,7 @@
   "@deleteJourney": {
     "description": "Destructive button on the edit-journey form that opens the delete confirmation dialog (#45, FR-JO-4)"
   },
-  "journeyDeleteSuccess": "Journey deleted",
+  "journeyDeleteSuccess": "Journey deleted.",
   "@journeyDeleteSuccess": {
     "description": "Success toast after deleting a journey (#45)"
   },
@@ -1987,7 +1987,7 @@
   "@journeyAttachmentNone": {
     "description": "Shown in the journey attachment summary when no journey is currently selected (either an auto-match miss, or the user explicitly deselected) (#46)"
   },
-  "journeyAttachmentAutoSelectedHint": "Auto-selected — matches this apiary and activity type",
+  "journeyAttachmentAutoSelectedHint": "Auto-selected — matches this apiary and activity type.",
   "@journeyAttachmentAutoSelectedHint": {
     "description": "Small hint shown under the attached journey's name when it was auto-selected by the app (not explicitly chosen by the user) (#46, FR-JO-1, D-21)"
   },
@@ -2045,11 +2045,11 @@
       }
     }
   },
-  "journeyPickerCreateNewAction": "Create a new journey",
+  "journeyPickerCreateNewAction": "Add a new journey",
   "@journeyPickerCreateNewAction": {
     "description": "The inline create-new-journey shortcut row at the bottom of the journey picker (#46 AC)"
   },
-  "journeyQuickCreateTitle": "New journey",
+  "journeyQuickCreateTitle": "Add journey",
   "@journeyQuickCreateTitle": {
     "description": "Title of the inline quick-create-journey bottom sheet, opened from the journey picker (#46 AC)"
   },
@@ -2470,11 +2470,11 @@
       }
     }
   },
-  "addTodo": "New todo",
+  "addTodo": "Add todo",
   "@addTodo": {
     "description": "Floating action button label to quick-create a todo (#52, FR-TD-1) — shown on the Todos tab's own FAB, the Apiaries tab's secondary FAB, and the apiary detail page's add-todo action"
   },
-  "newTodoTitle": "New todo",
+  "newTodoTitle": "Add todo",
   "@newTodoTitle": {
     "description": "Header title for the standalone todo-create route (#293) — reachable by direct navigation/deep-linking, distinct from #52's own quick-create sheet"
   },
@@ -2494,7 +2494,7 @@
   "@todoTitleLabel": {
     "description": "Field label for a todo's required title, on the create/edit form (#293, FR-TD-1)"
   },
-  "todoTitleRequired": "Title is required",
+  "todoTitleRequired": "Title is required.",
   "@todoTitleRequired": {
     "description": "Validation message when a todo's title is left blank on save (#293)"
   },
@@ -2567,7 +2567,7 @@
   "@todoReopenAction": {
     "description": "Label of the complete/reopen toggle button while the todo is done (#293, FR-TD-1) — on both the detail screen and the form"
   },
-  "todoCompleteSuccess": "Todo marked complete",
+  "todoCompleteSuccess": "Todo marked complete.",
   "@todoCompleteSuccess": {
     "description": "Success toast after completing a todo via the toggle (#293)"
   },
@@ -2575,7 +2575,7 @@
   "@todoCompleteError": {
     "description": "Error toast when completing a todo fails (#293)"
   },
-  "todoReopenSuccess": "Todo reopened",
+  "todoReopenSuccess": "Todo reopened.",
   "@todoReopenSuccess": {
     "description": "Success toast after reopening a todo via the toggle (#293)"
   },
@@ -2583,7 +2583,7 @@
   "@todoReopenError": {
     "description": "Error toast when reopening a todo fails (#293)"
   },
-  "todoSaveSuccess": "Todo saved",
+  "todoSaveSuccess": "Todo saved.",
   "@todoSaveSuccess": {
     "description": "Success toast after creating or editing a todo (#293, mirrors activitySaveSuccess's own create-and-update-share-one-message precedent)"
   },
@@ -2599,7 +2599,7 @@
   "@deleteTodo": {
     "description": "Label of the delete button on the todo form (#293 AC: delete the todo from the form)"
   },
-  "todoDeleteSuccess": "Todo deleted",
+  "todoDeleteSuccess": "Todo deleted.",
   "@todoDeleteSuccess": {
     "description": "Success toast after deleting a todo (#293)"
   },
@@ -2631,7 +2631,7 @@
   "@historyScreenTitle": {
     "description": "App-bar title of the full per-entity history screen reached from the detail-screen section's view-all link (#60, FR-HIS-1)"
   },
-  "historyEmpty": "No changes recorded yet",
+  "historyEmpty": "No changes recorded yet.",
   "@historyEmpty": {
     "description": "Empty state of the history timeline (#60) — also what an offline device with no synced history slice shows, which is a legitimate empty result, not an error"
   },
@@ -2672,7 +2672,7 @@
       }
     }
   },
-  "historySupersededDetail": "Replaced by a newer version from another device",
+  "historySupersededDetail": "Replaced by a newer version from another device.",
   "@historySupersededDetail": {
     "description": "Sub-line of a superseded entry (#60, history.md §6 'your offline change was superseded by a newer value') — explains that the edit was kept in the record, not lost"
   },
@@ -2693,7 +2693,7 @@
   "@historyActorUnknown": {
     "description": "History-entry actor when the row carries no actor_user_id at all (#60) — history.md §3 allows a null actor"
   },
-  "historyEntrySemanticLabel": "{event} by {actor}, {timestamp}",
+  "historyEntrySemanticLabel": "{event}, {actor}, {timestamp}",
   "@historyEntrySemanticLabel": {
     "description": "Screen-reader label for one history timeline entry (#60, WCAG 2.2 AA) — collapses the visually-separate event/actor/time into one announcement; all three parts are already localized and formatted by the caller",
     "placeholders": {
@@ -2766,11 +2766,11 @@
   "@notificationSyncCompleted": {
     "description": "In-app toast fired once when the device's sync state transitions from not-fully-synced (pending writes or a needs-fix rejection) to fully synced (#82, D-24)"
   },
-  "homeTasksSectionTitle": "Tasks needing attention",
+  "homeTasksSectionTitle": "Todos needing attention",
   "@homeTasksSectionTitle": {
     "description": "Home summary section header over the todos that are overdue or due soon (#658, D-35)"
   },
-  "homeTasksCountLabel": "{count, plural, =1{1 task needs attention} other{{count} tasks need attention}}",
+  "homeTasksCountLabel": "{count, plural, =1{1 todo needs attention} other{{count} todos need attention}}",
   "@homeTasksCountLabel": {
     "description": "Screen-reader label for the Home tasks section's count badge, which shows the bare number visually (#658, D-35, FR-AX-1)",
     "placeholders": {
@@ -2779,7 +2779,7 @@
       }
     }
   },
-  "homeTasksViewAllAction": "{count, plural, =1{View the 1 task} other{View all {count} tasks}}",
+  "homeTasksViewAllAction": "{count, plural, =1{View the 1 todo} other{View all {count} todos}}",
   "@homeTasksViewAllAction": {
     "description": "Home tasks section footer link into the Todos list, counted with the section's OWN full set — overdue plus due-soon — because the link now opens /todos?status=needsAttention, which shows exactly that set (#661, #658, D-35)",
     "placeholders": {
@@ -2887,7 +2887,7 @@
   "@homeFirstRunAction": {
     "description": "The single action on Home's first-run state, opening the apiary create form (#658, D-35)"
   },
-  "homeAllClearMessage": "Nothing needs your attention.\n\nNo task is overdue or due soon, no journey is open, and every apiary has been visited in {days, plural, =1{the last day} other{the last {days} days}}.",
+  "homeAllClearMessage": "Nothing needs your attention.\n\nNo todo is overdue or due soon, no journey is open, and every apiary has been visited in {days, plural, =1{the last day} other{the last {days} days}}.",
   "@homeAllClearMessage": {
     "description": "Home's all-clear state (#658, D-35): the org has data but nothing matched any section. Names the recency window so the threshold is discoverable; {days} is apiaryVisitRecencyDays, never hardcoded here. Pluralized because that constant is D-35's own adjustable default — at 1 an unpluralized placeholder reads 'the last 1 days'",
     "placeholders": {

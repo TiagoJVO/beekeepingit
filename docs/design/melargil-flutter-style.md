@@ -20,13 +20,16 @@
 Field-action buttons live in `core/widgets/field_action_button.dart`
 (`PrimaryActionButton` = honey 60px; `SecondaryActionButton` = outlined plum 56px,
 `destructive:` for delete/logout). Tap-target floor: `core/widgets/tap_target.dart`.
-Inline field errors: `core/widgets/field_error.dart` — every form field that renders an error
-inside its decoration passes `errorBuilder: announcedFieldError` so the message is spoken, not
-only painted, and a server-supplied 422 message travels as `forceErrorText:` alongside it (never
-`errorText:`/`InputDecoration.error:`, which leave the field reading as valid). A screen that
-sets `forceErrorText` must clear it when the user edits the field, or its submit button stays
-blocked. An error rendered **outside** a field's decoration (the apiary location group) uses
-`Semantics(liveRegion: true)` directly instead (#750).
+Inline field errors: `core/widgets/field_error.dart`. Every form is an `AnnouncedForm` whose
+fields keep the SDK's own error text (no `errorBuilder:`), so the message stays on the field and
+is spoken once. A server-supplied 422 message travels as `forceErrorText:` (never
+`errorText:`/`InputDecoration.error:`, which leave the field reading as valid), and the screen
+must clear it when the user edits the field, or its submit button stays blocked. An error outside
+a field's decoration (the apiary location group) is a `Semantics(liveRegion: true)` of its own.
+
+A failed load is a `LoadErrorView` (`core/widgets/load_error_view.dart`): plain words and "Try
+again", `compact:` inside a card or sheet. Never put an exception or the server's `detail` on
+screen.
 
 ## The scale (from the prototype)
 
@@ -159,7 +162,7 @@ blocked. An error rendered **outside** a field's decoration (the apiary location
   call site reaching for `messenger.showSnackBar` directly is a review catch,
   not a build failure. The cap was already needed on fixed copy: all 17 such
   strings were measured in EN and PT at 200% text on 375x812, and while 16
-  render at 108px, `profileGenericError` rendered 188px (EN) / 148px (PT), over
+  render at 108px, the profile screen's generic save error rendered 188px (EN) / 148px (PT), over
   the 136px band.
   `appToast` deliberately takes no `BuildContext` — a save awaits its API
   first, so the call site captures its messenger before the gap and must not

@@ -334,7 +334,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(repo.created, isEmpty);
-      expect(find.text('Title is required'), findsOneWidget);
+      expect(find.text('Title is required.'), findsOneWidget);
     });
 
     testWidgets(
@@ -771,7 +771,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.text('Title is required'), findsOneWidget);
+      expect(find.text('Title is required.'), findsOneWidget);
       expect(find.text('501/500'), findsOneWidget);
       expect(repo.updated, isEmpty);
     });
@@ -809,7 +809,7 @@ void main() {
           // Still on the form (no navigation) — the label flipped to Reopen.
           expect(find.byKey(const Key('todo-title-field')), findsOneWidget);
           expect(find.text('Reopen'), findsOneWidget);
-          expect(find.textContaining('Todo marked complete'), findsOneWidget);
+          expect(find.textContaining('Todo marked complete.'), findsOneWidget);
         },
       );
 

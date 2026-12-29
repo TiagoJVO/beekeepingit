@@ -54,7 +54,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get apiariesEmpty =>
-      'Ainda não há apiários. Crie o seu primeiro apiário para começar.';
+      'Ainda não há apiários. Adicione o seu primeiro apiário para começar.';
 
   @override
   String get apiariesError => 'Não foi possível carregar os apiários.';
@@ -158,7 +158,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get counterIncrementLabel => 'Aumentar';
 
   @override
-  String get newApiaryTitle => 'Novo apiário';
+  String get newApiaryTitle => 'Adicionar apiário';
 
   @override
   String get editApiaryTitle => 'Editar apiário';
@@ -220,7 +220,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get profileAccountEmailHint =>
-      'É o email com que iniciou sessão. Altere-o junto do nosso fornecedor de login, numa nova aba.';
+      'É o email com que iniciou sessão. Altere-o na página da sua conta, num novo separador.';
 
   @override
   String get profileManageAccountButton => 'Gerir conta';
@@ -261,7 +261,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get organizationWaitingIntro =>
-      'Se alguém o está a convidar para a organização dele, não precisa de criar uma. Verifique novamente assim que o convite tiver sido enviado.';
+      'Se está à espera de um convite para uma organização, não precisa de criar uma. Verifique novamente assim que o convite tiver sido enviado.';
 
   @override
   String get organizationWaitingHint =>
@@ -374,15 +374,15 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get invitationDeliveryErrorNotConfigured =>
-      'O envio de email ainda não está configurado neste ambiente.';
+      'O envio de email ainda não está configurado.';
 
   @override
   String get invitationDeliveryErrorRejected =>
-      'O servidor de email recusou este endereço ou a mensagem.';
+      'O email foi recusado. Verifique o endereço.';
 
   @override
   String get invitationDeliveryErrorRelayUnavailable =>
-      'Não foi possível entregar o email ao servidor de email. Tente novamente mais tarde.';
+      'Não foi possível enviar o email. Tente novamente mais tarde.';
 
   @override
   String get invitationDeliveryErrorRenderFailed =>
@@ -429,7 +429,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get accountChangePasswordHint =>
-      'As alterações de palavra-passe são geridas pelo nosso fornecedor de login, numa nova aba.';
+      'A palavra-passe é alterada na página da sua conta, num novo separador.';
 
   @override
   String get accountChangePasswordButton => 'Alterar palavra-passe';
@@ -471,9 +471,9 @@ class AppLocalizationsPt extends AppLocalizations {
       count,
       locale: localeName,
       other:
-          'Sem ligação — alterações guardadas localmente ($count por sincronizar)',
-      one: 'Sem ligação — alterações guardadas localmente (1 por sincronizar)',
-      zero: 'Sem ligação — alterações guardadas localmente',
+          'Sem ligação — alterações guardadas localmente ($count por sincronizar).',
+      one: 'Sem ligação — alterações guardadas localmente (1 por sincronizar).',
+      zero: 'Sem ligação — alterações guardadas localmente.',
     );
     return '$_temp0';
   }
@@ -636,7 +636,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get syncNeedsFixJourneyDeleted => 'A jornada foi eliminada.';
 
   @override
-  String get syncNeedsFixCreatedAgain => 'Criado de novo.';
+  String get syncNeedsFixCreatedAgain => 'Registo criado de novo.';
 
   @override
   String get syncNeedsFixApiaryNotRecreated =>
@@ -853,7 +853,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get settingsNotificationsEnabledHint =>
-      'Mostrar avisos na app para tarefas pendentes e resultados de sincronização.';
+      'Mostrar avisos na aplicação para tarefas pendentes e resultados de sincronização.';
 
   @override
   String get settingsNotificationEventsComingSoon =>
@@ -926,7 +926,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get apiaryMapEmpty => 'Ainda não há apiários com localização.';
 
   @override
-  String get apiaryMapUserLocationLabel => 'Você';
+  String get apiaryMapUserLocationLabel => 'A sua localização';
 
   @override
   String get apiaryMapLocationPermissionDenied =>
@@ -938,7 +938,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String apiaryMapMeasureHintSelectSecond(String name) {
-    return 'Selecionado $name. Toque noutro apiário para medir.';
+    return 'Selecionado: $name. Toque noutro apiário para medir.';
   }
 
   @override
@@ -1016,14 +1016,14 @@ class AppLocalizationsPt extends AppLocalizations {
       'O número de apicultor afixado nos seus apiários';
 
   @override
-  String get organizationDetailsSaved => 'Dados da organização guardados';
+  String get organizationDetailsSaved => 'Dados da organização guardados.';
 
   @override
-  String get organizationDetailsNoChanges => 'Sem alterações para guardar';
+  String get organizationDetailsNoChanges => 'Sem alterações para guardar.';
 
   @override
   String get organizationDetailsSaveFailed =>
-      'Não foi possível guardar os dados da organização';
+      'Não foi possível guardar os dados da organização.';
 
   @override
   String get organizationDetailsSaveConflict =>
@@ -1050,7 +1050,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get stockDeclarationRecordAction => 'Registar declaração';
 
   @override
-  String get stockDeclarationSaved => 'Declaração registada';
+  String get stockDeclarationSaved => 'Declaração registada.';
 
   @override
   String get stockDeclarationDeleteAction => 'Eliminar declaração';
@@ -1152,7 +1152,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get apiaryFormLocationNotSet =>
-      'Sem localização definida — toque no mapa para colocar um alfinete';
+      'Sem localização definida — toque no mapa para colocar um alfinete.';
 
   @override
   String get apiaryLocationRequired =>
@@ -1163,7 +1163,7 @@ class AppLocalizationsPt extends AppLocalizations {
       'Mapa: toque para colocar o alfinete do apiário';
 
   @override
-  String get apiaryMapPickerRecenterAction => 'Centrar no marcador';
+  String get apiaryMapPickerRecenterAction => 'Centrar no alfinete';
 
   @override
   String get apiaryMapPickerMaximizeAction => 'Maximizar mapa';
@@ -1247,7 +1247,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get diseaseConditionTropilaelapsLabel => 'Tropilaelaps spp.';
 
   @override
-  String get diseaseConditionOtherLabel => 'Outro';
+  String get diseaseConditionOtherLabel => 'Outra';
 
   @override
   String get treatmentTypeApivarAmitrazLabel => 'Apivar/amitraz';
@@ -1320,16 +1320,16 @@ class AppLocalizationsPt extends AppLocalizations {
   String get activityNotesLabel => 'Notas';
 
   @override
-  String get activityFieldRequired => 'Este campo é obrigatório';
+  String get activityFieldRequired => 'Este campo é obrigatório.';
 
   @override
-  String get activityFieldTooLong => 'Este texto é demasiado longo';
+  String get activityFieldTooLong => 'Este texto é demasiado longo.';
 
   @override
-  String get activityFieldInvalid => 'Este valor não é válido';
+  String get activityFieldInvalid => 'Este valor não é válido.';
 
   @override
-  String get activitySaveSuccess => 'Atividade guardada';
+  String get activitySaveSuccess => 'Atividade guardada.';
 
   @override
   String get activitySaveError =>
@@ -1346,7 +1346,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get activitiesEmpty =>
-      'Ainda não há atividades. Registe a sua primeira atividade com o botão abaixo.';
+      'Ainda não há atividades. Adicione a sua primeira atividade com o botão abaixo.';
 
   @override
   String get newActivityApiaryTitle => 'Que apiário?';
@@ -1357,7 +1357,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get newActivityNoApiaries =>
-      'Uma atividade é sempre registada num apiário e ainda não tem nenhum. Crie o seu primeiro apiário para começar.';
+      'Uma atividade é sempre registada num apiário e ainda não tem nenhum. Adicione o seu primeiro apiário para começar.';
 
   @override
   String get activitiesFilterNoResults =>
@@ -1387,7 +1387,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get activityFilterClearAction => 'Limpar filtros';
 
   @override
-  String get activityPerformedByYou => 'Você';
+  String get activityPerformedByYou => 'Eu';
 
   @override
   String activityPerformedByMember(String id) {
@@ -1423,7 +1423,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get deleteActivity => 'Eliminar atividade';
 
   @override
-  String get activityDeleteSuccess => 'Atividade eliminada';
+  String get activityDeleteSuccess => 'Atividade eliminada.';
 
   @override
   String get activityDeleteError =>
@@ -1443,17 +1443,17 @@ class AppLocalizationsPt extends AppLocalizations {
   String get deleteActivityCancelAction => 'Cancelar';
 
   @override
-  String get addJourney => 'Nova jornada';
+  String get addJourney => 'Adicionar jornada';
 
   @override
-  String get newJourneyTitle => 'Nova jornada';
+  String get newJourneyTitle => 'Adicionar jornada';
 
   @override
   String get editJourneyTitle => 'Editar jornada';
 
   @override
   String get journeysEmpty =>
-      'Ainda não há jornadas. Toque em “Nova jornada” para criar uma.';
+      'Ainda não há jornadas. Toque em “Adicionar jornada” para criar uma.';
 
   @override
   String get journeysError => 'Não foi possível carregar as jornadas.';
@@ -1497,7 +1497,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get journeyNameLabel => 'Nome';
 
   @override
-  String get journeyNameRequired => 'O nome é obrigatório';
+  String get journeyNameRequired => 'O nome é obrigatório.';
 
   @override
   String get journeyMainActivityTypeLabel => 'Atividade principal';
@@ -1538,7 +1538,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get journeyLoadError => 'Não foi possível carregar a jornada.';
 
   @override
-  String get journeySaveSuccess => 'Jornada guardada';
+  String get journeySaveSuccess => 'Jornada guardada.';
 
   @override
   String get journeySaveError =>
@@ -1548,7 +1548,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get closeJourneyAction => 'Fechar jornada';
 
   @override
-  String get journeyCloseSuccess => 'Jornada fechada';
+  String get journeyCloseSuccess => 'Jornada fechada.';
 
   @override
   String get journeyCloseError =>
@@ -1568,7 +1568,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get reopenJourneyAction => 'Reabrir jornada';
 
   @override
-  String get journeyReopenSuccess => 'Jornada reaberta';
+  String get journeyReopenSuccess => 'Jornada reaberta.';
 
   @override
   String get journeyReopenError =>
@@ -1589,7 +1589,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get deleteJourney => 'Eliminar jornada';
 
   @override
-  String get journeyDeleteSuccess => 'Jornada eliminada';
+  String get journeyDeleteSuccess => 'Jornada eliminada.';
 
   @override
   String get journeyDeleteError =>
@@ -1616,7 +1616,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get journeyAttachmentAutoSelectedHint =>
-      'Selecionada automaticamente — corresponde a este apiário e tipo de atividade';
+      'Selecionada automaticamente — corresponde a este apiário e tipo de atividade.';
 
   @override
   String get journeyAttachmentChangeAction => 'Alterar';
@@ -1658,10 +1658,10 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get journeyPickerCreateNewAction => 'Criar nova jornada';
+  String get journeyPickerCreateNewAction => 'Adicionar nova jornada';
 
   @override
-  String get journeyQuickCreateTitle => 'Nova jornada';
+  String get journeyQuickCreateTitle => 'Adicionar jornada';
 
   @override
   String get journeyQuickCreateCancelAction => 'Cancelar';
@@ -1721,7 +1721,7 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get journeyStatsHivesHarvestedLabel => 'Colmeias trabalhadas';
+  String get journeyStatsHivesHarvestedLabel => 'Colmeias colhidas';
 
   @override
   String get journeyStatsHoneyCollectedLabel => 'Mel colhido';
@@ -1976,10 +1976,10 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get addTodo => 'Nova tarefa';
+  String get addTodo => 'Adicionar tarefa';
 
   @override
-  String get newTodoTitle => 'Nova tarefa';
+  String get newTodoTitle => 'Adicionar tarefa';
 
   @override
   String get todoDetailTitle => 'Tarefa';
@@ -1994,7 +1994,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get todoTitleLabel => 'Título';
 
   @override
-  String get todoTitleRequired => 'O título é obrigatório';
+  String get todoTitleRequired => 'O título é obrigatório.';
 
   @override
   String get todoDescriptionLabel => 'Descrição';
@@ -2047,21 +2047,21 @@ class AppLocalizationsPt extends AppLocalizations {
   String get todoReopenAction => 'Reabrir';
 
   @override
-  String get todoCompleteSuccess => 'Tarefa concluída';
+  String get todoCompleteSuccess => 'Tarefa concluída.';
 
   @override
   String get todoCompleteError =>
       'Não foi possível atualizar a tarefa. Tente novamente.';
 
   @override
-  String get todoReopenSuccess => 'Tarefa reaberta';
+  String get todoReopenSuccess => 'Tarefa reaberta.';
 
   @override
   String get todoReopenError =>
       'Não foi possível atualizar a tarefa. Tente novamente.';
 
   @override
-  String get todoSaveSuccess => 'Tarefa guardada';
+  String get todoSaveSuccess => 'Tarefa guardada.';
 
   @override
   String get todoSaveError =>
@@ -2074,7 +2074,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get deleteTodo => 'Eliminar tarefa';
 
   @override
-  String get todoDeleteSuccess => 'Tarefa eliminada';
+  String get todoDeleteSuccess => 'Tarefa eliminada.';
 
   @override
   String get todoDeleteError =>
@@ -2100,7 +2100,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get historyScreenTitle => 'Histórico';
 
   @override
-  String get historyEmpty => 'Ainda não há alterações registadas';
+  String get historyEmpty => 'Ainda não há alterações registadas.';
 
   @override
   String get historyError => 'Não foi possível carregar o histórico.';
@@ -2109,31 +2109,31 @@ class AppLocalizationsPt extends AppLocalizations {
   String get historyViewAllAction => 'Ver tudo';
 
   @override
-  String get historyEventCreated => 'Criado';
+  String get historyEventCreated => 'Criação';
 
   @override
-  String get historyEventUpdated => 'Atualizado';
+  String get historyEventUpdated => 'Alteração';
 
   @override
-  String get historyEventDeleted => 'Eliminado';
+  String get historyEventDeleted => 'Eliminação';
 
   @override
-  String get historyEventSuperseded => 'Substituído';
+  String get historyEventSuperseded => 'Substituição';
 
   @override
-  String get historyEventUnknown => 'Alterado';
+  String get historyEventUnknown => 'Alteração';
 
   @override
   String historyChangedFieldsValue(String fields) {
-    return 'Alterado: $fields';
+    return 'Campos alterados: $fields';
   }
 
   @override
   String get historySupersededDetail =>
-      'Substituído por uma versão mais recente de outro dispositivo';
+      'Substituído por uma versão mais recente de outro dispositivo.';
 
   @override
-  String get historyActorYou => 'Você';
+  String get historyActorYou => 'Eu';
 
   @override
   String historyActorMember(String id) {
@@ -2149,7 +2149,7 @@ class AppLocalizationsPt extends AppLocalizations {
     String actor,
     String timestamp,
   ) {
-    return '$event por $actor, $timestamp';
+    return '$event, $actor, $timestamp';
   }
 
   @override
@@ -2187,7 +2187,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String notificationTodoOverdue(String title) {
-    return '\"$title\" está atrasado.';
+    return 'A tarefa \"$title\" está atrasada.';
   }
 
   @override
@@ -2462,7 +2462,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get invitationRateLimited =>
-      'Foram enviados demasiados e-mails de convite. Tente mais tarde.';
+      'Foram enviados demasiados emails de convite. Tente mais tarde.';
 
   @override
   String get invitationUnconfirmed =>
@@ -2482,7 +2482,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get organizationEmailUnconfirmed =>
-      'Verifique se o seu endereço de e-mail está confirmado e tente novamente.';
+      'Verifique se o seu endereço de email está confirmado e tente novamente.';
 
   @override
   String get organizationAlreadyMember => 'Já pertence a uma organização.';

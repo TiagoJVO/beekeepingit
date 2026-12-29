@@ -424,7 +424,7 @@ void main() {
     // own empty state, not the old ComingSoonScreen placeholder text.
     expect(
       find.text(
-        'No activities yet. Record your first activity with the button below.',
+        'No activities yet. Add your first activity with the button below.',
       ),
       findsOneWidget,
     );
@@ -457,7 +457,7 @@ void main() {
 
       // Push into the Apiaries branch's detail/form stack. The Apiaries tab's
       // two quick actions live behind the single "Actions" speed dial now
-      // (#347) — expand it, then pick "New apiary". The form is left EMPTY so
+      // (#347) — expand it, then pick "Add apiary". The form is left EMPTY so
       // the unsaved-changes guard (#345) doesn't fire on the tab switch below.
       await tester.tap(find.byKey(const Key('actions-speed-dial-toggle')));
       await tester.pumpAndSettle();
@@ -469,7 +469,7 @@ void main() {
       await tester.tap(find.byKey(const Key('shell-tab-journeys')));
       await tester.pumpAndSettle();
       expect(
-        find.text('No journeys yet. Tap “New journey” to create one.'),
+        find.text('No journeys yet. Tap “Add journey” to create one.'),
         findsOneWidget,
       );
 
@@ -643,7 +643,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('apiary-name-field')), findsOneWidget);
-      expect(find.text('New apiary'), findsOneWidget);
+      expect(find.text('Add apiary'), findsOneWidget);
     },
   );
 
@@ -709,7 +709,7 @@ void main() {
     },
   );
 
-  testWidgets('the Journeys tab shows its own "New journey" FAB (#45)', (
+  testWidgets('the Journeys tab shows its own "Add journey" FAB (#45)', (
     tester,
   ) async {
     await tester.pumpWidget(_buildShellApp());
@@ -726,7 +726,7 @@ void main() {
   });
 
   group('create-todo FAB (#52/#389, FR-TD-1, FR-UX-1, FR-UX-2)', () {
-    testWidgets('the Todos tab shows its own "New todo" FAB', (tester) async {
+    testWidgets('the Todos tab shows its own "Add todo" FAB', (tester) async {
       await tester.pumpWidget(_buildShellApp());
       await tester.pumpAndSettle();
 
@@ -734,7 +734,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('shell-fab')), findsOneWidget);
-      expect(find.text('New todo'), findsOneWidget);
+      expect(find.text('Add todo'), findsOneWidget);
       expect(find.byKey(const Key('actions-speed-dial-toggle')), findsNothing);
     });
 
@@ -752,9 +752,9 @@ void main() {
 
         expect(find.byKey(const Key('todo-title-field')), findsOneWidget);
         // The header title, from the pushed `todoNew` route (canGoBack is
-        // now true, so the FAB itself — which also says "New todo" — is
+        // now true, so the FAB itself — which also says "Add todo" — is
         // gone, per _ShellFab's own doc comment).
-        expect(find.text('New todo'), findsOneWidget);
+        expect(find.text('Add todo'), findsOneWidget);
         // "No apiary" (todo-apiary-option-none) renders selected — the
         // apiary picker's own default when no `?apiaryId=` was passed.
         expect(
@@ -769,7 +769,7 @@ void main() {
 
     testWidgets(
       'the Apiaries tab "Actions" speed dial reveals BOTH its "Add apiary" '
-      'and "New todo" options when expanded (#52, #347)',
+      'and "Add todo" options when expanded (#52, #347)',
       (tester) async {
         await _pumpShellOnApiaries(tester);
 
@@ -783,7 +783,7 @@ void main() {
         expect(find.byKey(const Key('shell-fab-new-apiary')), findsOneWidget);
         expect(find.text('Add apiary'), findsOneWidget);
         expect(find.byKey(const Key('shell-fab-new-todo')), findsOneWidget);
-        expect(find.text('New todo'), findsOneWidget);
+        expect(find.text('Add todo'), findsOneWidget);
       },
     );
 
@@ -799,12 +799,12 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byKey(const Key('apiary-name-field')), findsOneWidget);
-        expect(find.text('New apiary'), findsOneWidget);
+        expect(find.text('Add apiary'), findsOneWidget);
       },
     );
 
     testWidgets(
-      'tapping the Apiaries tab "New todo" option routes to the full create '
+      'tapping the Apiaries tab "Add todo" option routes to the full create '
       'form (#389), with no apiary pre-selected',
       (tester) async {
         await _pumpShellOnApiaries(tester);
@@ -816,9 +816,9 @@ void main() {
 
         expect(find.byKey(const Key('todo-title-field')), findsOneWidget);
         // The header title, from the pushed `todoNew` route (canGoBack is
-        // now true, so the FAB itself — which also says "New todo" — is
+        // now true, so the FAB itself — which also says "Add todo" — is
         // gone, per _ShellFab's own doc comment).
-        expect(find.text('New todo'), findsOneWidget);
+        expect(find.text('Add todo'), findsOneWidget);
         // "No apiary" (todo-apiary-option-none) renders selected — the
         // apiary picker's own default when no `?apiaryId=` was passed.
         expect(
@@ -845,7 +845,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('shell-back-button')), findsOneWidget);
-      expect(find.text('New apiary'), findsOneWidget);
+      expect(find.text('Add apiary'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('shell-back-button')));
       await tester.pumpAndSettle();

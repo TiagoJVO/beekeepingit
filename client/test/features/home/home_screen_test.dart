@@ -268,7 +268,7 @@ void main() {
       // The link is counted with the whole section, never with the preview
       // (#661) — the group further down pins that against a mixed set and
       // against the rows the destination actually renders.
-      expect(find.text('View all 5 tasks'), findsOneWidget);
+      expect(find.text('View all 5 todos'), findsOneWidget);
     });
 
     testWidgets('renders overdue rows before due-soon rows, each badged from '
@@ -782,7 +782,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('View all 3 tasks'), findsOneWidget);
+      expect(find.text('View all 3 todos'), findsOneWidget);
     });
 
     testWidgets('a section with nothing overdue still offers the link — the '
@@ -806,7 +806,7 @@ void main() {
       );
 
       expect(find.byKey(const Key('home-tasks-view-all')), findsOneWidget);
-      expect(find.text('View all 2 tasks'), findsOneWidget);
+      expect(find.text('View all 2 todos'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('home-tasks-view-all')));
       await tester.pumpAndSettle();

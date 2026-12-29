@@ -382,9 +382,7 @@ void main() {
 
       expect(find.textContaining('12'), findsOneWidget);
       expect(
-        find.text(
-          'Activities, to-dos and journey plans are not created again.',
-        ),
+        find.text('Activities, todos and journey plans are not created again.'),
         findsOneWidget,
       );
     });

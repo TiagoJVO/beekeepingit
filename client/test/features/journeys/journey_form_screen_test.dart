@@ -247,7 +247,7 @@ void _useTallViewport(WidgetTester tester) {
 
 void main() {
   testWidgets(
-    'the Journeys tab has a "New journey" entry point (#45, FR-JO-4)',
+    'the Journeys tab has a "Add journey" entry point (#45, FR-JO-4)',
     (tester) async {
       _useTallViewport(tester);
       await tester.pumpWidget(_buildApp(repo: _FakeJourneysRepository()));
@@ -273,7 +273,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(repo.created, isEmpty);
-      expect(find.text('Name is required'), findsOneWidget);
+      expect(find.text('Name is required.'), findsOneWidget);
     });
 
     testWidgets(
@@ -737,7 +737,7 @@ void main() {
       expect(repo.closeCalled, isTrue);
       expect(find.byKey(const Key('journey-close-button')), findsNothing);
       expect(find.byKey(const Key('journey-reopen-button')), findsOneWidget);
-      expect(find.textContaining('Journey closed'), findsOneWidget);
+      expect(find.textContaining('Journey closed.'), findsOneWidget);
     });
 
     testWidgets('a failing close() keeps the form open and shows an error', (
@@ -773,7 +773,7 @@ void main() {
       expect(repo.reopenCalled, isTrue);
       expect(find.byKey(const Key('journey-reopen-button')), findsNothing);
       expect(find.byKey(const Key('journey-close-button')), findsOneWidget);
-      expect(find.textContaining('Journey reopened'), findsOneWidget);
+      expect(find.textContaining('Journey reopened.'), findsOneWidget);
     });
 
     testWidgets('a failing reopen() shows an error and stays closed', (
@@ -1057,7 +1057,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(repo.created, isEmpty);
-      expect(find.text('This text is too long'), findsOneWidget);
+      expect(find.text('This text is too long.'), findsOneWidget);
     });
 
     testWidgets(

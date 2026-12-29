@@ -178,7 +178,7 @@ abstract class AppLocalizations {
   /// Empty state on the apiaries list. Describes the action instead of naming a control (#636, FR-UX-1): the Apiaries tab has two quick actions (#52), so the shell collapses them behind the “Actions” speed dial (#347) — “Add apiary” is not a label the user can see until that toggle is expanded.
   ///
   /// In en, this message translates to:
-  /// **'No apiaries yet. Create your first apiary to get started.'**
+  /// **'No apiaries yet. Add your first apiary to get started.'**
   String get apiariesEmpty;
 
   /// Error state on the apiaries list
@@ -280,7 +280,7 @@ abstract class AppLocalizations {
   /// Create form app bar title
   ///
   /// In en, this message translates to:
-  /// **'New apiary'**
+  /// **'Add apiary'**
   String get newApiaryTitle;
 
   /// Edit form app bar title
@@ -400,7 +400,7 @@ abstract class AppLocalizations {
   /// Explains that the account email is owned by the identity provider.
   ///
   /// In en, this message translates to:
-  /// **'This is the email you signed in with. Change it with our sign-in provider, in a new tab.'**
+  /// **'This is the email you signed in with. Change it on your account page, in a new tab.'**
   String get profileAccountEmailHint;
 
   /// Opens the identity provider account page in a new tab.
@@ -682,19 +682,19 @@ abstract class AppLocalizations {
   /// Explanation for the 'not_configured' delivery_error code (#641) — no SMTP relay is provisioned here (#417)
   ///
   /// In en, this message translates to:
-  /// **'Sending email is not set up in this environment yet.'**
+  /// **'Sending email is not set up yet.'**
   String get invitationDeliveryErrorNotConfigured;
 
   /// Explanation for the 'rejected' delivery_error code (#641)
   ///
   /// In en, this message translates to:
-  /// **'The mail server refused this address or message.'**
+  /// **'The email was refused. Check the address.'**
   String get invitationDeliveryErrorRejected;
 
   /// Explanation for the 'relay_unavailable' delivery_error code (#641)
   ///
   /// In en, this message translates to:
-  /// **'The email could not be handed to the mail server. Try again later.'**
+  /// **'The email could not be sent. Try again later.'**
   String get invitationDeliveryErrorRelayUnavailable;
 
   /// Explanation for the 'render_failed' delivery_error code (#641)
@@ -772,7 +772,7 @@ abstract class AppLocalizations {
   /// Explanatory text above the change-password button
   ///
   /// In en, this message translates to:
-  /// **'Password changes are handled by our sign-in provider, in a new tab.'**
+  /// **'You change your password on your account page, in a new tab.'**
   String get accountChangePasswordHint;
 
   /// Button that opens the identity provider's account page to change password
@@ -838,7 +838,7 @@ abstract class AppLocalizations {
   /// Offline banner shown below the app-shell header with the pending-change count (#197; real pending-count wiring is #58)
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, =0{No connection — changes are saved locally} =1{No connection — changes are saved locally (1 to sync)} other{No connection — changes are saved locally ({count} to sync)}}'**
+  /// **'{count, plural, =0{No connection — changes are saved locally.} =1{No connection — changes are saved locally (1 to sync).} other{No connection — changes are saved locally ({count} to sync).}}'**
   String offlineBannerMessage(int count);
 
   /// Toast shown after successfully creating or updating an apiary (#197)
@@ -904,7 +904,7 @@ abstract class AppLocalizations {
   /// Retry action on the location-fallback banner (FR-AP-2, #33)
   ///
   /// In en, this message translates to:
-  /// **'Retry'**
+  /// **'Try again'**
   String get apiariesLocationRetry;
 
   /// Semantic label for the list/map segmented toggle as a group (FR-AP-4, #35)
@@ -1108,7 +1108,7 @@ abstract class AppLocalizations {
   /// Needs-fix list, edits of records the server does not have (#990)
   ///
   /// In en, this message translates to:
-  /// **'Activities, to-dos and journey plans are not created again.'**
+  /// **'Activities, todos and journey plans are not created again.'**
   String get syncNeedsFixApiaryNotRecreated;
 
   /// Needs-fix list, edits of records the server does not have (#990)
@@ -1594,7 +1594,7 @@ abstract class AppLocalizations {
   /// Label/tooltip for the distinct user-location marker on the map (#34 AC, matches the Melargil prototype's "Você" marker)
   ///
   /// In en, this message translates to:
-  /// **'You'**
+  /// **'Your location'**
   String get apiaryMapUserLocationLabel;
 
   /// Shown when the user-location marker can't be placed because permission was denied or location is unavailable (#34 AC: graceful permission-denied handling)
@@ -1612,7 +1612,7 @@ abstract class AppLocalizations {
   /// Hint shown after the first apiary is selected for the tap-to-measure flow (#37/D-15)
   ///
   /// In en, this message translates to:
-  /// **'Selected {name}. Tap another apiary to measure.'**
+  /// **'Selected: {name}. Tap another apiary to measure.'**
   String apiaryMapMeasureHintSelectSecond(String name);
 
   /// Distance result shown after two apiaries are selected (#37/D-15, straight-line/haversine, km)
@@ -1738,19 +1738,19 @@ abstract class AppLocalizations {
   /// Confirmation shown after the organization's name, address and registration number are saved (#296)
   ///
   /// In en, this message translates to:
-  /// **'Organisation details saved'**
+  /// **'Organisation details saved.'**
   String get organizationDetailsSaved;
 
   /// Shown when Save is pressed on the organization-details screen but nothing differs from the loaded values, so no request is sent — deliberately distinct from the success message, which must never stand in for a save that never happened (#296, #298)
   ///
   /// In en, this message translates to:
-  /// **'No changes to save'**
+  /// **'No changes to save.'**
   String get organizationDetailsNoChanges;
 
   /// Error shown when saving the organization details fails, e.g. offline or not an admin (#296)
   ///
   /// In en, this message translates to:
-  /// **'Could not save the organisation details'**
+  /// **'Could not save the organisation details.'**
   String get organizationDetailsSaveFailed;
 
   /// Error shown when the organization-details save is answered 409 because another admin changed the organization since this screen read it — the If-Match/ETag optimistic-concurrency check (#601, FR-TEN-2/FR-HIS-1). Deliberately distinct from organizationDetailsSaveFailed: retrying unchanged is exactly the wrong advice here
@@ -1798,7 +1798,7 @@ abstract class AppLocalizations {
   /// Confirmation shown after a stock declaration is recorded (#298)
   ///
   /// In en, this message translates to:
-  /// **'Declaration recorded'**
+  /// **'Declaration recorded.'**
   String get stockDeclarationSaved;
 
   /// Action that deletes a mis-entered stock declaration (#298)
@@ -1936,7 +1936,7 @@ abstract class AppLocalizations {
   /// Status text on the apiary form's map-pin picker when no location is set yet (#252)
   ///
   /// In en, this message translates to:
-  /// **'No location set — tap the map to place a pin'**
+  /// **'No location set — tap the map to place a pin.'**
   String get apiaryFormLocationNotSet;
 
   /// Validation error on the apiary form when the user tries to save without a location — location is mandatory (FR-AP-7, #341)
@@ -2248,25 +2248,25 @@ abstract class AppLocalizations {
   /// Validation message for a required activity attribute left empty (#39, FR-AC-2 AC: required attributes are validated before save)
   ///
   /// In en, this message translates to:
-  /// **'This field is required'**
+  /// **'This field is required.'**
   String get activityFieldRequired;
 
   /// Validation message for a text over its length limit, on any form (#1002, #1030)
   ///
   /// In en, this message translates to:
-  /// **'This text is too long'**
+  /// **'This text is too long.'**
   String get activityFieldTooLong;
 
   /// Generic validation message for an activity attribute the client-side mirror (activity_attributes.dart) rejects for a reason other than being required (#39)
   ///
   /// In en, this message translates to:
-  /// **'This value isn\'t valid'**
+  /// **'This value isn\'t valid.'**
   String get activityFieldInvalid;
 
   /// Confirmation toast after successfully saving a new activity, offline or online (#39, FR-OF-1)
   ///
   /// In en, this message translates to:
-  /// **'Activity saved'**
+  /// **'Activity saved.'**
   String get activitySaveSuccess;
 
   /// Error toast when saving a new activity throws (#39)
@@ -2290,7 +2290,7 @@ abstract class AppLocalizations {
   /// Empty state on the main Activities tab when the organization has no activities at all yet (#43, FR-AC-6). Points at the tab's quick-add (#634) by describing the action and where it sits, NOT by naming a control: the shell renders a scope's single action as a direct FAB and two or more behind an “Actions” toggle (#347), so any hard-coded control label goes stale the moment the scope gains a second action (the same lesson as #636).
   ///
   /// In en, this message translates to:
-  /// **'No activities yet. Record your first activity with the button below.'**
+  /// **'No activities yet. Add your first activity with the button below.'**
   String get activitiesEmpty;
 
   /// Header title and heading of the first step of the Activities tab's quick-add (#634, FR-AC-2): choosing which apiary the activity belongs to, before its type and fields
@@ -2308,7 +2308,7 @@ abstract class AppLocalizations {
   /// Shown instead of the apiary step when the organization has no apiaries at all (#634): explains why the flow cannot continue and is paired with an action that opens the new-apiary form, so it is never a dead end
   ///
   /// In en, this message translates to:
-  /// **'An activity is always recorded at an apiary, and you have none yet. Create your first apiary to get started.'**
+  /// **'An activity is always recorded at an apiary, and you have none yet. Add your first apiary to get started.'**
   String get newActivityNoApiaries;
 
   /// Shown instead of the plain empty state when type/date-range filters are active but match nothing (#42/#43 AC: combined filters + empty/no-results state)
@@ -2422,7 +2422,7 @@ abstract class AppLocalizations {
   /// Confirmation toast after successfully deleting an activity, offline or online (#41, FR-OF-1)
   ///
   /// In en, this message translates to:
-  /// **'Activity deleted'**
+  /// **'Activity deleted.'**
   String get activityDeleteSuccess;
 
   /// Error toast when deleting an activity throws (#41)
@@ -2458,13 +2458,13 @@ abstract class AppLocalizations {
   /// Floating action button to create a journey (#45, FR-JO-4)
   ///
   /// In en, this message translates to:
-  /// **'New journey'**
+  /// **'Add journey'**
   String get addJourney;
 
   /// Create form app bar title (#45)
   ///
   /// In en, this message translates to:
-  /// **'New journey'**
+  /// **'Add journey'**
   String get newJourneyTitle;
 
   /// Edit form app bar title (#45)
@@ -2476,7 +2476,7 @@ abstract class AppLocalizations {
   /// Empty state on the main Journeys tab when the organization has no journeys at all yet (#45, FR-JO-4)
   ///
   /// In en, this message translates to:
-  /// **'No journeys yet. Tap “New journey” to create one.'**
+  /// **'No journeys yet. Tap “Add journey” to create one.'**
   String get journeysEmpty;
 
   /// Error state on the Journeys tab (#45)
@@ -2554,7 +2554,7 @@ abstract class AppLocalizations {
   /// Validation message when a journey's name is left empty (#45)
   ///
   /// In en, this message translates to:
-  /// **'Name is required'**
+  /// **'Name is required.'**
   String get journeyNameRequired;
 
   /// Field label for a journey's one main activity type on the create/edit form (#45, FR-JO-4, D-21)
@@ -2614,7 +2614,7 @@ abstract class AppLocalizations {
   /// Success toast after creating or updating a journey (#45)
   ///
   /// In en, this message translates to:
-  /// **'Journey saved'**
+  /// **'Journey saved.'**
   String get journeySaveSuccess;
 
   /// Error toast when saving a journey throws (#45)
@@ -2632,7 +2632,7 @@ abstract class AppLocalizations {
   /// Success toast after closing a journey (#45, D-21)
   ///
   /// In en, this message translates to:
-  /// **'Journey closed'**
+  /// **'Journey closed.'**
   String get journeyCloseSuccess;
 
   /// Error toast when closing a journey throws (#45, D-21)
@@ -2668,7 +2668,7 @@ abstract class AppLocalizations {
   /// Toast shown after a journey is reopened
   ///
   /// In en, this message translates to:
-  /// **'Journey reopened'**
+  /// **'Journey reopened.'**
   String get journeyReopenSuccess;
 
   /// Toast shown when reopening a journey fails
@@ -2704,7 +2704,7 @@ abstract class AppLocalizations {
   /// Success toast after deleting a journey (#45)
   ///
   /// In en, this message translates to:
-  /// **'Journey deleted'**
+  /// **'Journey deleted.'**
   String get journeyDeleteSuccess;
 
   /// Error toast when deleting a journey throws (#45)
@@ -2752,7 +2752,7 @@ abstract class AppLocalizations {
   /// Small hint shown under the attached journey's name when it was auto-selected by the app (not explicitly chosen by the user) (#46, FR-JO-1, D-21)
   ///
   /// In en, this message translates to:
-  /// **'Auto-selected — matches this apiary and activity type'**
+  /// **'Auto-selected — matches this apiary and activity type.'**
   String get journeyAttachmentAutoSelectedHint;
 
   /// Button that opens the journey picker to switch/select a journey on the add-activity form (#46)
@@ -2824,13 +2824,13 @@ abstract class AppLocalizations {
   /// The inline create-new-journey shortcut row at the bottom of the journey picker (#46 AC)
   ///
   /// In en, this message translates to:
-  /// **'Create a new journey'**
+  /// **'Add a new journey'**
   String get journeyPickerCreateNewAction;
 
   /// Title of the inline quick-create-journey bottom sheet, opened from the journey picker (#46 AC)
   ///
   /// In en, this message translates to:
-  /// **'New journey'**
+  /// **'Add journey'**
   String get journeyQuickCreateTitle;
 
   /// Cancel action on the inline quick-create-journey sheet — closes it without creating anything (#46)
@@ -3343,13 +3343,13 @@ abstract class AppLocalizations {
   /// Floating action button label to quick-create a todo (#52, FR-TD-1) — shown on the Todos tab's own FAB, the Apiaries tab's secondary FAB, and the apiary detail page's add-todo action
   ///
   /// In en, this message translates to:
-  /// **'New todo'**
+  /// **'Add todo'**
   String get addTodo;
 
   /// Header title for the standalone todo-create route (#293) — reachable by direct navigation/deep-linking, distinct from #52's own quick-create sheet
   ///
   /// In en, this message translates to:
-  /// **'New todo'**
+  /// **'Add todo'**
   String get newTodoTitle;
 
   /// Header title for the todo detail route (#293, FR-TD-1)
@@ -3379,7 +3379,7 @@ abstract class AppLocalizations {
   /// Validation message when a todo's title is left blank on save (#293)
   ///
   /// In en, this message translates to:
-  /// **'Title is required'**
+  /// **'Title is required.'**
   String get todoTitleRequired;
 
   /// Field label for a todo's optional free-text description, on the form and the detail screen (#293, FR-TD-1)
@@ -3481,7 +3481,7 @@ abstract class AppLocalizations {
   /// Success toast after completing a todo via the toggle (#293)
   ///
   /// In en, this message translates to:
-  /// **'Todo marked complete'**
+  /// **'Todo marked complete.'**
   String get todoCompleteSuccess;
 
   /// Error toast when completing a todo fails (#293)
@@ -3493,7 +3493,7 @@ abstract class AppLocalizations {
   /// Success toast after reopening a todo via the toggle (#293)
   ///
   /// In en, this message translates to:
-  /// **'Todo reopened'**
+  /// **'Todo reopened.'**
   String get todoReopenSuccess;
 
   /// Error toast when reopening a todo fails (#293)
@@ -3505,7 +3505,7 @@ abstract class AppLocalizations {
   /// Success toast after creating or editing a todo (#293, mirrors activitySaveSuccess's own create-and-update-share-one-message precedent)
   ///
   /// In en, this message translates to:
-  /// **'Todo saved'**
+  /// **'Todo saved.'**
   String get todoSaveSuccess;
 
   /// Error toast when creating or editing a todo fails (#293)
@@ -3529,7 +3529,7 @@ abstract class AppLocalizations {
   /// Success toast after deleting a todo (#293)
   ///
   /// In en, this message translates to:
-  /// **'Todo deleted'**
+  /// **'Todo deleted.'**
   String get todoDeleteSuccess;
 
   /// Error toast when deleting a todo fails (#293)
@@ -3577,7 +3577,7 @@ abstract class AppLocalizations {
   /// Empty state of the history timeline (#60) — also what an offline device with no synced history slice shows, which is a legitimate empty result, not an error
   ///
   /// In en, this message translates to:
-  /// **'No changes recorded yet'**
+  /// **'No changes recorded yet.'**
   String get historyEmpty;
 
   /// Error state of the history timeline (#60)
@@ -3631,7 +3631,7 @@ abstract class AppLocalizations {
   /// Sub-line of a superseded entry (#60, history.md §6 'your offline change was superseded by a newer value') — explains that the edit was kept in the record, not lost
   ///
   /// In en, this message translates to:
-  /// **'Replaced by a newer version from another device'**
+  /// **'Replaced by a newer version from another device.'**
   String get historySupersededDetail;
 
   /// History-entry actor when it is the signed-in user (#60) — mirrors activityPerformedByYou
@@ -3655,7 +3655,7 @@ abstract class AppLocalizations {
   /// Screen-reader label for one history timeline entry (#60, WCAG 2.2 AA) — collapses the visually-separate event/actor/time into one announcement; all three parts are already localized and formatted by the caller
   ///
   /// In en, this message translates to:
-  /// **'{event} by {actor}, {timestamp}'**
+  /// **'{event}, {actor}, {timestamp}'**
   String historyEntrySemanticLabel(
     String event,
     String actor,
@@ -3737,19 +3737,19 @@ abstract class AppLocalizations {
   /// Home summary section header over the todos that are overdue or due soon (#658, D-35)
   ///
   /// In en, this message translates to:
-  /// **'Tasks needing attention'**
+  /// **'Todos needing attention'**
   String get homeTasksSectionTitle;
 
   /// Screen-reader label for the Home tasks section's count badge, which shows the bare number visually (#658, D-35, FR-AX-1)
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, =1{1 task needs attention} other{{count} tasks need attention}}'**
+  /// **'{count, plural, =1{1 todo needs attention} other{{count} todos need attention}}'**
   String homeTasksCountLabel(int count);
 
   /// Home tasks section footer link into the Todos list, counted with the section's OWN full set — overdue plus due-soon — because the link now opens /todos?status=needsAttention, which shows exactly that set (#661, #658, D-35)
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, =1{View the 1 task} other{View all {count} tasks}}'**
+  /// **'{count, plural, =1{View the 1 todo} other{View all {count} todos}}'**
   String homeTasksViewAllAction(int count);
 
   /// Compact trailing badge on an overdue Home task row, paired with a warning icon so it never relies on colour alone (#658, D-35, WCAG 2.2 AA 1.4.1)
@@ -3851,7 +3851,7 @@ abstract class AppLocalizations {
   /// Home's all-clear state (#658, D-35): the org has data but nothing matched any section. Names the recency window so the threshold is discoverable; {days} is apiaryVisitRecencyDays, never hardcoded here. Pluralized because that constant is D-35's own adjustable default — at 1 an unpluralized placeholder reads 'the last 1 days'
   ///
   /// In en, this message translates to:
-  /// **'Nothing needs your attention.\n\nNo task is overdue or due soon, no journey is open, and every apiary has been visited in {days, plural, =1{the last day} other{the last {days} days}}.'**
+  /// **'Nothing needs your attention.\n\nNo todo is overdue or due soon, no journey is open, and every apiary has been visited in {days, plural, =1{the last day} other{the last {days} days}}.'**
   String homeAllClearMessage(int days);
 
   /// Home's data-unavailable state (#658 review, D-35): every local query failed, so Home knows nothing. Replaces the first-run state it used to settle on permanently — same notify-and-fix voice as the sync needs-fix screen, one honest sentence rather than an error dump

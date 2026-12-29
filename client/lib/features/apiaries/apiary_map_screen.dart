@@ -499,15 +499,9 @@ class _Map extends StatelessWidget {
               Marker(
                 key: const Key('apiary-map-user-marker'),
                 point: userLocation!,
-                // 56x56 (matching _ApiaryPin's own marker box below), not the
-                // previous 44x44: that box was too tight for the badge+icon
-                // column at ANY font size (a pre-existing overflow —
-                // Column overflowed by 20+ pixels — that no prior test
-                // caught, since none previously rendered this marker with an
-                // actually-available location; surfaced by this PR's new
-                // theme-token coverage).
-                width: 56,
-                height: 56,
+                // As wide as an apiary pin, for the label.
+                width: 132,
+                height: 60,
                 child: _UserPin(label: userLocationLabel),
               ),
           ],
@@ -623,6 +617,8 @@ class _UserPin extends StatelessWidget {
             ),
             child: Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: theme.textTheme.labelSmall?.copyWith(
                 color: theme.colorScheme.onTertiary,
                 fontWeight: FontWeight.bold,

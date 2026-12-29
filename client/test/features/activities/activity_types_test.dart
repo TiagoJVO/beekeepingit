@@ -91,7 +91,9 @@ void main() {
 
     test('Portuguese still renders exactly the stored Portuguese value', () {
       for (final stored in diseaseConditions) {
-        expect(diseaseConditionLabel(pt, stored), stored);
+        // "Outra", for a feminine "doença"; the stored value does not change.
+        final label = stored == 'Outro' ? 'Outra' : stored;
+        expect(diseaseConditionLabel(pt, stored), label);
       }
     });
 

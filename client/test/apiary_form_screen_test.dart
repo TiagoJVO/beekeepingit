@@ -276,7 +276,7 @@ void main() {
     // fold on a short viewport, behind a map whose gesture region swallows
     // the drag that would scroll it back. CI reproduced exactly this: a
     // fully valid form (name + notes + "Location set: …"), Save clicked,
-    // silent no-op, still parked on "New apiary". Save now lives in a pinned
+    // silent no-op, still parked on "Add apiary". Save now lives in a pinned
     // action bar OUTSIDE the scroll view, so these tests deliberately never
     // scroll it into view before tapping it — `ensureVisible` is used only
     // for the in-form location controls, which legitimately scroll.
@@ -678,7 +678,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // The Apiaries tab now exposes an expandable Actions speed dial (#347),
-      // so open it first, then tap the primary "New apiary" action.
+      // so open it first, then tap the primary "Add apiary" action.
       await tester.tap(find.byKey(const Key('actions-speed-dial-toggle')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('shell-fab-new-apiary')));
@@ -735,7 +735,7 @@ void main() {
         findsNothing,
       );
       expect(
-        find.text('No location set — tap the map to place a pin'),
+        find.text('No location set — tap the map to place a pin.'),
         findsOneWidget,
       );
 
@@ -776,7 +776,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text('No location set — tap the map to place a pin'),
+        find.text('No location set — tap the map to place a pin.'),
         findsNothing,
       );
 
@@ -793,7 +793,7 @@ void main() {
         findsNothing,
       );
       expect(
-        find.text('No location set — tap the map to place a pin'),
+        find.text('No location set — tap the map to place a pin.'),
         findsOneWidget,
       );
 
@@ -1177,7 +1177,7 @@ void main() {
 
         // No location yet on the form.
         expect(
-          find.text('No location set — tap the map to place a pin'),
+          find.text('No location set — tap the map to place a pin.'),
           findsOneWidget,
         );
 
@@ -1229,7 +1229,7 @@ void main() {
         // the status text flipped off "not set" and the clear action appeared.
         expect(find.byKey(const Key('apiary-fullscreen-picker')), findsNothing);
         expect(
-          find.text('No location set — tap the map to place a pin'),
+          find.text('No location set — tap the map to place a pin.'),
           findsNothing,
         );
         expect(

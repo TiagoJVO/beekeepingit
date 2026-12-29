@@ -439,7 +439,7 @@ void main() {
         // org either (proves we left the detail route, not merely that its
         // data resolved to null in place).
         expect(
-          find.text('No journeys yet. Tap “New journey” to create one.'),
+          find.text('No journeys yet. Tap “Add journey” to create one.'),
           findsOneWidget,
         );
       },

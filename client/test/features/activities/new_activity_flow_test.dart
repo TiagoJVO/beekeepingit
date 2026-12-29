@@ -457,7 +457,7 @@ void main() {
 
       expect(
         l10n.activitiesEmpty,
-        'No activities yet. Record your first activity with the button below.',
+        'No activities yet. Add your first activity with the button below.',
       );
       expect(find.text(l10n.activitiesEmpty), findsOneWidget);
       // #636's lesson: a control's visible label depends on how many actions
@@ -475,7 +475,7 @@ void main() {
 
       expect(
         l10n.activitiesEmpty,
-        'Ainda não há atividades. Registe a sua primeira atividade com o botão abaixo.',
+        'Ainda não há atividades. Adicione a sua primeira atividade com o botão abaixo.',
       );
       expect(find.text(l10n.activitiesEmpty), findsOneWidget);
       expect(l10n.activitiesEmpty.contains(l10n.addActivityAction), isFalse);

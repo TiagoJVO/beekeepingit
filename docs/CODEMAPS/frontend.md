@@ -60,7 +60,7 @@ StatefulShellRoute (AppShell, 5-tab bottom nav below BrandDimens.breakpointExpan
   side NavigationRail at/above it (#650) — lib/shell/app_shell.dart; per-tab FAB config
   in `_fabConfigByTab`, generalized #52 to a primary + optional secondary tonal FAB, an
   `onPressed(context)` action rather than only a route — Apiaries tab: primary "Add apiary"
-  + secondary "New todo" routing to /todos/new (#389), no pre-filled apiary)
+  + secondary "Add todo" routing to /todos/new (#389), no pre-filled apiary)
   NOTE (#658, D-35, #650): `AppShell.tabs` is the SINGLE source for both chromes — the
   NavigationBar destinations, the NavigationRail destinations, and the `tabs[currentIndex]`
   active-tab lookup — so **tab position IS branch position** — the branch order below must
@@ -332,6 +332,11 @@ arrive JSON-encoded as TEXT, same convention as `activities.attributes`).
 `deleted_at` is not a local column (Sync Rules exclude tombstones). See [data.md](data.md).
 
 ## Theming / brand
+
+Errors (#1077): `core/l10n/error_messages.dart` words a server failure from its code;
+`core/widgets/load_error_view.dart` is every failed load, and its "Try again" calls
+`core/sync/retry_load.dart`'s `retryLoad`, which re-runs only providers that hold an error. Local
+read providers retry with `localReadRetry`. Forms are `AnnouncedForm` (`core/widgets/field_error.dart`).
 
 Content width (#650): `core/widgets/content_column.dart`'s `ContentColumn` caps list/content
 screens at `BrandDimens.maxWidthList` (720) or `.maxWidthContent` (480) on a wide viewport —

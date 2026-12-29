@@ -221,7 +221,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Apiários visitados'), findsOneWidget);
-      expect(find.text('Colmeias trabalhadas'), findsOneWidget);
+      expect(find.text('Colmeias colhidas'), findsOneWidget);
       expect(find.text('Mel colhido'), findsOneWidget);
       expect(find.text('Média alças/colmeia'), findsOneWidget);
       expect(

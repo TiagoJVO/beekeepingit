@@ -17,7 +17,7 @@ import 'package:material_ui/material_ui.dart';
 /// hold for the message that actually broke it.
 const _longMessage =
     'One of your offline changes was overwritten by a newer edit.';
-const _shortMessage = 'Declaration recorded';
+const _shortMessage = 'Declaration recorded.';
 
 void main() {
   Widget host(SnackBar bar) => MaterialApp(

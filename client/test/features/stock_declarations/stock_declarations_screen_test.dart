@@ -522,7 +522,7 @@ void _recordFlowTests() {
 
       // Still the empty state — the stream override never changes, so the only
       // observable effect of a write would be the snackbar, which must not appear.
-      expect(find.text('Declaration recorded'), findsNothing);
+      expect(find.text('Declaration recorded.'), findsNothing);
     });
 
     testWidgets("the dialog's actions meet the 44x44 gloves-friendly minimum "
@@ -602,7 +602,7 @@ void _recordFlowTests() {
         find.byKey(const Key('stock-declaration-notes-field')),
         findsOneWidget,
       );
-      expect(find.text('This text is too long'), findsOneWidget);
+      expect(find.text('This text is too long.'), findsOneWidget);
     });
 
     testWidgets('exactly the limit closes the dialog', (tester) async {
@@ -624,7 +624,7 @@ void _recordFlowTests() {
   });
 
   // #773 (FR-UX-2, FR-AX-1): the log is a plain `ListView` that reserved
-  // nothing at the bottom, so the "Declaration recorded" toast this screen
+  // nothing at the bottom, so the "Declaration recorded." toast this screen
   // raises landed on the last registration-number card — the very block it
   // was confirming a save to. Outside the shell (no bottom navigation, no
   // FAB), so the band it needs is the toast's own height.
@@ -665,7 +665,7 @@ void _recordFlowTests() {
 
           // `stockDeclarationSaved` — the copy this screen actually shows
           // once a declaration is recorded (app_en.arb).
-          await showToast(tester, message: 'Declaration recorded');
+          await showToast(tester, message: 'Declaration recorded.');
 
           expectToastClearsLastRow(
             tester,

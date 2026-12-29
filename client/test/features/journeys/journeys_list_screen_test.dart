@@ -159,7 +159,7 @@ void main() {
       await _openJourneysTab(tester);
 
       expect(
-        find.text('No journeys yet. Tap “New journey” to create one.'),
+        find.text('No journeys yet. Tap “Add journey” to create one.'),
         findsOneWidget,
       );
     },
@@ -338,7 +338,7 @@ void main() {
 
         expect(find.text('No journeys match your filters.'), findsOneWidget);
         expect(
-          find.text('No journeys yet. Tap “New journey” to create one.'),
+          find.text('No journeys yet. Tap “Add journey” to create one.'),
           findsNothing,
         );
       },
@@ -520,7 +520,7 @@ void main() {
 
       expect(find.text('No journeys match your filters.'), findsOneWidget);
       expect(
-        find.text('No journeys yet. Tap “New journey” to create one.'),
+        find.text('No journeys yet. Tap “Add journey” to create one.'),
         findsNothing,
       );
     });

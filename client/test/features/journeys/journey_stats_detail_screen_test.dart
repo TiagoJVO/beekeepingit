@@ -179,7 +179,7 @@ void main() {
 
         expect(find.byKey(const Key('journey-stats-filter-bar')), findsNothing);
         expect(
-          find.text('No journeys yet. Tap “New journey” to create one.'),
+          find.text('No journeys yet. Tap “Add journey” to create one.'),
           findsOneWidget,
         );
       },
