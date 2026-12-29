@@ -908,8 +908,8 @@ apiaries ON DELETE CASCADE, counter_type text, value int CHECK ≥ 0)` — with 
   optional for everyone else, organization admins included. An operator who loses their device signs
   in with recovery codes, stored separately. The second step is never recovered by email: if an
   operator's codes are lost too, an Authentik administrator resets it by hand. D-7 is unchanged:
-  this lives in Authentik. **Decided, not built yet:** #896 (setup and recovery codes), then #964
-  (enforcement).
+  this lives in Authentik. **Built** (#896, setup and recovery codes; #964, enforcement):
+  `docs/architecture/auth.md` §8.28.
 - **Touches:** NFR-ROL-1, NFR-ROL-2, NFR-SEC-1, FR-TEN-2, FR-HIS-1, D-3, D-7, ADR-0002, ADR-0004,
   `docs/architecture/auth.md` §3.3/§5.3, EPIC-10 (#11), EPIC-18 (#463), #464, #896, #898, #964.
 

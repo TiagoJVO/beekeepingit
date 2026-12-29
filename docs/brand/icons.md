@@ -10,19 +10,19 @@ This list is **Settled by the product owner**. In the app each row is one consta
 
 ## Things
 
-| Meaning           | Icon                      |
-| ----------------- | ------------------------- |
-| Home              | `home_outlined`           |
-| Apiary, hive      | `hive_outlined`           |
-| Activity          | `event_note_outlined`     |
-| Journey           | `route_outlined`          |
-| Todo              | `task_alt_outlined`       |
-| Map               | `map_outlined`            |
-| Member            | `group_outlined`          |
-| Account           | `account_circle_outlined` |
-| Stock declaration | `fact_check_outlined`     |
-| History           | `history`                 |
-| Two-step verification | `verified_user_outlined` |
+| Meaning               | Icon                      |
+| --------------------- | ------------------------- |
+| Home                  | `home_outlined`           |
+| Apiary, hive          | `hive_outlined`           |
+| Activity              | `event_note_outlined`     |
+| Journey               | `route_outlined`          |
+| Todo                  | `task_alt_outlined`       |
+| Map                   | `map_outlined`            |
+| Member                | `group_outlined`          |
+| Account               | `account_circle_outlined` |
+| Stock declaration     | `fact_check_outlined`     |
+| History               | `history`                 |
+| Two-step verification | `verified_user_outlined`  |
 
 ## Activity types
 

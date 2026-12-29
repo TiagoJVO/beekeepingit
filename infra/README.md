@@ -497,6 +497,21 @@ kubectl -n <namespace> get secret beekeepingit-platform-operator \
   -o jsonpath='{.data.password}' | base64 -d
 ```
 
+The first sign-in ends with setting up an authenticator app and shows six recovery codes (#964).
+Write the codes down and keep them apart from the password. Do the same for `akadmin`. Right after
+the release that brings this, on each environment:
+
+1. Wait until the `BlueprintInstance` is `successful`, with `last_applied` after the release
+   (the command under [seed accounts](#turning-seed-accounts-off-on-an-existing-environment-899)
+   prints it).
+2. [End the sessions](#end-every-session-980) of `platform-operator` and of `akadmin`: an open
+   session, or an admin refresh token, works up to 8 hours without a second step.
+3. Sign in as each, set up the app, keep the codes. Until then whoever knows the password can set up
+   their own device, so keep this to minutes, and check afterwards that each account lists exactly
+   the devices you made.
+
+Whoever you add to the `platform-operator` group: end their sessions right after.
+
 **Choose the credentials instead (optional).** Before the first deploy that creates the account,
 set `PLATFORM_OPERATOR_EMAIL` and/or `PLATFORM_OPERATOR_PASSWORD` (random, at least 16
 characters) as secrets of the gate environment and run `cluster-ops` `up`. They are read once: after
@@ -526,7 +541,7 @@ kubectl -n <namespace> exec deploy/authentik-worker -- ak create_recovery_key 10
 ```
 
 Open the printed path on `https://<AUTH_HOST>`, then the admin app in the same browser. From then on
-only wrong passwords from your own address can lock you out.
+only wrong passwords from your own address can lock you out. The link also asks for no second step.
 
 **Stop using it.** To work under a personal account, add that account to the `platform-operator`
 group in Authentik, then **deactivate** `platform-operator`. Do not delete or
@@ -545,6 +560,26 @@ kubectl -n <namespace> exec deploy/authentik-worker -- ak shell -c \
   "from authentik.core.models import User; u = User.objects.get(username='platform-operator'); print(u.is_active, u.groups.filter(name='platform-operator').exists(), User.objects.filter(username__iexact='platform-operator').count())"
 ```
 
+### Two-step verification: a lost device
+
+[auth.md §8.28](../docs/architecture/auth.md) says who is asked for what. The second step is never
+recovered by email. An administrator removes devices in `https://<AUTH_HOST>/if/admin/`, signed in
+as `akadmin`: _Directory → Users → the account → MFA Authenticators_.
+
+| What happened                            | What to do                                                                                                                                                |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Device lost, recovery codes kept         | Sign in with a code (each works once). On the account page, _Credentials_: remove the lost device, set up a new one, and make new codes (_Static tokens_) |
+| Device **stolen**                        | The same, and also change the password and [end that account's sessions](#end-every-session-980)                                                          |
+| Device and codes lost, or all codes used | An administrator removes the devices. For an ordinary person, first confirm the request is theirs by another way than email alone                         |
+| The operator's device and codes lost     | `akadmin` removes the devices; the operator signs in and sets up at once. Do both in one sitting                                                          |
+| `akadmin`'s device and codes lost        | `kubectl -n <namespace> exec deploy/authentik-worker -- ak create_recovery_key 10 akadmin`, open the path, account page: remove, set up, new codes        |
+| Codes refused from the app               | Check the phone's clock; sign in with a recovery code meanwhile                                                                                           |
+
+To turn it off, remove the app or passkey **and** the codes.
+
+The emergency link and `authentik-bootstrap-token` (an `akadmin` API token in a cluster Secret) get
+past the second step. Both take access to the cluster.
+
 ### Turning seed accounts off on an existing environment (#899)
 
 An environment that ran with `global.seedDevData` on loses its seed users at the next deploy with
@@ -553,7 +588,7 @@ deploy still looks green. Check it once:
 
 ```sh
 kubectl -n <namespace> exec deploy/authentik-worker -- ak shell -c \
-  "from authentik.blueprints.models import BlueprintInstance; from authentik.core.models import User; [print(i.path, i.status, i.last_applied) for i in BlueprintInstance.objects.filter(path__endswith='/beekeepingit.yaml')]; print('seed users left:', User.objects.filter(username__in=['test.beekeeper@beekeepingit.local', 'unverified.beekeeper@beekeepingit.local', 'non.operator@beekeepingit.local']).count())"
+  "from authentik.blueprints.models import BlueprintInstance; from authentik.core.models import User; [print(i.path, i.status, i.last_applied) for i in BlueprintInstance.objects.filter(path__endswith='/beekeepingit.yaml')]; print('seed users left:', User.objects.filter(username__in=['test.beekeeper@beekeepingit.local', 'unverified.beekeeper@beekeepingit.local', 'non.operator@beekeepingit.local', 'test.operator@beekeepingit.local']).count())"
 ```
 
 Expect `successful`, a time after the deploy, and `0`. Rolling back to a release from before #899
