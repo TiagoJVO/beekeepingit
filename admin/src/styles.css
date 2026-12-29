@@ -1,33 +1,95 @@
+/* The fonts and brand files are read from where the field app keeps them, so no copy can drift. */
+@font-face {
+  font-family: "Archivo";
+  font-weight: 400;
+  font-display: swap;
+  src: url("../../client/fonts/Archivo/Archivo-Regular.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Archivo";
+  font-weight: 600;
+  font-display: swap;
+  src: url("../../client/fonts/Archivo/Archivo-SemiBold.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Playfair Display";
+  font-weight: 600;
+  font-display: swap;
+  src: url("../../client/fonts/PlayfairDisplay/PlayfairDisplay-SemiBold.ttf") format("truetype");
+}
+
+/* Brand tokens (docs/brand/palette.md). Rules below use the roles, never these. */
+:root {
+  --plum-950: #221d31;
+  --plum-800: #3d3454;
+  --plum-700: #50446d;
+  --plum-500: #8a7fa8;
+  --honey: #fcae1a;
+  --honey-hover: #ffc24d;
+  --on-honey: #3a2e14;
+  --cream: #f6f3ec;
+  --sand: #f4eddb;
+  --paper: #ffffff;
+  --ink: #2b2438;
+  --muted: #524b60;
+  --stone: #8b8270;
+  --hairline: #e7e1d3;
+  --trailing-muted: #b7afc7;
+  --danger: #b3423a;
+  --danger-dark: #f2a8a2;
+  --dark-on-surface-variant: #d9d2e6;
+}
+
+/* Roles, mapped as in client/lib/theming/app_theme.dart. */
 :root {
   color-scheme: light dark;
-  --bg: #fbfaf6;
-  --surface: #ffffff;
-  --text: #1c1a15;
-  --muted: #5a564c;
-  --accent: #b8860b;
-  --accent-contrast: #1c1a15;
-  --danger: #a12a1a;
-  --border: #e3ddcf;
-  --focus: #1a5fb4;
-  font-family:
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
+  --ground: var(--cream);
+  --card: var(--paper);
+  --text: var(--ink);
+  --text-muted: var(--muted);
+  --card-border: var(--hairline);
+  --control-border: var(--stone);
+  --action-text: var(--plum-700);
+  --action-border: var(--plum-700);
+  --focus: var(--plum-700);
+  --header: var(--plum-700);
+  --on-header: var(--paper);
+  --header-border: var(--trailing-muted);
+  --banner: var(--danger);
+  --on-banner: var(--paper);
+  --banner-button: var(--paper);
+  --banner-button-text: var(--ink);
+  --primary: var(--honey);
+  --primary-hover: var(--honey-hover);
+  --on-primary: var(--on-honey);
+  --error: var(--danger);
+  --on-error: var(--paper);
+  --badge: var(--sand);
+  --badge-text: var(--plum-700);
+  --disabled: var(--sand);
+  --disabled-text: var(--muted);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #16150f;
-    --surface: #211f16;
-    --text: #f2eee0;
-    --muted: #b8b2a1;
-    --accent: #e0a92e;
-    --accent-contrast: #16150f;
-    --danger: #f2a08f;
-    --border: #35311f;
-    --focus: #8ab4f8;
+    --ground: var(--plum-950);
+    --card: var(--plum-800);
+    --text: var(--cream);
+    --text-muted: var(--dark-on-surface-variant);
+    --card-border: var(--plum-700);
+    --control-border: var(--plum-500);
+    --action-text: var(--cream);
+    --action-border: var(--plum-500);
+    --focus: var(--dark-on-surface-variant);
+    --header: var(--plum-800);
+    --error: var(--danger-dark);
+    --on-error: var(--plum-950);
+    --badge: var(--plum-700);
+    --badge-text: var(--cream);
+    --disabled: var(--plum-700);
+    --disabled-text: var(--dark-on-surface-variant);
   }
 }
 
@@ -37,8 +99,44 @@
 
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--ground);
   color: var(--text);
+  font-family: "Archivo", "Segoe UI", system-ui, sans-serif;
+  overflow-wrap: break-word;
+}
+
+button,
+input,
+select,
+textarea,
+code {
+  font: inherit;
+}
+
+h1,
+h2 {
+  font-family: "Playfair Display", Georgia, "Times New Roman", serif;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin: 0 0 0.75rem;
+}
+
+h2 {
+  font-size: 1.25rem;
+}
+
+p {
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .page {
@@ -49,24 +147,29 @@ body {
   padding: 1.5rem;
 }
 
-.card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 2rem;
-  max-width: 30rem;
+/* A page anchored to the top (forms) rather than vertically centered (single-card screens). */
+.page-top {
+  align-items: flex-start;
+  padding-top: 2rem;
+}
+
+.column {
   width: 100%;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  max-width: 48rem;
 }
 
-h1 {
-  font-size: 1.5rem;
-  margin: 0 0 0.75rem;
+.card {
+  width: 100%;
+  min-width: 0;
+  padding: 2rem;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: 16px;
 }
 
-p {
-  color: var(--muted);
-  line-height: 1.5;
+/* A card alone on its screen stays narrow; cards in a column fill it, so that they line up. */
+.page > .card {
+  max-width: 30rem;
 }
 
 /* Gloves-friendly 44px min tap targets (D-18); primary action taller. */
@@ -74,45 +177,114 @@ p {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 0.5rem;
   min-height: 44px;
   padding: 0.5rem 1.25rem;
-  border-radius: 8px;
+  border-radius: 12px;
   border: 1px solid transparent;
-  font-size: 1rem;
   font-weight: 600;
   cursor: pointer;
   text-decoration: none;
 }
 
+/* Honey is the one primary action of a view (docs/brand/README.md). */
 .btn-primary {
-  min-height: 56px;
-  background: var(--accent);
-  color: var(--accent-contrast);
+  min-height: 48px;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.btn-primary:hover {
+  background: var(--primary-hover);
 }
 
 .btn-secondary {
   background: transparent;
-  color: var(--text);
-  border-color: var(--border);
+  color: var(--action-text);
+  border-color: var(--action-border);
+}
+
+.btn-quiet {
+  background: transparent;
+  color: var(--action-text);
 }
 
 .btn-danger {
-  background: var(--danger);
-  color: var(--surface);
+  background: var(--error);
+  color: var(--on-error);
 }
 
-.btn:focus-visible,
-a:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
+.topbar {
+  --focus: var(--on-header);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1.5rem;
+  background: var(--header);
+  color: var(--on-header);
+}
+
+.topbar .btn-secondary {
+  color: var(--on-header);
+  border-color: var(--header-border);
+}
+
+/* Operator-context indicator (#469, D-32): an icon and explicit text carry the meaning, not the
+   colour alone. */
+.operator-banner {
+  --focus: var(--on-banner);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1.5rem;
+  background: var(--banner);
+  color: var(--on-banner);
+}
+
+.operator-banner p {
+  margin: 0;
+  color: var(--on-banner);
+  font-weight: 600;
+  flex: 1 1 14rem;
+}
+
+.operator-banner .btn-secondary {
+  background: var(--banner-button);
+  color: var(--banner-button-text);
+  border-color: transparent;
+}
+
+/* Sticky only where the window is tall enough to leave room for the page under it. */
+@media (min-height: 30rem) {
+  .operator-banner {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+
+  /* A control that takes focus is not left under the banner. */
+  html:has(.operator-banner) {
+    scroll-padding-top: 12rem;
+  }
+}
+
+/* Last, so that a disabled button looks the same wherever it is. */
+.btn:disabled {
+  background: var(--disabled);
+  color: var(--disabled-text);
+  border-color: transparent;
+  cursor: not-allowed;
 }
 
 .badge {
   display: inline-block;
-  padding: 0.15rem 0.6rem;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--accent-contrast);
+  padding: 0.2rem 0.6rem;
+  border-radius: 8px;
+  background: var(--badge);
+  color: var(--badge-text);
   font-size: 0.8rem;
   font-weight: 600;
 }
@@ -123,36 +295,22 @@ a:focus-visible {
 
 .nav-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.75rem;
   align-items: center;
 }
 
 .muted {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 0.9rem;
 }
 
 code {
-  background: var(--bg);
+  background: var(--ground);
+  color: var(--text);
   padding: 0.1rem 0.35rem;
   border-radius: 4px;
-  border: 1px solid var(--border);
-}
-
-.topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem 1.5rem;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-
-/* A page anchored to the top (forms) rather than vertically centered (single-card screens). */
-.page-top {
-  align-items: flex-start;
-  padding-top: 2rem;
+  border: 1px solid var(--card-border);
 }
 
 /* Labelled form field: label stacked above its control, error message below. */
@@ -172,50 +330,33 @@ code {
   width: 100%;
   min-height: 44px;
   padding: 0.5rem 0.75rem;
-  font: inherit;
   color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-.field select:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 1px;
+  background: var(--card);
+  border: 1px solid var(--control-border);
+  border-radius: 12px;
 }
 
 .field textarea {
   resize: vertical;
 }
 
-.field input:focus-visible,
-.field textarea:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 1px;
-}
-
 .field input[aria-invalid="true"],
 .field textarea[aria-invalid="true"] {
-  border-color: var(--danger);
+  border-color: var(--error);
 }
 
 .field-error {
   margin: 0;
-  color: var(--danger);
+  color: var(--error);
   font-size: 0.9rem;
   font-weight: 600;
 }
 
-.field-error:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-}
-
-/* Inline notices (conflict / success) — bordered blocks that stand out from body copy. */
+/* Inline notices (conflict / success): bordered blocks that stand out from body copy. */
 .notice {
   padding: 0.75rem 1rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
 }
 
 .notice p {
@@ -224,18 +365,13 @@ code {
 }
 
 .notice-danger {
-  border-color: var(--danger);
+  border-color: var(--error);
 }
 
 .notice-success {
-  border-color: var(--accent);
+  border-color: var(--focus);
   color: var(--text);
   font-weight: 600;
-}
-
-.notice:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
 }
 
 /* Visually hidden but available to assistive tech (e.g. an actions-column header). */
@@ -251,7 +387,7 @@ code {
   border: 0;
 }
 
-/* Member roster — a plain, readable data table with cell padding and row separators. */
+/* Member roster and capability matrix: cell padding and row separators. */
 .data-table {
   width: 100%;
   border-collapse: collapse;
@@ -261,7 +397,7 @@ code {
 .data-table td {
   text-align: left;
   padding: 0.6rem 0.75rem;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--card-border);
   vertical-align: middle;
 }
 
@@ -274,29 +410,29 @@ code {
   word-break: break-all;
 }
 
-/* Modal confirmation (destructive remove) — a centered card over a dimming backdrop. */
+/* Modal confirmation: a centered card over a dimming backdrop. */
 .modal-backdrop {
   position: fixed;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1.5rem;
-  background: rgba(0, 0, 0, 0.5);
+  padding: 1rem;
+  background: rgba(0, 0, 0, 0.54);
   z-index: 10;
 }
 
 .modal {
   max-width: 32rem;
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
 }
 
 .modal:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: -3px;
 }
 
-/* Roster row actions — the per-member role picker sits beside the remove button, wrapping on
-   narrow viewports so neither control is clipped. */
+/* Roster row actions: the role picker beside the remove button, wrapping when they do not fit. */
 .row-actions {
   display: flex;
   gap: 0.75rem;
@@ -313,7 +449,7 @@ code {
   width: auto;
 }
 
-/* Organization picker (#469) — each row is a full-width button naming the org + member count. */
+/* Organization picker (#469): each row is a full-width button naming the org + member count. */
 .org-list {
   list-style: none;
   margin: 0;
@@ -331,45 +467,11 @@ code {
 }
 
 .org-list-name {
+  min-width: 0;
   font-weight: 600;
 }
 
-/* Operator-context indicator (#469, D-32) — a persistent, high-contrast bar (never colour-only:
-   an icon + explicit text carry the meaning) naming the organization a platform operator is
-   acting on outside their own membership. Sticky so it stays visible while scrolling long
-   screens (the member roster in particular). */
-.operator-banner {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.75rem 1.5rem;
-  background: var(--danger);
-  border-bottom: 1px solid var(--border);
-}
-
-.operator-banner-icon {
-  font-size: 1.25rem;
-  line-height: 1;
-}
-
-.operator-banner p {
-  margin: 0;
-  color: var(--surface);
-  font-weight: 600;
-  flex: 1;
-}
-
-.operator-banner .btn-secondary {
-  background: var(--surface);
-  color: var(--text);
-  border-color: transparent;
-  flex-shrink: 0;
-}
-
-/* Role-capabilities reference — a collapsible panel documenting what each role can do (§5.3). */
+/* Role-capabilities reference: a collapsible panel documenting what each role can do (§5.3). */
 .role-capabilities > summary {
   cursor: pointer;
   font-weight: 600;
@@ -378,11 +480,33 @@ code {
   align-items: center;
 }
 
-.role-capabilities > summary:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-}
-
 .role-capabilities .capability-cell {
   text-align: center;
+}
+
+/* Phones (#1087): less padding, and tables that fit. */
+@media (max-width: 39.99rem) {
+  .page {
+    padding: 1rem;
+  }
+
+  .topbar,
+  .operator-banner {
+    padding: 0.75rem 1rem;
+  }
+
+  .card {
+    padding: 1rem;
+  }
+
+  .role-capabilities .data-table {
+    font-size: 0.8rem;
+    hyphens: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .role-capabilities th,
+  .role-capabilities td {
+    padding: 0.4rem 0.25rem;
+  }
 }
