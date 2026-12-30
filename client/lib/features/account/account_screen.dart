@@ -415,6 +415,14 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                       icon: Icons.badge_outlined,
                       onPressed: () => context.go('/organization/details'),
                     ),
+                    // The export (#69, FR-IE-1), every member's.
+                    const SizedBox(height: 16),
+                    SecondaryActionButton(
+                      key: const Key('account-export-button'),
+                      label: l10n.exportTitle,
+                      icon: BrandIcons.exportData,
+                      onPressed: () => context.go('/organization/export'),
+                    ),
                     // Members (#172) IS admin-only: the destination screen's
                     // endpoints are admin-only server-side (auth.md §5.3), so
                     // a non-admin would only hit a dead-end 403 — hide the

@@ -2476,6 +2476,78 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get organizationAlreadyMember =>
       'You already belong to an organisation.';
+
+  @override
+  String get exportTitle => 'Export data';
+
+  @override
+  String get exportIntro =>
+      'A copy of your organisation\'s data: apiaries and their hive counts, activities, journeys, stock declarations, and the organisation\'s name and registration number.';
+
+  @override
+  String get exportNotIncluded =>
+      'Not included: todos, members, who did each activity, and the change history.';
+
+  @override
+  String get exportZipNote =>
+      'The file is a zip. The CSV tables inside it open with a spreadsheet app.';
+
+  @override
+  String get exportFormatCsv => 'CSV: tables for a spreadsheet';
+
+  @override
+  String get exportFormatJson => 'JSON: data for other programs';
+
+  @override
+  String exportUnsent(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count changes on this device are not sent yet and will not be in the file.',
+      one: '1 change on this device is not sent yet and will not be in the file.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String exportRefused(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count changes were rejected and will not be in the file.',
+      one: '1 change was rejected and will not be in the file.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get exportButton => 'Export';
+
+  @override
+  String get exportBusy => 'Preparing the file';
+
+  @override
+  String get exportSaveButton => 'Save file';
+
+  @override
+  String exportReady(String name) {
+    return 'The file $name is ready.';
+  }
+
+  @override
+  String get exportCheckFile =>
+      'Check that the file is there, for example in Downloads or Files.';
+
+  @override
+  String get exportFailed => 'Could not export.';
+
+  @override
+  String get exportOrganizationChanged =>
+      'Your organisation changed, so nothing was exported.';
+
+  @override
+  String get exportSaveFailed => 'Could not save the file. Try again.';
 }
 
 /// The translations for English, as used in the United Kingdom (`en_GB`).

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -125,6 +126,21 @@ class ApiClient {
     final headers = await _headers();
     final resp = await _send(() => _http.get(_uri(path), headers: headers));
     return _response(resp);
+  }
+
+  /// The body of a `GET` as it arrived, for data kept byte for byte.
+  Future<Uint8List> getBytes(
+    String path, {
+    required Duration timeout,
+    Map<String, String>? headers,
+  }) async {
+    final merged = await _headers(headers);
+    final resp = await _send(
+      () => _http.get(_uri(path), headers: merged).timeout(timeout),
+    );
+    // Throws the response's Problem.
+    if (resp.statusCode < 200 || resp.statusCode >= 300) _decode(resp);
+    return resp.bodyBytes;
   }
 
   /// [headers] are merged into the standard set for this one request — the

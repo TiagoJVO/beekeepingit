@@ -2513,6 +2513,79 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get organizationAlreadyMember => 'Já pertence a uma organização.';
+
+  @override
+  String get exportTitle => 'Exportar dados';
+
+  @override
+  String get exportIntro =>
+      'Uma cópia dos dados da sua organização: apiários e respetivas contagens de colmeias, atividades, jornadas, declarações de existências, e o nome e o número de registo da organização.';
+
+  @override
+  String get exportNotIncluded =>
+      'Não inclui tarefas, membros, quem fez cada atividade nem o histórico de alterações.';
+
+  @override
+  String get exportZipNote =>
+      'O ficheiro é um zip. As tabelas CSV que contém abrem numa aplicação de folha de cálculo.';
+
+  @override
+  String get exportFormatCsv => 'CSV: tabelas para uma folha de cálculo';
+
+  @override
+  String get exportFormatJson => 'JSON: dados para outros programas';
+
+  @override
+  String exportUnsent(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count alterações neste dispositivo ainda não foram enviadas e não ficarão no ficheiro.',
+      one: '1 alteração neste dispositivo ainda não foi enviada e não ficará no ficheiro.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String exportRefused(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count alterações foram rejeitadas e não ficarão no ficheiro.',
+      one: '1 alteração foi rejeitada e não ficará no ficheiro.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get exportButton => 'Exportar';
+
+  @override
+  String get exportBusy => 'A preparar o ficheiro';
+
+  @override
+  String get exportSaveButton => 'Guardar ficheiro';
+
+  @override
+  String exportReady(String name) {
+    return 'O ficheiro $name está pronto.';
+  }
+
+  @override
+  String get exportCheckFile =>
+      'Confirme que o ficheiro lá está, por exemplo em Transferências ou Ficheiros.';
+
+  @override
+  String get exportFailed => 'Não foi possível exportar.';
+
+  @override
+  String get exportOrganizationChanged =>
+      'A sua organização mudou, por isso nada foi exportado.';
+
+  @override
+  String get exportSaveFailed =>
+      'Não foi possível guardar o ficheiro. Tente novamente.';
 }
 
 /// The translations for Portuguese, as used in Portugal (`pt_PT`).

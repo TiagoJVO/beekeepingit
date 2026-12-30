@@ -4171,6 +4171,102 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You already belong to an organisation.'**
   String get organizationAlreadyMember;
+
+  /// Title of the export screen and the button that opens it
+  ///
+  /// In en, this message translates to:
+  /// **'Export data'**
+  String get exportTitle;
+
+  /// What is in the file
+  ///
+  /// In en, this message translates to:
+  /// **'A copy of your organisation\'s data: apiaries and their hive counts, activities, journeys, stock declarations, and the organisation\'s name and registration number.'**
+  String get exportIntro;
+
+  /// What is not in the file
+  ///
+  /// In en, this message translates to:
+  /// **'Not included: todos, members, who did each activity, and the change history.'**
+  String get exportNotIncluded;
+
+  /// What kind of file it is
+  ///
+  /// In en, this message translates to:
+  /// **'The file is a zip. The CSV tables inside it open with a spreadsheet app.'**
+  String get exportZipNote;
+
+  /// A choice of format
+  ///
+  /// In en, this message translates to:
+  /// **'CSV: tables for a spreadsheet'**
+  String get exportFormatCsv;
+
+  /// A choice of format
+  ///
+  /// In en, this message translates to:
+  /// **'JSON: data for other programs'**
+  String get exportFormatJson;
+
+  /// Changes still waiting to be sent
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 change on this device is not sent yet and will not be in the file.} other{{count} changes on this device are not sent yet and will not be in the file.}}'**
+  String exportUnsent(int count);
+
+  /// Changes the server refused
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 change was rejected and will not be in the file.} other{{count} changes were rejected and will not be in the file.}}'**
+  String exportRefused(int count);
+
+  /// Builds the file
+  ///
+  /// In en, this message translates to:
+  /// **'Export'**
+  String get exportButton;
+
+  /// Announced while the file is built
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing the file'**
+  String get exportBusy;
+
+  /// Saves the built file
+  ///
+  /// In en, this message translates to:
+  /// **'Save file'**
+  String get exportSaveButton;
+
+  /// The file is built, not yet saved
+  ///
+  /// In en, this message translates to:
+  /// **'The file {name} is ready.'**
+  String exportReady(String name);
+
+  /// After Save: the app cannot know whether it was saved
+  ///
+  /// In en, this message translates to:
+  /// **'Check that the file is there, for example in Downloads or Files.'**
+  String get exportCheckFile;
+
+  /// Followed by the reason or errorTryAgain
+  ///
+  /// In en, this message translates to:
+  /// **'Could not export.'**
+  String get exportFailed;
+
+  /// The member was moved during the export
+  ///
+  /// In en, this message translates to:
+  /// **'Your organisation changed, so nothing was exported.'**
+  String get exportOrganizationChanged;
+
+  /// Saving failed
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the file. Try again.'**
+  String get exportSaveFailed;
 }
 
 class _AppLocalizationsDelegate

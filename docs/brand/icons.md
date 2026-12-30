@@ -34,13 +34,14 @@ This list is **Settled by the product owner**. In the app each row is one consta
 
 ## Actions
 
-| Meaning                | Icon             |
-| ---------------------- | ---------------- |
-| Create                 | `add`            |
-| Edit                   | `edit_outlined`  |
-| Delete, remove, revoke | `delete_outline` |
-| Search                 | `search`         |
-| Close, clear           | `close`          |
+| Meaning                | Icon                     |
+| ---------------------- | ------------------------ |
+| Create                 | `add`                    |
+| Edit                   | `edit_outlined`          |
+| Delete, remove, revoke | `delete_outline`         |
+| Search                 | `search`                 |
+| Export                 | `file_download_outlined` |
+| Close, clear           | `close`                  |
 
 ## States
 

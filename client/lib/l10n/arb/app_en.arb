@@ -3109,5 +3109,84 @@
   "organizationAlreadyMember": "You already belong to an organisation.",
   "@organizationAlreadyMember": {
     "description": "Creating an organisation returned 409"
+  },
+  "exportTitle": "Export data",
+  "@exportTitle": {
+    "description": "Title of the export screen and the button that opens it"
+  },
+  "exportIntro": "A copy of your organisation's data: apiaries and their hive counts, activities, journeys, stock declarations, and the organisation's name and registration number.",
+  "@exportIntro": {
+    "description": "What is in the file"
+  },
+  "exportNotIncluded": "Not included: todos, members, who did each activity, and the change history.",
+  "@exportNotIncluded": {
+    "description": "What is not in the file"
+  },
+  "exportZipNote": "The file is a zip. The CSV tables inside it open with a spreadsheet app.",
+  "@exportZipNote": {
+    "description": "What kind of file it is"
+  },
+  "exportFormatCsv": "CSV: tables for a spreadsheet",
+  "@exportFormatCsv": {
+    "description": "A choice of format"
+  },
+  "exportFormatJson": "JSON: data for other programs",
+  "@exportFormatJson": {
+    "description": "A choice of format"
+  },
+  "exportUnsent": "{count, plural, =1{1 change on this device is not sent yet and will not be in the file.} other{{count} changes on this device are not sent yet and will not be in the file.}}",
+  "@exportUnsent": {
+    "description": "Changes still waiting to be sent",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "exportRefused": "{count, plural, =1{1 change was rejected and will not be in the file.} other{{count} changes were rejected and will not be in the file.}}",
+  "@exportRefused": {
+    "description": "Changes the server refused",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "exportButton": "Export",
+  "@exportButton": {
+    "description": "Builds the file"
+  },
+  "exportBusy": "Preparing the file",
+  "@exportBusy": {
+    "description": "Announced while the file is built"
+  },
+  "exportSaveButton": "Save file",
+  "@exportSaveButton": {
+    "description": "Saves the built file"
+  },
+  "exportReady": "The file {name} is ready.",
+  "@exportReady": {
+    "description": "The file is built, not yet saved",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckFile": "Check that the file is there, for example in Downloads or Files.",
+  "@exportCheckFile": {
+    "description": "After Save: the app cannot know whether it was saved"
+  },
+  "exportFailed": "Could not export.",
+  "@exportFailed": {
+    "description": "Followed by the reason or errorTryAgain"
+  },
+  "exportOrganizationChanged": "Your organisation changed, so nothing was exported.",
+  "@exportOrganizationChanged": {
+    "description": "The member was moved during the export"
+  },
+  "exportSaveFailed": "Could not save the file. Try again.",
+  "@exportSaveFailed": {
+    "description": "Saving failed"
   }
 }

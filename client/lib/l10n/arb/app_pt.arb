@@ -890,5 +890,21 @@
   "membersLoadMoreError": "Não foi possível carregar mais.",
   "membersUnknownValue": "Desconhecido",
   "organizationEmailUnconfirmed": "Verifique se o seu endereço de email está confirmado e tente novamente.",
-  "organizationAlreadyMember": "Já pertence a uma organização."
+  "organizationAlreadyMember": "Já pertence a uma organização.",
+  "exportTitle": "Exportar dados",
+  "exportIntro": "Uma cópia dos dados da sua organização: apiários e respetivas contagens de colmeias, atividades, jornadas, declarações de existências, e o nome e o número de registo da organização.",
+  "exportNotIncluded": "Não inclui tarefas, membros, quem fez cada atividade nem o histórico de alterações.",
+  "exportZipNote": "O ficheiro é um zip. As tabelas CSV que contém abrem numa aplicação de folha de cálculo.",
+  "exportFormatCsv": "CSV: tabelas para uma folha de cálculo",
+  "exportFormatJson": "JSON: dados para outros programas",
+  "exportUnsent": "{count, plural, =1{1 alteração neste dispositivo ainda não foi enviada e não ficará no ficheiro.} other{{count} alterações neste dispositivo ainda não foram enviadas e não ficarão no ficheiro.}}",
+  "exportRefused": "{count, plural, =1{1 alteração foi rejeitada e não ficará no ficheiro.} other{{count} alterações foram rejeitadas e não ficarão no ficheiro.}}",
+  "exportButton": "Exportar",
+  "exportBusy": "A preparar o ficheiro",
+  "exportSaveButton": "Guardar ficheiro",
+  "exportReady": "O ficheiro {name} está pronto.",
+  "exportCheckFile": "Confirme que o ficheiro lá está, por exemplo em Transferências ou Ficheiros.",
+  "exportFailed": "Não foi possível exportar.",
+  "exportOrganizationChanged": "A sua organização mudou, por isso nada foi exportado.",
+  "exportSaveFailed": "Não foi possível guardar o ficheiro. Tente novamente."
 }
