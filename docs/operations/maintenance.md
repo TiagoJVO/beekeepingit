@@ -214,6 +214,41 @@ so a certificate with a quarter or less left has failed to renew.
   (`kubectl -n <ns> logs deployment/beekeepingit-powersync --tail=100`), then
   [PowerSync stopped replicating](#powersync-stopped-replicating).
 
+## PowerSync compaction
+
+PowerSync keeps the operations it sends to devices in the database `powersync_storage`, and
+self-hosted it never tidies them: the data of a deleted row stays there until `compact` runs
+([Compacting buckets](https://docs.powersync.com/maintenance-ops/compacting-buckets)). The CronJob
+`beekeepingit-powersync-compact` runs it at 03:30 UTC (`powersync.compact` in the chart), off during a
+restore. To run it now:
+
+```sh
+kubectl -n <ns> create job compact-now --from=cronjob/beekeepingit-powersync-compact
+kubectl -n <ns> logs -f job/compact-now -c compact
+```
+
+**A run that fails or stops running is [late](#a-nightly-job-is-late) after 36 hours.** Look:
+
+```sh
+kubectl -n <ns> get cronjob beekeepingit-powersync-compact   # LAST SCHEDULE
+kubectl -n <ns> get jobs                                     # a failed run stays, the last three
+kubectl -n <ns> logs job/<name> -c compact
+```
+
+A run can also succeed and leave data behind:
+
+- **PowerSync is still copying** (a new sync config, a new replication slot). The log says
+  `Skipping compacting`, then `Successfully compacted storage` all the same. The next night covers it.
+  With no copy at all, it does nothing and says nothing.
+- **A bucket with more rows than it can track.** It skips the least recently changed ones without a
+  word: some 700,000 rows of one organization fit. Raise `powersync.compact.maxOldSpaceMb`, with the
+  memory limit.
+
+What `compact` does not remove: PowerSync's own copy of every row that is still in its table. A row
+deleted in the app stays in its table as a tombstone, so that copy stays until the row is removed
+from the database. The database also frees the old bytes only later (vacuum, WAL, and backups until
+they expire).
+
 ## PowerSync stopped replicating
 
 PowerSync reads the database's changes through a replication slot, and Postgres keeps the WAL that

@@ -579,6 +579,69 @@ jobs:
               print(f"{env}: internal endpoints are not exposed")
           PY
 
+      # PowerSync never compacts by itself (#506). Its job runs as the service does, with pods that
+      # no Service selects and no way out but Postgres and DNS. check-backup-render.py covers restore.
+      - name: helm template (PowerSync compaction job)
+        if: steps.changes.outputs.helm == 'true'
+        run: |
+          python3 - <<'PY'
+          import subprocess, yaml
+
+          for env in ("dev", "staging", "prod"):
+              out = subprocess.check_output(
+                  ["helm", "template", "beekeepingit", ".", "-f", f"environments/{env}.yaml"], text=True)
+              docs = [d for d in yaml.safe_load_all(out) if d]
+              named = {(d["kind"], d["metadata"]["name"]): d for d in docs}
+              job = named["CronJob", "beekeepingit-powersync-compact"]["spec"]
+              template = job["jobTemplate"]["spec"]["template"]
+              pod, labels = template["spec"], template["metadata"]["labels"]
+              service = named["Deployment", "beekeepingit-powersync"]["spec"]["template"]["spec"]
+              one, main = pod["initContainers"][-1], service["containers"][0]
+              record = pod["containers"][0]
+
+              def check(ok, what):
+                  if not ok:
+                      raise SystemExit(f"::error::{env}: {what}")
+
+              selecting = [d["metadata"]["name"] for d in docs if d["kind"] == "Service"
+                           and d["spec"].get("selector")
+                           and d["spec"]["selector"].items() <= labels.items()]
+              check(not selecting, f"Services {selecting} select the compaction pod")
+              check(one["image"] == main["image"] and one["args"] == ["compact"],
+                    "not the service's image, or not `compact`")
+              extra = [e for e in one["env"] if e not in main["env"]]
+              check(all(e in one["env"] for e in main["env"])
+                    and [e["name"] for e in extra] == ["NODE_OPTIONS"], "not the service's environment")
+              check(record["args"] == ["nightly-done", "powersync-compact"]
+                    and record["image"].split("/")[-1].startswith("services-organizations:"),
+                    "nothing records the finished run")
+              check(pod["volumes"] == service["volumes"] and one["volumeMounts"] == main["volumeMounts"],
+                    "not the service's config map and probes folder")
+              check(pod["securityContext"] == service["securityContext"]
+                    and all(c["securityContext"] == main["securityContext"]
+                            for c in pod["containers"] + pod["initContainers"]),
+                    "not the service's security context")
+              check(job["concurrencyPolicy"] == "Forbid"
+                    and job["jobTemplate"]["spec"]["activeDeadlineSeconds"] > 0, "no Forbid or deadline")
+              heap = int(extra[0]["value"].split("=")[1])
+              limit = int(one["resources"]["limits"]["memory"].removesuffix("Mi"))
+              check(limit >= heap + 256, f"a heap of {heap}MB does not fit in {limit}Mi")
+
+              ports = set()
+              for d in docs:
+                  if d["kind"] != "NetworkPolicy" or "Egress" not in d["spec"]["policyTypes"]:
+                      continue
+                  selector = d["spec"]["podSelector"]
+                  if (selector.get("matchLabels", {}).items() <= labels.items()
+                          and all(labels.get(e["key"]) not in e["values"]
+                                  for e in selector.get("matchExpressions", [])
+                                  if e["operator"] == "NotIn")):
+                      for rule in d["spec"].get("egress", []):
+                          ports |= {p["port"] for p in rule.get("ports", [{"port": "any"}])}
+              check(ports == {53, 5432}, f"the compaction pod may leave on {sorted(map(str, ports))}")
+              print(f"{env}: the compaction job renders as expected")
+          PY
+
       # Every overlay, plus the gated Jobs that no overlay turns on (#865, NFR-SEC-1).
       - name: No pod mounts a ServiceAccount token
         if: steps.changes.outputs.helm == 'true'

@@ -55,14 +55,14 @@ spec:
               emptyDir:
                 sizeLimit: 1Mi
           initContainers:
-            {{- include "services.purgeContainer" (dict "root" $root "name" "organizations" "args" (list "purge" "list") "readOnly" false) | nindent 12 }}
+            {{- include "services.purgeContainer" (dict "root" $root "name" "organizations" "args" (list "purge" "list") "orders" "write") | nindent 12 }}
             {{- range $name, $svc := .Values.services }}
             {{- if and $svc.holdsOrganizationData (ne $name "organizations") }}
-            {{- include "services.purgeContainer" (dict "root" $root "name" $name "args" (list "purge") "readOnly" true) | nindent 12 }}
+            {{- include "services.purgeContainer" (dict "root" $root "name" $name "args" (list "purge") "orders" "read") | nindent 12 }}
             {{- end }}
             {{- end }}
           containers:
-            {{- include "services.purgeContainer" (dict "root" $root "name" "organizations" "args" (list "purge") "readOnly" true "as" "organizations-close") | nindent 12 }}
+            {{- include "services.purgeContainer" (dict "root" $root "name" "organizations" "args" (list "purge") "orders" "read" "as" "organizations-close") | nindent 12 }}
 {{- end }}
 
 {{- define "services.purgeContainer" -}}
@@ -77,15 +77,19 @@ spec:
   image: "{{ $root.Values.image.registry }}/{{ $svc.component }}:{{ $svc.tag | default $root.Values.image.tag }}"
   imagePullPolicy: {{ $root.Values.image.pullPolicy }}
   args: {{ .args | toJson }}
+  {{- if .orders }}
   volumeMounts:
     - name: orders
       mountPath: /purge
-      {{- if .readOnly }}
+      {{- if eq .orders "read" }}
       readOnly: true
       {{- end }}
+  {{- end }}
   env:
+    {{- if .orders }}
     - name: PURGE_ORDERS_FILE
       value: /purge/orders
+    {{- end }}
     - name: DB_HOST
       value: {{ $root.Values.db.host | quote }}
     - name: DB_PORT
