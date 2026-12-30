@@ -10,10 +10,12 @@ import 'core/widgets/app_toast.dart';
 import 'features/notifications/notification_check_provider.dart';
 import 'features/notifications/notification_feed_provider.dart';
 import 'features/notifications/notification_models.dart';
+import 'features/organization/departure.dart';
 import 'l10n/gen/app_localizations.dart';
 import 'routing/app_router.dart';
 import 'shell/link_kept_session_notice.dart';
 import 'shell/other_version_notice.dart';
+import 'shell/removed_changes_notice.dart';
 import 'theming/app_theme.dart';
 import 'theming/brand_tokens.dart';
 
@@ -62,6 +64,9 @@ class BeekeepingitApp extends ConsumerWidget {
     // `shell/app_shell.dart`, wherever a `ScaffoldMessenger` is available.
     ref.watch(notificationCheckProvider);
 
+    // Asks for the organization again on resume (#506).
+    ref.watch(organizationResumeCheckProvider);
+
     // The stored preferred language (NFR-I18N-1, FR-ST-1, #340). `null` while
     // unset/loading, so MaterialApp falls back to the system locale.
     final locale = ref.watch(localeProvider);
@@ -86,7 +91,11 @@ class BeekeepingitApp extends ConsumerWidget {
       // A header's own wins over it.
       builder: (context, child) => AnnotatedRegion(
         value: AppTheme.statusBar(BrandTokens.plum700),
-        child: OtherVersionNotice(child: LinkKeptSessionNotice(child: child!)),
+        child: OtherVersionNotice(
+          child: LinkKeptSessionNotice(
+            child: RemovedChangesNotice(child: child!),
+          ),
+        ),
       ),
     );
   }

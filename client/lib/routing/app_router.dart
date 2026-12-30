@@ -27,6 +27,7 @@ import '../features/journeys/journey_stats_detail_screen.dart';
 import '../features/journeys/journey_status.dart';
 import '../features/journeys/journeys_list_screen.dart';
 import '../features/members/members_screen.dart';
+import '../features/organization/departure_screen.dart';
 import '../features/organization/organization_details_screen.dart';
 import '../features/organization/organization_repository.dart';
 import '../features/organization/organization_screen.dart';
@@ -424,7 +425,34 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/organization/export',
         name: 'organizationExport',
-        builder: (context, state) => const ExportScreen(),
+        // `?from=leave` sends Back to the leaving screen, or to the invitation
+        // that asked for it. Only an id is taken from the query.
+        builder: (context, state) {
+          final query = state.uri.queryParameters;
+          final invitation = query['invitation'];
+          return ExportScreen(
+            backLocation: query['from'] != 'leave'
+                ? '/account'
+                : invitation == null
+                ? '/organization/leave'
+                : '/organization/invitations/'
+                      '${Uri.encodeComponent(invitation)}',
+          );
+        },
+      ),
+      // Leaving, and switching by an invitation (#506, FR-ONB-3).
+      GoRoute(
+        path: '/organization/leave',
+        name: 'organizationLeave',
+        onExit: _closeOverlaysOnExit(ref),
+        builder: (context, state) => const DepartureScreen(),
+      ),
+      GoRoute(
+        path: '/organization/invitations/:id',
+        name: 'organizationInvitation',
+        onExit: _closeOverlaysOnExit(ref),
+        builder: (context, state) =>
+            DepartureScreen(invitationId: state.pathParameters['id']),
       ),
       // The stock-declaration log (#298, FR-AP-10). A normal authenticated
       // route reached from the account screen and from the needs-fix list's

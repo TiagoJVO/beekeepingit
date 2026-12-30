@@ -12,6 +12,7 @@ import '../../core/sync/powersync_service.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/option_row.dart';
 import '../../core/widgets/pinned_action_bar.dart';
+import '../../core/widgets/revealed.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../shell/sync_status.dart';
 import '../../theming/brand_dimens.dart';
@@ -28,7 +29,10 @@ import 'export_repository.dart';
 /// it. Saving has to start from a tap of its own, and building takes too long
 /// for one tap to do both.
 class ExportScreen extends ConsumerStatefulWidget {
-  const ExportScreen({super.key});
+  const ExportScreen({this.backLocation = '/account', super.key});
+
+  /// Where Back goes: Account, or the leaving screen that offered the export.
+  final String backLocation;
 
   @override
   ConsumerState<ExportScreen> createState() => _ExportScreenState();
@@ -199,7 +203,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
           key: const Key('export-back-button'),
           icon: const Icon(Icons.arrow_back),
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: () => context.go('/account'),
+          onPressed: () => context.go(widget.backLocation),
         ),
         title: ScreenTitle(l10n.exportTitle),
       ),
@@ -275,7 +279,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
                   ),
                 if (_error != null) ...[
                   const SizedBox(height: 16),
-                  _Revealed(
+                  Revealed(
                     key: const ValueKey('export-error-shown'),
                     text: _error!,
                     child: Semantics(
@@ -291,7 +295,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
                 ],
                 if (built != null) ...[
                   const SizedBox(height: 16),
-                  _Revealed(
+                  Revealed(
                     key: const ValueKey('export-ready-shown'),
                     text: ready,
                     child: Semantics(
@@ -324,43 +328,4 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
       ),
     );
   }
-}
-
-/// Scrolls [child] into view when it appears or its [text] changes: with large
-/// text it lands below the fold.
-class _Revealed extends StatefulWidget {
-  const _Revealed({required this.text, required this.child, super.key});
-
-  final String text;
-  final Widget child;
-
-  @override
-  State<_Revealed> createState() => _RevealedState();
-}
-
-class _RevealedState extends State<_Revealed> {
-  @override
-  void initState() {
-    super.initState();
-    _reveal();
-  }
-
-  @override
-  void didUpdateWidget(_Revealed old) {
-    super.didUpdateWidget(old);
-    if (old.text != widget.text) _reveal();
-  }
-
-  void _reveal() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (!mounted) return;
-    Scrollable.ensureVisible(
-      context,
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 200),
-    );
-  });
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }

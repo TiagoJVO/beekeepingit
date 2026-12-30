@@ -1,11 +1,13 @@
 import 'package:beekeepingit_client/app.dart';
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/geo/device_location.dart';
+import 'package:beekeepingit_client/core/sync/unsent_changes.dart';
 import 'package:beekeepingit_client/features/activities/activities_repository.dart';
 import 'package:beekeepingit_client/features/apiaries/apiaries_repository.dart';
 import 'package:beekeepingit_client/features/export/export_repository.dart';
 import 'package:beekeepingit_client/features/journeys/journeys_repository.dart';
 import 'package:beekeepingit_client/features/members/members_repository.dart';
+import 'package:beekeepingit_client/features/organization/departure.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
 import 'package:beekeepingit_client/features/profile/profile_repository.dart';
 import 'package:beekeepingit_client/features/stock_declarations/stock_declarations_repository.dart';
@@ -140,6 +142,11 @@ Widget _buildApp({List<StockDeclaration> declarations = const []}) {
         (ref) => Stream.value(declarations),
       ),
       exportUnsentCountProvider.overrideWith((ref) async => 0),
+      leaveCheckProvider.overrideWith((ref, id) async => LeaveOutcome.leave),
+      myInvitationsProvider.overrideWith((ref) async => const []),
+      unsentChangesReaderProvider.overrideWithValue(
+        () async => const UnsentChanges(),
+      ),
       syncRejectedOpsProvider.overrideWith(
         (ref) => Stream.value(const <RejectedOp>[]),
       ),
@@ -202,6 +209,18 @@ const _pushedScreens = <_PushedScreen>[
     backButton: Key('needs-fix-back-button'),
     destination: '/account',
     description: 'the needs-fix list',
+  ),
+  (
+    route: '/organization/leave',
+    backButton: Key('departure-back-button'),
+    destination: '/account',
+    description: 'the leaving screen',
+  ),
+  (
+    route: '/organization/invitations/:id',
+    backButton: Key('departure-back-button'),
+    destination: '/account',
+    description: 'the invitation screen',
   ),
 ];
 
@@ -392,6 +411,34 @@ void main() {
         await tester.tap(
           find.byKey(const Key('stock-declarations-back-button')),
         );
+        await tester.pumpAndSettle();
+
+        expect(_locationOf(_routerOf(tester)), destination);
+      });
+    }
+  });
+
+  // #506: the export offered before leaving comes back to the leaving screen.
+  group('/organization/export returns to where it was opened from', () {
+    for (final (location, destination) in const [
+      ('/organization/export?from=leave', '/organization/leave'),
+      (
+        '/organization/export?from=leave&invitation=inv-1',
+        '/organization/invitations/inv-1',
+      ),
+      (
+        '/organization/export?from=leave&invitation=..%2F..%2Fprofile',
+        '/organization/invitations/..%2F..%2Fprofile',
+      ),
+      ('/organization/export?from=%2Fprofile', '/account'),
+    ]) {
+      testWidgets('$location goes back to $destination', (tester) async {
+        await tester.pumpWidget(_buildApp());
+        await tester.pumpAndSettle();
+        _routerOf(tester).go(location);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('export-back-button')));
         await tester.pumpAndSettle();
 
         expect(_locationOf(_routerOf(tester)), destination);

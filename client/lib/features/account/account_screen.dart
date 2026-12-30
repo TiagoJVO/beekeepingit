@@ -28,6 +28,7 @@ import '../../theming/brand_icons.dart';
 import '../../theming/brand_tokens.dart';
 import '../../theming/brand_widgets.dart';
 import '../members/member_display.dart';
+import '../organization/organization_departure_section.dart';
 import '../organization/organization_repository.dart';
 import '../profile/profile_repository.dart';
 import '../settings/notification_event_toggles_list.dart';
@@ -436,6 +437,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                         onPressed: () => context.go('/organization/members'),
                       ),
                     ],
+                    const OrganizationDepartureSection(),
                     // The stock-declaration log (#298, FR-AP-10). Its own
                     // section, and available to EVERY member: a non-admin can
                     // record declarations against a number they can only read.

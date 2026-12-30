@@ -150,6 +150,33 @@ class Organization {
 bool isNoOrganization(ApiException e) =>
     e.statusCode == 404 && e.code == 'resource.not_found';
 
+/// What leaving does now (`LeaveOutcome` of the contract, #506, D-3).
+enum LeaveOutcome {
+  leave('leave'),
+  handOverFirst('hand_over_first'),
+  deleteOrganization('delete_organization');
+
+  const LeaveOutcome(this.wire);
+
+  final String wire;
+
+  static LeaveOutcome fromWire(String wire) =>
+      values.firstWhere((outcome) => outcome.wire == wire);
+}
+
+/// An invitation waiting for the person's own verified address (FR-ONB-3).
+class MyInvitation {
+  const MyInvitation({required this.id, required this.organizationName});
+
+  factory MyInvitation.fromJson(Map<String, dynamic> json) => MyInvitation(
+    id: json['id'] as String,
+    organizationName: json['organization_name'] as String,
+  );
+
+  final String id;
+  final String organizationName;
+}
+
 /// Reads/creates the caller's organization via `GET /v1/organizations/me` and
 /// `POST /v1/organizations`. Unlike apiaries, this is a direct REST call, not
 /// PowerSync-mediated: organization creation is a one-off onboarding step
@@ -182,6 +209,18 @@ class OrganizationRepository {
 
   bool _mayTouchCache(String? subject) => _stillStored?.call(subject) ?? true;
 
+  /// Moves when the person leaves or joins, so that an answer asked for before
+  /// it cannot put the old organization back in the cache.
+  int _departures = 0;
+
+  /// Drops the cached organization, on leaving it (#506).
+  void forgetCache() {
+    _departures++;
+    if (!_mayTouchCache(_subject?.call())) return;
+    _prefs.remove(kOrganizationCacheKey);
+    _prefs.remove(kOrganizationCacheOwnerKey);
+  }
+
   void _cache(Object? body, String? subject) {
     if (!_mayTouchCache(subject)) return;
     writeCache(
@@ -201,16 +240,19 @@ class OrganizationRepository {
   Future<Organization> fetchMine() async {
     // Taken before the request: whose token it goes out with.
     final subject = _subject?.call();
+    final asked = _departures;
     try {
       final resp = await _api.get('/organizations/me', timeout: _timeout);
       // The version stamp of THIS read travels with the organization it
       // describes (see [Organization.etag]) — the cache keeps the body only.
       // Read before caching: an unreadable body must not replace a good one.
       final org = Organization.fromJson(resp.body, etag: resp.headers['etag']);
-      _cache(resp.body, subject);
+      if (asked == _departures) _cache(resp.body, subject);
       return org;
     } on ApiException catch (e) {
-      if (isNoOrganization(e) && _mayTouchCache(subject)) {
+      if (isNoOrganization(e) &&
+          asked == _departures &&
+          _mayTouchCache(subject)) {
         _prefs.remove(kOrganizationCacheKey);
         _prefs.remove(kOrganizationCacheOwnerKey);
       }
@@ -226,6 +268,50 @@ class OrganizationRepository {
         fromCache: true,
       );
     }
+  }
+
+  Future<LeaveOutcome> leaveCheck(String organizationId) async {
+    final resp = await _api.get(
+      '/organizations/$organizationId/leave-check',
+      timeout: _timeout,
+    );
+    return LeaveOutcome.fromWire(resp.body['outcome'] as String);
+  }
+
+  /// Ends the person's own membership; [expected] is what they saw (#506).
+  Future<void> leave(String organizationId, LeaveOutcome expected) =>
+      _api.postJson('/organizations/$organizationId/leave', {
+        'expected_outcome': expected.wire,
+      }, timeout: _timeout);
+
+  /// The first page only: nobody has more invitations waiting than it holds.
+  Future<List<MyInvitation>> myInvitations() async {
+    final resp = await _api.get(
+      '/organizations/me/invitations',
+      timeout: _timeout,
+    );
+    return [
+      for (final json in resp.body['data'] as List<dynamic>)
+        MyInvitation.fromJson(json as Map<String, dynamic>),
+    ];
+  }
+
+  /// Joins the inviting organization, leaving [leaving] in the same step.
+  Future<Organization> accept(
+    String invitationId, {
+    String? leaving,
+    LeaveOutcome? expected,
+  }) async {
+    final subject = _subject?.call();
+    final json = await _api.postJson(
+      '/organizations/me/invitations/$invitationId/accept',
+      {'leaving_organization_id': leaving, 'expected_outcome': expected?.wire},
+      timeout: _timeout,
+    );
+    final org = Organization.fromJson(json);
+    _departures++;
+    _cache(json, subject);
+    return org;
   }
 
   /// Creates an organization with the caller as its first admin (D-3). The
@@ -333,6 +419,16 @@ class OrganizationController extends AsyncNotifier<Organization?> {
   /// What [submit] or [refresh] got since the latest [build] started.
   Organization? _arrived;
 
+  /// As the repository's: an answer asked for before a departure is old.
+  int _departures = 0;
+
+  /// The organization a leave or an accept ended with (#506).
+  void adopt(Organization? organization) {
+    _departures++;
+    _arrived = organization;
+    state = AsyncData(organization);
+  }
+
   @override
   Future<Organization?> build() async {
     // Same logged-out gate as ProfileController.build (see its comment):
@@ -401,8 +497,9 @@ class OrganizationController extends AsyncNotifier<Organization?> {
     // Taken now, as in [build]: a sign-out or sign-in while asking makes it
     // unmounted, and the answer is then another person's.
     final asked = ref;
+    final departures = _departures;
     final answer = await AsyncValue.guard(_fetch);
-    if (!asked.mounted) return;
+    if (!asked.mounted || departures != _departures) return;
     state = answer;
     if (!state.hasError) _arrived = state.value;
   }
@@ -417,6 +514,7 @@ class OrganizationController extends AsyncNotifier<Organization?> {
       ..reset()
       ..start();
     final asked = ref; // as in [refresh]
+    final departures = _departures;
     final Organization? organization;
     try {
       organization = await _fetch();
@@ -429,7 +527,11 @@ class OrganizationController extends AsyncNotifier<Organization?> {
       );
       return;
     }
-    if (!asked.mounted || (organization?.fromCache ?? false)) return;
+    if (!asked.mounted ||
+        departures != _departures ||
+        (organization?.fromCache ?? false)) {
+      return;
+    }
     _arrived = organization;
     state = AsyncData(organization);
   }

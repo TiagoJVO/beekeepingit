@@ -1,5 +1,6 @@
 import 'package:beekeepingit_client/core/api/api_client.dart';
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
+import 'package:beekeepingit_client/features/organization/departure.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
 import 'package:beekeepingit_client/features/organization/organization_screen.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
@@ -52,7 +53,11 @@ class _FakeOrganizationController extends OrganizationController {
 /// error toast parked behind the success one, and the assertion below read the
 /// success message off a bar the code had already moved past. Toasts replace
 /// now (#640), which surfaced it.
-Widget _buildScreen(OrganizationController controller) {
+Widget _buildScreen(
+  OrganizationController controller, {
+  List<MyInvitation> invitations = const [],
+  Locale? locale,
+}) {
   final router = GoRouter(
     routes: [
       GoRoute(
@@ -67,8 +72,12 @@ Widget _buildScreen(OrganizationController controller) {
     ],
   );
   return ProviderScope(
-    overrides: [organizationProvider.overrideWith(() => controller)],
+    overrides: [
+      organizationProvider.overrideWith(() => controller),
+      myInvitationsProvider.overrideWith((ref) async => invitations),
+    ],
     child: MaterialApp.router(
+      locale: locale,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: kSupportedLocales,
       routerConfig: router,
@@ -195,18 +204,61 @@ void main() {
     });
   });
 
-  testWidgets(
-    'the create form warns that creating an organization is a one-way choice',
-    (tester) async {
-      await tester.pumpWidget(_buildScreen(_FakeOrganizationController()));
+  testWidgets('an invitation waiting is offered above the form (#506)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _buildScreen(
+        _FakeOrganizationController(),
+        invitations: const [
+          MyInvitation(id: 'inv-1', organizationName: 'Serra'),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final card = find.text('You have been invited to Serra');
+    expect(card, findsOneWidget);
+    expect(find.text('Join Serra'), findsOneWidget);
+    expect(
+      tester.getTopLeft(card).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const Key('organization-name-field'))).dy,
+      ),
+    );
+  });
+
+  for (final (locale, said) in [
+    (const Locale('en', 'GB'), 'are still being erased'),
+    (const Locale('pt', 'PT'), 'ainda estão a ser apagadas'),
+  ]) {
+    testWidgets('three deletions waiting to be erased are said, $locale', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _buildScreen(
+          _FakeOrganizationController(
+            onSubmit: ({required name, address}) async =>
+                throw const ApiException(
+                  statusCode: 429,
+                  code: 'organization.too_many_deletions',
+                  detail: 'too many',
+                ),
+          ),
+          locale: locale,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('organization-name-field')),
+        'Melargil',
+      );
+      await tester.tap(find.byKey(const Key('organization-save-button')));
       await tester.pumpAndSettle();
 
-      expect(
-        find.byKey(const Key('organization-create-blocks-invite-warning')),
-        findsOneWidget,
-      );
-    },
-  );
+      expect(find.textContaining(said), findsOneWidget);
+    });
+  }
 
   testWidgets('renders the organization creation form', (tester) async {
     await tester.pumpWidget(_buildScreen(_FakeOrganizationController()));

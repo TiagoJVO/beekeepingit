@@ -12,6 +12,7 @@ import 'package:beekeepingit_client/core/sync/local_store_owner.dart';
 import 'package:beekeepingit_client/core/sync/powersync_schema.dart';
 import 'package:beekeepingit_client/core/sync/powersync_service.dart';
 import 'package:beekeepingit_client/core/sync/sync_gate.dart';
+import 'package:beekeepingit_client/core/sync/wipe_notice.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
 import 'package:beekeepingit_client/features/profile/profile_repository.dart';
 import 'package:beekeepingit_client/features/todos/todos_repository.dart';
@@ -755,6 +756,21 @@ void main() {
       expect(await _count(db), (0, 0));
       expect(marker(), 'org-b');
       expect(device.prefs.values[kOrganizationCacheKey], isNotNull);
+    });
+
+    // #506, D-3: never lose unsent changes silently.
+    test('what a wipe at open removes unsent is said, with the name of the '
+        'organization it was of', () async {
+      await filledByOrgA();
+      device.prefs.values[kLocalStoreOrgNameKey] = 'Apiary A';
+      cache('org-b');
+      final container = signedIn();
+
+      await open(container);
+
+      final notice = container.read(wipeNoticeProvider);
+      expect(notice?.count, 1);
+      expect(notice?.organizationName, 'Apiary A');
     });
 
     test('nothing is wiped for the same organization, or for none', () async {

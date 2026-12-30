@@ -173,12 +173,18 @@ class ApiClient {
 
   Future<Map<String, dynamic>> postJson(
     String path,
-    Map<String, dynamic> body,
-  ) async {
+    Map<String, dynamic> body, {
+    Duration? timeout,
+  }) async {
     final headers = await _headers();
-    final resp = await _send(
-      () => _http.post(_uri(path), headers: headers, body: jsonEncode(body)),
-    );
+    final resp = await _send(() {
+      final request = _http.post(
+        _uri(path),
+        headers: headers,
+        body: jsonEncode(body),
+      );
+      return timeout == null ? request : request.timeout(timeout);
+    });
     return _decode(resp);
   }
 

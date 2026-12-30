@@ -529,12 +529,6 @@ abstract class AppLocalizations {
   /// **'I\'m waiting for an invitation'**
   String get organizationJoinInsteadButton;
 
-  /// Warns that creating an organization is a one-way choice while #506 is open.
-  ///
-  /// In en, this message translates to:
-  /// **'Creating an organisation means you can\'t accept an invitation to another one later. If you\'re expecting an invitation, wait for it instead.'**
-  String get organizationCreateBlocksInvitationWarning;
-
   /// Members/invitations management screen app bar title
   ///
   /// In en, this message translates to:
@@ -4273,6 +4267,240 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not save the file. Try again.'**
   String get exportSaveFailed;
+
+  /// Account button that opens the leaving screen
+  ///
+  /// In en, this message translates to:
+  /// **'Leave organisation'**
+  String get leaveOrganizationButton;
+
+  /// Title of the leaving screen
+  ///
+  /// In en, this message translates to:
+  /// **'Leave {name}'**
+  String leaveTitle(String name);
+
+  /// What leaving does while others stay
+  ///
+  /// In en, this message translates to:
+  /// **'You will lose access to {name}. Its data is removed from this device.'**
+  String leaveBody(String name);
+
+  /// Ends the person's own membership
+  ///
+  /// In en, this message translates to:
+  /// **'Leave'**
+  String get leaveConfirmButton;
+
+  /// Leaving is refused to the only admin of an organization with others
+  ///
+  /// In en, this message translates to:
+  /// **'You are the only admin. Make another member an admin before you leave.'**
+  String get leaveHandOverFirst;
+
+  /// Goes to the members screen
+  ///
+  /// In en, this message translates to:
+  /// **'Open members'**
+  String get leaveOpenMembersButton;
+
+  /// Heading for the only member
+  ///
+  /// In en, this message translates to:
+  /// **'Leaving deletes {name}'**
+  String leaveDeletesTitle(String name);
+
+  /// Warning before the last member leaves
+  ///
+  /// In en, this message translates to:
+  /// **'You are the only member. Leaving deletes the organisation and all its data: nobody can reach it from that moment and it is erased within a day. Copies in backups are kept until they expire. This cannot be undone.'**
+  String get leaveDeletesBody;
+
+  /// Before the last member leaves
+  ///
+  /// In en, this message translates to:
+  /// **'Keeping the records that the law requires is your responsibility. Export your data first.'**
+  String get leaveDeletesRecords;
+
+  /// Tick box before deleting
+  ///
+  /// In en, this message translates to:
+  /// **'I understand that this cannot be undone'**
+  String get leaveDeletesTick;
+
+  /// The last member's final button
+  ///
+  /// In en, this message translates to:
+  /// **'Delete organisation and leave'**
+  String get leaveDeleteButton;
+
+  /// The request did not reach the server
+  ///
+  /// In en, this message translates to:
+  /// **'You need a connection to leave.'**
+  String get leaveOffline;
+
+  /// The check before leaving failed
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check what leaving would do.'**
+  String get leaveCouldNotCheck;
+
+  /// Unsent changes, on the leaving screen
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 change on this device has not been sent yet.} other{{count} changes on this device have not been sent yet.}}'**
+  String leaveUnsent(int count);
+
+  /// Refused changes, on the leaving screen
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 change was rejected and is only on this device.} other{{count} changes were rejected and are only on this device.}}'**
+  String leaveRefused(int count);
+
+  /// The local queue could not be read
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check for changes on this device that have not been sent.'**
+  String get leaveUnchecked;
+
+  /// Confirmation before discarding changes
+  ///
+  /// In en, this message translates to:
+  /// **'Changes that were not sent exist only on this device. They cannot be recovered.'**
+  String get leaveDiscardConfirm;
+
+  /// Added to the confirmation when the organization is deleted
+  ///
+  /// In en, this message translates to:
+  /// **'They are not in the export.'**
+  String get leaveDiscardNotExported;
+
+  /// Confirms discarding changes
+  ///
+  /// In en, this message translates to:
+  /// **'Leave and discard them'**
+  String get leaveDiscardButton;
+
+  /// Closes the discard confirmation
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get leaveCancelButton;
+
+  /// Warning on the leaving screen
+  ///
+  /// In en, this message translates to:
+  /// **'Changes on other devices that were not sent will be lost.'**
+  String get leaveOtherDevices;
+
+  /// The server refused because the outcome changed
+  ///
+  /// In en, this message translates to:
+  /// **'Something changed in the organisation. Check again.'**
+  String get leaveOutcomeChanged;
+
+  /// Leaving failed and nothing changed
+  ///
+  /// In en, this message translates to:
+  /// **'Could not leave the organisation.'**
+  String get leaveError;
+
+  /// The answer to leaving was lost
+  ///
+  /// In en, this message translates to:
+  /// **'We could not confirm whether you left. Changes made now may be lost.'**
+  String get leaveUnconfirmed;
+
+  /// Toast after leaving
+  ///
+  /// In en, this message translates to:
+  /// **'You left {name}.'**
+  String leaveDone(String name);
+
+  /// Toast after the last member left
+  ///
+  /// In en, this message translates to:
+  /// **'{name} was deleted.'**
+  String leaveDeletedDone(String name);
+
+  /// Card of an invitation waiting
+  ///
+  /// In en, this message translates to:
+  /// **'You have been invited to {name}'**
+  String invitationCardTitle(String name);
+
+  /// Opens the invitation
+  ///
+  /// In en, this message translates to:
+  /// **'See invitation'**
+  String get invitationCardButton;
+
+  /// Accepts an invitation; also the title of its screen
+  ///
+  /// In en, this message translates to:
+  /// **'Join {name}'**
+  String invitationJoinButton(String name);
+
+  /// On the screen that switches organization
+  ///
+  /// In en, this message translates to:
+  /// **'Joining {newName} means leaving {oldName}.'**
+  String switchBody(String oldName, String newName);
+
+  /// Switches organization
+  ///
+  /// In en, this message translates to:
+  /// **'Leave {oldName} and join {newName}'**
+  String switchButton(String oldName, String newName);
+
+  /// Switches organization, deleting the old one
+  ///
+  /// In en, this message translates to:
+  /// **'Delete {oldName} and join {newName}'**
+  String switchDeleteButton(String oldName, String newName);
+
+  /// Accepting failed and nothing changed
+  ///
+  /// In en, this message translates to:
+  /// **'Could not join the organisation.'**
+  String get switchError;
+
+  /// The answer to accepting was lost
+  ///
+  /// In en, this message translates to:
+  /// **'We could not confirm whether you joined. Changes made now may be lost.'**
+  String get switchUnconfirmed;
+
+  /// Toast after joining
+  ///
+  /// In en, this message translates to:
+  /// **'You joined {name}.'**
+  String switchDone(String name);
+
+  /// Creating is refused while 3 deletions wait
+  ///
+  /// In en, this message translates to:
+  /// **'Organisations you deleted are still being erased. Try again tomorrow.'**
+  String get organizationTooManyDeletions;
+
+  /// Notice after the device was wiped
+  ///
+  /// In en, this message translates to:
+  /// **'You no longer belong to {name}.'**
+  String removedChangesTitle(String name);
+
+  /// As removedChangesTitle, without the name
+  ///
+  /// In en, this message translates to:
+  /// **'You no longer belong to your previous organisation.'**
+  String get removedChangesTitleNoName;
+
+  /// Notice after the device was wiped
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 unsent change on this device was removed.} other{{count} unsent changes on this device were removed.}}'**
+  String removedChangesBody(int count);
 }
 
 class _AppLocalizationsDelegate

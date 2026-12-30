@@ -14,15 +14,16 @@ import '../../core/widgets/pinned_action_bar.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
+import 'invitation_cards.dart';
 import 'organization_repository.dart';
 
 /// Organization creation screen (FR-ONB-2, FR-TEN-2, NFR-ROL-1, #26). Reached
 /// after profile completion (profile_screen.dart's save handler routes here)
 /// and enforced by the router's org-completion gate (app_router.dart) for any
 /// authenticated, profile-complete user with no organization yet — until
-/// then, apiaries/main features stay blocked (AC bullet 3). There is no
-/// "join an existing org" affordance here yet — invitations land with #27
-/// (D-3: creator becomes admin; others join via email invite).
+/// then, apiaries/main features stay blocked (AC bullet 3). An invitation
+/// already waiting is offered above the form (D-3: creator becomes admin;
+/// others join via email invite).
 class OrganizationScreen extends ConsumerStatefulWidget {
   const OrganizationScreen({super.key});
 
@@ -98,6 +99,8 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
       if (_fieldErrors.isEmpty) {
         final failed = l10n.organizationSaveError;
         showAppToast(ScaffoldMessenger.of(context), switch (e.statusCode) {
+          429 when e.code == 'organization.too_many_deletions' =>
+            '$failed ${l10n.organizationTooManyDeletions}',
           403 => '$failed ${l10n.organizationEmailUnconfirmed}',
           409 => '$failed ${l10n.organizationAlreadyMember}',
           _ => actionErrorMessage(l10n, failed, e),
@@ -158,18 +161,10 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  const InvitationCards(member: false),
                   Text(
                     l10n.organizationOnboardingIntro,
                     style: Theme.of(context).textTheme.bodyLarge,
-                  ),
-                  const SizedBox(height: 16),
-                  // The warning belongs where the irreversible choice is
-                  // made: creating an organization is a one-way door until
-                  // #506 lands (D-3's single-active-membership block).
-                  NotesCard(
-                    key: const Key('organization-create-blocks-invite-warning'),
-                    icon: Icons.info_outlined,
-                    text: l10n.organizationCreateBlocksInvitationWarning,
                   ),
                   const SizedBox(height: 16),
                   // One label pattern throughout (#629, FR-UX-1): every label
