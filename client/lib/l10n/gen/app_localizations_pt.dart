@@ -2767,6 +2767,10 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get removedChangesBodyUnknown =>
+      'Podem ter sido removidas alterações por enviar neste dispositivo.';
+
+  @override
   String get leaveDeleteDiscardButton =>
       'Eliminar a organização e descartá-las';
 

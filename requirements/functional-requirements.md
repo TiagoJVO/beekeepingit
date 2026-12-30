@@ -323,7 +323,7 @@ harvest, which requires visiting all apiaries).
   - _As built (#506):_ the last member also ticks a box before deleting. After a
     leave, invitations that were already waiting are not accepted by signing in:
     the person accepts one explicitly.
-  - _Unsent changes (D-3 / #506):_ leaving or switching never drops changes that
+  - _Unsent changes (#506):_ leaving or switching never drops changes that
     were not sent without saying so: the app shows how many there are, offers to
     send or fix them and asks before discarding them. When a device learns that
     the person no longer belongs to the organization and unsent changes are

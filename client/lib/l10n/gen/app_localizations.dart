@@ -4502,6 +4502,12 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{1 unsent change on this device was removed.} other{{count} unsent changes on this device were removed.}}'**
   String removedChangesBody(int count);
 
+  /// As removedChangesBody, when they could not be counted
+  ///
+  /// In en, this message translates to:
+  /// **'Unsent changes on this device may have been removed.'**
+  String get removedChangesBodyUnknown;
+
   /// Confirms discarding changes when the organization is deleted
   ///
   /// In en, this message translates to:

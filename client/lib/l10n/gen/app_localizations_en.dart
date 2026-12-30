@@ -2726,6 +2726,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get removedChangesBodyUnknown =>
+      'Unsent changes on this device may have been removed.';
+
+  @override
   String get leaveDeleteDiscardButton => 'Delete organisation and discard them';
 
   @override

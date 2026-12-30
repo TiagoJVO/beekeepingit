@@ -3424,6 +3424,10 @@
       }
     }
   },
+  "removedChangesBodyUnknown": "Unsent changes on this device may have been removed.",
+  "@removedChangesBodyUnknown": {
+    "description": "As removedChangesBody, when they could not be counted"
+  },
   "leaveDeleteDiscardButton": "Delete organisation and discard them",
   "@leaveDeleteDiscardButton": {
     "description": "Confirms discarding changes when the organization is deleted"

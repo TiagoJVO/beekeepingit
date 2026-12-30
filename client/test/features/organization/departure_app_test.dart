@@ -224,16 +224,18 @@ void main() {
     },
   );
 
-  for (final (locale, title, body) in [
+  for (final (locale, title, body, unknown) in [
     (
       const Locale('en', 'GB'),
       'You no longer belong to Melargil.',
       '2 unsent changes on this device were removed.',
+      'Unsent changes on this device may have been removed.',
     ),
     (
       const Locale('pt', 'PT'),
       'Já não pertence a Melargil.',
       '2 alterações por enviar neste dispositivo foram removidas.',
+      'Podem ter sido removidas alterações por enviar neste dispositivo.',
     ),
   ]) {
     testWidgets('the wipe notice covers the app until OK, $locale', (
@@ -280,6 +282,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(title), findsNothing);
       expect(prefs.read(kRemovedChangesKey), isNull);
+
+      container
+          .read(wipeNoticeProvider.notifier)
+          .report('org-1', 'Melargil', null);
+      await tester.pumpAndSettle();
+      expect(find.text(unknown), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   }
 }

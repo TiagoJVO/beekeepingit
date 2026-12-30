@@ -14,7 +14,8 @@ import 'unsent_changes.dart';
 class WipeNotice {
   const WipeNotice({required this.count, this.organizationName});
 
-  final int count;
+  /// Null when they could not be counted: there may have been some.
+  final int? count;
   final String? organizationName;
 }
 
@@ -42,7 +43,7 @@ class WipeNoticeController extends Notifier<WipeNotice?> {
       final json = jsonDecode(stored) as Map<String, dynamic>;
       if (json['subject'] != _subject) return null;
       return WipeNotice(
-        count: json['count'] as int,
+        count: json['count'] as int?,
         organizationName: json['name'] as String?,
       );
     } on Exception {
@@ -55,13 +56,13 @@ class WipeNoticeController extends Notifier<WipeNotice?> {
 
   void forgetExpectation() => _confirmed = null;
 
-  /// [removed] changes went with the store of [organizationId]. Nothing is said
-  /// of those the person confirmed losing.
-  void report(String? organizationId, String? name, int removed) {
+  /// [removed] changes (null: unknown) went with the store of
+  /// [organizationId]. Nothing is said of those the person confirmed losing.
+  void report(String? organizationId, String? name, int? removed) {
     final confirmed = _confirmed;
     if (confirmed != null && confirmed.$1 == organizationId) {
       _confirmed = null;
-      if (removed <= confirmed.$2) return;
+      if (removed == null || removed <= confirmed.$2) return;
     }
     if (removed == 0) return;
     // Whose the wiped store was.
@@ -97,7 +98,7 @@ Future<void> wipeReporting({
 }) async {
   final organizationId = prefs.read(kLocalStoreOrgKey);
   final name = prefs.read(kLocalStoreOrgNameKey);
-  var removed = 0;
+  int? removed;
   try {
     removed = (await readUnsentChanges(store)).total;
   } catch (e, st) {

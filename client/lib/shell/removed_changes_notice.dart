@@ -69,7 +69,10 @@ class _Notice extends ConsumerWidget {
                     Semantics(
                       container: true,
                       child: Text(
-                        l10n.removedChangesBody(notice.count),
+                        switch (notice.count) {
+                          final count? => l10n.removedChangesBody(count),
+                          null => l10n.removedChangesBodyUnknown,
+                        },
                         style: text.bodyLarge,
                         textAlign: TextAlign.center,
                       ),

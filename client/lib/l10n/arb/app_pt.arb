@@ -946,6 +946,7 @@
   "removedChangesTitle": "Já não pertence a {name}.",
   "removedChangesTitleNoName": "Já não pertence à organização anterior.",
   "removedChangesBody": "{count, plural, =1{1 alteração por enviar neste dispositivo foi removida.} other{{count} alterações por enviar neste dispositivo foram removidas.}}",
+  "removedChangesBodyUnknown": "Podem ter sido removidas alterações por enviar neste dispositivo.",
   "leaveDeleteDiscardButton": "Eliminar a organização e descartá-las",
   "switchOffline": "Precisa de ligação para se juntar à organização.",
   "joinUnconfirmed": "Não foi possível confirmar se se juntou à organização."

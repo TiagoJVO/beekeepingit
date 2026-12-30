@@ -347,11 +347,13 @@ void main() {
         expect(await lose(), isNull);
       });
 
-      test('an uncountable queue does not stop the wipe', () async {
+      test('an uncountable queue is wiped, and that is said', () async {
         store.uncountable = true;
-        await lose(queued: 2);
+        final notice = await lose(queued: 2);
 
         expect(store.clearCalls, 1);
+        expect(notice, isNotNull);
+        expect(notice?.count, isNull);
       });
 
       test('the notice is there until dismissed, a reload included', () async {
