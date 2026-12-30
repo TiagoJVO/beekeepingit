@@ -1,11 +1,14 @@
 import 'package:beekeepingit_client/app.dart';
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/geo/device_location.dart';
+import 'package:beekeepingit_client/core/sync/unsent_changes.dart';
+import 'package:beekeepingit_client/core/sync/wipe_notice.dart';
 import 'package:beekeepingit_client/features/activities/activities_repository.dart';
 import 'package:beekeepingit_client/features/apiaries/apiaries_repository.dart';
 import 'package:beekeepingit_client/features/export/export_repository.dart';
 import 'package:beekeepingit_client/features/journeys/journeys_repository.dart';
 import 'package:beekeepingit_client/features/members/members_repository.dart';
+import 'package:beekeepingit_client/features/organization/departure.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
 import 'package:beekeepingit_client/features/profile/profile_repository.dart';
 import 'package:beekeepingit_client/features/stock_declarations/stock_declarations_repository.dart';
@@ -91,8 +94,13 @@ Organization _organizationFixture() => Organization(
 /// A fixed organization so the router's org-completion gate (#26) resolves and
 /// stops redirecting to `/organization/new`.
 class _FixedOrganizationController extends OrganizationController {
+  int confirms = 0;
+
   @override
   Future<Organization?> build() async => _organizationFixture();
+
+  @override
+  Future<void> confirm({bool now = false}) async => confirms++;
 }
 
 /// An always-empty members controller so `/organization/members` renders its
@@ -112,7 +120,11 @@ GoRouter _routerOf(WidgetTester tester) =>
 String _locationOf(GoRouter router) =>
     router.routerDelegate.currentConfiguration.uri.toString();
 
-Widget _buildApp({List<StockDeclaration> declarations = const []}) {
+Widget _buildApp({
+  List<StockDeclaration> declarations = const [],
+  OrganizationController Function()? organization,
+  int unsent = 0,
+}) {
   return ProviderScope(
     overrides: [
       isAuthenticatedProvider.overrideWithValue(true),
@@ -131,7 +143,9 @@ Widget _buildApp({List<StockDeclaration> declarations = const []}) {
         (ref) => Stream.value(const <Activity>[]),
       ),
       profileProvider.overrideWith(_FixedProfileController.new),
-      organizationProvider.overrideWith(_FixedOrganizationController.new),
+      organizationProvider.overrideWith(
+        organization ?? _FixedOrganizationController.new,
+      ),
       membersProvider.overrideWith(_EmptyMembersController.new),
       // The two out-of-shell leaves that read from the local store directly;
       // without these they would spin on a PowerSync connection this suite
@@ -140,6 +154,11 @@ Widget _buildApp({List<StockDeclaration> declarations = const []}) {
         (ref) => Stream.value(declarations),
       ),
       exportUnsentCountProvider.overrideWith((ref) async => 0),
+      leaveCheckProvider.overrideWith((ref, id) async => LeaveOutcome.leave),
+      myInvitationsProvider.overrideWith((ref) async => const []),
+      unsentChangesReaderProvider.overrideWithValue(
+        () async => UnsentChanges(queued: unsent),
+      ),
       syncRejectedOpsProvider.overrideWith(
         (ref) => Stream.value(const <RejectedOp>[]),
       ),
@@ -202,6 +221,18 @@ const _pushedScreens = <_PushedScreen>[
     backButton: Key('needs-fix-back-button'),
     destination: '/account',
     description: 'the needs-fix list',
+  ),
+  (
+    route: '/organization/leave',
+    backButton: Key('departure-back-button'),
+    destination: '/account',
+    description: 'the leaving screen',
+  ),
+  (
+    route: '/organization/invitations/:id',
+    backButton: Key('departure-back-button'),
+    destination: '/account',
+    description: 'the invitation screen',
   ),
 ];
 
@@ -397,6 +428,105 @@ void main() {
         expect(_locationOf(_routerOf(tester)), destination);
       });
     }
+  });
+
+  // #506: the export offered before leaving comes back to the leaving screen.
+  group('/organization/export returns to where it was opened from', () {
+    for (final (location, destination) in const [
+      ('/organization/export?from=leave', '/organization/leave'),
+      (
+        '/organization/export?from=leave&invitation=inv-1',
+        '/organization/invitations/inv-1',
+      ),
+      (
+        '/organization/export?from=leave&invitation=..%2F..%2Fprofile',
+        '/organization/invitations/..%2F..%2Fprofile',
+      ),
+      ('/organization/export?from=%2Fprofile', '/account'),
+    ]) {
+      testWidgets('$location goes back to $destination', (tester) async {
+        await tester.pumpWidget(_buildApp());
+        await tester.pumpAndSettle();
+        _routerOf(tester).go(location);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('export-back-button')));
+        await tester.pumpAndSettle();
+
+        expect(_locationOf(_routerOf(tester)), destination);
+      });
+    }
+  });
+
+  // #506: and so does the list of changes to fix, opened from there.
+  group('/sync-needs-fix returns to where it was opened from', () {
+    for (final (location, destination) in const [
+      ('/sync-needs-fix?from=leave', '/organization/leave'),
+      (
+        '/sync-needs-fix?from=leave&invitation=inv-1',
+        '/organization/invitations/inv-1',
+      ),
+      ('/sync-needs-fix?from=%2Fprofile', '/account'),
+    ]) {
+      testWidgets('$location goes back to $destination', (tester) async {
+        await tester.pumpWidget(_buildApp());
+        await tester.pumpAndSettle();
+        _routerOf(tester).go(location);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('needs-fix-back-button')));
+        await tester.pumpAndSettle();
+
+        expect(_locationOf(_routerOf(tester)), destination);
+      });
+    }
+  });
+
+  // What `app.dart` and the router add for #506.
+  testWidgets('the app asks for its organization again on resume', (
+    tester,
+  ) async {
+    final organization = _FixedOrganizationController();
+    await tester.pumpWidget(_buildApp(organization: () => organization));
+    await tester.pumpAndSettle();
+
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(organization.confirms, 1);
+  });
+
+  testWidgets('the app says what a wipe removed', (tester) async {
+    await tester.pumpWidget(_buildApp());
+    await tester.pumpAndSettle();
+
+    ProviderScope.containerOf(tester.element(find.byType(Navigator).first))
+        .read(wipeNoticeProvider.notifier)
+        .report('org-1', 'Dev Apiary Co.', 2);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('removed-changes-ok')), findsOneWidget);
+  });
+
+  testWidgets('browser back closes the discard question, not the screen', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildApp(unsent: 1));
+    await tester.pumpAndSettle();
+    final router = _routerOf(tester);
+    router.go('/organization/leave');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('departure-confirm-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('departure-discard-confirm')), findsOneWidget);
+
+    router.go('/account');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('departure-discard-confirm')), findsNothing);
+    expect(_locationOf(router), '/organization/leave');
   });
 
   group('tapping a declaration in the log opens its detail', () {

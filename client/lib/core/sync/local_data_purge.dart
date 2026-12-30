@@ -4,6 +4,7 @@ import '../../features/organization/organization_repository.dart';
 import '../auth/auth_platform.dart';
 import '../storage/local_prefs.dart';
 import 'powersync_service.dart';
+import 'wipe_notice.dart';
 
 const _kLastOrgId = 'bk.last_org_id';
 
@@ -53,10 +54,9 @@ final authPlatformProvider = Provider<AuthPlatform>(
 /// reads it, also after a restart. Keeping a slice per organization for a user
 /// in more than one is future scope (C-1).
 ///
-/// **Pending-writes-at-purge policy:** same as `AuthController.logout()` —
-/// discarded, not blocked-and-warned. Unlike logout, this purge is not a
-/// user action at all (it fires from a background re-fetch), so there is no
-/// user present to prompt; silently keeping stale/inaccessible data around
+/// **Pending-writes-at-purge policy:** discarded, and said once afterwards
+/// (`wipe_notice.dart`, #506). Unlike logout, this purge is not a user action
+/// at all (it fires from a background re-fetch), so there is nobody to ask; silently keeping stale/inaccessible data around
 /// instead would violate the tenancy guarantee this purge exists to enforce
 /// (FR-TEN-1, FR-TEN-2, NFR-SEC-1), so discarding is the only safe default.
 /// The conflict-log server-side (sync.md §4.2) is the safety net for a
@@ -88,6 +88,9 @@ final membershipLossPurgeProvider = Provider<void>((ref) {
         // wipes it before it is handed out again (#1014,
         // `ensureLocalStoreIsOfOrganization`). Never wipe the live handle.
         final filledFor = prefs.read(kLocalStoreOrgKey);
+        if (filledFor == null || filledFor == org.id) {
+          prefs.write(kLocalStoreOrgNameKey, org.name);
+        }
         if (filledFor == null) {
           prefs.write(kLocalStoreOrgKey, org.id);
         } else if (filledFor != org.id) {
@@ -126,8 +129,15 @@ void _purge(Ref ref, {void Function()? onCleared}) {
       // mounted by construction. Inserting any `await` above it would turn it
       // into the post-disposal read hazard #675 is about. (The `ref.invalidate`
       // further down is past an await, and is `ref.mounted`-guarded already.)
+      final prefs = ref.read(localPrefsProvider);
+      final notice = ref.read(wipeNoticeProvider.notifier);
       final store = await ref.read(localStoreProvider.future);
-      await store.clear();
+      await wipeReporting(
+        store: store,
+        wipe: store.clear,
+        prefs: prefs,
+        notice: notice,
+      );
       onCleared?.call();
     } catch (_) {
       // Best-effort: PowerSync may not be open yet, or the wipe failed. The

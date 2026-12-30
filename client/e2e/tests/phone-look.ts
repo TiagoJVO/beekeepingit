@@ -117,6 +117,20 @@ const screens = ({ apiaryId, activityId, journeyId, todoId }: Records): Screen[]
     { name: "export", route: "/organization/export", shows: /Export|Exportar/, noBar: true },
     { name: "members", route: "/organization/members", shows: /Admin/, noBar: true },
     {
+      // What it says depends on who else the organization has by then.
+      name: "leave",
+      route: "/organization/leave",
+      shows: /lose access to|only member|only admin|Deixa de ter acesso|mais membros|Mais ninguém/,
+      noBar: true,
+    },
+    {
+      // No invitation from another organization exists for this user: the screen says so.
+      name: "invitation-gone",
+      route: "/organization/invitations/none",
+      shows: /no longer available|já não está disponível/,
+      noBar: true,
+    },
+    {
       name: "stock-declarations",
       route: "/stock-declarations",
       shows: /Current hive count|Colmeias atuais/,

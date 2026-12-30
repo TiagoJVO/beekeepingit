@@ -294,10 +294,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get organizationJoinInsteadButton => 'Estou à espera de um convite';
 
   @override
-  String get organizationCreateBlocksInvitationWarning =>
-      'Se criar uma organização, deixa de poder aceitar um convite para outra mais tarde. Se está à espera de um convite, aguarde por ele.';
-
-  @override
   String get membersTitle => 'Membros e convites';
 
   @override
@@ -2597,6 +2593,194 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get exportSaveFailed =>
       'Não foi possível guardar o ficheiro. Tente novamente.';
+
+  @override
+  String get leaveOrganizationButton => 'Sair da organização';
+
+  @override
+  String leaveBody(String name) {
+    return 'Deixa de ter acesso a $name. Os dados são removidos deste dispositivo.';
+  }
+
+  @override
+  String get leaveConfirmButton => 'Sair';
+
+  @override
+  String get leaveHandOverFirst =>
+      'Mais ninguém administra esta organização. Dê a função de administrador a outro membro antes de sair.';
+
+  @override
+  String leaveDeletesTitle(String name) {
+    return 'Sair elimina $name';
+  }
+
+  @override
+  String get leaveDeletesBody =>
+      'Não há mais membros. Ao sair, a organização e todos os seus dados são eliminados: deixam de estar acessíveis de imediato e são apagados no prazo de um dia. As cópias de segurança mantêm-se até expirarem. Esta ação não pode ser desfeita.';
+
+  @override
+  String get leaveDeletesRecords =>
+      'Guardar os registos que a lei exige é da sua responsabilidade. Exporte primeiro os seus dados.';
+
+  @override
+  String get leaveDeletesTick =>
+      'Compreendo que esta ação não pode ser desfeita';
+
+  @override
+  String get leaveDeleteButton => 'Eliminar a organização e sair';
+
+  @override
+  String get leaveOffline => 'Precisa de ligação para sair.';
+
+  @override
+  String get leaveCouldNotCheck =>
+      'Não foi possível verificar o que acontece ao sair.';
+
+  @override
+  String leaveUnsent(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count alterações neste dispositivo ainda não foram enviadas.',
+      one: '1 alteração neste dispositivo ainda não foi enviada.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String leaveRefused(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count alterações foram rejeitadas e só existem neste dispositivo.',
+      one: '1 alteração foi rejeitada e só existe neste dispositivo.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get leaveUnchecked =>
+      'Não foi possível verificar se há alterações por enviar neste dispositivo.';
+
+  @override
+  String get leaveDiscardConfirm =>
+      'As alterações por enviar só existem neste dispositivo. Não é possível recuperá-las.';
+
+  @override
+  String get leaveDiscardNotExported =>
+      'O que só existe aqui não está na exportação.';
+
+  @override
+  String get leaveDiscardButton => 'Sair e descartá-las';
+
+  @override
+  String get leaveCancelButton => 'Cancelar';
+
+  @override
+  String get leaveOtherDevices =>
+      'As alterações noutros dispositivos que não foram enviadas perdem-se.';
+
+  @override
+  String get leaveOutcomeChanged =>
+      'Algo mudou na organização. Verifique novamente.';
+
+  @override
+  String get leaveError => 'Não foi possível sair da organização.';
+
+  @override
+  String get leaveUnconfirmed =>
+      'Não foi possível confirmar se saiu. As alterações feitas agora podem perder-se.';
+
+  @override
+  String leaveDone(String name) {
+    return 'Saiu de $name.';
+  }
+
+  @override
+  String leaveDeletedDone(String name) {
+    return 'Eliminou $name.';
+  }
+
+  @override
+  String invitationCardTitle(String name) {
+    return 'Recebeu um convite para $name';
+  }
+
+  @override
+  String get invitationCardButton => 'Ver convite';
+
+  @override
+  String invitationJoinButton(String name) {
+    return 'Juntar-se a $name';
+  }
+
+  @override
+  String switchBody(String oldName, String newName) {
+    return 'Juntar-se a $newName implica sair de $oldName.';
+  }
+
+  @override
+  String switchButton(String oldName, String newName) {
+    return 'Sair de $oldName e juntar-se a $newName';
+  }
+
+  @override
+  String switchDeleteButton(String oldName, String newName) {
+    return 'Eliminar $oldName e juntar-se a $newName';
+  }
+
+  @override
+  String get switchError => 'Não foi possível juntar-se à organização.';
+
+  @override
+  String get switchUnconfirmed =>
+      'Não foi possível confirmar se se juntou à organização. As alterações feitas agora podem perder-se.';
+
+  @override
+  String switchDone(String name) {
+    return 'Juntou-se a $name.';
+  }
+
+  @override
+  String get organizationTooManyDeletions =>
+      'As organizações que eliminou ainda estão a ser apagadas. Tente novamente amanhã.';
+
+  @override
+  String removedChangesTitle(String name) {
+    return 'Já não pertence a $name.';
+  }
+
+  @override
+  String get removedChangesTitleNoName =>
+      'Já não pertence à organização anterior.';
+
+  @override
+  String removedChangesBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count alterações por enviar neste dispositivo foram removidas.',
+      one: '1 alteração por enviar neste dispositivo foi removida.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get removedChangesBodyUnknown =>
+      'Podem ter sido removidas alterações por enviar neste dispositivo.';
+
+  @override
+  String get leaveDeleteDiscardButton =>
+      'Eliminar a organização e descartá-las';
+
+  @override
+  String get switchOffline =>
+      'Precisa de ligação para se juntar à organização.';
+
+  @override
+  String get joinUnconfirmed =>
+      'Não foi possível confirmar se se juntou à organização.';
 }
 
 /// The translations for Portuguese, as used in Portugal (`pt_PT`).

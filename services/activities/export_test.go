@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/TiagoJVO/beekeepingit/services/activities/api"
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/authn"
@@ -173,5 +174,32 @@ func TestActivitiesExport_WhoMayAsk(t *testing.T) {
 	m.Move("")
 	if rec := get(""); rec.Code != http.StatusForbidden {
 		t.Errorf("no membership: status = %d, want 403", rec.Code)
+	}
+}
+
+// heldWriter notes how many connections are taken while the answer is written.
+type heldWriter struct {
+	*httptest.ResponseRecorder
+	pool *pgxpool.Pool
+	held int32
+}
+
+func (w *heldWriter) Write(b []byte) (int, error) {
+	w.held = w.pool.Stat().AcquiredConns()
+	return w.ResponseRecorder.Write(b)
+}
+
+// A slow client must not keep a database connection (#69).
+func TestActivitiesExport_HoldsNoConnectionWhileAnswering(t *testing.T) {
+	f := newActivitiesFixture(t)
+	w := &heldWriter{ResponseRecorder: httptest.NewRecorder(), pool: f.pool}
+
+	f.srv.Router().ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/activities/export", nil))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("export status = %d, body = %s", w.Code, w.Body.String())
+	}
+	if w.held != 0 {
+		t.Errorf("%d connections held while writing", w.held)
 	}
 }

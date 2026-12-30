@@ -322,10 +322,6 @@
   "@organizationJoinInsteadButton": {
     "description": "Leaves the create form for the waiting screen."
   },
-  "organizationCreateBlocksInvitationWarning": "Creating an organisation means you can't accept an invitation to another one later. If you're expecting an invitation, wait for it instead.",
-  "@organizationCreateBlocksInvitationWarning": {
-    "description": "Warns that creating an organization is a one-way choice while #506 is open."
-  },
   "membersTitle": "Members & invitations",
   "@membersTitle": {
     "description": "Members/invitations management screen app bar title"
@@ -3200,5 +3196,248 @@
   "exportSaveFailed": "Could not save the file. Try again.",
   "@exportSaveFailed": {
     "description": "Saving failed"
+  },
+  "leaveOrganizationButton": "Leave organisation",
+  "@leaveOrganizationButton": {
+    "description": "Account button that opens the leaving screen"
+  },
+  "leaveBody": "You will lose access to {name}. Its data is removed from this device.",
+  "@leaveBody": {
+    "description": "What leaving does while others stay",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "leaveConfirmButton": "Leave",
+  "@leaveConfirmButton": {
+    "description": "Ends the person's own membership"
+  },
+  "leaveHandOverFirst": "You are the only admin. Make another member an admin before you leave.",
+  "@leaveHandOverFirst": {
+    "description": "Leaving is refused to the only admin of an organization with others"
+  },
+  "leaveDeletesTitle": "Leaving deletes {name}",
+  "@leaveDeletesTitle": {
+    "description": "Heading for the only member",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "leaveDeletesBody": "You are the only member. Leaving deletes the organisation and all its data: nobody can reach it from that moment and it is erased within a day. Copies in backups are kept until they expire. This cannot be undone.",
+  "@leaveDeletesBody": {
+    "description": "Warning before the last member leaves"
+  },
+  "leaveDeletesRecords": "Keeping the records that the law requires is your responsibility. Export your data first.",
+  "@leaveDeletesRecords": {
+    "description": "Before the last member leaves"
+  },
+  "leaveDeletesTick": "I understand that this cannot be undone",
+  "@leaveDeletesTick": {
+    "description": "Tick box before deleting"
+  },
+  "leaveDeleteButton": "Delete organisation and leave",
+  "@leaveDeleteButton": {
+    "description": "The last member's final button"
+  },
+  "leaveOffline": "You need a connection to leave.",
+  "@leaveOffline": {
+    "description": "The request did not reach the server"
+  },
+  "leaveCouldNotCheck": "Could not check what leaving would do.",
+  "@leaveCouldNotCheck": {
+    "description": "The check before leaving failed"
+  },
+  "leaveUnsent": "{count, plural, =1{1 change on this device has not been sent yet.} other{{count} changes on this device have not been sent yet.}}",
+  "@leaveUnsent": {
+    "description": "Unsent changes, on the leaving screen",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "leaveRefused": "{count, plural, =1{1 change was rejected and is only on this device.} other{{count} changes were rejected and are only on this device.}}",
+  "@leaveRefused": {
+    "description": "Refused changes, on the leaving screen",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "leaveUnchecked": "Could not check for changes on this device that have not been sent.",
+  "@leaveUnchecked": {
+    "description": "The local queue could not be read"
+  },
+  "leaveDiscardConfirm": "Changes that were not sent exist only on this device. They cannot be recovered.",
+  "@leaveDiscardConfirm": {
+    "description": "Confirmation before discarding changes"
+  },
+  "leaveDiscardNotExported": "What exists only here is not in the export.",
+  "@leaveDiscardNotExported": {
+    "description": "Added to the confirmation when the organization is deleted"
+  },
+  "leaveDiscardButton": "Leave and discard them",
+  "@leaveDiscardButton": {
+    "description": "Confirms discarding changes"
+  },
+  "leaveCancelButton": "Cancel",
+  "@leaveCancelButton": {
+    "description": "Closes the discard confirmation"
+  },
+  "leaveOtherDevices": "Changes on other devices that were not sent will be lost.",
+  "@leaveOtherDevices": {
+    "description": "Warning on the leaving screen"
+  },
+  "leaveOutcomeChanged": "Something changed in the organisation. Check again.",
+  "@leaveOutcomeChanged": {
+    "description": "The server refused because the outcome changed"
+  },
+  "leaveError": "Could not leave the organisation.",
+  "@leaveError": {
+    "description": "Leaving failed and nothing changed"
+  },
+  "leaveUnconfirmed": "We could not confirm whether you left. Changes made now may be lost.",
+  "@leaveUnconfirmed": {
+    "description": "The answer to leaving was lost"
+  },
+  "leaveDone": "You left {name}.",
+  "@leaveDone": {
+    "description": "Toast after leaving",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "leaveDeletedDone": "You deleted {name}.",
+  "@leaveDeletedDone": {
+    "description": "Toast after the last member left",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "invitationCardTitle": "You have been invited to {name}",
+  "@invitationCardTitle": {
+    "description": "Card of an invitation waiting",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "invitationCardButton": "See invitation",
+  "@invitationCardButton": {
+    "description": "Opens the invitation"
+  },
+  "invitationJoinButton": "Join {name}",
+  "@invitationJoinButton": {
+    "description": "Accepts an invitation",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "switchBody": "Joining {newName} means leaving {oldName}.",
+  "@switchBody": {
+    "description": "On the screen that switches organization",
+    "placeholders": {
+      "oldName": {
+        "type": "String"
+      },
+      "newName": {
+        "type": "String"
+      }
+    }
+  },
+  "switchButton": "Leave {oldName} and join {newName}",
+  "@switchButton": {
+    "description": "Switches organization",
+    "placeholders": {
+      "oldName": {
+        "type": "String"
+      },
+      "newName": {
+        "type": "String"
+      }
+    }
+  },
+  "switchDeleteButton": "Delete {oldName} and join {newName}",
+  "@switchDeleteButton": {
+    "description": "Switches organization, deleting the old one",
+    "placeholders": {
+      "oldName": {
+        "type": "String"
+      },
+      "newName": {
+        "type": "String"
+      }
+    }
+  },
+  "switchError": "Could not join the organisation.",
+  "@switchError": {
+    "description": "Accepting failed and nothing changed"
+  },
+  "switchUnconfirmed": "We could not confirm whether you joined. Changes made now may be lost.",
+  "@switchUnconfirmed": {
+    "description": "The answer to accepting was lost"
+  },
+  "switchDone": "You joined {name}.",
+  "@switchDone": {
+    "description": "Toast after joining",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "organizationTooManyDeletions": "Organisations you deleted are still being erased. Try again tomorrow.",
+  "@organizationTooManyDeletions": {
+    "description": "Creating is refused while 3 deletions wait"
+  },
+  "removedChangesTitle": "You no longer belong to {name}.",
+  "@removedChangesTitle": {
+    "description": "Notice after the device was wiped",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "removedChangesTitleNoName": "You no longer belong to your previous organisation.",
+  "@removedChangesTitleNoName": {
+    "description": "As removedChangesTitle, without the name"
+  },
+  "removedChangesBody": "{count, plural, =1{1 unsent change on this device was removed.} other{{count} unsent changes on this device were removed.}}",
+  "@removedChangesBody": {
+    "description": "Notice after the device was wiped",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "removedChangesBodyUnknown": "Unsent changes on this device may have been removed.",
+  "@removedChangesBodyUnknown": {
+    "description": "As removedChangesBody, when they could not be counted"
+  },
+  "leaveDeleteDiscardButton": "Delete organisation and discard them",
+  "@leaveDeleteDiscardButton": {
+    "description": "Confirms discarding changes when the organization is deleted"
+  },
+  "switchOffline": "You need a connection to join.",
+  "@switchOffline": {
+    "description": "The request to join did not reach the server"
+  },
+  "joinUnconfirmed": "We could not confirm whether you joined.",
+  "@joinUnconfirmed": {
+    "description": "The answer to joining was lost, with nothing left behind"
   }
 }

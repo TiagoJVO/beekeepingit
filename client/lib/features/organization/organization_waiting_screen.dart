@@ -11,22 +11,21 @@ import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_icons.dart';
 import '../../theming/brand_widgets.dart';
+import 'departure.dart';
+import 'invitation_cards.dart';
 import 'organization_repository.dart';
 
 /// The second onboarding exit for a user with no organization (FR-ONB-2 as
 /// amended, D-3 / #365 live testing): "I'm waiting for an invitation".
 ///
-/// Why this screen exists. Onboarding used to offer exactly one way out —
-/// create an organization — and that is a **one-way door**: an account holds
-/// at most one active membership, accept-on-login only runs for a caller with
-/// none, and there is no leave path yet (#506). So a user whose invitation had
-/// not arrived was pushed through the only available door and walked
-/// irreversibly past the invitation they were waiting for.
+/// Why this screen exists: creating an organization must not be the only way
+/// out for somebody expecting an invitation.
 ///
-/// What it does NOT do: there is no client-side "accept" and no new endpoint.
-/// Checking simply re-asks `GET /v1/organizations/me`, which is *itself* the
+/// Checking re-asks `GET /v1/organizations/me`, which is *itself* the
 /// server's accept-on-login step (auth.md §8.7) — so a matching pending
-/// invitation is claimed by the very act of looking. Waiting is a client
+/// invitation is claimed by the very act of looking. One that was already
+/// waiting when the person left an organization is not: it is offered on a
+/// card, to accept explicitly (#506). Waiting is a client
 /// route, never a membership status and never a pending organization.
 ///
 /// Navigation on success is likewise not this screen's job: the router's
@@ -71,12 +70,15 @@ class _OrganizationWaitingScreenState
       _stillNone = false;
     });
     final l10n = AppLocalizations.of(context);
+    ref.invalidate(myInvitationsProvider);
     try {
       await ref.read(organizationProvider.notifier).refresh();
       if (!mounted) return;
       // Deliberately no navigation here: the router's redirect owns that.
       if (ref.read(organizationProvider).value == null && !silent) {
-        setState(() => _stillNone = true);
+        // Not beside the card of one that is waiting.
+        final waiting = await ref.read(myInvitationsProvider.future);
+        if (mounted && waiting.isEmpty) setState(() => _stillNone = true);
       }
     } on Exception catch (_) {
       // Narrowed to Exception, and a FIXED localized message — the same rule
@@ -143,6 +145,7 @@ class _OrganizationWaitingScreenState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const InvitationCards(member: false),
                 Text(l10n.organizationWaitingIntro, style: textTheme.bodyLarge),
                 const SizedBox(height: 16),
                 NotesCard(

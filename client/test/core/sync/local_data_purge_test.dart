@@ -5,6 +5,7 @@ import 'package:beekeepingit_client/core/storage/local_prefs.dart';
 import 'package:beekeepingit_client/core/sync/local_data_purge.dart';
 import 'package:beekeepingit_client/core/sync/local_store.dart';
 import 'package:beekeepingit_client/core/sync/powersync_service.dart';
+import 'package:beekeepingit_client/core/sync/wipe_notice.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -73,11 +74,19 @@ class _FakeLocalStoreEngine implements LocalStoreEngine {
   @override
   Future<void> execute(String sql, [List<Object?> args = const []]) async {}
 
+  /// Rows of the upload queue and of the refused list.
+  int queued = 0;
+  int refused = 0;
+  bool uncountable = false;
+
   @override
   Future<Map<String, Object?>?> getOptional(
     String sql, [
     List<Object?> args = const [],
-  ]) async => null;
+  ]) async {
+    if (uncountable) throw Exception('closed');
+    return {'n': sql.endsWith('ps_crud') ? queued : refused};
+  }
 
   @override
   Future<List<Map<String, Object?>>> getAll(
@@ -248,11 +257,12 @@ void main() {
       late _FakeSessionPlatform platform;
       late _FakeLocalStoreEngine store;
       late _FakeOrganizationController controller;
+      late ProviderContainer container;
 
       Future<void> start(Organization? org) async {
         controller = _FakeOrganizationController(org);
         platform = _FakeSessionPlatform();
-        final container = ProviderContainer(
+        container = ProviderContainer(
           overrides: [
             organizationProvider.overrideWith(() => controller),
             authPlatformProvider.overrideWithValue(platform),
@@ -312,6 +322,60 @@ void main() {
 
         expect(store.clearCalls, 0);
         expect(prefs.values[kLocalStoreOrgKey], 'org-2');
+      });
+
+      // #506, D-3: never lose unsent changes silently.
+      Future<WipeNotice?> lose({int queued = 0, int refused = 0}) async {
+        await start(_org('org-2'));
+        store
+          ..queued = queued
+          ..refused = refused;
+        controller.resolveTo(null);
+        await settle();
+        return container.read(wipeNoticeProvider);
+      }
+
+      test('what a wipe removes unsent is said, by name', () async {
+        final notice = await lose(queued: 2, refused: 1);
+
+        expect(notice?.count, 3);
+        expect(notice?.organizationName, 'Apiary Co.');
+        expect(prefs.values[kRemovedChangesKey], isNotNull);
+      });
+
+      test('a wipe with nothing unsent says nothing', () async {
+        expect(await lose(), isNull);
+      });
+
+      test('an uncountable queue is wiped, and that is said', () async {
+        store.uncountable = true;
+        final notice = await lose(queued: 2);
+
+        expect(store.clearCalls, 1);
+        expect(notice, isNotNull);
+        expect(notice?.count, isNull);
+      });
+
+      test('the notice is there until dismissed, a reload included', () async {
+        await lose(queued: 2);
+        final reloaded = ProviderContainer(
+          overrides: [localPrefsProvider.overrideWithValue(prefs)],
+        );
+        addTearDown(reloaded.dispose);
+        expect(reloaded.read(wipeNoticeProvider)?.count, 2);
+
+        reloaded.read(wipeNoticeProvider.notifier).dismiss();
+
+        expect(prefs.values[kRemovedChangesKey], isNull);
+      });
+
+      test('the next person is not shown it', () async {
+        await lose(queued: 2);
+
+        clearPerUserPrefs(prefs);
+
+        expect(prefs.values[kRemovedChangesKey], isNull);
+        expect(prefs.values[kLocalStoreOrgNameKey], isNull);
       });
 
       test(

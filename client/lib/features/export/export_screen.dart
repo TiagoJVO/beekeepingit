@@ -12,6 +12,7 @@ import '../../core/sync/powersync_service.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/option_row.dart';
 import '../../core/widgets/pinned_action_bar.dart';
+import '../../core/widgets/revealed.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../shell/sync_status.dart';
 import '../../theming/brand_dimens.dart';
@@ -28,7 +29,10 @@ import 'export_repository.dart';
 /// it. Saving has to start from a tap of its own, and building takes too long
 /// for one tap to do both.
 class ExportScreen extends ConsumerStatefulWidget {
-  const ExportScreen({super.key});
+  const ExportScreen({this.backLocation = '/account', super.key});
+
+  /// Where Back goes: Account, or the leaving screen that offered the export.
+  final String backLocation;
 
   @override
   ConsumerState<ExportScreen> createState() => _ExportScreenState();
@@ -40,8 +44,12 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
   bool _saveTried = false;
   String? _error;
 
-  /// The built file, and the organization it is of.
-  (String, ExportFile)? _built;
+  /// The built file, the organization it is of, and how many changes were
+  /// waiting to be sent when it was built.
+  (String, ExportFile, int)? _built;
+
+  /// The queue did not answer in time while building.
+  bool _countFailed = false;
 
   /// A local store that hangs neither opens nor fails.
   static const _countTimeout = Duration(seconds: 10);
@@ -66,6 +74,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
     setState(() {
       _busy = true;
       _error = null;
+      _countFailed = false;
     });
     try {
       // The one held may be old, or from the offline cache.
@@ -87,7 +96,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
       // the warning: read again.
       for (var again = 0; again < 2 && mounted; again++) {
         final left = await _countUnsent();
-        if (left >= waiting) break;
+        if (left == null || waiting == null || left >= waiting) break;
         waiting = left;
         data = await repository.fetch(organization.id);
       }
@@ -105,7 +114,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
         now: DateTime.now(),
       );
       setState(() {
-        _built = (organization.id, file);
+        _built = (organization.id, file, waiting ?? 0);
         _saveTried = false;
       });
     } catch (e, st) {
@@ -121,15 +130,22 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
     }
   }
 
-  /// 0 when it cannot be read, which the screen says.
-  Future<int> _countUnsent() async {
-    if (!mounted) return 0;
+  /// Null when it cannot be read in time, which the screen then says.
+  Future<int?> _countUnsent() async {
+    if (!mounted) return null;
     try {
       return await ref
           .refresh(exportUnsentCountProvider.future)
           .timeout(const Duration(seconds: 2));
-    } catch (_) {
-      return 0;
+    } catch (e, st) {
+      appLog(
+        'unsent changes not counted',
+        name: 'export',
+        error: e,
+        stackTrace: st,
+      );
+      if (mounted) setState(() => _countFailed = true);
+      return null;
     }
   }
 
@@ -188,6 +204,14 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
     final unsentRead = ref.watch(exportUnsentCountProvider);
     final refusedRead = ref.watch(syncNeedsFixCountProvider);
     final unsent = unsentRead.value ?? 0;
+    // Changes sent since the file was built are in neither it nor the warning:
+    // to be built again. One already saved is the person's to keep.
+    ref.listen(exportUnsentCountProvider, (_, next) {
+      final left = next.value;
+      final held = _built;
+      if (held == null || _saveTried || left == null || left >= held.$3) return;
+      setState(() => _built = null);
+    });
     final refused = refusedRead.value ?? 0;
     // Both counts wait while a store that failed to open is retried.
     final storeFailed = ref.watch(powerSyncProvider).hasError;
@@ -198,6 +222,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
     final counted = answered || storeFailed || _gaveUp;
     final uncounted =
         storeFailed ||
+        _countFailed ||
         unsentRead.hasError ||
         refusedRead.hasError ||
         (_gaveUp && !answered);
@@ -218,7 +243,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
           key: const Key('export-back-button'),
           icon: const Icon(Icons.arrow_back),
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: () => context.go('/account'),
+          onPressed: () => context.go(widget.backLocation),
         ),
         title: ScreenTitle(l10n.exportTitle),
       ),
@@ -294,7 +319,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
                   ),
                 if (_error != null) ...[
                   const SizedBox(height: 16),
-                  _Revealed(
+                  Revealed(
                     key: const ValueKey('export-error-shown'),
                     text: _error!,
                     child: Semantics(
@@ -310,7 +335,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
                 ],
                 if (built != null) ...[
                   const SizedBox(height: 16),
-                  _Revealed(
+                  Revealed(
                     key: const ValueKey('export-ready-shown'),
                     text: ready,
                     child: Semantics(
@@ -343,43 +368,4 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
       ),
     );
   }
-}
-
-/// Scrolls [child] into view when it appears or its [text] changes: with large
-/// text it lands below the fold.
-class _Revealed extends StatefulWidget {
-  const _Revealed({required this.text, required this.child, super.key});
-
-  final String text;
-  final Widget child;
-
-  @override
-  State<_Revealed> createState() => _RevealedState();
-}
-
-class _RevealedState extends State<_Revealed> {
-  @override
-  void initState() {
-    super.initState();
-    _reveal();
-  }
-
-  @override
-  void didUpdateWidget(_Revealed old) {
-    super.didUpdateWidget(old);
-    if (old.text != widget.text) _reveal();
-  }
-
-  void _reveal() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (!mounted) return;
-    Scrollable.ensureVisible(
-      context,
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 200),
-    );
-  });
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }

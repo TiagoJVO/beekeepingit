@@ -1,5 +1,6 @@
 import 'package:beekeepingit_client/core/api/api_client.dart';
 import 'package:beekeepingit_client/core/l10n/supported_locales.dart';
+import 'package:beekeepingit_client/features/organization/departure.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
 import 'package:beekeepingit_client/features/organization/organization_waiting_screen.dart';
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
@@ -36,9 +37,17 @@ class _CountingOrganizationController extends OrganizationController {
   }
 }
 
-Widget _buildScreen(OrganizationController controller) {
+Widget _buildScreen(
+  OrganizationController controller, {
+  Future<List<MyInvitation>> Function()? invitations,
+}) {
   return ProviderScope(
-    overrides: [organizationProvider.overrideWith(() => controller)],
+    overrides: [
+      organizationProvider.overrideWith(() => controller),
+      myInvitationsProvider.overrideWith(
+        (ref) => invitations?.call() ?? Future.value(const <MyInvitation>[]),
+      ),
+    ],
     child: MaterialApp(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: kSupportedLocales,
@@ -73,6 +82,55 @@ void main() {
       expect(controller.refreshCount, 1);
     },
   );
+
+  // #506: an invitation already waiting is accepted by its card.
+  testWidgets('an invitation waiting is offered, and "no invitation yet" is '
+      'not said beside it', (tester) async {
+    await tester.pumpWidget(
+      _buildScreen(
+        _CountingOrganizationController(),
+        invitations: () async => const [
+          MyInvitation(id: 'inv-1', organizationName: 'Serra'),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('You have been invited to Serra'), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.byKey(const Key('organization-waiting-check-button')),
+    );
+    await tester.tap(
+      find.byKey(const Key('organization-waiting-check-button')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('organization-waiting-still-none')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('coming back to the app asks for the invitations again', (
+    tester,
+  ) async {
+    var waiting = const <MyInvitation>[];
+    await tester.pumpWidget(
+      _buildScreen(
+        _CountingOrganizationController(),
+        invitations: () async => waiting,
+      ),
+    );
+    await tester.pumpAndSettle();
+    waiting = const [MyInvitation(id: 'inv-1', organizationName: 'Serra')];
+
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(find.text('You have been invited to Serra'), findsOneWidget);
+  });
 
   testWidgets('a check that finds nothing says so', (tester) async {
     await tester.pumpWidget(_buildScreen(_CountingOrganizationController()));

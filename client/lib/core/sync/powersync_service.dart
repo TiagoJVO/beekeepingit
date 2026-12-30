@@ -18,6 +18,7 @@ import 'powersync_connector.dart';
 import 'powersync_local_store.dart';
 import 'powersync_schema.dart';
 import 'sync_gate.dart';
+import 'wipe_notice.dart';
 
 const _dbFilename = 'beekeepingit.db';
 
@@ -426,12 +427,19 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
   // above all, away from it; the page reloads when the other version is gone.
   final mayOpen = await ref.read(dataVersionGateProvider).enter();
   if (!mayOpen || !ref.mounted || !stillCurrent()) return _abandoned();
+  final storeWipe = ref.read(storeWipeProvider);
+  final notice = ref.read(wipeNoticeProvider.notifier);
   final pending = opening = _openOwnedDatabase(
     owner,
     prefs,
     disposed: () => disposed,
     stillCurrent: stillCurrent,
-    wipe: ref.read(storeWipeProvider),
+    wipe: (db) => wipeReporting(
+      store: PowerSyncLocalStore(db),
+      wipe: () => storeWipe(db),
+      prefs: prefs,
+      notice: notice,
+    ),
   );
   final db = await pending;
   // Never hand out a store whose owner was not checked.
@@ -460,6 +468,8 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
     final answered = organization.value;
     if (!organization.isLoading && answered != null && !answered.fromCache) {
       prefs.write(kLocalStoreOrgKey, answered.id);
+      // Forgotten with the marker by the purge above (#506).
+      prefs.write(kLocalStoreOrgNameKey, answered.name);
     }
   }
   final filledFor = StoreOrganization(prefs);

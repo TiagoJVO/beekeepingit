@@ -99,6 +99,13 @@ const kLocalStoreSubjectKey = 'bk.local_store_subject';
 /// the organization.
 const kLocalStoreOrgKey = 'bk.local_store_org';
 
+/// The name of the organization of [kLocalStoreOrgKey], for the notice after a
+/// wipe: its cache is gone by then (#506).
+const kLocalStoreOrgNameKey = 'bk.local_store_org_name';
+
+/// What a wipe removed unsent and has not been said yet (#506).
+const kRemovedChangesKey = 'bk.removed_changes';
+
 /// Every key above that belongs to **one signed-in user** rather than to the
 /// device, in one list so the two places that must forget a user cannot drift
 /// apart: `AuthController._clearLocalSession()` (logout) and the shared-device
@@ -128,6 +135,8 @@ const kPerUserPrefsKeys = <String>[
   kNotificationPreferencesKey,
   kNotificationDedupStateKey,
   kLocalStoreSubjectKey,
+  kLocalStoreOrgNameKey,
+  kRemovedChangesKey,
 ];
 
 /// Caches [value] under [key] as fetched for [subject].

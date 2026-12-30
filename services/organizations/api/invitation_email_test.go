@@ -445,3 +445,41 @@ func TestInvitationEmail_Samples(t *testing.T) {
 		}
 	}
 }
+
+// A person who already belongs to an organisation is not moved at sign-in (#506, D-3): the
+// message must not promise it, and says where the invitation is.
+func TestInvitationEmail_TellsMembersToAcceptFromAccount(t *testing.T) {
+	for locale, want := range map[string]struct {
+		say    []string
+		unsaid []string
+	}{
+		localeEN: {
+			say: []string{
+				"If you do not belong to an organisation yet, you join this one when you sign in with that address.",
+				"If you already belong to one, nothing changes until you accept: open Account settings in BeekeepingIT to see the invitation.",
+			},
+			unsaid: []string{"nothing else to do", "Nothing happens until you sign in"},
+		},
+		localePT: {
+			say: []string{
+				"Se ainda não pertence a nenhuma organização, passa a fazer parte desta quando iniciar sessão com esse endereço.",
+				"Se já pertence a uma, nada muda enquanto não aceitar: abra as Definições da conta no BeekeepingIT para ver o convite.",
+			},
+			unsaid: []string{"Não há mais nada a fazer", "Nada acontece enquanto não iniciar sessão"},
+		},
+	} {
+		msg := render(t, locale, sampleData())
+		for name, body := range map[string]string{"text": msg.TextBody, "html": msg.HTMLBody} {
+			for _, say := range want.say {
+				if !strings.Contains(body, say) {
+					t.Errorf("%s %s does not say %q: %q", locale, name, say, body)
+				}
+			}
+			for _, unsaid := range want.unsaid {
+				if strings.Contains(body, unsaid) {
+					t.Errorf("%s %s still says %q", locale, name, unsaid)
+				}
+			}
+		}
+	}
+}

@@ -2992,7 +2992,7 @@ only passes the password step, and the providers offer no password or client-cre
 
 ## 8.29 As built (#506) — leaving, switching and deleting an organization
 
-The server side; the routes are in `contracts/openapi/organizations.openapi.yaml`.
+The routes are in `contracts/openapi/organizations.openapi.yaml`; the app's side is below them.
 
 - **Leave** ends the caller's own membership, as a removal does, with them as the actor, and
   withdraws the organization's pending invitation to their verified address. Only their own
@@ -3020,6 +3020,22 @@ The server side; the routes are in `contracts/openapi/organizations.openapi.yaml
 
 The other services keep a caller's organization for 60 seconds, so a write can still land just after
 a deletion. The purge takes orders older than 15 minutes, which removes it.
+
+**In the app** (`client/lib/features/organization/`):
+
+- Account > Organization has **Leave organisation** and a card for each invitation received; the
+  onboarding screens show the same card, which joins at once.
+- Leaving (`/organization/leave`) and switching (`/organization/invitations/:id`) are one screen: hand
+  over first; the last member's warning, export offer (`/organization/export?from=leave` comes back)
+  and tick; unsent and refused changes, read from the queue on opening and again on the final tap,
+  with a second question before they are discarded.
+- The device changes only on the server's word. A `204` drops the cached organization; a switch's
+  answer is cached and set. After a network error, a `404`, a server fault or any answer that is not
+  the one asked for (only a `204` means left) it asks
+  `GET /organizations/me`; if that fails too it says it could not confirm, and offers to check again.
+  Offline is known from the failed request only.
+- Another device of the same person asks again when the app comes back to the front, at most once a
+  minute ([sync.md §3.5](sync.md#35-local-data-lifecycle--purge-on-logout-membership-loss--subject-change-125-664)).
 
 ---
 

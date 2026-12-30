@@ -55,6 +55,8 @@ offline cache.
 
 Saving takes a second tap. An app installed on iOS shares the file; elsewhere the browser downloads
 it. The app cannot tell whether it was saved, so it asks the person to check.
+A file built and not yet saved is dropped when changes are sent meanwhile: it lacks them, and the
+warning no longer counts them.
 
 ## CSV encoding
 

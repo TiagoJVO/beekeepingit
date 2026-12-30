@@ -6,7 +6,7 @@ wins over earlier requirement wording.
 > Decisions are the working **default, not immutable**. If contradicting one makes sense,
 > propose it to the user; on confirmation, update it here (and the affected requirements).
 
-_Last updated: 2026-12-26._
+_Last updated: 2026-12-30._
 
 ---
 
@@ -88,46 +88,33 @@ _Last updated: 2026-12-26._
   staging-grade rather than a prod environment holding real user data (D-26). Revisit at public
   launch. _(Throttling the sign-up endpoint itself is a separate, already-tracked concern — EPIC-14
   #416, NFR-SEC-1 — not re-decided here.)_
-- **Single active membership vs. a later invitation — a block, stated (#362).** A user who
-  already has an active membership and is **then** invited to another organization does **not**
-  join it: the accept-on-login step runs only for a caller with **no** active membership
-  (`auth.md` §8.7's fallback inside `GET /v1/organizations/me`), there is no self-service accept
-  endpoint, and the last-admin guard above forbids a sole admin removing themselves — and an
-  organization's only member is always its admin, precisely because that guard blocks removing or
-  demoting the last one. So the invitation stays `pending` indefinitely. That is the **correct**
-  outcome for the single-active-membership invariant and is now **recorded rather than
-  emergent**: it is a **block**, not a leave-then-join and not a prompt. Making it exitable — a
-  **sole member** may leave their own organization, after which the ordinary accept-on-login path
-  joins them to the inviting org — is tracked as **#506**, scheduled **before public
-  launch**; it is not part of #365 or M1.1.
-- **Amended by #365 live testing (2026-08-31) — user-confirmed: the block is avoidable in
-  advance, not exitable.** Everything above stands, unweakened: an account with an active
-  membership still never auto-joins a second organization, the accept-on-login precondition
-  ("caller has **no** active membership") is untouched, `idx_memberships_one_active_per_user` is
-  untouched, there is still no self-service accept endpoint, and making the door exitable is still
-  **#506**, still scheduled before public launch. What changes is **upstream of the block**. Live
-  testing showed the onboarding gate offered a registrant exactly one exit — create an
-  organization — so a user whose invitation had not arrived yet was **pushed** through the only
-  door available and walked irreversibly into the block while trying to escape an empty screen.
-  Recording a dead end is correct; routing every early registrant into it is not. So org creation
-  stops being the sole exit: the client offers a **waiting state** to an authenticated caller with
-  no membership, re-checked on resume/refresh via `GET /v1/organizations/me` — **the same call
-  that already performs accept-on-login** — so there is **no new endpoint, no new server state and
-  no new membership status**; waiting is a client route, not a pending membership. The create path
-  additionally **warns** that creating an organization blocks a later invitation until #506 lands,
-  so the one-way choice is made knowingly. Net effect: the dead end stays a dead end and stays
-  recorded — it is simply no longer the default destination. _(FR-ONB-2 amended to match.)_
-- **Decided by the owner, 2026-12-30 (#506): the block is exitable, and the last member's leave
-  deletes the organization.** A member can leave, and can accept an invitation explicitly, which
-  leaves and joins in one step. The only admin of an organization with others hands the role over
-  first: the last-admin guard holds **while other members remain**. When the last member leaves, the
-  organization stops being usable at once and a nightly job erases its data in every service,
-  history included, within about a day; copies in backups expire as D-40 says. The job uses each
-  schema's migrator credential, no running service gets the right to delete history, and somebody
-  who took over the organizations service could order the erasure of whole organizations, at most 20
-  a night. A second nightly job compacts PowerSync's storage, and the daily maintenance check opens
-  an issue when a job stops. Keeping the records that the law requires is the beekeeper's duty.
-  (`auth.md` §8.29; the app's screens follow.)
+- **One membership at a time, and a way out of it (#362, #506).** An account holds at most one
+  active membership (control 2 above), so a person who belongs to an organization and is invited to
+  another one is never moved by signing in. **Decided by the owner, 2026-12-26, 2026-12-29 and
+  2026-12-30:**
+  - A member can **leave**, and can **accept an invitation explicitly**, which leaves and joins in
+    one step.
+  - The only admin of an organization with other members hands the role over first: the last-admin
+    guard holds **while other members remain**.
+  - When the **last member** leaves, the organization is deleted. It stops being usable at once and a
+    nightly job erases its data in every service, history included, within about a day; copies in
+    backups expire as D-40 says. Nothing is kept for legal retention: keeping the records that the law
+    requires is the beekeeper's duty, and the app offers the export of the data first and says that
+    the deletion cannot be undone.
+  - The job uses each schema's migrator credential, no running service gets the right to delete
+    history, and somebody who took over the organizations service could order the erasure of whole
+    organizations, at most 20 a night. A second nightly job compacts PowerSync's storage, and the
+    daily maintenance check opens an issue when a job stops.
+
+  Belonging to several organizations at once is separate work (#960).
+
+  Signing in still joins a person with no membership to a pending invitation, except one that was
+  already waiting when they left an organization: that one is accepted explicitly. (`auth.md` §8.29.)
+
+- **A waiting state at onboarding (#365, 2026-08-31, user-confirmed).** Creating an organization is
+  not the only way out of onboarding: a caller with no membership may wait for an invitation,
+  re-checked on resume and refresh through `GET /v1/organizations/me`, the call that performs
+  accept-on-login. Waiting is a client route, not a membership status. _(FR-ONB-2.)_
 - **Still open:** invitation expiry (minor — for planning detail).
 
 ## D-4 — v1 scope deferrals

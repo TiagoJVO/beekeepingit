@@ -11,18 +11,20 @@ import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../core/widgets/pinned_action_bar.dart';
+import '../../core/widgets/revealed.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
+import 'invitation_cards.dart';
 import 'organization_repository.dart';
 
 /// Organization creation screen (FR-ONB-2, FR-TEN-2, NFR-ROL-1, #26). Reached
 /// after profile completion (profile_screen.dart's save handler routes here)
 /// and enforced by the router's org-completion gate (app_router.dart) for any
 /// authenticated, profile-complete user with no organization yet — until
-/// then, apiaries/main features stay blocked (AC bullet 3). There is no
-/// "join an existing org" affordance here yet — invitations land with #27
-/// (D-3: creator becomes admin; others join via email invite).
+/// then, apiaries/main features stay blocked (AC bullet 3). An invitation
+/// already waiting is offered above the form (D-3: creator becomes admin;
+/// others join via email invite).
 class OrganizationScreen extends ConsumerStatefulWidget {
   const OrganizationScreen({super.key});
 
@@ -38,6 +40,9 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
   final _addressController = TextEditingController();
   bool _saving = false;
   Map<String, String> _fieldErrors = {};
+
+  /// Refused while deleted organizations wait to be erased (#506).
+  bool _tooManyDeletions = false;
 
   @override
   void dispose() {
@@ -66,6 +71,7 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
     setState(() {
       _saving = true;
       _fieldErrors = {};
+      _tooManyDeletions = false;
     });
     try {
       await ref
@@ -89,6 +95,11 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
         stackTrace: st,
       );
       if (!mounted) return;
+      // Too long for a toast, and it lasts until tomorrow.
+      if (e.code == 'organization.too_many_deletions') {
+        setState(() => _tooManyDeletions = true);
+        return;
+      }
       setState(() {
         _fieldErrors = {
           for (final fe in e.fieldErrors)
@@ -158,18 +169,10 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  const InvitationCards(member: false),
                   Text(
                     l10n.organizationOnboardingIntro,
                     style: Theme.of(context).textTheme.bodyLarge,
-                  ),
-                  const SizedBox(height: 16),
-                  // The warning belongs where the irreversible choice is
-                  // made: creating an organization is a one-way door until
-                  // #506 lands (D-3's single-active-membership block).
-                  NotesCard(
-                    key: const Key('organization-create-blocks-invite-warning'),
-                    icon: Icons.info_outlined,
-                    text: l10n.organizationCreateBlocksInvitationWarning,
                   ),
                   const SizedBox(height: 16),
                   // One label pattern throughout (#629, FR-UX-1): every label
@@ -224,6 +227,24 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
                       ),
                     ),
                   ),
+                  if (_tooManyDeletions) ...[
+                    const SizedBox(height: 16),
+                    Revealed(
+                      text: l10n.organizationTooManyDeletions,
+                      child: Semantics(
+                        key: const Key('organization-create-refused'),
+                        container: true,
+                        liveRegion: true,
+                        child: Text(
+                          l10n.organizationTooManyDeletions,
+                          style: Theme.of(context).textTheme.bodyLarge
+                              ?.copyWith(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 24),
                   SecondaryActionButton(
                     key: const Key('organization-join-instead-button'),

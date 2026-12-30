@@ -12,6 +12,7 @@ import 'package:beekeepingit_client/core/widgets/field_error.dart';
 import 'package:beekeepingit_client/features/account/account_screen.dart';
 import 'package:beekeepingit_client/features/notifications/notification_events.dart';
 import 'package:beekeepingit_client/features/notifications/notification_preferences_repository.dart';
+import 'package:beekeepingit_client/features/organization/departure.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
 import 'package:beekeepingit_client/features/profile/profile_repository.dart';
 import 'package:beekeepingit_client/features/settings/notification_settings_repository.dart';
@@ -150,6 +151,7 @@ Widget _buildScreen(
   Future<void> Function()? syncNow,
   int needsFixCount = 0,
   LocalPrefs? settingsPrefs,
+  List<MyInvitation> invitations = const [],
   ExternalLinkPlatform? links,
   Locale? locale,
 }) {
@@ -162,6 +164,7 @@ Widget _buildScreen(
       organizationProvider.overrideWith(
         () => _FixedOrganizationController(role: orgRole),
       ),
+      myInvitationsProvider.overrideWith((ref) async => invitations),
       // Isolates the screen's new Sync section (#58) from a real PowerSync
       // database/network — same convention as app_shell_test.dart's
       // _buildShellApp override.
@@ -640,6 +643,24 @@ void main() {
       );
     },
   );
+  testWidgets('every member can leave, and sees an invitation received '
+      '(#506)', (tester) async {
+    await tester.pumpWidget(
+      _buildScreen(
+        _FakeProfileController(_profile()),
+        orgRole: 'user',
+        invitations: const [
+          MyInvitation(id: 'inv-1', organizationName: 'Serra'),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('account-leave-button')), findsOneWidget);
+    expect(find.text('You have been invited to Serra'), findsOneWidget);
+    expect(find.text('See invitation'), findsOneWidget);
+  });
+
   testWidgets('shows a sign-out action (#197)', (tester) async {
     await tester.pumpWidget(_buildScreen(_FakeProfileController(_profile())));
     await tester.pumpAndSettle();

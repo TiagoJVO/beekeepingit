@@ -27,6 +27,7 @@ import '../features/journeys/journey_stats_detail_screen.dart';
 import '../features/journeys/journey_status.dart';
 import '../features/journeys/journeys_list_screen.dart';
 import '../features/members/members_screen.dart';
+import '../features/organization/departure_screen.dart';
 import '../features/organization/organization_details_screen.dart';
 import '../features/organization/organization_repository.dart';
 import '../features/organization/organization_screen.dart';
@@ -136,6 +137,18 @@ bool _mustLeave(Ref ref) {
   return !ref.read(isAuthenticatedProvider) ||
       (ref.read(leavingForProviderProvider)?.takesOverScreen ?? false) ||
       (!organization.isLoading && organization.value == null);
+}
+
+/// `?from=leave` sends Back to the leaving screen, or to the invitation that
+/// sent the person there. Only an id is taken from the query.
+String _backFromLeaving(GoRouterState state) {
+  final query = state.uri.queryParameters;
+  final invitation = query['invitation'];
+  return query['from'] != 'leave'
+      ? '/account'
+      : invitation == null
+      ? '/organization/leave'
+      : '/organization/invitations/${Uri.encodeComponent(invitation)}';
 }
 
 /// Browser Back closes what is open over a page of [branch] and stays on it
@@ -424,7 +437,22 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/organization/export',
         name: 'organizationExport',
-        builder: (context, state) => const ExportScreen(),
+        builder: (context, state) =>
+            ExportScreen(backLocation: _backFromLeaving(state)),
+      ),
+      // Leaving, and switching by an invitation (#506, FR-ONB-3).
+      GoRoute(
+        path: '/organization/leave',
+        name: 'organizationLeave',
+        onExit: _closeOverlaysOnExit(ref),
+        builder: (context, state) => const DepartureScreen(),
+      ),
+      GoRoute(
+        path: '/organization/invitations/:id',
+        name: 'organizationInvitation',
+        onExit: _closeOverlaysOnExit(ref),
+        builder: (context, state) =>
+            DepartureScreen(invitationId: state.pathParameters['id']),
       ),
       // The stock-declaration log (#298, FR-AP-10). A normal authenticated
       // route reached from the account screen and from the needs-fix list's
@@ -464,7 +492,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/sync-needs-fix',
         name: 'syncNeedsFix',
         onExit: _closeOverlaysOnExit(ref),
-        builder: (context, state) => const SyncNeedsFixScreen(),
+        builder: (context, state) =>
+            SyncNeedsFixScreen(backLocation: _backFromLeaving(state)),
       ),
       // The app shell (FR-UX-2, #197): 5-tab bottom nav, each tab its own
       // navigation stack via StatefulShellRoute.indexedStack.

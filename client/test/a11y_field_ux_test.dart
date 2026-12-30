@@ -439,11 +439,19 @@ void main() {
         isTrue,
       );
 
-      // Tab moves focus forward in visual order: name -> address -> save.
+      // Tab moves focus forward in visual order: name -> address -> "I'm
+      // waiting for an invitation" -> save.
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
       expect(
         fieldHasFocus(tester, const Key('organization-address-field')),
+        isTrue,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(
+        fieldHasFocus(tester, const Key('organization-join-instead-button')),
         isTrue,
       );
 
