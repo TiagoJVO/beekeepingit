@@ -892,6 +892,9 @@ jobs:
           # than left to the spec's default so this host is configured, not
           # assumed, alongside the other two above.
           E2E_AUTH_ORIGIN: https://auth.beekeepingit.local:8443
+          # admin-token.spec.ts takes the operators' authenticator apps away before it signs in
+          # (#964), and two-step.spec.ts makes an account of its own (#896).
+          E2E_KUBE_NAMESPACE: beekeepingit-dev
         run: |
           set -euo pipefail
           # The operator signs in with its generated password (#899), read here as its owner would.
@@ -899,9 +902,11 @@ jobs:
             beekeepingit-platform-operator -o jsonpath='{.data.password}' | base64 -d)
           echo "::add-mask::$E2E_OPERATOR_PASS"
           export E2E_OPERATOR_PASS
-          # The password reset, the look of the sign-in pages and of the app on a phone, and the link
-          # opened where another account is signed in run on their own: see below.
-          npm test -- --grep-invert "password reset|sign-in look|phone look|another account is signed in"
+          # The password reset, the look of the sign-in pages and of the app on a phone, the link
+          # opened where another account is signed in, ending every session, the change of the
+          # sync config and the compaction run on their own: see below. A new test of slice.spec.ts
+          # that needs E2E_KUBE_NAMESPACE goes in this list too: the variable is set here.
+          npm test -- --grep-invert "password reset|sign-in look|phone look|another account is signed in|ending every session|sync config change|compaction erases"
 
       # On its own: it ends every session of the user that the other specs share (#980). After a quiet
       # spell: the specs above sign in just before, and all browsers share the gateway's `auth-flows`
@@ -1106,7 +1111,7 @@ jobs:
           # Its own bucket: sign-in still answers while registration is throttled.
           code=$(status "/api/v3/flows/executor/default-authentication-flow/?query=")
           [ "$code" = 200 ] || { echo "::error::sign-in answered $code"; exit 1; }
-          drain "/api/v3/flows/executor/default-authentication-flow/?query=" 350
+          drain "/api/v3/flows/executor/default-authentication-flow/?query=" 450
           # Only the flow API is limited.
           code=$(status "/application/o/beekeepingit/.well-known/openid-configuration")
           [ "$code" = 200 ] || { echo "::error::OIDC discovery answered $code"; exit 1; }

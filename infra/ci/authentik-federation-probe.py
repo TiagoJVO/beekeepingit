@@ -47,7 +47,9 @@
 #      `FlowExecutorView`, then the DATABASE is read: the connection row exists
 #      and points at the matched account (so the next sign-in matches by
 #      subject), no second account was created, and a COMPLETED federated login
-#      left `attributes.upn` and the local `email` untouched.
+#      left `attributes.upn` and the local `email` untouched. A returning person
+#      with an authenticator app is NOT signed in: the flow stops at the code
+#      page (#896).
 #
 #   8. ENROLLMENT IS OPEN, WELL-FORMED AND SUBJECT-KEYED (#365). A verified
 #      unknown identity resolves to Action.ENROLL with a resolver-GENERATED
@@ -148,6 +150,7 @@ def _run():
     from authentik.providers.oauth2.views.jwks import JWKSView
     from authentik.sources.oauth.models import OAuthSource, UserOAuthSourceConnection
     from authentik.sources.oauth.views.callback import OAuthSourceFlowManager
+    from authentik.stages.authenticator_totp.models import TOTPDevice
 
     source_slug = "federation-stub"
     resolver_mapping_name = "BeekeepingIT Source Mapping: federated account resolution"
@@ -436,33 +439,36 @@ def _run():
             and authentication_flow.slug == "beekeepingit-source-authentication",
             "got {!r}".format(getattr(authentication_flow, "slug", None)),
         )
-        # ...and that flow signs the returning identity in and does NOTHING
-        # else. auth.md §8.13 rests the "Google can never overwrite the local
-        # `email`/`attributes.upn`/`attributes.email_verified`" guarantee on this
-        # flow having no `user_write` stage, and called out that the probe did
-        # not enforce it. Now it does — live, on the deployed flow.
+        # ...and that flow asks for the second step, signs the returning identity
+        # in and does NOTHING else. auth.md §8.13 rests the "Google can never
+        # overwrite the local `email`/`attributes.upn`/`attributes.email_verified`"
+        # guarantee on this flow having no `user_write` stage: live, on the
+        # deployed flow, the exact stages at their exact orders.
         # Plain Django on purpose: a `select_subclasses()` spelling would depend
         # on `Stage.objects` being a django-model-utils InheritanceManager, and
         # an AttributeError here kills the WHOLE step with a traceback and zero
-        # OK:/FAIL: lines — a harder red than the flake #594 fixes. `order == 0`
-        # is asserted too: the blueprint and auth.md §8.16 both lean on it.
+        # OK:/FAIL: lines — a harder red than the flake #594 fixes.
         if authentication_flow is not None:
-            bindings = list(FlowStageBinding.objects.filter(target=authentication_flow))
-            login_stage_ids = set(
-                UserLoginStage.objects.filter(
-                    pk__in=[b.stage_id for b in bindings]
-                ).values_list("pk", flat=True)
+            bindings = list(
+                FlowStageBinding.objects.filter(target=authentication_flow).order_by("order")
             )
+            got = [(b.order, b.stage.name) for b in bindings]
+            login_is_a_login = bool(bindings) and UserLoginStage.objects.filter(
+                pk=bindings[-1].stage_id
+            ).exists()
             check(
-                "the source-authentication flow's ONLY stage is a user_login at order 0 — "
-                "no user_write, so a returning federated login cannot overwrite "
-                "email/upn/email_verified",
-                len(bindings) == 1
-                and bindings[0].order == 0
-                and bindings[0].stage_id in login_stage_ids,
-                "got {!r}".format(
-                    [(b.order, str(b.stage_id), b.stage_id in login_stage_ids) for b in bindings]
-                ),
+                "the source-authentication flow's stages are the second step's and the "
+                "user_login at order 0 — no user_write, so a returning federated login "
+                "cannot overwrite email/upn/email_verified",
+                got
+                == [
+                    (-40, "beekeepingit-two-step-validate"),
+                    (-30, "default-authenticator-totp-setup"),
+                    (-20, "default-authenticator-static-setup"),
+                    (0, "beekeepingit-source-authentication-login"),
+                ]
+                and login_is_a_login,
+                "got {!r}".format(got),
             )
         check("source is enabled", source.enabled is True)
 
@@ -1048,6 +1054,26 @@ def _run():
         )
 
         check_link_mail("a first sign-in through the source links it", persist_user)
+
+        # ---------- #896: a person with an app is asked for its code ----------
+        guarded = make_user("two-step", prefix + "two-step@example.invalid")
+        TOTPDevice.objects.create(user=guarded, name="app", confirmed=True)
+        _, executed = complete_flow(prefix + "sub-two-step", upstream(guarded.email))
+        page = {}
+        if executed is not None and executed.status_code == 200:
+            page = json.loads(executed.content)
+        guarded.refresh_from_db()
+        check(
+            "with an authenticator app, a sign-in through the source stops at the code page",
+            page.get("component") == "ak-stage-authenticator-validate"
+            and [c.get("device_class") for c in page.get("device_challenges", [])] == ["totp"],
+            "got {!r}".format(page.get("component", getattr(executed, "status_code", None))),
+        )
+        check(
+            "...and nobody is signed in before the code",
+            guarded.last_login is None,
+            "last_login={!r}".format(guarded.last_login),
+        )
 
         # ---------- #365: enrollment is actually EXECUTED, and well-formed ----
         # Everything above stops at get_action()'s ENROLL verdict. This drives

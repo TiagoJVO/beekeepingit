@@ -5,7 +5,10 @@ import {
   gotoAppRoot,
   messageIdsTo,
   pollForVerificationLink,
+  setUpApp,
+  submitAuthentikForm,
   submitButton,
+  watchSignIn,
 } from "./helpers";
 import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -277,6 +280,45 @@ test("sign-in look", async ({ page, browser, request }) => {
   expect.soft(Math.min(...widths), "account: field width on a phone").toBeGreaterThan(150);
   await expectNoSidewaysScroll(page, "account");
   await shoot(page, "account");
+
+  // Two-step verification (#896), from the address the app's button opens: the sign-in methods,
+  // the app's set-up, the recovery codes, and the code asked for at the next sign-in.
+  await page.goto(`${AUTH}/if/user/settings/credentials`);
+  const enroll = page.getByRole("button", { name: "Enroll", exact: true });
+  await enroll.waitFor({ timeout: 60_000 });
+  await expect.soft(enroll).toHaveCSS("background-color", HONEY);
+  await expect.soft(enroll).toHaveCSS("color", "rgb(58, 46, 20)");
+  // On a phone the menu of the page is above the devices: beside them, it left half the width.
+  const left = await enroll.evaluate((button) => button.getBoundingClientRect().left);
+  expect.soft(left, "sign-in methods: under the page's menu").toBeLessThan(100);
+  await shoot(page, "sign-in-methods");
+  const asked = watchSignIn(page);
+  await enroll.click();
+  await page.getByRole("menuitem", { name: "TOTP Device" }).click();
+  const appCodeField = page.locator('input[name="code"]');
+  await appCodeField.waitFor({ timeout: 60_000 });
+  await look(page, "app-set-up");
+  await expect.poll(() => asked.length, { timeout: 30_000 }).toBeGreaterThan(0);
+  await setUpApp(page, USERNAME, asked.at(-1)!);
+  await expect(page.locator("ak-stage-authenticator-static li")).toHaveCount(6, {
+    timeout: 30_000,
+  });
+  await look(page, "recovery-codes");
+  await submitButton(page).first().click();
+  await page.waitForURL(/\/if\/user\//, { timeout: 60_000 });
+
+  // Off the page first: an answer still on its way to it would put the session cookie back.
+  await page.goto("about:blank");
+  await page.context().clearCookies();
+  await page.goto(signInUrl());
+  await submitAuthentikForm(page, EMAIL, PASSWORD);
+  const byApp = page.getByRole("button", { name: /traditional authenticator/i });
+  await byApp.waitFor({ timeout: 30_000 });
+  await expectNoSidewaysScroll(page, "second-step-choice");
+  await shoot(page, "second-step-choice");
+  await byApp.click();
+  await appCodeField.waitFor({ timeout: 30_000 });
+  await look(page, "code-page");
   expect(refused, "refused by the content policy, or a broken font").toEqual([]);
 });
 

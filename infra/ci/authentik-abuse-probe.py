@@ -299,7 +299,12 @@ def shell(code):
 
 
 def recovery_link(ip, name):
-    """Sign in with a one-time link. None if that failed."""
+    """Sign in with a one-time link. None if that failed.
+
+    The known way past two-step verification (#964, auth.md §8.28): it runs no flow, so no second
+    step is asked, the platform operator's included. It takes a shell in the cluster, which reaches
+    the database anyway, and it is how to get back in when the device and the codes are lost.
+    """
     out = subprocess.run(
         ["ak", "create_recovery_key", "10", name], capture_output=True, text=True, check=False
     ).stdout
