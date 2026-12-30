@@ -792,7 +792,7 @@ test("a sync config change keeps unsent work (#1056, FR-OF-1)", async ({
     deploySyncConfig(ns, released);
     await expect(apiaryRow(page, names.open)).toBeVisible();
     await servedFrom(otherBuckets);
-    // A slot that stays behind keeps WAL until the disk is full.
+    // A slot that stays behind keeps WAL up to its limit.
     await expect.poll(() => powersyncSlots(ns).length, { timeout: 120_000 }).toBe(1);
     await createOnServer(names.after);
     // Once the server's newest row is served, an apiary sent before it would be served too.

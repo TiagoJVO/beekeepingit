@@ -148,6 +148,7 @@ jobs:
               - 'infra/helm/beekeepingit/charts/postgres/**'
               - 'infra/helm/beekeepingit/values.yaml'
               - 'infra/cluster/**'
+              - 'infra/ci/powersync-slot-test.sh'
               - '.github/workflows/helm-e2e.yml'
               - 'client/lib/core/sync/**'
               - 'client/pubspec.yaml'
@@ -960,6 +961,14 @@ jobs:
         run: |
           sleep 35
           npx playwright test phone-look.spec.ts
+
+      # A stopped PowerSync loses its slot at the WAL limit, then copies again (NFR-DR-1). It leaves
+      # one slot, which the next step needs, and runs under the same condition.
+      - name: Verify that a stopped PowerSync cannot fill the database volume
+        if: >-
+          steps.changes.outputs.e2e == 'true' &&
+          (steps.changes.outputs.sync_config == 'true' || github.event_name == 'push')
+        run: infra/ci/powersync-slot-test.sh beekeepingit-dev
 
       # A change of the sync config with devices that hold unsent work (#1056, FR-OF-1). Only
       # when something that can change the answer moved, and always on main. After the other
