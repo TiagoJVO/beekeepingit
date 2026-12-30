@@ -67,12 +67,13 @@ test("switch, leave and delete from the app", async ({ browser }) => {
     const seedId = seed.json.id as string;
     const seedName = seed.json.name as string;
 
-    // Overdue, so that Home lists it once this device holds the seed organization's data.
+    // Years overdue, so that Home lists it first once this device holds the seed organization's
+    // data.
     const made = await apiJson(admin.page, admin.token, "POST", "/todos", {
       id: todoId,
       title: todo,
       priority: "high",
-      due_date: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10),
+      due_date: new Date(Date.now() - 3650 * 86_400_000).toISOString().slice(0, 10),
     });
     expect(made.status, JSON.stringify(made.json)).toBeLessThan(300);
 
