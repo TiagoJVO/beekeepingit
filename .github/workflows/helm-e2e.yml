@@ -903,9 +903,10 @@ jobs:
           echo "::add-mask::$E2E_OPERATOR_PASS"
           export E2E_OPERATOR_PASS
           # The password reset, the look of the sign-in pages and of the app on a phone, the link
-          # opened where another account is signed in, ending every session and the change of the
-          # sync config run on their own: see below.
-          npm test -- --grep-invert "password reset|sign-in look|phone look|another account is signed in|ending every session|sync config change"
+          # opened where another account is signed in, ending every session, the change of the
+          # sync config and the compaction run on their own: see below. A new test of slice.spec.ts
+          # that needs E2E_KUBE_NAMESPACE goes in this list too: the variable is set here.
+          npm test -- --grep-invert "password reset|sign-in look|phone look|another account is signed in|ending every session|sync config change|compaction erases"
 
       # On its own: it ends every session of the user that the other specs share (#980). After a quiet
       # spell: the specs above sign in just before, and all browsers share the gateway's `auth-flows`
