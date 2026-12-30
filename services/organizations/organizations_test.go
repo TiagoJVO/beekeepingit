@@ -118,7 +118,7 @@ func newStubIdentity(t *testing.T, users map[string]stubUser) *stubIdentity {
 		sub := r.URL.Path[len(prefix):]
 		u, ok := s.users[sub]
 		if !ok {
-			w.WriteHeader(http.StatusNotFound)
+			problem.Write(w, r, problem.NotFound("no user for the given subject"))
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"user_id": u.UserID, "email": u.Email, "locale": u.Locale})
