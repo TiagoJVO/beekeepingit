@@ -95,6 +95,8 @@ paths:
         active membership (`409` otherwise — at most one organization per
         account). The `403` covers both an unverified email and a caller the
         identity service does not know; the `detail` field distinguishes them.
+        `409` also when the id is that of a deleted organization whose data is still being
+        erased.
       tags: [Organizations]
       parameters:
         - $ref: './_shared/components.openapi.yaml#/components/parameters/IdempotencyKeyHeader'
@@ -135,7 +137,9 @@ paths:
         (FR-ONB-2): the client's org-completion gate (mirrors the profile
         completeness probe, FR-ONB-1) uses this to learn whether onboarding
         must still create or join an organization before the caller can reach
-        apiaries/main features.
+        apiaries/main features. A caller without a membership is first joined to the
+        organization of a pending invitation to their verified address, except to one that was
+        already waiting when they left an organization: see `GET /organizations/me/invitations`.
       tags: [Organizations]
       responses:
         '200':
@@ -151,6 +155,153 @@ paths:
           $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
         '404':
           $ref: './_shared/components.openapi.yaml#/components/responses/NotFound'
+
+  /organizations/me/invitations:
+    get:
+      operationId: listMyInvitations
+      summary: List the pending invitations to the caller's address
+      description: >-
+        The pending invitations to the token's verified email address, from organizations other
+        than the caller's own, so that a person who already belongs to one can see them and
+        accept explicitly (FR-ONB-3, D-3). Empty when the address is not verified. An invitation
+        made before the caller was removed from its organization is not listed. Signing in never
+        moves a person who has a membership, and after a leave or a deletion it does not accept
+        the invitations that were already waiting: those are listed here.
+      tags: [Invitations]
+      parameters:
+        - $ref: './_shared/components.openapi.yaml#/components/parameters/LimitParam'
+        - $ref: './_shared/components.openapi.yaml#/components/parameters/CursorParam'
+      responses:
+        '200':
+          description: A page of invitations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyInvitationList'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: './_shared/components.openapi.yaml#/components/responses/NotFound'
+        '422':
+          $ref: './_shared/components.openapi.yaml#/components/responses/UnprocessableEntity'
+
+  /organizations/me/invitations/{invitationId}/accept:
+    parameters:
+      - name: invitationId
+        in: path
+        required: true
+        schema:
+          $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+    post:
+      operationId: acceptMyInvitation
+      summary: Accept an invitation, leaving the current organization if there is one
+      description: >-
+        Joins the inviting organization. A caller who belongs to an organization names it in
+        `leaving_organization_id` and says what leaving it does (`expected_outcome`); the leave
+        and the join are one transaction, under the rules of `POST /organizations/{orgId}/leave`,
+        deletion included. `404` is one answer for every reason why the invitation is not pending
+        for this caller. `409` with code `organization.last_admin` or
+        `organization.outcome_changed` as on leave, and `resource.conflict` when the caller's
+        organization is not the one named.
+      tags: [Invitations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationAccept'
+      responses:
+        '200':
+          description: The organization the caller now belongs to.
+          headers:
+            ETag:
+              $ref: './_shared/components.openapi.yaml#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: './_shared/components.openapi.yaml#/components/responses/NotFound'
+        '409':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Conflict'
+        '422':
+          $ref: './_shared/components.openapi.yaml#/components/responses/UnprocessableEntity'
+
+  /organizations/{orgId}/leave-check:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: checkLeaveOrganization
+      summary: What leaving the organization would do now
+      description: >-
+        For the caller's own membership in `{orgId}`; anything else, a platform operator without
+        a membership included, is `404` (ADR-0002).
+      tags: [Organizations]
+      responses:
+        '200':
+          description: The outcome of leaving.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaveCheck'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: './_shared/components.openapi.yaml#/components/responses/NotFound'
+
+  /organizations/{orgId}/leave:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    post:
+      operationId: leaveOrganization
+      summary: Leave the organization, deleting it when the caller is its last member
+      description: >-
+        Ends the caller's own membership (D-3, FR-TEN-2). `expected_outcome` is what the person
+        saw; the server computes it again under a lock and refuses any difference with `409`
+        `organization.outcome_changed`. The only admin of an organization with other members gets
+        `409` `organization.last_admin`. With `delete_organization` the organization, its
+        memberships and its invitations are deleted at once, and its data in every service,
+        history included, is erased within a day; copies in backups expire as D-40 says.
+        Pending invitations to the caller's address from other organizations then need an
+        explicit accept.
+      tags: [Organizations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationLeave'
+      responses:
+        '204':
+          description: Left (no content).
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: './_shared/components.openapi.yaml#/components/responses/NotFound'
+        '409':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Conflict'
+        '422':
+          $ref: './_shared/components.openapi.yaml#/components/responses/UnprocessableEntity'
+
+  /organizations/purge-status:
+    get:
+      operationId: getPurgeStatus
+      summary: Whether the erasure of a deleted organization is late
+      description: >-
+        Public and without identifiers, for the daily maintenance check (NFR-OBS-1):
+        `overdue` is true while a deleted organization has waited more than 36 hours for the
+        nightly job to erase its data.
+      tags: [Organizations]
+      security: []
+      responses:
+        '200':
+          description: The status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurgeStatus'
 
   /organizations/{orgId}:
     parameters:
@@ -784,6 +935,78 @@ components:
         page:
           $ref: './_shared/components.openapi.yaml#/components/schemas/Page'
       required: [data, page]
+
+    LeaveOutcome:
+      type: string
+      description: >-
+        What leaving does now: `leave` (others stay), `hand_over_first` (refused: the only admin
+        of an organization with other members), `delete_organization` (the only member).
+      enum: [leave, hand_over_first, delete_organization]
+
+    ExpectedOutcome:
+      type: string
+      enum: [leave, delete_organization]
+
+    LeaveCheck:
+      type: object
+      properties:
+        outcome:
+          $ref: '#/components/schemas/LeaveOutcome'
+        member_count:
+          type: integer
+          description: Active members, the caller included.
+      required: [outcome, member_count]
+
+    OrganizationLeave:
+      type: object
+      properties:
+        expected_outcome:
+          $ref: '#/components/schemas/ExpectedOutcome'
+      required: [expected_outcome]
+
+    InvitationAccept:
+      type: object
+      description: Both fields are null for a caller without an organization, and both set otherwise.
+      properties:
+        leaving_organization_id:
+          type: [string, "null"]
+          format: uuid
+        expected_outcome:
+          type: [string, "null"]
+          enum: [leave, delete_organization, null]
+      required: [leaving_organization_id, expected_outcome]
+
+    MyInvitation:
+      type: object
+      properties:
+        id:
+          $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+        organization_name:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        created_at:
+          type: string
+          format: date-time
+      required: [id, organization_name, role, created_at]
+
+    MyInvitationList:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/MyInvitation'
+        page:
+          $ref: './_shared/components.openapi.yaml#/components/schemas/Page'
+      required: [data, page]
+
+    PurgeStatus:
+      type: object
+      properties:
+        overdue:
+          type: boolean
+      required: [overdue]
 
     PlatformMembership:
       type: object
