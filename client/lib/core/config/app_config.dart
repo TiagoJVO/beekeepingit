@@ -52,6 +52,20 @@ abstract final class AppConfig {
     defaultValue: 'https://auth.beekeepingit.local:8443/if/user/#/settings',
   );
 
+  /// Where the account page lists the sign-in methods, two-step verification
+  /// among them (#896). Derived from [oidcAccountUrl] so that no environment
+  /// has one more value to keep. The path is Authentik's: on the watch-list of
+  /// `docs/architecture/oidc-integration.md` §8.
+  static String get oidcTwoStepUrl {
+    final account = Uri.parse(oidcAccountUrl);
+    return Uri(
+      scheme: account.scheme,
+      host: account.host,
+      port: account.hasPort ? account.port : null,
+      path: '/if/user/settings/credentials',
+    ).toString();
+  }
+
   /// The provider's self-service **account-creation** entry point — where the
   /// login screen's "Create account" action sends the browser (FR-ONB-1,
   /// #647), carrying the pending authorize request in its

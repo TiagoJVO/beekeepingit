@@ -63,7 +63,6 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
   Future<void> _export(Organization organization) async {
     final l10n = AppLocalizations.of(context);
     final portuguese = Localizations.localeOf(context).languageCode == 'pt';
-    ref.invalidate(exportUnsentCountProvider);
     setState(() {
       _busy = true;
       _error = null;
@@ -81,9 +80,17 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
         _movedAway();
         return;
       }
-      final data = await ref
-          .read(exportRepositoryProvider)
-          .fetch(organization.id);
+      final repository = ref.read(exportRepositoryProvider);
+      var waiting = await _countUnsent();
+      var data = await repository.fetch(organization.id);
+      // A change the app sent meanwhile is not in this answer, and no longer in
+      // the warning: read again.
+      for (var again = 0; again < 2 && mounted; again++) {
+        final left = await _countUnsent();
+        if (left >= waiting) break;
+        waiting = left;
+        data = await repository.fetch(organization.id);
+      }
       // Left, or signed out: the result goes nowhere.
       if (!mounted) return;
       if (ref.read(organizationProvider).value?.id != organization.id) {
@@ -111,6 +118,18 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
       setState(() => _error = actionErrorMessage(l10n, l10n.exportFailed, e));
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// 0 when it cannot be read, which the screen says.
+  Future<int> _countUnsent() async {
+    if (!mounted) return 0;
+    try {
+      return await ref
+          .refresh(exportUnsentCountProvider.future)
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {
+      return 0;
     }
   }
 

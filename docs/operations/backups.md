@@ -219,15 +219,15 @@ below saved as that file.
 
    ```python
    from authentik.core.models import User
-   from authentik.stages.authenticator_static.models import StaticDevice
-   from authentik.stages.authenticator_totp.models import TOTPDevice
+   from authentik.stages.authenticator import devices_for_user
    from authentik.stages.password.models import PasswordDevice
 
    for user in User.objects.filter(type__in=["internal", "external"]).exclude(username="AnonymousUser"):
        PasswordDevice.set_password(user, None)
+       # Every kind, passkeys included.
+       for device in list(devices_for_user(user, confirmed=None)):
+           device.delete()
        print(user.username)
-   TOTPDevice.objects.all().delete()
-   StaticDevice.objects.all().delete()
    ```
 
 5. [**End every session**](../../infra/README.md#end-every-session-980), everybody. It also deletes
@@ -238,6 +238,8 @@ below saved as that file.
    or the operator, so make a link for each of those two, `akadmin` and `platform-operator`, open it
    and set a new password:
    `kubectl -n <ns> exec deploy/authentik-worker -- ak create_recovery_key 30 <username>`.
+   A link asks for no second step, and both accounts set one up again at their next ordinary
+   sign-in: do that at once ([the order](../../infra/README.md#the-platform-operator-account-899)).
    Do **not** end the sessions again after this: that would delete the links. Then check a Google
    sign-in, and only then delete the old Google secret in Google Cloud.
 
@@ -633,7 +635,8 @@ A person in the app database is tied to their Authentik account only by `oidc_su
 each commits on its own, so a sign-up or change just before it can be in one only. Where Authentik
 uses its bundled Postgres, it was not restored at all (and after a lost cluster it is new and empty).
 Sign-in has no public route now, so reach Authentik with
-`kubectl -n <ns> port-forward svc/authentik-server 9000:80`.
+`kubectl -n <ns> port-forward svc/authentik-server 9000:80`. A passkey works only at the address it
+was made for: there, use the app, a recovery code or a recovery link, and never set up a passkey.
 
 To create or change accounts, sign in as `akadmin` through it. After a lost cluster the password in
 the cluster's Secret is a new one that does **not** open the restored account (a deploy never changes
@@ -663,7 +666,8 @@ kubectl -n <ns> exec deploy/authentik-server -- ak shell -c \
 brings back what was taken away:
 
 - changed passwords, which is the old one working again;
-- removed second factors and removed Google links;
+- removed second factors and removed Google links. Second factors are now those of the backup: for
+  `akadmin` and the operator, remove them and set them up again;
 - removed members and lowered roles (below: they are redone only after reopening);
 - rotated keys: the signing key pair, the bootstrap token, the Google client secret;
 - deactivations and erasures.

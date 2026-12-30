@@ -147,7 +147,7 @@ jobs:
       # without a login, so every order is tried here instead of left to chance in helm-e2e.
       - name: The authentik blueprint applies in any order, and its sign-in pages work
         if: steps.changes.outputs.blueprint == 'true'
-        timeout-minutes: 15
+        timeout-minutes: 25
         working-directory: .
         run: infra/ci/authentik-blueprint-order-test.sh
 

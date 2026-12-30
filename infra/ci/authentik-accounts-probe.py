@@ -34,6 +34,7 @@ def _run():
         "test.beekeeper@beekeepingit.local",
         "unverified.beekeeper@beekeepingit.local",
         "non.operator@beekeepingit.local",
+        "test.operator@beekeepingit.local",
     ]
 
     operator = User.objects.filter(username="platform-operator")

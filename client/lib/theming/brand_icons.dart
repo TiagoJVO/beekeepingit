@@ -21,6 +21,7 @@ abstract final class BrandIcons {
   static const IconData member = Icons.group_outlined;
   static const IconData account = Icons.account_circle_outlined;
   static const IconData stockDeclaration = Icons.fact_check_outlined;
+  static const IconData twoStep = Icons.verified_user_outlined;
 
   // Activity types.
   static const IconData harvest = Icons.agriculture_outlined;
