@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	sqlcgen "github.com/TiagoJVO/beekeepingit/services/activities/store/sqlc/gen"
@@ -43,13 +42,8 @@ func exportActivities(pool *pgxpool.Pool) http.HandlerFunc {
 			logging.FromContext(r.Context()).ErrorContext(r.Context(), "export activities failed", slog.Any("error", err))
 			problem.Write(w, r, problem.Internal())
 		}
-		tx, err := pool.BeginTx(r.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
-		if err != nil {
-			fail(err)
-			return
-		}
-		defer tx.Rollback(r.Context()) //nolint:errcheck // read-only, nothing to commit
-		rows, err := sqlcgen.New(tx).ExportActivities(r.Context(), org)
+		// One query, so no transaction: none is held while a slow client reads the answer.
+		rows, err := sqlcgen.New(pool).ExportActivities(r.Context(), org)
 		if err != nil {
 			fail(err)
 			return
