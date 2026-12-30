@@ -84,6 +84,8 @@ test("a passkey added on the account page is asked for at the next sign-in", asy
   await expect(page.locator("ak-stage-authenticator-static li")).toHaveCount(6);
   await finishTwoStep(page, USER, seen, /\/if\/user\//);
 
+  // Off the page first: an answer still on its way to it would put the session cookie back.
+  await page.goto("about:blank");
   await context.clearCookies();
   const next = watchSignIn(page);
   await openMethods(page);
