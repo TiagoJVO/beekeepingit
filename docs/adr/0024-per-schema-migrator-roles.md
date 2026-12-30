@@ -190,6 +190,17 @@ this up front and fails the release naming the offending relations, rather than 
   principal for `schema-grants` and the gated adopt Job. What changed is that its credential is no
   longer mounted into any pod running application code.
 
+## Amendment (#506, 2026-12-30): the nightly purge uses the credential too
+
+Owner decision. The `organization-purge` CronJob erases deleted organizations, history included
+([history.md §7.1](../architecture/history.md#71-immutability--append-only-db-enforced)), and only an
+owner can. So `<schema>_migrator` is mounted every night, and not only in the release's migrate Job,
+in one pod that runs the service images in sequence, each with its own schema's Secret, and reaches
+Postgres only. The ids to erase come from `organizations`; a compromise of that service can
+therefore order the deletion of whole organizations, at most 20 a run. PowerSync's compaction job
+records its finished run with the `organizations` migrator too. The rejected alternatives all gave
+a running role the right to delete history.
+
 ## Alternatives considered
 
 - **Keep the shared owner and restrict at the network/RBAC layer.** Rejected: the credential grants

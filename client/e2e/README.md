@@ -54,6 +54,10 @@ stack** plus `E2E_MAILPIT_URL` (helm-e2e.yml port-forwards the sink and sets
 it) and self-skips when the env is absent; its tests are order-dependent
 within the file.
 
+`tests/purge.spec.ts` (#506) deletes the seed user's organization on the cluster and runs the
+nightly jobs by hand. It needs `E2E_PURGE=1` and `E2E_KUBE_NAMESPACE`, and runs after everything
+that needs that organization.
+
 ## Content-Security-Policy
 
 **Every spec fails if either app violates its own CSP** (#462, NFR-SEC-1).

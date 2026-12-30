@@ -262,6 +262,10 @@ Infrastructure is kept **behind logical components** (NFR-ARC-2): object storage
 S3-compatible interface (MinIO now, cloud later) and DB access via a typed query layer
 (pgx/sqlc) so the database/cloud can be swapped without touching domain logic.
 
+**Deleting an organization crosses the schemas without a service writing another's** (#506):
+`organizations` lists the ids, and a nightly job runs each service's own `purge` command on its own
+schema. No call between services is involved. `identity` holds no organization data.
+
 ---
 
 ## 8. Open questions, risks & deferred scope

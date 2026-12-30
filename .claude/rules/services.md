@@ -12,6 +12,8 @@ paths: ["services/**"]
   Table names ending in `_log` are reserved for it (ADR-0024).
 - **Migrations** are new, numbered, forward-only files, and must work with the version of the code
   that is still running. Update `store/sqlc/schema.sql` in the same change.
+- **Organization data joins the purge** (#506): a new table gets a row in the service's
+  `testdata/purge_fixture.sql`; a new service gets a `purge` command and `holdsOrganizationData`.
 - **Generated code** in `store/sqlc/gen/` is committed and never edited by hand.
 - **Synced tables:** delete by setting `deleted_at`. After a hard delete, a queued offline edit can
   bring the row back.

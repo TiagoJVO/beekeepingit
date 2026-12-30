@@ -668,6 +668,9 @@ middleware but deliberately doesn't:
 
 ## 8.7 As built (#27)
 
+Since #506 sign-in does not accept an invitation marked `requires_acceptance`, and a person with a
+membership can switch explicitly (§8.28).
+
 Org membership listing + email invitations (FR-ONB-3, FR-TEN-2, NFR-ROL-1, D-3) landed as
 `organizations.invitations` (new table, `data-model.md` §3's `INVITATIONS` shape) plus four
 admin-only routes and one accept-on-login step:
@@ -2917,6 +2920,36 @@ working. To stop them, ship `beekeepingit-page-title` with the expression `retur
 release that marks its eight bindings and the two `policy-always-run` identification bindings
 `state: absent`, named with `!Find`. Never remove the `policy-always-run` pair alone: identification
 would be skipped.
+
+## 8.28 As built (#506) — leaving, switching and deleting an organization
+
+The server side; the routes are in `contracts/openapi/organizations.openapi.yaml`.
+
+- **Leave** ends the caller's own membership, as a removal does, with them as the actor, and
+  withdraws the organization's pending invitation to their verified address. Only their own
+  membership authorizes it: anything else, a platform operator included, is `404`.
+- **Outcomes**, computed under the organization lock: `leave`; `hand_over_first` (the only admin of
+  an organization with others: `409 organization.last_admin`); `delete_organization` (the only
+  member). The request says which the person saw, and any difference is
+  `409 organization.outcome_changed`.
+- **Delete**: the organization, its memberships and invitations go in that transaction, with a
+  `pending_purges` row for the nightly job ([history.md §7](history.md#7-immutability--retention-resolves-q-his)).
+  Its invitation send times of the last 24 hours are kept, without the organization, so deleting does
+  not free the daily mail ceiling (§8.21). The id cannot be claimed again until the purge closes.
+  A request that waited for the lock of a deleted organization is `404`.
+- **Switch**: `POST /v1/organizations/me/invitations/{id}/accept` leaves and joins in one
+  transaction, locking both organizations in id order. `GET /v1/organizations/me/invitations` lists
+  what can be accepted, by the token's **verified** address.
+- **Nobody is moved by surprise**: a leave or a deletion marks the invitations to the caller's
+  address that were already waiting at other organizations `requires_acceptance`. Sign-in (§8.7)
+  skips those. An invitation made later joins at sign-in, as before. An admin's removal marks nothing.
+- **Public route**: `GET /v1/organizations/purge-status` takes no token and answers
+  `{"overdue": bool}`, no identifier and no count, for the daily maintenance check.
+
+The other services keep a caller's organization for 60 seconds, so a write can still land just after
+a deletion. The purge takes orders older than 15 minutes, which removes it.
+
+---
 
 ## 9. Acceptance-criteria traceability (#109)
 

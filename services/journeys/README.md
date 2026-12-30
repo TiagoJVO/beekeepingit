@@ -131,3 +131,9 @@ same HIGH-severity fix activities' own review closed). `journey_id` itself
 (a same-schema reference) is verified with a plain org-scoped DB read
 instead — no HTTP call needed, since this service owns the `journeys` table
 directly.
+
+## Purge
+
+`purge` erases the organizations listed in `PURGE_ORDERS_FILE` from this schema, history included, as
+its migrator role: the nightly job of #506 (`history.md` §7.1). A new table with an
+`organization_id` needs a row in `testdata/purge_fixture.sql`.

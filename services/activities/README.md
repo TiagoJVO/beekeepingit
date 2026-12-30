@@ -244,3 +244,9 @@ attribution isn't even representable on the wire. Covered by
 `TestActivitiesRest_Create_AttributionIsFromClaims_NeverClientSupplied` and
 the attribution assertion in
 `TestActivitiesSync_ValidateThenApply_CreateActivity_Success`.
+
+## Purge
+
+`purge` erases the organizations listed in `PURGE_ORDERS_FILE` from this schema, history included, as
+its migrator role: the nightly job of #506 (`history.md` §7.1). A new table with an
+`organization_id` needs a row in `testdata/purge_fixture.sql`.

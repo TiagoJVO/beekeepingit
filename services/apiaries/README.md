@@ -109,3 +109,9 @@ sync-apply) are covered by `TestApiariesSlice_CrossOrg_*`/`TestApiariesRest_Cros
 `main_test.go`. See
 [ADR-0002](../../docs/adr/0002-multi-tenancy.md) for the tenancy model and the RLS-deferral
 decision.
+
+## Purge
+
+`purge` erases the organizations listed in `PURGE_ORDERS_FILE` from this schema, history included, as
+its migrator role: the nightly job of #506 (`history.md` §7.1). A new table with an
+`organization_id` needs a row in `testdata/purge_fixture.sql`.

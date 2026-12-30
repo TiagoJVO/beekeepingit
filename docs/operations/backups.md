@@ -627,6 +627,14 @@ Then, still before reopening:
   Secrets are new ones that the restored accounts do not have. Then
   [end every session](../../infra/README.md#end-every-session-980), everybody.
 
+### Deleted organizations come back
+
+A restore to a time before a deletion (`#506`) brings the organization, its members and its data
+back, and nothing in the restored database says that it was deleted. Before the environment opens
+again, look for `organization deleted` in the logs since the restore point, and ask each of those
+people again. An order that was still waiting at that time is purged by the next night's job, which
+does not run during the restore.
+
 ## Rehearsal
 
 `backup-drill.yml` backs up and restores both databases on a throwaway cluster every week, with or
