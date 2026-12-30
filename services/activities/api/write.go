@@ -101,6 +101,7 @@ type activityDTO struct {
 func Router(pool *pgxpool.Pool, verifier *ApiaryVerifier, journeyVerifier *JourneyVerifier) http.Handler {
 	q := sqlcgen.New(pool)
 	r := chi.NewRouter()
+	r.Get("/export", exportActivities(pool))
 	r.Get("/{activityId}/history", getActivityHistory(q))
 	r.Post("/", createActivity(pool, verifier, journeyVerifier))
 	r.Patch("/{activityId}", updateActivity(pool, verifier))

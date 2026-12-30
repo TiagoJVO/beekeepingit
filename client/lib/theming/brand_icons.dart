@@ -34,6 +34,7 @@ abstract final class BrandIcons {
   static const IconData edit = Icons.edit_outlined;
   static const IconData delete = Icons.delete_outline;
   static const IconData search = Icons.search;
+  static const IconData exportData = Icons.file_download_outlined;
   static const IconData close = Icons.close;
 
   // States.

@@ -106,6 +106,37 @@ paths:
         '422':
           $ref: './_shared/components.openapi.yaml#/components/responses/UnprocessableEntity'
 
+  /apiaries/export:
+    get:
+      operationId: exportApiaries
+      summary: Export the organization's apiaries and stock declarations (FR-IE-1)
+      description: >-
+        Any active member of the organization. Unpaginated, read at one point in time, ordered
+        by `created_at` then `id`. Null values are written as null. No organization or user ids.
+        Deleted apiaries are included (`deleted_at` set, `notes` null) because live activities
+        refer to them. Deleted stock declarations are not.
+      tags: [Apiaries]
+      parameters:
+        - $ref: './_shared/components.openapi.yaml#/components/parameters/ExpectedOrganizationHeader'
+      responses:
+        '200':
+          description: The whole export, never a part of it.
+          headers:
+            Cache-Control:
+              $ref: './_shared/components.openapi.yaml#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiaryExport'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: './_shared/components.openapi.yaml#/components/responses/OrganizationMismatch'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+
   /apiaries/{apiaryId}:
     parameters:
       - $ref: '#/components/parameters/ApiaryId'
@@ -386,3 +417,76 @@ components:
         method:
           const: straight_line
       required: [from, to, distance_m, method]
+
+    ApiaryExport:
+      type: object
+      properties:
+        format_version:
+          type: integer
+          description: The version of this shape, `1`.
+        apiaries:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExportedApiary'
+        stock_declarations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExportedStockDeclaration'
+      required: [format_version, apiaries, stock_declarations]
+
+    ExportedApiary:
+      type: object
+      properties:
+        id:
+          $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+        name:
+          type: string
+        location:
+          $ref: './_shared/components.openapi.yaml#/components/schemas/GeoPoint'
+        place_label:
+          type: [string, "null"]
+        notes:
+          type: [string, "null"]
+        registration_number:
+          type: [string, "null"]
+          description: This apiary's own number; null or empty means the organization's.
+        counters:
+          type: object
+          description: Every stored counter type (`hive`, `super`, `empty_hive`, `swarm`) with its value.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: [string, "null"]
+          format: date-time
+      required: [id, name, location, place_label, notes, registration_number, counters, created_at, updated_at, deleted_at]
+
+    ExportedStockDeclaration:
+      type: object
+      properties:
+        id:
+          $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+        registration_number:
+          type: string
+        declared_on:
+          type: string
+          format: date
+        total_hive_count:
+          type: integer
+        breakdown:
+          type: array
+          description: The per-apiary snapshot as it was stored.
+          items:
+            type: object
+        notes:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required: [id, registration_number, declared_on, total_hive_count, breakdown, notes, created_at, updated_at]

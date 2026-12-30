@@ -3,6 +3,7 @@ import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/geo/device_location.dart';
 import 'package:beekeepingit_client/features/activities/activities_repository.dart';
 import 'package:beekeepingit_client/features/apiaries/apiaries_repository.dart';
+import 'package:beekeepingit_client/features/export/export_repository.dart';
 import 'package:beekeepingit_client/features/journeys/journeys_repository.dart';
 import 'package:beekeepingit_client/features/members/members_repository.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
@@ -138,6 +139,7 @@ Widget _buildApp({List<StockDeclaration> declarations = const []}) {
       stockDeclarationsStreamProvider.overrideWith(
         (ref) => Stream.value(declarations),
       ),
+      exportUnsentCountProvider.overrideWith((ref) async => 0),
       syncRejectedOpsProvider.overrideWith(
         (ref) => Stream.value(const <RejectedOp>[]),
       ),
@@ -182,6 +184,12 @@ const _pushedScreens = <_PushedScreen>[
     backButton: Key('organization-details-back-button'),
     destination: '/account',
     description: 'the organization-details screen',
+  ),
+  (
+    route: '/organization/export',
+    backButton: Key('export-back-button'),
+    destination: '/account',
+    description: 'the export screen',
   ),
   (
     route: '/stock-declarations',
