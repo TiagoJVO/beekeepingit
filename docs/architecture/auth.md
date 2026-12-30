@@ -3030,7 +3030,8 @@ a deletion. The purge takes orders older than 15 minutes, which removes it.
   and tick; unsent and refused changes, read from the queue on opening and again on the final tap,
   with a second question before they are discarded.
 - The device changes only on the server's word. A `204` drops the cached organization; a switch's
-  answer is cached and set. After a network error, a `404` or a server fault it asks
+  answer is cached and set. After a network error, a `404`, a server fault or any answer that is not
+  the one asked for (only a `204` means left) it asks
   `GET /organizations/me`; if that fails too it says it could not confirm, and offers to check again.
   Offline is known from the failed request only.
 - Another device of the same person asks again when the app comes back to the front, at most once a

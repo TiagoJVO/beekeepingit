@@ -258,9 +258,10 @@ trade-off, not an oversight:
 - **Membership-loss and organization-change wipes** are not a user action on this device, so there
   is nobody to ask first; when the upload queue or the refused list is not empty, the app says
   afterwards, once: "You no longer belong to {name}. {count} unsent changes on this device were
-  removed." (#506, `wipe_notice.dart`). The notice is kept until dismissed, and nothing is said of
-  changes the person confirmed discarding when leaving or switching. Keeping stale/inaccessible data around instead would violate the very
-  guarantee the purge exists to enforce. Moreover, a removed member's unsynced writes were never
+  removed." (#506, `wipe_notice.dart`). The notice is kept until dismissed and shown only to the
+  person whose store it was, since a session can end without a sign-out; nothing is said of changes
+  they confirmed discarding when leaving or switching. Keeping stale or inaccessible data around
+  instead would violate the very guarantee the purge exists to enforce. Moreover, a removed member's unsynced writes were never
   going to be accepted server-side anyway — the next sync re-checks membership and rejects the
   push regardless (auth.md §6.4, "gains nothing server-side"). The server-side conflict log (§4.2)
   remains the safety net for an LWW loss in general; it does not cover discarded-at-purge writes,
