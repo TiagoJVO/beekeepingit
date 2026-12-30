@@ -6,6 +6,7 @@ import {
   Locator,
   Page,
 } from "@playwright/test";
+import { createHmac } from "node:crypto";
 
 /**
  * Shared e2e plumbing, extracted from slice.spec.ts (#361) so the
@@ -345,6 +346,99 @@ export async function readIdTokenClaims(page: Page): Promise<Record<string, unkn
   return JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
 }
 
+/** A page of the provider's sign-in, as its flow executor answers it. */
+export interface Challenge {
+  component: string;
+  config_url?: string;
+  device_challenges?: { device_class: string }[];
+}
+
+/** Every page the flow executor gives this browser from now on, in order. */
+export function watchSignIn(page: Page): Challenge[] {
+  const seen: Challenge[] = [];
+  page.on("response", async (response) => {
+    if (!response.url().includes("/api/v3/flows/executor/")) return;
+    const body = (await response.json().catch(() => null)) as Challenge | null;
+    if (body?.component) seen.push(body);
+  });
+  return seen;
+}
+
+/** The authenticator apps this worker set up: the key, and the last 30 seconds it used. */
+const apps = new Map<string, { key: Buffer; step: number }>();
+
+function base32(text: string): Buffer {
+  let bits = "";
+  for (const letter of text.replace(/=+$/, "")) {
+    bits += "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(letter).toString(2).padStart(5, "0");
+  }
+  const bytes = bits.match(/.{8}/g) ?? [];
+  return Buffer.from(bytes.map((byte) => parseInt(byte, 2)));
+}
+
+/** The code an authenticator app shows in the 30-second step `step` (RFC 6238). */
+function appCode(key: Buffer, step: number): string {
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const mac = createHmac("sha1", key).update(counter).digest();
+  const number = mac.readUInt32BE(mac[mac.length - 1] & 15) & 0x7fffffff;
+  return String(number % 1_000_000).padStart(6, "0");
+}
+
+/** The stage's own button: not one of the "Continue with …" buttons of the sources. */
+const stageButton = (page: Page) => page.locator('button[type="submit"]:visible').first();
+
+async function typeAppCode(page: Page, user: string) {
+  const app = apps.get(user);
+  if (!app) throw new Error(`${user} is asked for a code, but this run set no app up for it`);
+  const now = () => Math.floor(Date.now() / 30_000);
+  // The provider refuses a second code from the same 30 seconds.
+  while (now() <= app.step) await page.waitForTimeout(1_000);
+  app.step = now();
+  await page.locator('input[name="code"]').fill(appCode(app.key, app.step));
+  await stageButton(page).click();
+}
+
+/** Types the first code of the app whose set-up page is `challenge`, and remembers the app. */
+export async function setUpApp(page: Page, user: string, challenge: Challenge) {
+  const secret = new URL(challenge.config_url!).searchParams.get("secret")!;
+  apps.set(user, { key: base32(secret), step: 0 });
+  await typeAppCode(page, user);
+}
+
+/**
+ * Answers what the provider asks after the password (#896, #964): the set-up of an authenticator
+ * app, the recovery codes that follow it, or a code from the app set up earlier. An account that
+ * is asked for nothing passes straight through. Returns once the address matches `done`.
+ */
+export async function finishTwoStep(page: Page, user: string, seen: Challenge[], done: RegExp) {
+  const deadline = Date.now() + 90_000;
+  let next = 0;
+  while (!done.test(page.url())) {
+    const challenge = seen[next];
+    if (!challenge) {
+      if (Date.now() > deadline) {
+        const last = seen.at(-1)?.component ?? "nothing";
+        throw new Error(`sign-in of ${user} stopped at ${last} (${page.url()})`);
+      }
+      await page.waitForTimeout(200);
+      continue;
+    }
+    next += 1;
+    if (challenge.component === "ak-stage-authenticator-totp") {
+      await setUpApp(page, user, challenge);
+    } else if (challenge.component === "ak-stage-authenticator-static") {
+      await stageButton(page).click();
+    } else if (challenge.component === "ak-stage-authenticator-validate") {
+      // With codes too, the page asks which one first, unless the app was the one used last.
+      const choice = page.getByRole("button", { name: /traditional authenticator/i });
+      await choice.or(page.locator('input[name="code"]')).first().waitFor();
+      if (await choice.isVisible()) await choice.click();
+      await typeAppCode(page, user);
+    }
+  }
+}
+
 /**
  * Drives a full Authorization Code + PKCE login through the ADMIN app and returns
  * once the callback has landed back on the admin origin (so the code exchange is
@@ -401,14 +495,15 @@ export async function adminSignIn(page: Page, user: string, pass: string) {
       `admin sign-in never reached the IdP (still at ${page.url()}): ${detail.replace(/\s+/g, " ").slice(0, 300)}`,
     );
   }
+  const seen = watchSignIn(page);
   await submitAuthentikForm(page, user, pass);
 
   // Back on the admin origin means the code exchange completed; the access token
   // is now persisted by oidc-client-ts. Anchored — an unanchored match would also
   // hit the IdP's flow URLs, whose ?next= embeds the admin origin.
-  await page.waitForURL(new RegExp(`^${ADMIN_ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`), {
-    timeout: 60_000,
-  });
+  const back = new RegExp(`^${ADMIN_ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+  await finishTwoStep(page, user, seen, back);
+  await page.waitForURL(back, { timeout: 60_000 });
 }
 
 /**

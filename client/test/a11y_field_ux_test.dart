@@ -266,6 +266,7 @@ void main() {
       for (final key in [
         'account-save-button',
         'account-change-password-button',
+        'account-two-step-button',
         'account-manage-members-button',
         'account-logout-button',
       ]) {

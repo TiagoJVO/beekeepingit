@@ -434,6 +434,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountChangePasswordButton => 'Change password';
 
   @override
+  String get accountTwoStepHint =>
+      'Asks for a second step when you sign in, with an authenticator app or a passkey. On your account page, in a new tab, choose Enroll, then TOTP Device for an app or WebAuthn device for a passkey. To turn it off, delete every device listed there, Static Token (the recovery codes) included.';
+
+  @override
+  String get accountTwoStepButton => 'Two-step verification';
+
+  @override
   String get accountOrganizationSectionTitle => 'Organisation';
 
   @override

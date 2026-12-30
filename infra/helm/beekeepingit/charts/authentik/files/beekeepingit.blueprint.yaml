@@ -68,6 +68,21 @@ entries:
       - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-authentication-flow]]]
     attrs:
       identifiers: { path: default/flow-default-authentication-flow.yaml }
+  - model: authentik_blueprints.metaapplyblueprint
+    conditions:
+      - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-authenticator-totp-setup]]]
+    attrs:
+      identifiers: { path: default/flow-default-authenticator-totp-setup.yaml }
+  - model: authentik_blueprints.metaapplyblueprint
+    conditions:
+      - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-authenticator-webauthn-setup]]]
+    attrs:
+      identifiers: { path: default/flow-default-authenticator-webauthn-setup.yaml }
+  - model: authentik_blueprints.metaapplyblueprint
+    conditions:
+      - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-authenticator-static-setup]]]
+    attrs:
+      identifiers: { path: default/flow-default-authenticator-static-setup.yaml }
   - model: authentik_core.group
     id: group-platform-operator
     identifiers: { name: platform-operator }
@@ -953,6 +968,9 @@ entries:
         .ak-static-page,body{background:var(--bkit-ground)!important;font-family:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif}
         .pf-c-button.pf-m-primary{background:#FCAE1A!important;border-color:#FCAE1A!important;color:#3A2E14!important;font-weight:600;min-height:44px}
         .pf-c-button.pf-m-primary:hover,.pf-c-button.pf-m-primary:active{background:#FFC24D!important;border-color:#FFC24D!important;color:#3A2E14!important}
+        .pf-c-dropdown__toggle.pf-m-primary{background:#FCAE1A!important;color:#3A2E14!important;font-weight:600;min-height:44px}
+        .pf-c-dropdown__toggle.pf-m-primary:hover,.pf-c-dropdown__toggle.pf-m-primary:active,.pf-c-dropdown__toggle.pf-m-primary[aria-expanded="true"]{background:#FFC24D!important}
+        .pf-c-dropdown__toggle.pf-m-primary *{color:inherit!important}
         .pf-c-button,.pf-c-form-control{min-height:44px}
         .pf-c-login__main-footer-links-item a,.pf-c-login__main-footer-band a,.ak-static-page a{display:inline-flex;align-items:center;min-height:44px}
         .pf-c-button:focus-visible,.pf-c-form-control:focus-visible,a:focus-visible{outline:3px solid #FFC24D!important;outline-offset:2px!important}
@@ -964,6 +982,9 @@ entries:
         .pf-c-login__main{--pf-global--BackgroundColor--100:var(--bkit-ground);--bkit-field-height:56px;--bkit-field-radius:14px;--bkit-align:center;--bkit-label-gap:6px}
         .pf-c-card{--pf-global--BackgroundColor--dark-100:#3D3454;border-radius:16px}
         select.pf-c-form-control{padding-left:16px!important}
+        .primary-content .username{min-width:0;overflow-wrap:anywhere}
+        .qr-buttons .pf-c-button,.pf-c-button.authenticator-button,.authenticator-button .pf-c-title{white-space:normal}
+        input.pf-c-form-control.pf-m-monospace{font-family:'Archivo','Segoe UI',system-ui,-apple-system,sans-serif}
         .pf-c-form-control{--pf-c-form-control--PaddingLeft:16px;height:auto;min-height:var(--bkit-field-height,44px);border:1px solid var(--bkit-border)!important;border-radius:var(--bkit-field-radius,12px)!important}
         .pf-c-button{border-radius:12px}
         a.pf-c-button{display:inline-flex;align-items:center;justify-content:center}
@@ -989,6 +1010,7 @@ entries:
         .pf-c-page{--ak-user-interface--slant-m-dark:var(--bkit-ground)!important;--ak-user-interface--slant-m-light:var(--bkit-ground)!important}
         .pf-c-page__header-brand .pf-c-brand{height:36px!important;width:auto}
         @media (max-width:600px){ak-form-element-horizontal::part(form-group){grid-template-columns:[label control] 1fr}}
+        @media (max-width:600px){ak-tabs{grid-template-columns:minmax(0,1fr)!important}}
         ak-locale-select{max-width:calc(100% - 2rem)}
         @media (max-width:22.5em) and (max-height:47.5em){.pf-c-login__main-header.pf-c-brand{padding-left:3.5rem}}
         @media (max-width:19.99em){.pf-c-login__main-header.pf-c-brand{padding-left:0;padding-right:0;margin-top:3rem}}
@@ -1169,7 +1191,14 @@ entries:
   # On the login stage itself, because every other check before it can be skipped: the email
   # stage only runs for an account that still needs it. It decides, so a refusal puts a deny page
   # in the stage's place, and an error returns False, which skips the stage: no session either way.
-  # MUST stay the only policy on these two bindings: with any-mode, one passing policy would skip it.
+  #
+  # And a privileged account (a superuser, or in `platform-operator`, a parent group included) gets a
+  # session only with a second step (#964, D-32): a device this sign-in proved, which still exists,
+  # or the app it set up. The same for anybody who has an app or a passkey: a sign-in begun before
+  # they added it was not asked for it. Whatever was skipped before, this holds. auth.md §8.28.
+  #
+  # MUST stay the only policy that decides on these four bindings (the login stages of password,
+  # sign-up, Google sign-up and Google): with any-mode, one other passing policy would skip it.
   - model: authentik_policies_expression.expressionpolicy
     id: policy-login-own-account
     identifiers: { name: beekeepingit-login-own-account }
@@ -1213,6 +1242,48 @@ entries:
             message = "Your password has changed. Please sign in again."
             if portuguese:
                 message = "A sua palavra-passe mudou. Inicie sessão novamente."
+        if not message and user and user.pk:
+            try:
+                from authentik.core.models import User
+
+                # Read again: a plan keeps the account, and its privilege, as they were.
+                person = User.objects.get(pk=user.pk)
+                must = person.is_superuser or person.all_groups().filter(name="platform-operator").exists()
+                try:
+                    from authentik.stages.authenticator_static.models import StaticDevice
+                    from authentik.stages.authenticator_totp.models import TOTPDevice
+                    from authentik.stages.authenticator_webauthn.models import WebAuthnDevice
+                except ImportError:
+                    # A renamed module refuses the privileged and nobody else.
+                    if must:
+                        raise
+                else:
+                    must = must or any(
+                        model.objects.filter(user_id=person.pk, confirmed=True).exists()
+                        for model in (TOTPDevice, WebAuthnDevice)
+                    )
+                if must:
+                    args = flow_plan.context.get("auth_method_args") or {}
+                    proven = any(
+                        type(device) in (TOTPDevice, WebAuthnDevice, StaticDevice)
+                        and type(device).objects.filter(
+                            pk=device.pk, user_id=person.pk, confirmed=True
+                        ).exists()
+                        for device in args.get("mfa_devices") or []
+                    )
+                    key = flow_plan.context.get("beekeepingit_two_step_key")
+                    fresh = bool(key) and (
+                        TOTPDevice.objects.filter(user_id=person.pk, confirmed=True, key=key).exists()
+                    )
+                    if not (proven or fresh):
+                        message = "This account needs two-step verification. Please sign in again."
+                        if portuguese:
+                            message = "Esta conta precisa da verificação em dois passos. Inicie sessão novamente."
+            except Exception as exc:
+                ak_logger.warning("two-step check failed", exc=str(exc))
+                message = "Sign-in is not available right now. Please try again later."
+                if portuguese:
+                    message = "Não é possível iniciar sessão neste momento. Tente novamente mais tarde."
         if message:
             flow_plan.bindings[0].stage = DenyStage(
                 name="beekeepingit-login-own-account", deny_message=message
@@ -1987,6 +2058,14 @@ entries:
       stage:
         !Find [authentik_stages_user_login.userloginstage, [name, default-authentication-login]]
       order: 100
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-login-own-account
+      target: !KeyOf binding-source-enrollment-user-login
+      order: 0
 
   # === Source AUTHENTICATION flow, owned HERE (#594, NFR-TST-1, NFR-SEC-1) ====
   #
@@ -2040,19 +2119,21 @@ entries:
   # as the password login stage (last entry of this file): the SSO session a
   # federated login creates ends like the one a password login creates.
   #
+  # The only other stages are the second step's, bound under "Two-step verification" below.
+  #
   # Verified by: scripts/check-federation-source-posture.sh (static — every
   # source references THIS flow by `!KeyOf`, and the flow carries its login
-  # stage, its SSO gate and NO other stage), and
+  # stage, its SSO gate, the second step's stages and NO other), and
   # infra/ci/authentik-federation-probe.py (live — the deployed source points at
-  # this flow, the flow's only stage is a user_login, and one sign-in is driven
-  # through it end to end).
+  # this flow, its stages are those, and sign-ins are driven through it end to
+  # end).
   - model: authentik_flows.flow
     id: flow-source-authentication
     identifiers: { slug: beekeepingit-source-authentication }
     attrs:
       name: beekeepingit-source-authentication
-      # Stays English: this flow shows no page in a normal run.
-      title: Signing you in
+      # The second step is asked on this flow too (#896).
+      title: Sign in
       designation: authentication
       # An already-authenticated user does not re-enter this flow; a signed-in
       # user connects a source via Connected services instead (auth.md §8.13).
@@ -2582,11 +2663,20 @@ entries:
             # must lock in any case too, or the lock would reveal which accounts exist.
             context__username__iexact=user.username,
         )
+        # After Google only wrong codes count: wrong passwords, which take no credential at all,
+        # must not close this way in.
+        if flow_plan.context.get("is_sso"):
+            failures = failures.filter(context__auth_method_args__device_class__isnull=False)
         locked = failures.filter(client_ip=client_ip).count() >= MAX_PER_SOURCE
         # Guessing spread over many addresses. Never applied to an address the owner has
         # signed in from before, nor to someone who already passed the password (or Google),
         # so an attacker cannot use it to lock the owner out of their usual connection.
-        if not locked and not hasattr(user, "backend") and failures.count() >= MAX_PER_ACCOUNT:
+        if (
+            not locked
+            and not hasattr(user, "backend")
+            and not flow_plan.context.get("is_sso")
+            and failures.count() >= MAX_PER_ACCOUNT
+        ):
             locked = not (
                 user.pk
                 and Event.objects.filter(
@@ -2782,7 +2872,7 @@ entries:
   #
   # Authentik creates users from a user_write stage as `external`, and refuses `external` users
   # its account page (`/if/user/`), where they change their password and set up two-step
-  # verification (which Google sign-in does not ask for yet, #896). The two enrollment stages above therefore create `internal` users.
+  # verification. The two enrollment stages above therefore create `internal` users.
   #
   # Users who already exist are changed by this policy the next time they sign in. Like the
   # lockout above it never votes (always False) and shares its binding with a policy that
@@ -2806,18 +2896,24 @@ entries:
       policy: !KeyOf policy-internal-user-type
       target: !KeyOf binding-auth-email-verification-write
       order: 5
-  # Google sign-in of a returning user. policy-always-run MUST stay next to it, or the login
-  # stage is skipped.
+  # Google sign-in of a returning user, next to policy-login-own-account, which decides.
   - model: authentik_policies.policybinding
     identifiers:
       policy: !KeyOf policy-internal-user-type
       target: !KeyOf binding-source-authentication-login
       order: 5
+  # Decided by the login check now (#964). Blueprints never prune, so the old row is removed by name.
   - model: authentik_policies.policybinding
+    state: absent
     identifiers:
       policy: !KeyOf policy-always-run
       target: !KeyOf binding-source-authentication-login
       order: 10
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-login-own-account
+      target: !KeyOf binding-source-authentication-login
+      order: 0
 
   # === Changing a password follows the registration rule (#941, NFR-SEC-1, FR-ONB-1) ===
   #
@@ -3335,10 +3431,16 @@ entries:
       name: beekeepingit-page-title
       expression: |
         try:
-            if (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt"):
-                flow = http_request.parser_context["view"].flow
+            portuguese = (getattr(http_request, "LANGUAGE_CODE", "") or "").startswith("pt")
+            flow = http_request.parser_context["view"].flow
+            # Authentik's own set-up flows: their English titles are replaced too. One title for the
+            # three, as the page of recovery codes is shown inside the other two.
+            if flow.slug.startswith("default-authenticator-") and flow.slug.endswith("-setup"):
+                flow.title = "Verificação em dois passos" if portuguese else "Two-step verification"
+            if portuguese:
                 title = {
                     "default-authentication-flow": "Iniciar sessão",
+                    "beekeepingit-source-authentication": "Iniciar sessão",
                     "beekeepingit-enrollment": "Criar conta",
                     "beekeepingit-recovery": "Redefinir palavra-passe",
                     "default-password-change": "Alterar palavra-passe",
@@ -3608,6 +3710,372 @@ entries:
       policy: !KeyOf policy-source-linked-mail
       target: !KeyOf rule-source-linked
       order: 0
+
+  # === Two-step verification (#896, #964, NFR-SEC-1, D-32) ====================
+  #
+  # Anybody may add an authenticator app or a passkey, and is then asked for it, by password and
+  # through Google. A privileged account must: at its next sign-in it sets up an app, and the login
+  # stage refuses it without a second step (see policy-login-own-account). After the first app or
+  # passkey come the recovery codes. auth.md §8.28.
+  #
+  # `beekeepingit-two-step-setup` is the ONE policy that decides on every binding of a set-up stage,
+  # ours and Authentik's own. It runs on every request, the answer included, so a page that is no
+  # longer wanted cannot be answered. Authentik's set-up stages are bound directly: a stage picked
+  # in a validation stage runs with no policy of its own.
+  #
+  # Codes are twelve random characters and our lockout counts wrong ones, so they are not slowed
+  # down as well: Authentik tries a typed code on the codes first, and after months of app codes a
+  # recovery code was refused.
+  - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+    identifiers: { name: default-authentication-mfa-validation }
+    attrs:
+      static_otp_throttling_factor: 0
+  # For the Google flow. No device: nothing is asked.
+  - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+    id: stage-two-step-validate
+    identifiers: { name: beekeepingit-two-step-validate }
+    attrs:
+      name: beekeepingit-two-step-validate
+      not_configured_action: skip
+      device_classes: [static, totp, webauthn]
+      static_otp_throttling_factor: 0
+  # An error is False: the stage is skipped, which opens nothing.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-two-step-setup
+    identifiers: { name: beekeepingit-two-step-setup }
+    attrs:
+      name: beekeepingit-two-step-setup
+      expression: |
+        from authentik.core.models import User
+        from authentik.stages.authenticator_static.models import (
+            AuthenticatorStaticStage,
+            StaticDevice,
+        )
+        from authentik.stages.authenticator_totp.models import AuthenticatorTOTPStage, TOTPDevice
+        from authentik.stages.authenticator_webauthn.models import WebAuthnDevice
+
+        flow_plan = request.context.get("flow_plan")
+        if not flow_plan or not flow_plan.bindings:
+            return False
+        person = flow_plan.context.get("pending_user") or http_request.user
+        person = User.objects.filter(pk=person.pk).first() if person and person.pk else None
+        if not person:
+            return False
+
+        # Authentik keeps a secret or codes not yet confirmed in the browser's session, and takes
+        # them from there whoever is asking. What an earlier person left goes first.
+        session = http_request.session
+        for key in ("totp_device", "static_device"):
+            held = session.get(key)
+            if held is not None and held.user_id != person.pk:
+                del session[key]
+                session.pop(key + "_tokens", None)
+
+        def confirmed(model):
+            return model.objects.filter(user=person, confirmed=True)
+
+        strong = confirmed(TOTPDevice).exists() or confirmed(WebAuthnDevice).exists()
+        codes = confirmed(StaticDevice).filter(token_set__isnull=False).exists()
+        slug = http_request.parser_context["view"].flow.slug
+        stage = flow_plan.bindings[0].stage
+        app_stage = isinstance(stage, AuthenticatorTOTPStage)
+        codes_stage = isinstance(stage, AuthenticatorStaticStage)
+
+        if slug not in ("default-authentication-flow", "beekeepingit-source-authentication"):
+            # Authentik's set-up flows, opened from the account page.
+            static_flow = slug == "default-authenticator-static-setup"
+            if codes_stage:
+                # On request there; after a first app or passkey only when none are left. Never
+                # codes alone: they run out, and then nothing lets the person in.
+                return strong and (static_flow or not codes)
+            if app_stage and static_flow:
+                return not strong
+            return True
+
+        if not (person.is_superuser or person.all_groups().filter(name="platform-operator").exists()):
+            return False
+        args = flow_plan.context.get("auth_method_args") or {}
+        proven = any(
+            type(device) in (TOTPDevice, WebAuthnDevice, StaticDevice)
+            and type(device).objects.filter(pk=device.pk, user_id=person.pk, confirmed=True).exists()
+            for device in args.get("mfa_devices") or []
+        )
+        if app_stage:
+            # Not for somebody who holds codes and was not asked for one.
+            if strong or (confirmed(StaticDevice).exists() and not proven):
+                return False
+            # Each sign-in shows a secret of its own: one that an abandoned sign-in left in the
+            # browser may have been noted by somebody else. The login stage accepts this app, and no
+            # other, as set up by this sign-in.
+            held = session.get("totp_device")
+            if held is None or held.key != flow_plan.context.get("beekeepingit_two_step_key"):
+                held = TOTPDevice(
+                    user=person, confirmed=False, digits=stage.digits, name="TOTP Authenticator"
+                )
+                session["totp_device"] = held
+                flow_plan.context["beekeepingit_two_step_key"] = held.key
+            return True
+        key = flow_plan.context.get("beekeepingit_two_step_key")
+        fresh = bool(key) and confirmed(TOTPDevice).filter(key=key).exists()
+        # Codes open the account, so they are shown only to somebody who has shown a second step.
+        return codes_stage and strong and not codes and (proven or fresh)
+  - model: authentik_flows.flowstagebinding
+    id: binding-auth-two-step-setup
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_totp.authenticatortotpstage,
+          [name, default-authenticator-totp-setup],
+        ]
+      order: 32
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_flows.flowstagebinding
+    id: binding-auth-two-step-codes
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_static.authenticatorstaticstage,
+          [name, default-authenticator-static-setup],
+        ]
+      order: 34
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_flows.flowstagebinding
+    id: binding-source-authentication-two-step
+    identifiers:
+      target: !KeyOf flow-source-authentication
+      stage: !KeyOf stage-two-step-validate
+      order: -40
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_flows.flowstagebinding
+    id: binding-source-authentication-two-step-setup
+    identifiers:
+      target: !KeyOf flow-source-authentication
+      stage:
+        !Find [
+          authentik_stages_authenticator_totp.authenticatortotpstage,
+          [name, default-authenticator-totp-setup],
+        ]
+      order: -30
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_flows.flowstagebinding
+    id: binding-source-authentication-two-step-codes
+    identifiers:
+      target: !KeyOf flow-source-authentication
+      stage:
+        !Find [
+          authentik_stages_authenticator_static.authenticatorstaticstage,
+          [name, default-authenticator-static-setup],
+        ]
+      order: -20
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  # Authentik's own binding of each set-up stage, looked up and never written, to hang the policy on.
+  - model: authentik_flows.flowstagebinding
+    id: binding-totp-setup-stock
+    state: created
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authenticator-totp-setup]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_totp.authenticatortotpstage,
+          [name, default-authenticator-totp-setup],
+        ]
+  - model: authentik_flows.flowstagebinding
+    id: binding-webauthn-setup-stock
+    state: created
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authenticator-webauthn-setup]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_webauthn.authenticatorwebauthnstage,
+          [name, default-authenticator-webauthn-setup],
+        ]
+  - model: authentik_flows.flowstagebinding
+    id: binding-static-setup-stock
+    state: created
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authenticator-static-setup]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_static.authenticatorstaticstage,
+          [name, default-authenticator-static-setup],
+        ]
+  # The account page: codes after a first app or passkey, and an app before codes on their own.
+  - model: authentik_flows.flowstagebinding
+    id: binding-totp-setup-codes
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authenticator-totp-setup]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_static.authenticatorstaticstage,
+          [name, default-authenticator-static-setup],
+        ]
+      order: 10
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_flows.flowstagebinding
+    id: binding-webauthn-setup-codes
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authenticator-webauthn-setup]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_static.authenticatorstaticstage,
+          [name, default-authenticator-static-setup],
+        ]
+      order: 10
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_flows.flowstagebinding
+    id: binding-static-setup-app
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authenticator-static-setup]]
+      stage:
+        !Find [
+          authentik_stages_authenticator_totp.authenticatortotpstage,
+          [name, default-authenticator-totp-setup],
+        ]
+      order: -5
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-login-lockout
+      target: !KeyOf binding-source-authentication-two-step
+      order: 5
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-always-run
+      target: !KeyOf binding-source-authentication-two-step
+      order: 10
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-source-authentication-two-step
+      order: 20
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-two-step-setup
+      target: !KeyOf binding-auth-two-step-setup
+      order: 0
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-login-lockout
+      target: !KeyOf binding-auth-two-step-setup
+      order: 5
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-auth-two-step-setup
+      order: 20
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-two-step-setup
+      target: !KeyOf binding-source-authentication-two-step-setup
+      order: 0
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-login-lockout
+      target: !KeyOf binding-source-authentication-two-step-setup
+      order: 5
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-source-authentication-two-step-setup
+      order: 20
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-two-step-setup
+      target: !KeyOf binding-auth-two-step-codes
+      order: 0
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-auth-two-step-codes
+      order: 20
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-two-step-setup
+      target: !KeyOf binding-source-authentication-two-step-codes
+      order: 0
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-source-authentication-two-step-codes
+      order: 20
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-two-step-setup
+      target: !KeyOf binding-totp-setup-stock
+      order: 0
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-totp-setup-stock
+      order: 20
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-two-step-setup
+      target: !KeyOf binding-webauthn-setup-stock
+      order: 0
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-webauthn-setup-stock
+      order: 20
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-two-step-setup
+      target: !KeyOf binding-static-setup-stock
+      order: 0
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-static-setup-stock
+      order: 20
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-two-step-setup
+      target: !KeyOf binding-totp-setup-codes
+      order: 0
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-totp-setup-codes
+      order: 20
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-two-step-setup
+      target: !KeyOf binding-webauthn-setup-codes
+      order: 0
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-webauthn-setup-codes
+      order: 20
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-two-step-setup
+      target: !KeyOf binding-static-setup-app
+      order: 0
+  - model: authentik_policies.policybinding
+    identifiers:
+      policy: !KeyOf policy-page-title
+      target: !KeyOf binding-static-setup-app
+      order: 20
 
   # === The login session ends 8 hours after sign-in (NFR-SEC-1, D-7) ==========
   #

@@ -43,6 +43,58 @@ PORTUGUESE = "policy-portuguese-prompt"
 RESERVED = "policy-enrollment-reserved-username"
 PAGE_TITLE = "policy-page-title"
 MAIL_SUBJECT = "policy-mail-subject"
+TWO_STEP = "policy-two-step-setup"
+SIGN_IN_FLOW = "default-authentication-flow"
+GOOGLE_FLOW = "beekeepingit-source-authentication"
+APP_SETUP = "default-authenticator-totp-setup"
+PASSKEY_SETUP = "default-authenticator-webauthn-setup"
+CODES_SETUP = "default-authenticator-static-setup"
+GOOGLE_LOGIN = "binding-source-authentication-login"
+LOGINS = (
+    "binding-auth-login",
+    "binding-enrollment-user-login",
+    "binding-source-enrollment-user-login",
+    GOOGLE_LOGIN,
+)
+# Who must have a second step (#964, D-32). Written in two policies, which must agree.
+PRIVILEGED = (
+    'person.is_superuser or person.all_groups().filter(name="platform-operator").exists()'
+)
+
+
+def in_flow(slug):
+    return f"!Find [authentik_flows.flow, [slug, {slug}]]"
+
+
+def set_up_stage(kind):
+    return (
+        f"!Find [authentik_stages_authenticator_{kind}.authenticator{kind}stage, "
+        f"[name, default-authenticator-{kind}-setup]]"
+    )
+
+
+GOOGLE_TARGET = "!KeyOf flow-source-authentication"
+# Every binding of a set-up stage, ours and Authentik's own (no order: looked up, never written).
+# TWO_STEP is the one policy that decides each of them.
+SET_UPS = {
+    "binding-auth-two-step-setup": (in_flow(SIGN_IN_FLOW), set_up_stage("totp"), "32"),
+    "binding-auth-two-step-codes": (in_flow(SIGN_IN_FLOW), set_up_stage("static"), "34"),
+    "binding-source-authentication-two-step-setup": (GOOGLE_TARGET, set_up_stage("totp"), "-30"),
+    "binding-source-authentication-two-step-codes": (GOOGLE_TARGET, set_up_stage("static"), "-20"),
+    "binding-totp-setup-stock": (in_flow(APP_SETUP), set_up_stage("totp"), None),
+    "binding-webauthn-setup-stock": (in_flow(PASSKEY_SETUP), set_up_stage("webauthn"), None),
+    "binding-static-setup-stock": (in_flow(CODES_SETUP), set_up_stage("static"), None),
+    "binding-totp-setup-codes": (in_flow(APP_SETUP), set_up_stage("static"), "10"),
+    "binding-webauthn-setup-codes": (in_flow(PASSKEY_SETUP), set_up_stage("static"), "10"),
+    "binding-static-setup-app": (in_flow(CODES_SETUP), set_up_stage("totp"), "-5"),
+}
+CLAIMED = tuple(ident for ident, (_, _, order) in SET_UPS.items() if order is None)
+# The sign-in pages where a wrong code or a stranger's set-up is stopped by the lockout.
+SECOND_STEPS = (
+    "binding-source-authentication-two-step",
+    "binding-auth-two-step-setup",
+    "binding-source-authentication-two-step-setup",
+)
 # The steps that send a mail.
 MAILS = ("binding-auth-email-verification", "binding-enrollment-email", "binding-recovery-email")
 # The pages whose title only PAGE_TITLE sets. The two forms with a Portuguese twin and the
@@ -56,6 +108,8 @@ TITLED = (
     "binding-recovery-identification",
     "binding-recovery-email",
     "binding-password-change-current",
+    "binding-source-authentication-two-step",
+    *SET_UPS,
 )
 # authentik's own rows: the policy that decides them is bound by authentik's file, not ours.
 STOCK_DECIDED = ("binding-auth-password", "binding-auth-mfa")
@@ -64,6 +118,7 @@ TITLES = {
     "beekeepingit-enrollment": "Criar conta",
     "beekeepingit-recovery": "Redefinir palavra-passe",
     "default-password-change": "Alterar palavra-passe",
+    GOOGLE_FLOW: "Iniciar sessão",
 }
 CONFIG_SECRET = ROOT / "infra/helm/beekeepingit/charts/authentik/templates/config-secret.yaml"
 THREADS = '  AUTHENTIK_WORKER__THREADS: "1"'
@@ -76,6 +131,12 @@ NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
 def entries(text):
     """Every blueprint entry as comment-free text, in file order."""
     live = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    # A long `!Find` that Prettier broke over lines, back on one.
+    live = re.sub(
+        r":\n\s+(!Find \[\n(?:\s+.+,\n)+\s+\])",
+        lambda m: ": " + " ".join(m[1].split()).replace("[ ", "[").replace(", ]", "]"),
+        live,
+    )
     return re.split(r"^  - (?=model:)", live, flags=re.M)[1:]
 
 
@@ -239,6 +300,84 @@ def portuguese_problems(by_id, bound, require, live):
     return found
 
 
+def two_step_problems(text, by_id, bound, require, live):
+    """Two-step verification (#896, #964): who is asked, and what decides every set-up page."""
+    found = []
+    if TWO_STEP not in by_id or not live(by_id[TWO_STEP]):
+        return [f"{TWO_STEP} is missing"]
+    for name in (TWO_STEP, OWN_ACCOUNT):
+        if expression(text, name).count(PRIVILEGED) != 1:
+            found.append(f"{name} must say who is privileged as `{PRIVILEGED}`")
+
+    for ident, (target, stage, order) in SET_UPS.items():
+        entry = by_id.get(ident, "")
+        got = (field(entry, "target"), field(entry, "stage"), field(entry, "order"))
+        if got != (target, stage, order) or not live(entry):
+            found.append(f"{ident} must bind {stage} to {target} at {order}")
+        if order is None:
+            # Authentik's own row: written, it could deadlock with Authentik's file (#953).
+            if field(entry, "state") != "created" or "attrs:" in entry:
+                found.append(f"{ident} must be `state: created`, no attrs")
+            if (TWO_STEP, ident) not in bound or not live(bound[TWO_STEP, ident]):
+                found.append(f"{TWO_STEP} is not bound to {ident}")
+        else:
+            require(TWO_STEP, ident)
+        others = [
+            p for (p, t), e in bound.items()
+            if t == ident and p not in (TWO_STEP, LOCKOUT, PAGE_TITLE) and live(e)
+        ]
+        if others:
+            found.append(f"only {TWO_STEP} may decide {ident}, not {others}")
+        decides = bound.get((TWO_STEP, ident), "")
+        for flag in ("negate", "failure_result"):
+            if field(decides, flag) == "true":
+                found.append(f"{TWO_STEP} -> {ident} must not set {flag}: true")
+        # The lockout swaps in its page only after TWO_STEP has seen which stage it decides.
+        lockout = bound.get((LOCKOUT, ident), "")
+        if lockout and int(field(decides, "order") or 0) >= int(field(lockout, "order") or 0):
+            found.append(f"{TWO_STEP} must run before {LOCKOUT} on {ident}")
+    # No set-up stage is bound anywhere without it.
+    for entry in by_id["__all__"]:
+        if not entry.startswith("model: authentik_flows.flowstagebinding"):
+            continue
+        if "default-authenticator-" in (field(entry, "stage") or "") and field(entry, "id") not in SET_UPS:
+            found.append(f"a set-up stage is bound outside the known bindings: {field(entry, 'id')}")
+
+    for target in SECOND_STEPS:
+        require(LOCKOUT, target)
+    ident = "binding-source-authentication-two-step"
+    require(ALWAYS, ident)
+    entry = by_id.get(ident, "")
+    if ref(entry, "stage") != "stage-two-step-validate" or field(entry, "order") != "-40":
+        found.append(f"{ident} must bind the code page before the login stage")
+
+    ours = by_id.get("stage-two-step-validate", "")
+    if (
+        field(ours, "not_configured_action") != "skip"
+        or field(ours, "device_classes") != "[static, totp, webauthn]"
+    ):
+        found.append("stage-two-step-validate must ask for codes, app or passkey, and skip without")
+    stock = next(
+        (
+            e for e in by_id["__all__"]
+            if e.startswith("model: authentik_stages_authenticator_validate.")
+            and "name: default-authentication-mfa-validation }" in e
+        ),
+        "",
+    )
+    # A slowed-down code device refuses a good recovery code after months of app codes.
+    for name, stage in (("stage-two-step-validate", ours), ("the stock code page", stock)):
+        if field(stage, "static_otp_throttling_factor") != "0":
+            found.append(f"{name} must set static_otp_throttling_factor: 0")
+        # "Remember this device" would sign in for a while without the second step.
+        if field(stage, "last_auth_threshold") not in (None, "seconds=0"):
+            found.append(f"{name} must ask every time: no last_auth_threshold")
+    # A stage picked in a validation stage runs with no policy of its own.
+    if any("configuration_stages" in e or "not_configured_action: configure" in e for e in by_id["__all__"]):
+        found.append("no validation stage may configure: set-up stages are bound directly")
+    return found
+
+
 def page_title_problems(text, by_id, bound, require, live):
     """Portuguese page titles: set on the request's own copy of the flow, deciding nothing."""
     found = []
@@ -320,6 +459,10 @@ def problems(text):
         if entry is None or not live(entry):
             found.append(f"{policy} is not bound to {target}")
             return
+        # Authentik's own set-up bindings, claimed and never written: they keep Authentik's flags
+        # (re-evaluated at stage time, not at planning), which the order test reads live.
+        if target in CLAIMED:
+            return
         host = by_id.get(target, "")
         if stage_time and field(host, "re_evaluate_policies") != "true":
             found.append(f"{target} must set re_evaluate_policies: true")
@@ -356,8 +499,11 @@ def problems(text):
     # The user-type policy (#895) never votes either, so on the login stage of a returning Google
     # user it needs the same companion, or that person ends up without a session.
     require(USER_TYPE, "binding-auth-email-verification-write")
-    require(USER_TYPE, "binding-source-authentication-login")
-    require(ALWAYS, "binding-source-authentication-login")
+    require(USER_TYPE, GOOGLE_LOGIN)
+    # Since #964 the login check decides there, so nothing may always say yes beside it.
+    always = bound.get((ALWAYS, GOOGLE_LOGIN))
+    if always is None or field(always, "state") != "absent":
+        found.append(f"{ALWAYS} -> {GOOGLE_LOGIN} must be `state: absent`, to remove the old row")
     # Changing a password (#941): authentik's own prompt, with its weaker rule, never shows; ours
     # takes its place, with the registration rule.
     if (NEVER, "binding-password-change-stock-prompt") not in bound or not live(
@@ -405,10 +551,13 @@ def problems(text):
     found += portuguese_problems(by_id, bound, require, live)
     found += page_title_problems(text, by_id, bound, require, live)
     found += mail_subject_problems(text, by_id, bound, require, live)
+    found += two_step_problems(text, by_id, bound, require, live)
     # The login stage after an emailed link: the only policy there, and it fails closed.
-    for target in ("binding-auth-login", "binding-enrollment-user-login"):
+    for target in LOGINS:
         require(OWN_ACCOUNT, target)
-        others = [p for (p, t), e in bound.items() if t == target and p != OWN_ACCOUNT and live(e)]
+        # The user-type policy never votes; it is beside the check on the Google login stage.
+        silent = (OWN_ACCOUNT, USER_TYPE) if target == GOOGLE_LOGIN else (OWN_ACCOUNT,)
+        others = [p for (p, t), e in bound.items() if t == target and p not in silent and live(e)]
         if others:
             found.append(f"only {OWN_ACCOUNT} may be bound to {target}, not {others}")
         for flag in ("negate", "failure_result"):
@@ -442,7 +591,7 @@ class Rows(list):
             for lookup, wanted in lookups.items():
                 path = lookup.split("__")
                 # No "contains": on a JSON field that is containment, not a text search.
-                ops = ("gte", "startswith", "iregex", "iexact", "icontains")
+                ops = ("gte", "startswith", "iregex", "iexact", "icontains", "isnull")
                 op = path.pop() if path[-1] in ops else "exact"
                 got = value(row, path)
                 ok = {
@@ -452,6 +601,7 @@ class Rows(list):
                     "gte": lambda: got >= wanted,
                     "startswith": lambda: str(got).startswith(wanted),
                     "iregex": lambda: re.search(wanted, str(got or ""), re.I) is not None,
+                    "isnull": lambda: (not got) == wanted,
                 }[op]()
                 if not ok:
                     return False
@@ -500,14 +650,51 @@ class User(Obj):
             "is_superuser": False,
             "type": "internal",
             "password_change_date": NOW - timedelta(days=30),
+            "groups": (),
             **fields,
         }
         super().__init__(**fields)
+
+    def all_groups(self):
+        return Rows(Obj(name=name) for name in self.groups)
 
 
 EVENTS, TOKENS, USERS, DELETED, DEVICES = Rows(), Rows(), Rows(), [], Rows()
 APP_PASSWORDS = Rows()
 User.objects = USERS
+
+
+class TOTPDevice(Obj):
+    objects = Rows()
+    made = 0
+
+    def __init__(self, **fields):
+        TOTPDevice.made += 1
+        user = fields.get("user")
+        super().__init__(**{"key": f"made-{TOTPDevice.made}", "user_id": user and user.pk, **fields})
+
+
+class WebAuthnDevice(Obj):
+    objects = Rows()
+
+
+class StaticDevice(Obj):
+    objects = Rows()
+
+
+class AuthenticatorTOTPStage(Obj):
+    digits = "6"
+
+
+class AuthenticatorStaticStage(Obj):
+    pass
+
+
+class AuthenticatorWebAuthnStage(Obj):
+    pass
+
+
+DEVICE_MODELS = (TOTPDevice, WebAuthnDevice, StaticDevice)
 
 
 class Table:
@@ -570,6 +757,18 @@ def install_stubs():
         "authentik.providers.oauth2.models": {n: model(n) for n in OWNED[2:]},
         "authentik.stages.password.models": {"PasswordDevice": Obj(objects=DEVICES)},
         "authentik.core.sources.stage": {"PLAN_CONTEXT_SOURCES_CONNECTION": "connection"},
+        "authentik.stages.authenticator_totp.models": {
+            "TOTPDevice": TOTPDevice,
+            "AuthenticatorTOTPStage": AuthenticatorTOTPStage,
+        },
+        "authentik.stages.authenticator_webauthn.models": {
+            "WebAuthnDevice": WebAuthnDevice,
+            "AuthenticatorWebAuthnStage": AuthenticatorWebAuthnStage,
+        },
+        "authentik.stages.authenticator_static.models": {
+            "StaticDevice": StaticDevice,
+            "AuthenticatorStaticStage": AuthenticatorStaticStage,
+        },
     }
     for name, attrs in modules.items():
         parts = name.split(".")
@@ -585,19 +784,23 @@ class PolicyCase(unittest.TestCase):
         install_stubs()
         for rows in (EVENTS, TOKENS, USERS, DELETED, DEVICES, APP_PASSWORDS, LANGUAGES):
             rows.clear()
+        for model_ in DEVICE_MODELS:
+            model_.objects.clear()
 
     daily_ceiling = 0
     result = False
 
     def evaluate(
         self, context, ip="203.0.113.1", method="GET", lang="en", stage=None, signed_in=None,
-        no_http=False, view=None,
+        no_http=False, view=None, session=None,
     ):
         """Run the policy the way authentik does; return its result and the plan after it."""
         stage = stage or Obj(name="stage")
         plan = Obj(context=context, bindings=[Obj(stage=stage)])
         visitor = signed_in or Obj(is_authenticated=False, pk=None)
         http = Obj(method=method, LANGUAGE_CODE=lang, user=visitor)
+        if session is not None:
+            http.session = session
         # The flow executor's request, whose view holds this request's copy of the flow.
         if view:
             http.parser_context = {"view": view}
@@ -636,13 +839,13 @@ class PolicyCase(unittest.TestCase):
 class LoginLockout(PolicyCase):
     policy = LOCKOUT
 
-    def failures(self, username="ana", ip="203.0.113.1", times=1, minutes_ago=1):
+    def failures(self, username="ana", ip="203.0.113.1", times=1, minutes_ago=1, **context):
         for _ in range(times):
             EVENTS.append(
                 Obj(
                     action="login_failed",
                     created=NOW - timedelta(minutes=minutes_ago),
-                    context={"username": username},
+                    context={"username": username, **context},
                     client_ip=ip,
                 )
             )
@@ -695,6 +898,15 @@ class LoginLockout(PolicyCase):
         self.assertIsNone(self.attempt(authenticated=True))
         self.failures(times=10)
         self.assertIsNotNone(self.attempt(authenticated=True))
+
+    def test_distributed_guessing_does_not_block_a_google_sign_in_at_the_second_step(self):
+        self.spread(30)
+        context = {"pending_user": Obj(username="ana", pk=7), "is_sso": True}
+        self.assertIsNone(self.run_policy(context))
+        self.failures(times=10)
+        self.assertIsNone(self.run_policy(context), "wrong passwords do not close Google")
+        self.failures(times=10, auth_method_args={"device_class": "totp"})
+        self.assertIsNotNone(self.run_policy(context))
 
     def test_portuguese(self):
         self.failures(times=10)
@@ -1164,6 +1376,12 @@ class PageTitle(PolicyCase):
         self.assertEqual(LANGUAGES, [])
         self.assertEqual(self.title(view_of("default-user-settings-flow")), "English title")
 
+    def test_authentiks_set_up_flows_in_both_languages(self):
+        for slug in (APP_SETUP, PASSKEY_SETUP, CODES_SETUP):
+            with self.subTest(slug=slug):
+                self.assertEqual(self.title(view_of(slug), "en"), "Two-step verification")
+                self.assertEqual(self.title(view_of(slug), "pt-br"), "Verificação em dois passos")
+
     def test_nothing_is_raised(self):
         self.title(None)  # a plain request has no parser_context
         self.title(BrokenView())
@@ -1405,6 +1623,8 @@ class LoginOwnAccount(PolicyCase):
         return None if after is stage else after.deny_message
 
     def person(self, pk=7, **cached):
+        if not USERS.filter(pk=pk):
+            account(pk=pk)
         return Obj(pk=pk, _state=Obj(fields_cache=cached))
 
     def test_a_link_signs_in_its_own_account_only(self):
@@ -1443,6 +1663,220 @@ class LoginOwnAccount(PolicyCase):
         self.assertIsNone(self.login({"pending_user": self.person(password_device=None)}))
 
 
+def device(model_, user, confirmed=True, **fields):
+    made = model_(pk=len(model_.objects) + 1, user=user, user_id=user.pk, confirmed=confirmed, **fields)
+    model_.objects.append(made)
+    return made
+
+
+def codes(user, tokens=2):
+    return device(StaticDevice, user, token_set=list(range(tokens)))
+
+
+class TwoStepSetUp(PolicyCase):
+    """The one policy that decides every set-up page (#896, #964)."""
+
+    policy = TWO_STEP
+    stages = {
+        "app": AuthenticatorTOTPStage,
+        "codes": AuthenticatorStaticStage,
+        "passkey": AuthenticatorWebAuthnStage,
+    }
+
+    def shown(self, stage, user, slug=SIGN_IN_FLOW, context=None, session=None, pending=True):
+        context = dict(context or {})
+        if pending:
+            context["pending_user"] = user
+        view = Obj(flow=Obj(slug=slug))
+        session = {} if session is None else session
+        result, plan = self.evaluate(
+            context,
+            stage=self.stages[stage](name=stage),
+            view=view,
+            session=session,
+            signed_in=None if pending else user,
+        )
+        self.context = plan.context
+        return result
+
+    def proof(self, *devices):
+        return {"auth_method_args": {"mfa_devices": list(devices)}}
+
+    def test_only_a_privileged_account_must_set_an_app_up(self):
+        for flow in (SIGN_IN_FLOW, GOOGLE_FLOW):
+            self.assertFalse(self.shown("app", account(), flow))
+            self.assertTrue(self.shown("app", account(pk=8, groups=("platform-operator",)), flow))
+            self.assertTrue(self.shown("app", account(pk=9, is_superuser=True), flow))
+
+    def test_an_app_or_a_passkey_is_enough(self):
+        for model_ in (TOTPDevice, WebAuthnDevice):
+            user = account(pk=10 + len(USERS), is_superuser=True)
+            device(model_, user)
+            self.assertFalse(self.shown("app", user))
+        half = account(pk=30, is_superuser=True)
+        device(TOTPDevice, half, confirmed=False)
+        self.assertTrue(self.shown("app", half))
+
+    def test_codes_held_must_be_shown_first(self):
+        user = account(is_superuser=True)
+        held = codes(user)
+        self.assertFalse(self.shown("app", user))
+        self.assertTrue(self.shown("app", user, context=self.proof(held)))
+
+    def test_the_app_of_this_sign_in_is_noted(self):
+        """A secret of its own, kept while this sign-in lasts: not one an earlier sign-in left."""
+        user = account(is_superuser=True)
+        session = {"totp_device": Obj(user_id=user.pk, key="left")}
+        self.shown("app", user, session=session)
+        key = self.context["beekeepingit_two_step_key"]
+        self.assertNotEqual(key, "left")
+        self.assertEqual(session["totp_device"].key, key)
+        self.shown("app", user, session=session, context={"beekeepingit_two_step_key": key})
+        self.assertEqual(self.context["beekeepingit_two_step_key"], key)
+
+    def test_codes_are_shown_only_to_somebody_who_showed_a_second_step(self):
+        user = account(is_superuser=True)
+        app = device(TOTPDevice, user, key="k1")
+        self.assertFalse(self.shown("codes", user), "a password alone")
+        self.assertFalse(self.shown("codes", user, context={"beekeepingit_two_step_key": "other"}))
+        self.assertTrue(self.shown("codes", user, context={"beekeepingit_two_step_key": "k1"}))
+        self.assertTrue(self.shown("codes", user, context=self.proof(app)))
+        codes(user)
+        self.assertFalse(self.shown("codes", user, context=self.proof(app)))
+
+    def test_a_used_up_set_of_codes_is_replaced(self):
+        user = account(is_superuser=True)
+        app = device(TOTPDevice, user)
+        codes(user, tokens=0)
+        self.assertTrue(self.shown("codes", user, context=self.proof(app)))
+
+    def test_an_ordinary_person_is_shown_no_codes_at_sign_in(self):
+        user = account()
+        app = device(TOTPDevice, user)
+        self.assertFalse(self.shown("codes", user, context=self.proof(app)))
+
+    def test_the_account_page(self):
+        for pending in (True, False):
+            USERS.clear()
+            for model_ in DEVICE_MODELS:
+                model_.objects.clear()
+            user = account()
+
+            def shown(stage, slug):
+                return self.shown(stage, user, slug, pending=pending)
+
+            self.assertTrue(shown("app", APP_SETUP))
+            self.assertTrue(shown("passkey", PASSKEY_SETUP))
+            self.assertTrue(shown("app", CODES_SETUP), "an app before codes on their own")
+            for slug in (APP_SETUP, PASSKEY_SETUP, CODES_SETUP):
+                self.assertFalse(shown("codes", slug), "never codes alone")
+            device(TOTPDevice, user)
+            self.assertFalse(shown("app", CODES_SETUP))
+            for slug in (APP_SETUP, PASSKEY_SETUP, CODES_SETUP):
+                self.assertTrue(shown("codes", slug))
+            codes(user)
+            self.assertFalse(shown("codes", APP_SETUP))
+            self.assertTrue(shown("codes", CODES_SETUP), "new codes on request")
+
+    def test_what_an_earlier_person_left_in_the_session_goes_first(self):
+        user = account()
+        for slug, pending in ((APP_SETUP, True), (APP_SETUP, False), (SIGN_IN_FLOW, True)):
+            session = {
+                "totp_device": Obj(user_id=99),
+                "static_device": Obj(user_id=99),
+                "static_device_tokens": [1],
+            }
+            self.shown("app", user, slug, session=session, pending=pending)
+            self.assertEqual(session, {})
+        session = {"totp_device": Obj(user_id=user.pk, key="k"), "static_device": Obj(user_id=user.pk)}
+        self.shown("app", user, APP_SETUP, session=session)
+        self.assertEqual(sorted(session), ["static_device", "totp_device"])
+
+    def test_the_account_is_read_again(self):
+        """A plan keeps the account as it was: made privileged since, it counts."""
+        account(pk=7, is_superuser=True)
+        self.assertTrue(self.shown("app", Obj(pk=7, is_superuser=False)))
+
+    def test_nobody_known(self):
+        self.assertFalse(self.shown("app", Obj(pk=None)))
+        self.assertFalse(self.shown("app", Obj(pk=404)))
+
+
+class LoginSecondStep(PolicyCase):
+    """The login stage: no session for a privileged account without a second step (#964)."""
+
+    policy = OWN_ACCOUNT
+
+    def refusal(self, context, lang="en"):
+        stage = Obj(name="login")
+        result, plan = self.evaluate(context, stage=stage, lang=lang)
+        self.assertIs(result, True)
+        after = plan.bindings[0].stage
+        return None if after is stage else after.deny_message
+
+    def stale(self, user):
+        """The account as a plan made earlier holds it."""
+        return Obj(pk=user.pk, is_superuser=False, _state=Obj(fields_cache={}))
+
+    def context(self, user, *devices, key=None):
+        context = {"pending_user": self.stale(user)}
+        if devices:
+            context["auth_method_args"] = {"mfa_devices": list(devices)}
+        if key:
+            context["beekeepingit_two_step_key"] = key
+        return context
+
+    def test_ordinary_accounts_are_left_alone(self):
+        self.assertIsNone(self.refusal(self.context(account())))
+
+    def test_an_ordinary_person_with_a_device_must_have_been_asked(self):
+        for pk, model_ in ((21, TOTPDevice), (22, WebAuthnDevice)):
+            user = account(pk=pk)
+            used = device(model_, user)
+            self.assertIn("two-step", self.refusal(self.context(user)))
+            self.assertIsNone(self.refusal(self.context(user, used)))
+
+    def test_a_privileged_account_needs_a_second_step(self):
+        for user in (account(is_superuser=True), account(pk=8, groups=("platform-operator",))):
+            self.assertIn("two-step", self.refusal(self.context(user)))
+            self.assertIn("dois passos", self.refusal(self.context(user), "pt"))
+
+    def test_a_device_this_sign_in_proved_is_enough_while_it_exists(self):
+        user = account(is_superuser=True)
+        for used in (device(TOTPDevice, user), device(WebAuthnDevice, user), codes(user)):
+            self.assertIsNone(self.refusal(self.context(user, used)))
+            type(used).objects.remove(used)
+            self.assertIn("two-step", self.refusal(self.context(user, used)), "deleted since")
+
+    def test_somebody_elses_or_an_unconfirmed_device_is_none(self):
+        user = account(is_superuser=True)
+        for used in (device(TOTPDevice, account(pk=8)), device(TOTPDevice, user, confirmed=False)):
+            self.assertIn("two-step", self.refusal(self.context(user, used)))
+        self.assertIn("two-step", self.refusal(self.context(user, Obj(pk=1, user_id=user.pk))))
+
+    def test_the_app_this_sign_in_set_up_and_no_other(self):
+        user = account(is_superuser=True)
+        device(TOTPDevice, user, key="k1")
+        self.assertIsNone(self.refusal(self.context(user, key="k1")))
+        self.assertIn("two-step", self.refusal(self.context(user, key="k2")))
+        self.assertIn("two-step", self.refusal(self.context(user)))
+
+    def test_an_error_about_a_privileged_account_refuses(self):
+        user = account(is_superuser=True)
+        used = device(TOTPDevice, user)
+        module = sys.modules["authentik.stages.authenticator_totp.models"]
+        del module.TOTPDevice
+        try:
+            for lang, words in (("en", "not available"), ("pt", "Não é possível")):
+                self.assertIn(words, self.refusal(self.context(user, used), lang))
+            self.assertIsNone(self.refusal(self.context(account(pk=9))), "a rename hits nobody else")
+        finally:
+            module.TOTPDevice = TOTPDevice
+
+    def test_a_failed_privilege_lookup_refuses(self):
+        self.assertIn("not available", self.refusal({"pending_user": self.stale(Obj(pk=404))}))
+
+
 class Posture(unittest.TestCase):
     def setUp(self):
         self.text = BLUEPRINT.read_text(encoding="utf-8")
@@ -1473,8 +1907,50 @@ class Posture(unittest.TestCase):
         self.assertTrue(problems(self.drop(ALWAYS, "binding-enrollment-email")))
         self.assertTrue(problems(self.text.replace("        return True\n", "        return False\n")))
 
+    def test_guard_rejects_a_weaker_second_step(self):
+        for ident, (_, _, order) in SET_UPS.items():
+            with self.subTest("unbound", target=ident):
+                self.assertTrue(problems(self.drop(TWO_STEP, ident)))
+        for target in SECOND_STEPS:
+            with self.subTest("no lockout", target=target):
+                self.assertTrue(problems(self.drop(LOCKOUT, target)))
+        self.assertTrue(problems(self.drop(ALWAYS, "binding-source-authentication-two-step")))
+        extra = (
+            "\n  - model: authentik_policies.policybinding\n    identifiers:\n"
+            "      policy: !KeyOf {}\n      target: !KeyOf {}\n      order: 7\n"
+        )
+        for policy, target in (
+            (ALWAYS, "binding-auth-two-step-setup"),
+            (ALWAYS, "binding-totp-setup-stock"),
+            (ALWAYS, GOOGLE_LOGIN),
+            (NEVER, "binding-auth-login"),
+        ):
+            with self.subTest("another voter", policy=policy, target=target):
+                self.assertTrue(problems(self.text + extra.format(policy, target)))
+        bypass = (
+            "\n  - model: authentik_flows.flowstagebinding\n    id: another\n    identifiers:\n"
+            f"      target: {in_flow(SIGN_IN_FLOW)}\n      stage: {set_up_stage('totp')}\n"
+            "      order: 33\n"
+        )
+        self.assertTrue(problems(self.text + bypass))
+        for old, new, count in (
+            ("      static_otp_throttling_factor: 0\n", "      static_otp_throttling_factor: 1\n", 2),
+            (
+                "      static_otp_throttling_factor: 0\n",
+                "      static_otp_throttling_factor: 0\n      last_auth_threshold: days=30\n",
+                2,
+            ),
+            ("      not_configured_action: skip\n", "      not_configured_action: configure\n", 1),
+            ("      device_classes: [static, totp, webauthn]\n", "      device_classes: [totp]\n", 1),
+            ("    id: binding-totp-setup-stock\n    state: created\n", "    id: binding-totp-setup-stock\n", 1),
+            (PRIVILEGED, "person.is_superuser", 2),
+        ):
+            with self.subTest(old=old):
+                self.assertEqual(self.text.count(old), count)
+                self.assertTrue(problems(self.text.replace(old, new, 1)))
+
     def test_guard_rejects_a_login_stage_open_to_another_account(self):
-        for target in ("binding-auth-login", "binding-enrollment-user-login"):
+        for target in LOGINS:
             with self.subTest(target=target):
                 self.assertTrue(problems(self.drop(OWN_ACCOUNT, target)))
 
@@ -1534,7 +2010,7 @@ class Posture(unittest.TestCase):
                 self.assertTrue(problems(text))
 
     def test_guard_rejects_a_google_sign_in_without_a_login_stage(self):
-        self.assertTrue(problems(self.drop(ALWAYS, "binding-source-authentication-login")))
+        self.assertTrue(problems(self.drop(OWN_ACCOUNT, GOOGLE_LOGIN)))
         self.assertTrue(problems(self.drop(USER_TYPE, "binding-source-authentication-login")))
         self.assertTrue(problems(self.drop(USER_TYPE, "binding-auth-email-verification-write")))
 

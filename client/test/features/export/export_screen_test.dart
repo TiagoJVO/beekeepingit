@@ -367,6 +367,25 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('a change sent while it builds: read again', (tester) async {
+    var unsent = 1;
+    await _pump(
+      tester,
+      counts: [
+        exportUnsentCountProvider.overrideWith((ref) async => unsent),
+        syncNeedsFixCountProvider.overrideWith((ref) => Stream.value(0)),
+      ],
+      answer: (r) async {
+        if (r.url.path.endsWith('/journeys/export')) unsent = 0;
+        return _ok(r);
+      },
+    );
+    await _tapAction(tester);
+    final reads = _requests.where((r) => r.url.path.endsWith('/export'));
+    expect(reads, hasLength(6));
+    expect(find.textContaining('is ready'), findsOneWidget);
+  });
+
   const unchecked = 'Could not check for changes';
 
   testWidgets('no Export until the changes on the device are counted', (

@@ -170,6 +170,12 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
         .openInNewTab(AppConfig.oidcAccountUrl);
   }
 
+  void _openTwoStep() {
+    ref
+        .read(externalLinkPlatformProvider)
+        .openInNewTab(AppConfig.oidcTwoStepUrl);
+  }
+
   bool _syncing = false;
 
   // Manual "sync now" (prototype's "Sincronizar agora", sync.md §7.1's
@@ -392,6 +398,20 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
                       label: l10n.accountChangePasswordButton,
                       icon: Icons.lock_outline,
                       onPressed: _openChangePassword,
+                    ),
+                    // Two-step verification (#896) is set up, and a lost phone
+                    // removed, on the provider's account page too (D-7).
+                    const SizedBox(height: 24),
+                    Text(
+                      l10n.accountTwoStepHint,
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 16),
+                    SecondaryActionButton(
+                      key: const Key('account-two-step-button'),
+                      label: l10n.accountTwoStepButton,
+                      icon: BrandIcons.twoStep,
+                      onPressed: _openTwoStep,
                     ),
                     // The Organization section (#197): relocated here from the
                     // apiaries list app bar — now that the app shell

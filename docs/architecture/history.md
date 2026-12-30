@@ -350,7 +350,7 @@ the regulated record are different data**, and erasure only reaches the first.
    asking for it — but it is the case where step 1's export is load-bearing rather than a courtesy,
    because after it the app holds no copy at all. #90 should therefore treat a full-tenant erasure
    as an explicit, confirmed, audited act with the export offered first, not as a bulk `DELETE`.
-   **Built by #506:** the last member's leave, confirmed (`auth.md` §8.28). The data stops being
+   **Built by #506:** the last member's leave, confirmed (`auth.md` §8.29). The data stops being
    reachable at once and is erased within a day; copies in backups expire as D-40 says. Nothing of
    the organization is kept, so the **audit record of a full deletion is one log line**,
    `organization deleted`, with the organization id and the opaque user id. Where no log store is
