@@ -7,7 +7,8 @@ like the service itself.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ include "powersync.fullname" . }}-compact
+  # Kubernetes allows 52 characters here.
+  name: {{ printf "%s-compact" (include "powersync.fullname" .) | trunc 52 | trimSuffix "-" }}
   namespace: {{ .Values.global.namespace }}
   labels:
     {{- include "beekeepingit.labels" . | nindent 4 }}

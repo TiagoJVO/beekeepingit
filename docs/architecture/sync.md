@@ -337,6 +337,14 @@ move itself (from the Sync Rules form, with two such devices) and a refused conf
 once on the CI cluster in #1138
 ([run](https://github.com/TiagoJVO/beekeepingit/actions/runs/52604593024)).
 
+### 3.7 Bucket storage and compaction (#506)
+
+PowerSync keeps what it sends in its own database, `powersync_storage`: per bucket, a list of
+operations. A delete, a tombstone included, adds a `REMOVE`; the earlier `PUT`, with the row's data,
+stays. Self-hosted PowerSync never removes it by itself, so a nightly job runs `compact`, which
+leaves no row data of a removed row in the buckets. Devices see the same data. What it does not reach
+and how to see it fail: [maintenance.md](../operations/maintenance.md#powersync-compaction).
+
 ---
 
 ## 4. Conflict-resolution policy
