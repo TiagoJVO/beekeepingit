@@ -3114,7 +3114,7 @@
   "@exportTitle": {
     "description": "Title of the export screen and the button that opens it"
   },
-  "exportIntro": "A copy of your organisation's data: apiaries and their hive counts, activities, journeys, stock declarations, and the organisation's name and registration number.",
+  "exportIntro": "A copy of your organisation's data: apiaries and their hive counts, activities, journeys, stock declarations, and the organisation's name and registration number. Deleted apiaries and journeys are included, marked as deleted.",
   "@exportIntro": {
     "description": "What is in the file"
   },
@@ -3142,6 +3142,10 @@
         "type": "int"
       }
     }
+  },
+  "exportUnchecked": "Could not check for changes on this device that have not reached the server. If there are any, they will not be in the file.",
+  "@exportUnchecked": {
+    "description": "Export screen (#69): warning when the changes waiting or rejected on this device could not be counted."
   },
   "exportRefused": "{count, plural, =1{1 change was rejected and will not be in the file.} other{{count} changes were rejected and will not be in the file.}}",
   "@exportRefused": {

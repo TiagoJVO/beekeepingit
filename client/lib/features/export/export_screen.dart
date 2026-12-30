@@ -6,6 +6,7 @@ import '../../core/api/api_client.dart';
 import '../../core/diagnostics/log.dart';
 import '../../core/l10n/error_messages.dart';
 import '../../core/platform/file_saver_platform.dart';
+import '../../core/sync/powersync_service.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/option_row.dart';
 import '../../core/widgets/pinned_action_bar.dart';
@@ -49,6 +50,18 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
       _error = null;
     });
     try {
+      // The one held may be old, or from the offline cache.
+      final current = await ref
+          .read(organizationRepositoryProvider)
+          .fetchMine();
+      if (!mounted) return;
+      if (current.fromCache) {
+        throw const ApiNetworkException('cached organization');
+      }
+      if (current.id != organization.id) {
+        _movedAway();
+        return;
+      }
       final data = await ref
           .read(exportRepositoryProvider)
           .fetch(organization.id);
@@ -61,7 +74,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
       final file = buildExport(
         format: _format,
         data: data,
-        organization: organization,
+        organization: current,
         portuguese: portuguese,
         now: DateTime.now(),
       );
@@ -72,16 +85,21 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
     } catch (e, st) {
       appLog('export failed', name: 'export', error: e, stackTrace: st);
       if (!mounted) return;
-      final moved = e is ApiException && e.code == 'organization.mismatch';
-      if (moved) ref.read(organizationProvider.notifier).confirm();
-      setState(
-        () => _error = moved
-            ? l10n.exportOrganizationChanged
-            : actionErrorMessage(l10n, l10n.exportFailed, e),
-      );
+      if (e is ApiException && e.code == 'organization.mismatch') {
+        _movedAway();
+        return;
+      }
+      setState(() => _error = actionErrorMessage(l10n, l10n.exportFailed, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _movedAway() {
+    ref.read(organizationProvider.notifier).confirm();
+    setState(
+      () => _error = AppLocalizations.of(context).exportOrganizationChanged,
+    );
   }
 
   Future<void> _save(ExportFile file) async {
@@ -129,8 +147,20 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final organization = ref.watch(organizationProvider).value;
-    final unsent = ref.watch(exportUnsentCountProvider).value ?? 0;
-    final refused = ref.watch(syncNeedsFixCountProvider).value ?? 0;
+    final unsentRead = ref.watch(exportUnsentCountProvider);
+    final refusedRead = ref.watch(syncNeedsFixCountProvider);
+    final unsent = unsentRead.value ?? 0;
+    final refused = refusedRead.value ?? 0;
+    // Both counts wait while a store that failed to open is retried.
+    final storeFailed = ref.watch(powerSyncProvider).hasError;
+    final counted =
+        storeFailed ||
+        [
+          unsentRead,
+          refusedRead,
+        ].every((read) => read.hasValue || read.hasError);
+    final uncounted =
+        storeFailed || unsentRead.hasError || refusedRead.hasError;
     final built = _built != null && _built!.$1 == organization?.id
         ? _built!.$2
         : null;
@@ -180,6 +210,13 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
                     selected: format == _format,
                     onTap: () => _choose(format),
                   ),
+                if (uncounted) ...[
+                  const SizedBox(height: 16),
+                  NotesCard(
+                    icon: BrandIcons.warning,
+                    text: l10n.exportUnchecked,
+                  ),
+                ],
                 if (unsent > 0) ...[
                   const SizedBox(height: 16),
                   NotesCard(
@@ -191,7 +228,8 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
                     key: const Key('export-sync-now-button'),
                     label: l10n.accountSyncNowButton,
                     icon: BrandIcons.syncing,
-                    onPressed: _syncNow,
+                    // What it sends would be missing from the file being built.
+                    onPressed: _busy ? null : _syncNow,
                   ),
                 ],
                 if (refused > 0) ...[
@@ -247,9 +285,11 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
           semanticsLabel: _busy ? l10n.exportBusy : null,
           onPressed: organization == null
               ? null
-              : built == null
+              : built != null
+              ? () => _save(built)
+              : counted
               ? () => _export(organization)
-              : () => _save(built),
+              : null,
         ),
       ),
     );

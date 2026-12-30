@@ -6,6 +6,9 @@ import 'package:archive/archive.dart';
 import 'package:beekeepingit_client/core/api/api_client.dart';
 import 'package:beekeepingit_client/core/auth/auth_controller.dart';
 import 'package:beekeepingit_client/core/platform/file_saver_platform.dart';
+import 'package:beekeepingit_client/core/storage/local_prefs.dart';
+import 'package:beekeepingit_client/core/sync/powersync_service.dart';
+import 'package:beekeepingit_client/core/widgets/field_action_button.dart';
 import 'package:beekeepingit_client/features/export/export_repository.dart';
 import 'package:beekeepingit_client/features/export/export_screen.dart';
 import 'package:beekeepingit_client/features/organization/organization_repository.dart';
@@ -13,6 +16,7 @@ import 'package:beekeepingit_client/features/sync/sync_rejected_repository.dart'
 import 'package:beekeepingit_client/l10n/gen/app_localizations.dart';
 import 'package:beekeepingit_client/shell/sync_status.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -32,7 +36,37 @@ class _Auth extends AuthController {
 class _Organization extends OrganizationController {
   @override
   Future<Organization?> build() async => organization;
+
+  void move() => state = AsyncData(_organizationJson(id: 'org-2'));
 }
+
+class _Prefs implements LocalPrefs {
+  final values = <String, String>{};
+
+  @override
+  String? read(String key) => values[key];
+  @override
+  void write(String key, String value) => values[key] = value;
+  @override
+  void remove(String key) => values.remove(key);
+}
+
+Map<String, dynamic> _body({String id = 'org-1', String number = 'PT-1'}) => {
+  'id': id,
+  'name': organization.name,
+  'registration_number': number,
+  'role': 'user',
+  'created_at': '2026-01-01T00:00:00Z',
+  'updated_at': '2026-01-01T00:00:00Z',
+};
+
+Organization _organizationJson({required String id}) =>
+    Organization.fromJson(_body(id: id));
+
+http.Response _organizationAnswer({
+  String id = 'org-1',
+  String number = 'PT-1',
+}) => http.Response(jsonEncode(_body(id: id, number: number)), 200);
 
 class _Saver implements FileSaverPlatform {
   bool cancel = false;
@@ -45,14 +79,19 @@ class _Saver implements FileSaverPlatform {
   }
 }
 
-http.Response _ok(http.Request request) => http.Response.bytes(
-  utf8.encode(switch (request.url.path.split('/').reversed.elementAt(1)) {
-    'apiaries' => apiariesBody,
-    'activities' => activitiesBody,
-    _ => journeysBody,
-  }),
-  200,
-);
+bool _isOrganization(http.Request request) =>
+    request.url.path.endsWith('/organizations/me');
+
+http.Response _ok(http.Request request) => _isOrganization(request)
+    ? _organizationAnswer()
+    : http.Response.bytes(
+        utf8.encode(switch (request.url.path.split('/').reversed.elementAt(1)) {
+          'apiaries' => apiariesBody,
+          'activities' => activitiesBody,
+          _ => journeysBody,
+        }),
+        200,
+      );
 
 final _requests = <http.Request>[];
 var _syncs = 0;
@@ -64,6 +103,9 @@ Future<_Saver> _pump(
   int refused = 0,
   Locale locale = const Locale('en', 'GB'),
   double textScale = 1,
+  LocalPrefs? prefs,
+  List<Override>? counts,
+  bool settle = true,
 }) async {
   _requests.clear();
   _syncs = 0;
@@ -81,8 +123,14 @@ Future<_Saver> _pump(
         ),
         organizationProvider.overrideWith(_Organization.new),
         fileSaverProvider.overrideWithValue(saver),
-        exportUnsentCountProvider.overrideWith((ref) async => unsent),
-        syncNeedsFixCountProvider.overrideWith((ref) => Stream.value(refused)),
+        localPrefsProvider.overrideWithValue(prefs ?? _Prefs()),
+        ...counts ??
+            [
+              exportUnsentCountProvider.overrideWith((ref) async => unsent),
+              syncNeedsFixCountProvider.overrideWith(
+                (ref) => Stream.value(refused),
+              ),
+            ],
         syncNowProvider.overrideWithValue(() async => _syncs++),
       ],
       child: MaterialApp(
@@ -98,9 +146,14 @@ Future<_Saver> _pump(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  // A spinner never settles.
+  settle ? await tester.pumpAndSettle() : await tester.pump();
   return saver;
 }
+
+VoidCallback? _onExport(WidgetTester tester) =>
+    tester.widget<PrimaryActionButton>(find.byKey(_action)).onPressed
+        as VoidCallback?;
 
 const _action = Key('export-action-button');
 
@@ -123,12 +176,13 @@ void main() {
     expect(find.text('Save file'), findsOneWidget);
     expect(find.textContaining('is ready'), findsOneWidget);
     expect(_requests.map((r) => r.url.path), [
+      endsWith('/v1/organizations/me'),
       endsWith('/v1/activities/export'),
       endsWith('/v1/apiaries/export'),
       endsWith('/v1/journeys/export'),
     ]);
     expect(
-      _requests.map((r) => r.headers['X-Expected-Organization']),
+      _requests.skip(1).map((r) => r.headers['X-Expected-Organization']),
       everyElement('org-1'),
     );
 
@@ -181,8 +235,14 @@ void main() {
           'Your organisation changed',
         ),
         'a page in place of the data': (
-          (r) async => http.Response('<html></html>', 200),
+          (r) async =>
+              _isOrganization(r) ? _ok(r) : http.Response('<html></html>', 200),
           'Could not export.',
+        ),
+        'the server names another organization': (
+          (r) async =>
+              _isOrganization(r) ? _organizationAnswer(id: 'org-2') : _ok(r),
+          'Your organisation changed',
         ),
       };
   for (final MapEntry(key: name, value: (answer, message))
@@ -206,6 +266,163 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
     expect(find.textContaining('No connection'), findsOneWidget);
+  });
+
+  testWidgets('the file has the registration number the server has now', (
+    tester,
+  ) async {
+    final saver = await _pump(
+      tester,
+      answer: (r) async =>
+          _isOrganization(r) ? _organizationAnswer(number: 'PT-NEW') : _ok(r),
+    );
+    await _tapAction(tester);
+    await _tapAction(tester);
+    final file = ZipDecoder()
+        .decodeBytes(saver.saved.single.$2)
+        .findFile('organization.csv')!;
+    expect(utf8.decode(file.content), contains('PT-NEW'));
+  });
+
+  testWidgets('an organization from the offline cache is not exported', (
+    tester,
+  ) async {
+    final prefs = _Prefs()..write(kOrganizationCacheKey, jsonEncode(_body()));
+    await _pump(
+      tester,
+      prefs: prefs,
+      answer: (r) async =>
+          _isOrganization(r) ? throw http.ClientException('off') : _ok(r),
+    );
+    await _tapAction(tester);
+    expect(find.textContaining('No connection'), findsOneWidget);
+    expect(find.text('Save file'), findsNothing);
+  });
+
+  testWidgets('an organization that is never answered gives up', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      answer: (r) => _isOrganization(r)
+          ? Completer<http.Response>().future
+          : Future.value(_ok(r)),
+    );
+    await tester.tap(find.byKey(_action));
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No connection'), findsOneWidget);
+  });
+
+  _Organization controller(WidgetTester tester) =>
+      ProviderScope.containerOf(tester.element(find.byType(ExportScreen)))
+              .read(organizationProvider.notifier)
+          as _Organization;
+
+  testWidgets('moved while it builds: no file', (tester) async {
+    final answer = Completer<void>();
+    await _pump(
+      tester,
+      answer: (r) => r.url.path.contains('journeys')
+          ? answer.future.then((_) => _ok(r))
+          : Future.value(_ok(r)),
+    );
+    await tester.tap(find.byKey(_action));
+    await tester.pump();
+    controller(tester).move();
+    answer.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Your organisation changed'), findsOneWidget);
+    // Back in the first one, there is still no file.
+    expect(find.text('Save file'), findsNothing);
+  });
+
+  testWidgets('moved after it was built: the file is not offered', (
+    tester,
+  ) async {
+    await _pump(tester);
+    await _tapAction(tester);
+    expect(find.text('Save file'), findsOneWidget);
+    controller(tester).move();
+    await tester.pumpAndSettle();
+    expect(find.text('Save file'), findsNothing);
+    expect(find.text('Export'), findsOneWidget);
+  });
+
+  testWidgets('no Sync now while the file is being built', (tester) async {
+    final answer = Completer<void>();
+    await _pump(
+      tester,
+      unsent: 1,
+      answer: (r) => answer.future.then((_) => _ok(r)),
+    );
+    await tester.tap(find.byKey(_action));
+    await tester.pump();
+    final syncNow = find.byKey(const Key('export-sync-now-button'));
+    await tester.ensureVisible(syncNow);
+    await tester.tap(syncNow);
+    await tester.pump();
+    expect(_syncs, 0);
+    answer.complete();
+    await tester.pumpAndSettle();
+  });
+
+  const unchecked = 'Could not check for changes';
+
+  testWidgets('no Export until the changes on the device are counted', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      counts: [
+        exportUnsentCountProvider.overrideWith(
+          (ref) => Completer<int>().future,
+        ),
+        syncNeedsFixCountProvider.overrideWith((ref) => Stream.value(0)),
+      ],
+    );
+    expect(_onExport(tester), isNull);
+    expect(find.textContaining(unchecked), findsNothing);
+  });
+
+  final broken = <String, List<Override>>{
+    'unsent': [
+      exportUnsentCountProvider.overrideWith(
+        (ref) async => throw Exception('no queue'),
+      ),
+      syncNeedsFixCountProvider.overrideWith((ref) => Stream.value(0)),
+    ],
+    'rejected': [
+      exportUnsentCountProvider.overrideWith((ref) async => 0),
+      syncNeedsFixCountProvider.overrideWith(
+        (ref) => Stream.error(Exception('no table')),
+      ),
+    ],
+    'local store': [
+      powerSyncProvider.overrideWith((ref) async => throw Exception('closed')),
+    ],
+  };
+  for (final MapEntry(key: name, value: counts) in broken.entries) {
+    testWidgets('$name cannot be read: says so, and still exports', (
+      tester,
+    ) async {
+      await _pump(tester, counts: counts);
+      expect(find.textContaining(unchecked), findsOneWidget);
+      expect(_onExport(tester), isNotNull);
+      // Riverpod's retries run out.
+      await tester.pump(const Duration(minutes: 2));
+      await tester.pumpAndSettle();
+    });
+  }
+
+  testWidgets('says deleted apiaries and journeys are in the file', (
+    tester,
+  ) async {
+    await _pump(tester);
+    expect(
+      find.textContaining('Deleted apiaries and journeys are included'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('leaving while it builds drops the result', (tester) async {

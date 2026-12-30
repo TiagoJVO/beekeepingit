@@ -2519,7 +2519,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get exportIntro =>
-      'Uma cópia dos dados da sua organização: apiários e respetivas contagens de colmeias, atividades, jornadas, declarações de existências, e o nome e o número de registo da organização.';
+      'Uma cópia dos dados da sua organização: apiários e respetivas contagens de colmeias, atividades, jornadas, declarações de existências, e o nome e o número de registo da organização. Os apiários e as jornadas eliminados estão incluídos, marcados como eliminados.';
 
   @override
   String get exportNotIncluded =>
@@ -2546,6 +2546,10 @@ class AppLocalizationsPt extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get exportUnchecked =>
+      'Não foi possível verificar se há alterações neste dispositivo que não chegaram ao servidor. Se houver, não ficarão no ficheiro.';
 
   @override
   String exportRefused(int count) {

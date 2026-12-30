@@ -122,9 +122,12 @@ class ApiClient {
   /// As [getJson], but also hands back the response headers (see
   /// [ApiResponse]) — for a caller that needs the `ETag` of the exact read it
   /// is about to base a write on (#601).
-  Future<ApiResponse> get(String path) async {
+  Future<ApiResponse> get(String path, {Duration? timeout}) async {
     final headers = await _headers();
-    final resp = await _send(() => _http.get(_uri(path), headers: headers));
+    final resp = await _send(() {
+      final request = _http.get(_uri(path), headers: headers);
+      return timeout == null ? request : request.timeout(timeout);
+    });
     return _response(resp);
   }
 

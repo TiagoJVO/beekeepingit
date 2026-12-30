@@ -4181,7 +4181,7 @@ abstract class AppLocalizations {
   /// What is in the file
   ///
   /// In en, this message translates to:
-  /// **'A copy of your organisation\'s data: apiaries and their hive counts, activities, journeys, stock declarations, and the organisation\'s name and registration number.'**
+  /// **'A copy of your organisation\'s data: apiaries and their hive counts, activities, journeys, stock declarations, and the organisation\'s name and registration number. Deleted apiaries and journeys are included, marked as deleted.'**
   String get exportIntro;
 
   /// What is not in the file
@@ -4213,6 +4213,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1{1 change on this device is not sent yet and will not be in the file.} other{{count} changes on this device are not sent yet and will not be in the file.}}'**
   String exportUnsent(int count);
+
+  /// Export screen (#69): warning when the changes waiting or rejected on this device could not be counted.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check for changes on this device that have not reached the server. If there are any, they will not be in the file.'**
+  String get exportUnchecked;
 
   /// Changes the server refused
   ///

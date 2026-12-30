@@ -2482,7 +2482,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get exportIntro =>
-      'A copy of your organisation\'s data: apiaries and their hive counts, activities, journeys, stock declarations, and the organisation\'s name and registration number.';
+      'A copy of your organisation\'s data: apiaries and their hive counts, activities, journeys, stock declarations, and the organisation\'s name and registration number. Deleted apiaries and journeys are included, marked as deleted.';
 
   @override
   String get exportNotIncluded =>
@@ -2509,6 +2509,10 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get exportUnchecked =>
+      'Could not check for changes on this device that have not reached the server. If there are any, they will not be in the file.';
 
   @override
   String exportRefused(int count) {
