@@ -138,7 +138,8 @@ delete_databases() {
   done
 }
 
-# The postgres and authentik charts. Arguments are added to the helm command.
+# The postgres and authentik charts. Arguments are added to the helm command. `--force-conflicts`, as
+# Flux applies a release: it takes back a field that `stop` patched.
 install() {
   local chart off=()
   for chart in mailpit minio gateway powersync services pwa admin; do
@@ -150,7 +151,7 @@ install() {
     --set "postgres.backup.bucket=$bucket" \
     --set "postgres.backup.endpointURL=http://minio.$store_ns:9000" \
     --set-string 'postgres.backup.heartbeatSchedule=* * * * *' \
-    --namespace "$ns" --timeout 10m "$@"
+    --namespace "$ns" --timeout 10m --force-conflicts "$@"
 }
 on=(--set global.backups.enabled=true)
 
