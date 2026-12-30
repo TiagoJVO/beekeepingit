@@ -73,7 +73,7 @@ the Authentik blueprint) but services still validate `OIDC_AUDIENCE=beekeepingit
   `upn` at creation, no prompts). The provider/client contract above is unchanged either way —
   enrollment is IdP-side flow config.
 - **`platform-operator`** — an Authentik **group** (not a membership role), present in every
-  environment; the dev/CI-only seed user has been a member since the Authentik cut-over (#191). It is the ops/infra marker **and**, since
+  environment; in dev/CI the seed user `test.operator@…` is a member. It is the ops/infra marker **and**, since
   [#465](https://github.com/TiagoJVO/beekeepingit/issues/465), the **platform tier's** authority
   ([D-32](../../requirements/decisions.md), [auth.md §5.3.2](auth.md)) — emitted as the verified
   **`platform_operator`** claim on **`beekeepingit-admin`** tokens only (**§3.2**), under EPIC-18
@@ -191,9 +191,9 @@ PWA provider and still read as green (found in the #465 security review). **Blue
 enforces: custom scope mappings are attached with `!KeyOf`; `!Find` is for upstream `managed`
 built-ins.** The live proof is `client/e2e/tests/admin-token.spec.ts`: an operator
 login yields `platform_operator: true`, a non-operator login yields `false`, and
-`client/e2e/tests/slice.spec.ts` asserts the same operator's **PWA** token carries no such claim at
-all. Dev/CI-only seeds (`global.seedDevData`, #899): `test.beekeeper@beekeepingit.local` (in the group) and
-`non.operator@beekeepingit.local` (not).
+`client/e2e/tests/admin-token.spec.ts` also asserts an operator's **PWA** token carries no such claim at
+all. Dev/CI-only seeds (`global.seedDevData`, #899): `test.operator@beekeepingit.local` (in the group),
+`test.beekeeper@beekeepingit.local` and `non.operator@beekeepingit.local` (not).
 
 ## 4. Subject & audience — the two claim decisions
 
@@ -356,8 +356,8 @@ optional.
   `beekeepingit-pwa` audience (§3.1) — so admin tokens are accepted by the single-issuer,
   single-audience services with no services change. Since #465 it additionally declares the
   **`scope-platform-operator`** mapping (the verified `platform_operator` claim, §3.2 — admin
-  provider only) and a third seed user, `non.operator@beekeepingit.local`, deliberately outside the
-  `platform-operator` group so the claim's negative case is provable in e2e. Since #363 it declares
+  provider only) and the seed users `test.operator@beekeepingit.local`, in the group, and
+  `non.operator@beekeepingit.local`, outside it, so both cases of the claim are provable in e2e. Since #363 it declares
   the **Google federation source** (plus the dev/CI stand-in and the `beekeepingit_idp` hint chain),
   and since #364 the **`mapping-federation-account-link`** OAuth-source property mapping every
   federation source attaches — the single place that decides which local account an upstream
@@ -446,8 +446,17 @@ optional.
   a fallback to the raw `ak_groups` M2M if a bump renames it) — a bump that changes either would drop
   the claim, which is fail-closed (the platform tier denies) but locks the platform admin out, so it
   must go red in CI: the live pin is the same `admin-token.spec.ts` (operator ⇒ `true`, non-operator
-  ⇒ `false`) plus `slice.spec.ts`'s assertion that a PWA token never carries it, and the static pin is
+  ⇒ `false`, and a PWA token never carries it), and the static pin is
   `scripts/check-platform-operator-mapping.sh` (`task repo:lint`).
+- **Two-step verification (#896, #964, [auth.md §8.28](auth.md))** rests on these, all checked at
+  2026.11.1: the names of the three set-up flows and stages; `auth_method_args.mfa_devices` in the
+  flow plan; the session keys `totp_device`, `static_device` and `static_device_tokens`, which the
+  set-up stages read whoever is asking; a binding's policies running on every request, and a stage
+  picked inside a validation stage running with none; the static set-up stage never checking for
+  codes already held; a typed code being tried on the codes first; the set-up flows having no
+  `pending_user` when opened by their address; the account page's `/if/user/settings/credentials`
+  and its _Enroll_ menu (the app's hint names them); and no email, SMS or Duo set-up stage shipping
+  enabled. The sign-in pages test and `two-step.spec.ts` go red on most of these.
 - **Upstream federation (#363, [auth.md §8.13](auth.md)) and account linking (#364,
   [auth.md §8.14](auth.md))** add the following to the watch-list, all pinned to
   authentik **2026.11.1** and all

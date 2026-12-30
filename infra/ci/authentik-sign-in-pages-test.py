@@ -1,6 +1,7 @@
 # What people see when they sign in, sign up and sign out, and how every session is ended
 # (#981, #856, #816, #980; FR-ONB-1, FR-UX-1, NFR-SEC-1). Also resetting a forgotten password
 # (#883) and changing one (#947), and the page titles and mails in the reader's language.
+# And two-step verification (#896, #964).
 #
 # Drives authentik's real views and flow executor with the blueprint applied, from `ak shell`
 # against an empty, migrated database: see authentik-blueprint-order-test.sh.
@@ -43,7 +44,18 @@ from authentik.policies.models import PolicyBinding
 from authentik.policies.expression.models import ExpressionPolicy
 from authentik.policies.types import PolicyRequest
 from authentik.providers.oauth2.models import AuthorizationCode, OAuth2Provider, RefreshToken
-from authentik.stages.authenticator_static.models import StaticDevice, StaticToken
+from authentik.sources.oauth.views.callback import OAuthCallback
+from authentik.stages.authenticator.oath import totp
+from authentik.stages.authenticator_static.models import (
+    AuthenticatorStaticStage,
+    StaticDevice,
+    StaticToken,
+)
+from authentik.stages.authenticator_totp.models import AuthenticatorTOTPStage, TOTPDevice
+from authentik.stages.authenticator_webauthn.models import (
+    AuthenticatorWebAuthnStage,
+    WebAuthnDevice,
+)
 from authentik.stages.email.models import EmailStage
 from authentik.stages.password.models import PasswordDevice
 from authentik.stages.prompt.models import PromptStage
@@ -1822,6 +1834,686 @@ def dark_theme():
     )
 
 
+# === Two-step verification (#896, #964, NFR-SEC-1) ==============================================
+#
+# Both ways in, by password and through Google (the stand-in source, its upstream answers
+# replaced). "Operator" is a member of `platform-operator`.
+
+GOOGLE = "beekeepingit-source-authentication"
+TOTP_SETUP = "default-authenticator-totp-setup"
+WEBAUTHN_SETUP = "default-authenticator-webauthn-setup"
+STATIC_SETUP = "default-authenticator-static-setup"
+SETUP_STAGES = {
+    TOTP_SETUP: AuthenticatorTOTPStage,
+    WEBAUTHN_SETUP: AuthenticatorWebAuthnStage,
+    STATIC_SETUP: AuthenticatorStaticStage,
+}
+CODE_PAGE = "ak-stage-authenticator-validate"
+APP_PAGE = "ak-stage-authenticator-totp"
+CODES_PAGE = "ak-stage-authenticator-static"
+SIGNED_IN = "xak-flow-redirect"
+NEEDS_TWO_STEPS = "needs two-step verification"
+SETUP_TITLES = {"en-GB": "Two-step verification", "pt-PT": "Verificação em dois passos"}
+
+
+def operator(name):
+    user = account(name)
+    user.groups.add(Group.objects.get(name="platform-operator"))
+    return user
+
+
+def with_app(user):
+    return TOTPDevice.objects.create(user=user, name="app", confirmed=True)
+
+
+def with_codes(user, count=2):
+    device = StaticDevice.objects.create(user=user, name="codes", confirmed=True)
+    codes = [uuid4().hex[:12] for _ in range(count)]
+    for code in codes:
+        StaticToken.objects.create(device=device, token=code)
+    return codes
+
+
+def with_passkey(user):
+    return WebAuthnDevice.objects.create(
+        user=user,
+        name="passkey",
+        public_key="cGs",
+        credential_id=uuid4().hex,
+        sign_count=0,
+        rp_id="auth.beekeepingit.local",
+        confirmed=True,
+    )
+
+
+def app_code(device):
+    """A code the app would show now. Forgets the last one used, so one can be typed at once."""
+    TOTPDevice.objects.filter(pk=device.pk).update(last_t=-1)
+    return f"{totp(device.bin_key):06d}"
+
+
+def secret_of(page):
+    secret = parse_qs(urlsplit(page["config_url"]).query)["secret"][0]
+    return base64.b32decode(secret + "=" * (-len(secret) % 8))
+
+
+def apps_of(user):
+    return TOTPDevice.objects.filter(user=user, confirmed=True).count()
+
+
+def codes_of(user):
+    return StaticToken.objects.filter(device__user=user, device__confirmed=True).count()
+
+
+def by_password(browser, user, password=PASSWORD):
+    """Name and password; returns the page that follows."""
+    browser.flow(LOGIN)
+    page = browser.flow(LOGIN, data={"component": "ak-stage-identification", "uid_field": user.username})
+    if page["component"] == "ak-stage-password":
+        page = browser.flow(LOGIN, data={"component": "ak-stage-password", "password": password})
+    return page
+
+
+def back_from_google(browser, sub, email, slug):
+    """The upstream sign-in answers with `email`; authentik sends the browser to flow `slug`."""
+    info = {
+        "sub": sub,
+        "email": email,
+        "email_verified": True,
+        "name": "Somebody",
+        "preferred_username": "upstream",
+    }
+
+    class Upstream:
+        def get_access_token(self, **_):
+            return {"access_token": "token"}
+
+        def get_profile_info(self, _token):
+            return info
+
+    with mock.patch.object(OAuthCallback, "get_client", lambda *_, **__: Upstream()):
+        response = browser.get("/source/oauth/callback/federation-stub/")
+    if response.status_code != 302 or f"/if/flow/{slug}/" not in response.url:
+        raise AssertionError(f"no {slug}: {response.status_code} {response.get('Location')}")
+
+
+def by_google(browser, user, follow_on=True):
+    """Back from the upstream sign-in with `user`'s address; returns the page that follows."""
+    user.refresh_from_db()
+    user.attributes.setdefault("known_emails", [user.email])
+    user.save()
+    back_from_google(browser, f"sub-{user.pk}", user.email, GOOGLE)
+    return browser.flow(GOOGLE) if follow_on else None
+
+
+def one_step(browser, slug):
+    """One stage of the flow, without following the redirect to the next."""
+    browser.http.get(f"/api/v3/flows/executor/{slug}/?query=", secure=True)
+
+
+PATHS = (("password", LOGIN, by_password), ("Google", GOOGLE, by_google))
+
+
+def type_code(browser, slug, code):
+    return browser.flow(slug, data={"component": CODE_PAGE, "code": code})
+
+
+def confirm_app(browser, slug, key):
+    return browser.flow(slug, data={"component": APP_PAGE, "code": f"{totp(key):06d}"})
+
+
+def keep_codes(browser, slug):
+    return browser.flow(slug, data={"component": CODES_PAGE})
+
+
+def offered(page):
+    return sorted(c["device_class"] for c in page.get("device_challenges", []))
+
+
+def is_page(label, page, component):
+    check(label, None if page["component"] == component else f"{page}")
+
+
+def not_in(label, browser):
+    check(f"{label}: no session", "signed in" if browser.signed_in() else None)
+
+
+def is_in(label, browser):
+    check(f"{label}: signed in", None if browser.signed_in() else "not signed in")
+
+
+def configure(browser, slug):
+    """"Enrol" on the account page: authentik plans the set-up flow for the signed-in person."""
+    stage = SETUP_STAGES[slug].objects.get(name=slug)
+    response = browser.get(f"/flows/-/configure/{stage.pk}/")
+    if response.status_code != 302:
+        raise AssertionError(f"configure: {response.status_code}")
+    return browser.flow(slug)
+
+
+def two_step_is_asked_of_whoever_has_it():
+    """#896: nothing changes without a device; with one, both ways in ask for it."""
+    for how, slug, start in PATHS:
+        browser = Browser()
+        start(browser, account(f"none-{how}"))
+        is_in(f"{how}, no device", browser)
+
+        user = account(f"app-{how}")
+        device = with_app(user)
+        browser = Browser()
+        page = start(browser, user)
+        is_page(f"{how}, with an app: the code is asked for", page, CODE_PAGE)
+        not_in(f"{how}, with an app, before the code", browser)
+        wrong = f"{(int(app_code(device)) + 500000) % 1000000:06d}"
+        page = type_code(browser, slug, wrong)
+        is_page(f"{how}, a wrong code: asked again", page, CODE_PAGE)
+        not_in(f"{how}, a wrong code", browser)
+        time.sleep(2)  # the device refuses a code right after a wrong one
+        page = type_code(browser, slug, app_code(device))
+        # No codes yet, and still not shown any: only a set-up or a privileged account is.
+        is_page(f"{how}, the right code", page, SIGNED_IN)
+        is_in(f"{how}, the right code", browser)
+
+
+def privileged_accounts_set_up_an_app():
+    """#964: no session before an app is set up; then the codes, then the usual code page."""
+    child = Group.objects.create(name="operator-helpers")
+    child.parents.add(Group.objects.get(name="platform-operator"))
+    helper = account("through-a-child-group")
+    helper.groups.add(child)
+    superuser = account("a-superuser")
+    Group.objects.create(name="two-step-superusers", is_superuser=True).users.add(superuser)
+    cases = [(how, slug, start, operator(f"setup-{how}")) for how, slug, start in PATHS]
+    cases.append(("child group", LOGIN, by_password, helper))
+    cases.append(("superuser", LOGIN, by_password, superuser))
+    for how, slug, start, user in cases:
+        browser = Browser()
+        page = start(browser, user)
+        is_page(f"{how}: the app set-up comes first", page, APP_PAGE)
+        if page["component"] != APP_PAGE:
+            continue
+        key = secret_of(page)
+        page = browser.flow(slug, data={"component": APP_PAGE, "code": f"{(int(f'{totp(key):06d}') + 500000) % 1000000:06d}"})
+        is_page(f"{how}: a wrong set-up code", page, APP_PAGE)
+        check(f"{how}: no device yet", f"{apps_of(user)}" if apps_of(user) else None)
+        not_in(f"{how}: a wrong set-up code", browser)
+        time.sleep(2)  # the device refuses a code right after a wrong one
+        page = confirm_app(browser, slug, key)
+        is_page(f"{how}: then the recovery codes", page, CODES_PAGE)
+        check(f"{how}: six codes", None if len(page.get("codes", [])) == 6 else f"{page}")
+        page = keep_codes(browser, slug)
+        is_in(how, browser)
+        check(f"{how}: one app, six codes", None if (apps_of(user), codes_of(user)) == (1, 6) else f"{apps_of(user)}, {codes_of(user)}")
+
+    for how, slug, start in PATHS:
+        user = User.objects.get(username=f"setup-{how}")
+        device = TOTPDevice.objects.get(user=user)
+        recovery = StaticToken.objects.filter(device__user=user).first().token
+        browser = Browser()
+        page = start(browser, user)
+        check(f"{how}, next time: app or code", None if offered(page) == ["static", "totp"] else f"{page}")
+        type_code(browser, slug, app_code(device))
+        is_in(f"{how}, next time, the app", browser)
+        browser = Browser()
+        start(browser, user)
+        type_code(browser, slug, recovery)
+        is_in(f"{how}, a recovery code", browser)
+        browser = Browser()
+        start(browser, user)
+        page = type_code(browser, slug, recovery)
+        is_page(f"{how}, the same code again", page, CODE_PAGE)
+        not_in(f"{how}, the same code again", browser)
+
+    user = operator("leaves-the-set-up")
+    browser = Browser()
+    by_password(browser, user)
+    browser.get("/flows/-/cancel/")
+    not_in("set-up left half-way", browser)
+    check("set-up left half-way: no device", f"{apps_of(user)}" if apps_of(user) else None)
+
+
+def privileged_accounts_without_codes_are_offered_them():
+    for how, slug, start in PATHS:
+        user = operator(f"closed-codes-{how}")
+        device = with_app(user)
+        browser = Browser()
+        start(browser, user)
+        page = type_code(browser, slug, app_code(device))
+        is_page(f"{how}, operator without codes: offered", page, CODES_PAGE)
+        keep_codes(browser, slug)
+        is_in(f"{how}, operator without codes", browser)
+
+        user = operator(f"last-code-{how}")
+        with_app(user)
+        [last] = with_codes(user, 1)
+        browser = Browser()
+        start(browser, user)
+        page = type_code(browser, slug, last)
+        is_page(f"{how}, the last code used: new ones", page, CODES_PAGE)
+        keep_codes(browser, slug)
+        is_in(f"{how}, the last code used", browser)
+        check(f"{how}, the last code used: six new", None if codes_of(user) == 6 else f"{codes_of(user)}")
+
+
+def codes_and_passkeys_for_privileged_accounts():
+    for how, slug, start in PATHS:
+        for count, then in ((2, SIGNED_IN), (1, CODES_PAGE)):
+            user = operator(f"codes-only-{how}-{count}")
+            codes = with_codes(user, count)
+            browser = Browser()
+            page = start(browser, user)
+            check(f"{how}, codes only: a code is asked for", None if offered(page) == ["static"] else f"{page}")
+            page = type_code(browser, slug, codes[0])
+            is_page(f"{how}, codes only: then an app must be set up", page, APP_PAGE)
+            not_in(f"{how}, codes only, after the code", browser)
+            if page["component"] != APP_PAGE:
+                continue
+            page = confirm_app(browser, slug, secret_of(page))
+            is_page(f"{how}, codes only, {count} held: after the set-up", page, then)
+
+        user = operator(f"unconfirmed-{how}")
+        TOTPDevice.objects.create(user=user, name="half", confirmed=False)
+        page = start(Browser(), user)
+        is_page(f"{how}, an unconfirmed app does not count", page, APP_PAGE)
+
+        user = operator(f"passkey-{how}")
+        with_passkey(user)
+        page = start(Browser(), user)
+        check(
+            f"{how}, a passkey is enough: asked for it, not for an app",
+            None if page["component"] == CODE_PAGE and offered(page) == ["webauthn"] else f"{page}",
+        )
+
+
+def recovery_codes_still_work_after_many_app_codes():
+    """Authentik tries a typed code on the codes first, and would slow them down for it."""
+    for how, slug, start in PATHS:
+        user = account(f"months-{how}")
+        device = with_app(user)
+        codes = with_codes(user)
+        for _ in range(8):
+            browser = Browser()
+            start(browser, user)
+            type_code(browser, slug, app_code(device))
+        browser = Browser()
+        start(browser, user)
+        type_code(browser, slug, codes[0])
+        is_in(f"{how}: a recovery code after eight app sign-ins", browser)
+
+
+@contextlib.contextmanager
+def broken(name, before=None, after=""):
+    """`name`'s expression with `before` replaced by `after`, or raising altogether."""
+    policy = ExpressionPolicy.objects.get(name=name)
+    original = policy.expression
+    if before and before not in original:
+        raise AssertionError(f"{name} has no {before!r}")
+    expression = original.replace(before, after) if before else "raise ValueError('broken')"
+    ExpressionPolicy.objects.filter(pk=policy.pk).update(expression=expression)
+    cache.clear()
+    try:
+        yield
+    finally:
+        ExpressionPolicy.objects.filter(pk=policy.pk).update(expression=original)
+        cache.clear()
+
+
+def the_login_stage_refuses_without_a_second_step():
+    """#964: whatever was skipped before it, the login stage holds."""
+    with broken("beekeepingit-two-step-setup"):
+        for how, _, start in PATHS:
+            browser = Browser()
+            page = start(browser, operator(f"no-set-up-{how}"))
+            check(f"{how}, set-up policy broken: refused in words", None if NEEDS_TWO_STEPS in refusal(page) else f"{page}")
+            not_in(f"{how}, set-up policy broken", browser)
+            browser = Browser()
+            start(browser, account(f"ordinary-no-set-up-{how}"))
+            is_in(f"{how}, set-up policy broken, an ordinary person", browser)
+        browser = speaking("pt-PT")
+        page = by_password(browser, operator("sem-configurar"))
+        check("refused in Portuguese", None if "verificação em dois passos" in refusal(page) else f"{page}")
+
+    # A module of authentik's renamed by a version bump: only the privileged are refused.
+    with broken(
+        "beekeepingit-login-own-account",
+        "authenticator_totp.models import TOTPDevice",
+        "authenticator_totp.models import Renamed",
+    ):
+        for how, slug, start in PATHS:
+            user = operator(f"renamed-{how}")
+            device = with_app(user)
+            with_codes(user)
+            browser = Browser()
+            start(browser, user)
+            page = type_code(browser, slug, app_code(device))
+            check(f"{how}, the check errors: an operator is refused in words", None if "not available" in refusal(page) else f"{page}")
+            not_in(f"{how}, the check errors", browser)
+            browser = Browser()
+            start(browser, account(f"ordinary-renamed-{how}"))
+            is_in(f"{how}, the check errors, an ordinary person", browser)
+
+    # A sign-in begun before these stages were there.
+    added = FlowStageBinding.objects.filter(target__slug=LOGIN, order__in=(32, 34))
+    ids, flow = list(added.values_list("pk", flat=True)), Flow.objects.get(slug=LOGIN)
+    check("old plan: setup", None if len(ids) == 2 else f"{ids}")
+    for name, person, holds in (("operator", operator("old-plan-operator"), False), ("person", account("old-plan-person"), True)):
+        browser = Browser()
+        FlowStageBinding.objects.filter(pk__in=ids).update(target=Flow.objects.get(slug=CHANGE))
+        cache.clear()
+        try:
+            browser.flow(LOGIN)
+            browser.flow(LOGIN, data={"component": "ak-stage-identification", "uid_field": person.username})
+        finally:
+            FlowStageBinding.objects.filter(pk__in=ids).update(target=flow)
+            cache.clear()
+        page = browser.flow(LOGIN, data={"component": "ak-stage-password", "password": PASSWORD})
+        if holds:
+            is_in(f"a sign-in begun before the deploy, {name}", browser)
+        else:
+            check(f"a sign-in begun before the deploy, {name}: refused", None if NEEDS_TWO_STEPS in refusal(page) else f"{page}")
+            not_in(f"a sign-in begun before the deploy, {name}", browser)
+
+
+def the_owner_enrolls_while_a_stranger_waits():
+    """Somebody with the password, parked at the set-up page, gains nothing once the owner has one."""
+    for how, slug, start in PATHS:
+        for with_recovery in (False, True):
+            label = f"{how}, parked at the set-up{', owner has codes' if with_recovery else ''}"
+            user = operator(f"parked-{how}-{int(with_recovery)}")
+            browser = Browser()
+            page = start(browser, user)
+            is_page(f"{label}: setup", page, APP_PAGE)
+            key = secret_of(page)
+            with_app(user)
+            if with_recovery:
+                with_codes(user)
+            page = confirm_app(browser, slug, key)
+            check(f"{label}: no codes shown", f"{page}" if page["component"] == CODES_PAGE else None)
+            not_in(label, browser)
+            check(f"{label}: only the owner's app", None if apps_of(user) == 1 else f"{apps_of(user)}")
+            check(f"{label}: no codes made", None if codes_of(user) == (2 if with_recovery else 0) else f"{codes_of(user)}")
+
+
+def an_app_added_since_is_asked_for():
+    """A sign-in begun before the person added an app was asked for none: it does not finish."""
+    for how, slug, start in PATHS:
+        user = account(f"added-since-{how}")
+        browser = Browser()
+        if how == "password":
+            browser.flow(LOGIN)
+            browser.flow(LOGIN, data={"component": "ak-stage-identification", "uid_field": user.username})
+            answer(browser, LOGIN, {"component": "ak-stage-password", "password": PASSWORD})
+        else:
+            by_google(browser, user, follow_on=False)
+        one_step(browser, slug)  # the code page: nothing to ask for yet
+        with_app(user)
+        page = browser.flow(slug)
+        check(f"{how}, an app added mid sign-in: refused", None if NEEDS_TWO_STEPS in refusal(page) else f"{page}")
+        not_in(f"{how}, an app added mid sign-in", browser)
+
+    user = person("added-before-the-link", verified=False)
+    browser = Browser()
+    key = emailed_link(browser, user)
+    with_app(user)
+    page = follow(browser, LOGIN, key)
+    check("an app added before the emailed link: refused", None if NEEDS_TWO_STEPS in refusal(page) else f"{page}")
+    not_in("an app added before the emailed link", browser)
+
+
+def a_noted_secret_opens_nothing():
+    """Somebody with the password notes the secret in a shared browser and leaves; the owner gets another."""
+    for how, slug, start in PATHS:
+        user = operator(f"noted-{how}")
+        browser = Browser()
+        noted = secret_of(start(browser, user))
+        browser.get("/flows/-/cancel/")
+        page = start(browser, user)
+        check(f"{how}: another secret at the next sign-in", None if secret_of(page) != noted else "the same")
+        check(f"{how}: the same after a reload", None if secret_of(browser.flow(slug)) == secret_of(page) else "another")
+        confirm_app(browser, slug, secret_of(page))
+        keep_codes(browser, slug)
+        is_in(f"{how}: the owner's own set-up", browser)
+
+
+def an_unsaved_secret_stays_with_its_account():
+    """A secret left in the browser's session is never saved from another account's set-up page."""
+    for how, _, start in PATHS:
+        for via, open_set_up in (("its address", lambda b: b.flow(TOTP_SETUP)), ("Enrol", lambda b: configure(b, TOTP_SETUP))):
+            label = f"{how}, then another account's set-up by {via}"
+            name = f"{how}-{via.split()[-1]}"
+            victim = operator(f"secret-victim-{name}")
+            mine = account(f"secret-stranger-{name}")
+            browser = Browser()
+            key = secret_of(start(browser, victim))
+            with_app(victim)
+            browser.get("/flows/-/cancel/")
+            by_password(browser, mine)
+            is_in(f"{label}: setup", browser)
+            # A code posted at once, before the page is opened again.
+            stage = AuthenticatorTOTPStage.objects.get(name=TOTP_SETUP)
+            browser.get(f"/flows/-/configure/{stage.pk}/")
+            confirm_app(browser, TOTP_SETUP, key)
+            check(f"{label}: nothing saved for the first account", None if apps_of(victim) == 1 else f"{apps_of(victim)}")
+            browser.get("/flows/-/cancel/")
+            page = open_set_up(browser)
+            is_page(f"{label}: the page", page, APP_PAGE)
+            check(f"{label}: another secret", "the same" if secret_of(page) == key else None)
+
+    # A shared browser: the next person gets a secret and codes of their own.
+    first, second = operator("shared-first"), operator("shared-second")
+    browser = Browser()
+    key = secret_of(by_password(browser, first))
+    browser.get("/flows/-/cancel/")
+    page = by_password(browser, second)
+    check("shared browser: another secret", None if page["component"] == APP_PAGE and secret_of(page) != key else f"{page}")
+    first_codes = confirm_app(browser, LOGIN, secret_of(page)).get("codes")
+    browser.get("/flows/-/cancel/")
+    third = operator("shared-third")
+    device = with_app(third)
+    by_password(browser, third)
+    page = type_code(browser, LOGIN, app_code(device))
+    check("shared browser: other codes", None if page.get("codes") and page["codes"] != first_codes else f"{page}")
+
+
+def a_deleted_device_proves_nothing():
+    """A device removed between the code and the login stage is no proof."""
+    for how, slug, start in PATHS:
+        for replaced in (False, True):
+            label = f"{how}, app removed{' and replaced' if replaced else ''} before the sign-in ends"
+            user = operator(f"removed-{how}-{int(replaced)}")
+            device = with_app(user)
+            with_codes(user)
+            browser = Browser()
+            start(browser, user)
+            answer(browser, slug, {"component": CODE_PAGE, "code": app_code(device)})
+            not_in(f"{label}: setup", browser)
+            TOTPDevice.objects.filter(user=user).delete()
+            if replaced:
+                with_app(user)
+            page = browser.flow(slug)
+            check(f"{label}: not signed in", f"{page}" if browser.signed_in() else None)
+
+
+def a_new_superuser_is_judged_as_one():
+    """A plan keeps the account as it was read; the privilege is asked again."""
+    group = Group.objects.create(name="late-superusers", is_superuser=True)
+
+    user = account("late-parked")
+    browser = Browser()
+    browser.flow(LOGIN)
+    browser.flow(LOGIN, data={"component": "ak-stage-identification", "uid_field": user.username})
+    answer(browser, LOGIN, {"component": "ak-stage-password", "password": PASSWORD})
+    group.users.add(user)
+    browser.flow(LOGIN)
+    not_in("made a superuser mid sign-in", browser)
+
+    for label, make in (
+        ("a superuser", lambda u: group.users.add(u)),
+        ("an operator", lambda u: Group.objects.get(name="platform-operator").users.add(u)),
+    ):
+        user = person(f"late-link-{label.split()[-1]}", verified=False)
+        browser = Browser()
+        key = emailed_link(browser, user)
+        make(user)
+        page = follow(browser, LOGIN, key)
+        check(f"made {label} before the emailed link: refused", None if NEEDS_TWO_STEPS in refusal(page) else f"{page}")
+        not_in(f"made {label} before the emailed link", browser)
+
+    # A sign-up link opened after the account was made an operator.
+    browser = Browser()
+    browser.flow(ENROLL)
+    with outbox():
+        sign_up(browser, "late-sign-up", "a-long-throwaway-password")
+    user = User.objects.get(username="late-sign-up")
+    Group.objects.get(name="platform-operator").users.add(user)
+    page = follow(browser, ENROLL, FlowToken.objects.get(user=user).key)
+    check("made an operator before the sign-up link: refused", None if NEEDS_TWO_STEPS in refusal(page) else f"{page}")
+    not_in("made an operator before the sign-up link", browser)
+
+
+def a_google_sign_up_made_an_operator_is_judged_as_one():
+    browser, email = Browser(), "late-google@example.invalid"
+    back_from_google(browser, "sub-late-google", email, "beekeepingit-source-enrollment")
+    for _ in range(5):
+        if User.objects.filter(email=email).exists():
+            break
+        one_step(browser, "beekeepingit-source-enrollment")
+    User.objects.get(email=email).groups.add(Group.objects.get(name="platform-operator"))
+    not_in("Google sign-up made an operator: setup", browser)
+    page = browser.flow("beekeepingit-source-enrollment")
+    check("Google sign-up made an operator: refused", None if NEEDS_TWO_STEPS in refusal(page) else f"{page}")
+    not_in("Google sign-up made an operator", browser)
+
+    browser = Browser()
+    back_from_google(browser, "sub-new-google", "new-google@example.invalid", "beekeepingit-source-enrollment")
+    browser.flow("beekeepingit-source-enrollment")
+    is_in("an ordinary Google sign-up", browser)
+
+
+def set_up_from_the_account_page():
+    """Codes follow the first app; they are never the only second step."""
+    for via, open_set_up in (("its address", lambda b, s: b.flow(s)), ("Enrol", configure)):
+        user = account(f"own-app-{via.split()[-1]}")
+        browser = Browser()
+        by_password(browser, user)
+        page = open_set_up(browser, TOTP_SETUP)
+        is_page(f"account page by {via}: the app", page, APP_PAGE)
+        page = confirm_app(browser, TOTP_SETUP, secret_of(page))
+        is_page(f"account page by {via}: then codes", page, CODES_PAGE)
+        keep_codes(browser, TOTP_SETUP)
+        check(f"account page by {via}: saved", None if (apps_of(user), codes_of(user)) == (1, 6) else f"{apps_of(user)}, {codes_of(user)}")
+        page = open_set_up(browser, TOTP_SETUP)
+        page = confirm_app(browser, TOTP_SETUP, secret_of(page))
+        check(f"account page by {via}: a second app, no new codes", f"{page}" if page["component"] == CODES_PAGE else None)
+        page = open_set_up(browser, STATIC_SETUP)
+        is_page(f"account page by {via}: new codes on request", page, CODES_PAGE)
+
+        user = account(f"codes-first-{via.split()[-1]}")
+        browser = Browser()
+        by_password(browser, user)
+        page = open_set_up(browser, STATIC_SETUP)
+        is_page(f"account page by {via}: codes alone are not offered", page, APP_PAGE)
+        if page["component"] != APP_PAGE:
+            continue
+        page = confirm_app(browser, STATIC_SETUP, secret_of(page))
+        is_page(f"account page by {via}: after the app, the codes", page, CODES_PAGE)
+        keep_codes(browser, STATIC_SETUP)
+        check(f"account page by {via}: app and codes", None if (apps_of(user), codes_of(user)) == (1, 6) else f"{apps_of(user)}, {codes_of(user)}")
+
+        browser = Browser()
+        by_password(browser, account(f"own-passkey-{via.split()[-1]}"))
+        page = open_set_up(browser, WEBAUTHN_SETUP)
+        is_page(f"account page by {via}: a passkey", page, "ak-stage-authenticator-webauthn")
+
+
+def a_password_reset_keeps_the_second_step():
+    user = account("reset-with-app")
+    device = with_app(user)
+    with_codes(user)
+    other_reset(user, NEW_PASSWORD)
+    check("reset: the password changed", None if works(user, NEW_PASSWORD) else "it did not")
+    check("reset: the app and codes stay", None if (apps_of(user), codes_of(user)) == (1, 2) else f"{apps_of(user)}, {codes_of(user)}")
+    browser = Browser()
+    page = by_password(browser, user, NEW_PASSWORD)
+    is_page("reset: the next sign-in asks for the code", page, CODE_PAGE)
+    type_code(browser, LOGIN, app_code(device))
+    is_in("reset, then the code", browser)
+
+
+def an_app_password_is_no_second_step():
+    for label, device, want in (("with an app", True, CODE_PAGE), ("without one", False, APP_PAGE)):
+        user = operator(f"app-password-{int(device)}")
+        if device:
+            with_app(user)
+        token = Token.objects.create(
+            identifier=f"two-step-{user.pk}", user=user, intent=TokenIntents.INTENT_APP_PASSWORD
+        )
+        browser = Browser()
+        page = by_password(browser, user, token.key)
+        is_page(f"operator's app password, {label}", page, want)
+        not_in(f"operator's app password, {label}", browser)
+
+
+def the_google_second_step_is_locked_out_too():
+    user = account("google-wrong-passwords")
+    for _ in range(11):
+        by_password(Browser(), user, "wrong")
+    browser = Browser()
+    by_google(browser, user)
+    is_in("Google after eleven wrong passwords from the same address", browser)
+
+    user = account("google-guessed")
+    with_app(user)
+    browser = Browser()
+    page = by_google(browser, user)
+    is_page("Google lockout: setup", page, CODE_PAGE)
+    for _ in range(10):
+        page = type_code(browser, GOOGLE, "000000")
+    page = browser.flow(GOOGLE)
+    check("Google: ten wrong codes lock the address", None if "Too many failed" in refusal(page) else f"{page}")
+
+
+def open_sessions_go_on():
+    """A refresh runs no flow: turning two-step verification on ends nothing."""
+    user = account("already-in")
+    browser = Browser()
+    by_password(browser, user)
+    token = browser.authorize("pwa")["refresh_token"]
+    with_app(user)
+    with_codes(user)
+    status = refresh("pwa", token)
+    check("a device added later: the refresh token works", None if status == 200 else f"HTTP {status}")
+    user = operator("admin-already-in")
+    device = with_app(user)
+    with_codes(user)
+    browser = Browser()
+    by_password(browser, user)
+    type_code(browser, LOGIN, app_code(device))
+    token = browser.authorize("admin")["refresh_token"]
+    TOTPDevice.objects.filter(user=user).delete()
+    status = refresh("admin", token)
+    check("an operator's admin refresh token too", None if status == 200 else f"HTTP {status}")
+
+
+def two_step_page_titles():
+    for language in TITLES:
+        name = f"two-step-{language}"
+        sign_in = TITLES[language][LOGIN]
+        user = account(f"{name}-app")
+        device = with_app(user)
+        for how, _, start in PATHS:
+            page = start(speaking(language), user)
+            check(f"{language} title, {how} code page", None if title_of(page) == sign_in else f"{title_of(page)}")
+            page = start(speaking(language), operator(f"{name}-{how}"))
+            check(f"{language} title, {how} set-up page", None if title_of(page) == sign_in else f"{title_of(page)}")
+        browser = speaking(language)
+        by_password(browser, user)
+        type_code(browser, LOGIN, app_code(device))
+        for slug in (TOTP_SETUP, WEBAUTHN_SETUP, STATIC_SETUP):
+            page = browser.flow(slug)
+            check(f"{language} title, {slug}", None if title_of(page) == SETUP_TITLES[language] else f"{title_of(page)}")
+
+
 apps.get_app_config("authentik_crypto").self_signed()
 post_save.disconnect(Shell.post_save_handler)
 upstream = sorted(
@@ -1865,6 +2557,25 @@ for scenario in (
     mail_follows_the_saved_language,
     server_texts_are_european,
     linked_method_mail,
+    two_step_is_asked_of_whoever_has_it,
+    privileged_accounts_set_up_an_app,
+    privileged_accounts_without_codes_are_offered_them,
+    codes_and_passkeys_for_privileged_accounts,
+    recovery_codes_still_work_after_many_app_codes,
+    the_login_stage_refuses_without_a_second_step,
+    the_owner_enrolls_while_a_stranger_waits,
+    an_app_added_since_is_asked_for,
+    a_noted_secret_opens_nothing,
+    an_unsaved_secret_stays_with_its_account,
+    a_deleted_device_proves_nothing,
+    a_new_superuser_is_judged_as_one,
+    a_google_sign_up_made_an_operator_is_judged_as_one,
+    set_up_from_the_account_page,
+    a_password_reset_keeps_the_second_step,
+    an_app_password_is_no_second_step,
+    the_google_second_step_is_locked_out_too,
+    open_sessions_go_on,
+    two_step_page_titles,
 ):
     try:
         scenario()

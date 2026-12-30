@@ -137,8 +137,7 @@ app, where a client secret cannot be kept confidential.
 
 - **IdP groups/roles** are kept minimal: every end user is simply an **authenticated user**. A
   **`platform-operator`** — an Authentik **group** (not a realm role, not a membership role) — is
-  declared in the blueprint; the dev/CI seed user has been a member since the Authentik cut-over
-  (#191), and it is also the **ops/infra marker** (managing the IdP/cluster). The group exists in
+  declared in the blueprint; in dev/CI the seed user `test.operator@…` is a member, and it is also the **ops/infra marker** (managing the IdP/cluster). The group exists in
   every environment, and every environment starts with one member (#899): the account
   `platform-operator`, created once by the blueprint with a password of its own — see
   [the platform operator account](../../infra/README.md#the-platform-operator-account-899).
@@ -572,7 +571,7 @@ recovery/password-reset remains **provider flow config in EPIC-14**; the fixed c
 | **Registration**              | **Built (#366, §8.11):** self-service username/email/password **enrollment flow** at the provider, linked from the login page. A fresh registration is held **unverified** on an emailed one-time link (§8.10's machinery) — no session, and no invitation match, before inbox control is proven; "registration disabled" is no longer the control, the **real `email_verified` signal is**. **First login** (unchanged) triggers **profile creation** (FR-ONB-1, `identity`) and **org create/join** (FR-ONB-2/3, D-3, `organizations`) — which creates the **membership** authZ depends on. Creating an organization is **open to any self-registered user with a verified email**, with no invitation or approval gate (D-3/#362, §8.12).                                                                                                                                                                                                                        |
 | **Upstream federation**       | **Built (#363, §8.13):** Google as an Authentik **OAuth source**, offered as "Continue with Google" on the app's sign-in screen and on the provider's own login card. Credentials are infrastructure config (an out-of-band Secret env-mounted into the worker, read by the blueprint's `!Env`), never repo values or ConfigMap contents. **Self-service registration via Google is open (#365, §8.15)**: a strictly-verified upstream address matching no local account enrolls through a dedicated, SSO-gated flow; everything else still creates nothing. Domain services are unchanged: the minted token's `iss`/`aud`/`sub` are identical to a password login's (D-7).                                                                                                                                                                                                                                                                                         |
 | **Account linking**           | **Built (#364, §8.14):** an already-linked identity resolves on the upstream's stable **subject** alone. A first, unlinked sign-in links **only** when the upstream's own verification flag is strictly `true` **and** exactly one active, non-superuser, already-`email_verified` local account claims that address — as its current address or in `attributes.known_emails`, the per-account history of addresses this deployment has itself seen verified (written solely by §8.10's stamp). Every ambiguity — unknown, duplicate, unverified either side — is the same `DENY`, creating nothing. No claim, contract or service changes; no user's `sub` ever changes.                                                                                                                                                                                                                                                                                           |
-| **Account / password change** | The client links out to Authentik's user settings — **`OIDC_ACCOUNT_URL` = `https://auth.beekeepingit.local:8443/if/user/#/settings`** (a config value, not a derived path), replacing Keycloak's `/account` console.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| **Account / password change** | The client links out to Authentik's user settings — **`OIDC_ACCOUNT_URL` = `https://auth.beekeepingit.local:8443/if/user/#/settings`** (a config value, not a derived path), replacing Keycloak's `/account` console. The app's two-step verification button opens `/if/user/settings/credentials` on the same host (§8.28).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | **Create account**            | **Built (#647, §8.11):** the login screen's own **"Create account"** action (secondary; "Sign in" keeps the one honey primary) starts the **same** authorize request as sign-in and enters the enrolment flow at **`OIDC_REGISTRATION_URL`** = `https://auth.beekeepingit.local:8443/if/flow/beekeepingit-enrollment/` — a config value like `OIDC_ACCOUNT_URL`, so the flow slug stays a deployment detail (D-7) — carrying the pending request in an origin-relative `next`. Replaces #366's instructional copy ("New here? Tap Sign in…"). No new redirect URI, no change to the token contract.                                                                                                                                                                                                                                                                                                                                                                 |
 | **Access-token lifetime**     | **short, ≈ 15 min** (limits exposure; forces refresh). Blueprint validity **`minutes=15`** (Django-timedelta string). _Exact value still tuned/security-reviewed in EPIC-14._                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | **Refresh token**             | **≈ 30 days** (field convenience). Blueprint validity **`days=30`**. It does not depend on the login session below. _Exact value still tuned/security-reviewed in EPIC-14._                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -669,7 +668,7 @@ middleware but deliberately doesn't:
 ## 8.7 As built (#27)
 
 Since #506 sign-in does not accept an invitation marked `requires_acceptance`, and a person with a
-membership can switch explicitly (§8.28).
+membership can switch explicitly (§8.29).
 
 Org membership listing + email invitations (FR-ONB-3, FR-TEN-2, NFR-ROL-1, D-3) landed as
 `organizations.invitations` (new table, `data-model.md` §3's `INVITATIONS` shape) plus four
@@ -1221,14 +1220,14 @@ D-3). What bounds the surface is what already ships:
 - **One organization per account stays the cap** — `idx_memberships_one_active_per_user`
   (organizations migration `00004`, §8.7) makes it 1 at a time by construction. Since #506 an
   organization can be deleted, so creating is also refused (`429
-organization.too_many_deletions`) while 3 of the account's deletions wait to be erased (§8.28).
+organization.too_many_deletions`) while 3 of the account's deletions wait to be erased (§8.29).
 - **Abuse response is the platform tier, not a new gate** — an operator lists every organization
   with its member count (#467, D-32) and disables the offending account at the IdP (D-7).
   Per-address organization caps and disposable-address policy are NFR-RL-1's mechanism, deferred
   by D-4; revisit at public launch. Throttling the **sign-up endpoint** itself is a separate
   concern, built in [#416](https://github.com/TiagoJVO/beekeepingit/issues/416) (§8.21).
 - **An invitation to somebody who already belongs to an organization** waits until they accept it
-  explicitly, leaving theirs in the same step, and a member can leave (#506, §8.28).
+  explicitly, leaving theirs in the same step, and a member can leave (#506, §8.29).
 - **Tests (NFR-TST-1).** `services/organizations/organization_creation_email_verified_test.go` —
   a table test over a verified and an unverified caller (`201` vs `403`, the `403` validated
   against the OpenAPI contract), plus a regression that a rejected create writes **no**
@@ -1311,7 +1310,8 @@ identifier` is stated explicitly because it is a security decision, not a defaul
   #594 replaced this `!Find` at upstream's slug with an in-blueprint copy the file owns, because the
   `!Find` raced authentik's own default blueprints and landed **null**, silently. Everything the
   paragraph says about the flow's **shape** — user_login at order 0, no `user_write` — still holds,
-  and is now enforced rather than inherited.)_ The source's `authentication_flow` is upstream's
+  and is now enforced rather than inherited. Since #896 the second step's stages come before the
+  login, §8.28.)_ The source's `authentication_flow` is upstream's
   `default-source-authentication`, **unchanged**. It is not extended with §8.10's login-time email
   stage, and the reason is structural rather than an omission: its `user_login` stage sits at
   **order 0**, and `unique_together (target, stage, order)` means a blueprint cannot move an
@@ -1431,7 +1431,7 @@ true` — so the invariant survives without extending this flow.)_ That flow als
   non-mutating, not that a full federated login leaves `upn` alone; the guarantee there rests on
   `default-source-authentication` having no `user_write` stage, which the probe does not enforce.
   _(**Closed by §8.16**: the flow is now the blueprint's own, and both the offline guard and the
-  probe assert that its only stage is a `user_login`.)_
+  probe assert its exact stages, none of them a `user_write` (§8.28).)_
 
 ## 8.14 As built (#364) — subject-keyed account linking, with a known-email history
 
@@ -1774,8 +1774,8 @@ and its two guards.
 - **The fix is ownership, not ordering.** The blueprint now defines
   `beekeepingit-source-authentication` itself — a faithful copy of upstream's flow: designation
   `authentication`, `require_unauthenticated`, an `ak_is_sso_flow` policy binding on the flow, and
-  exactly one `user_login` stage (`beekeepingit-source-authentication-login`) at order 0. Both
-  sources reference it with `!KeyOf`. The **login stage is owned too**, for the same reason the flow
+  one `user_login` stage (`beekeepingit-source-authentication-login`) at order 0. Since #896 the
+  second step's stages come before it (§8.28). Both sources reference it with `!KeyOf`. The **login stage is owned too**, for the same reason the flow
   is: an `!Find` at upstream's stage would have put the same race straight back into the fix.
 - **`!KeyOf` is the loud spelling, and that is the point.** `KeyOf.resolve` **raises**
   `EntryInvalidError` when the referenced entry is missing or failed to apply, where `Find.resolve`
@@ -1806,8 +1806,8 @@ flow-default-authentication` (the existing "Sign in" title entry, given an id an
   that the flow keeps its slug, `designation: authentication` and `require_unauthenticated`; that it,
   its login stage and its SSO policy each exist exactly once; that its gate is bound exactly once and
   its expression is **exactly** `return ak_is_sso_flow` (a substring test passed
-  `return ak_is_sso_flow or True`); that **every** stage binding on it is the login stage, at order
-  0; that the brand pins `flow_authentication`; and — file-wide — that nothing reaches a
+  `return ak_is_sso_flow or True`); that **every** stage binding on it is the login stage at order
+  0 or one of the second step's three at their orders; that the brand pins `flow_authentication`; and — file-wide — that nothing reaches a
   `beekeepingit-source-*` object by `!Find`, which was how a `user_write` binding slipped past the
   first version of the stage-list assertion.
   [`infra/ci/authentik-federation-probe.py`](../../infra/ci/authentik-federation-probe.py) asserts
@@ -2319,7 +2319,8 @@ What this means:
   closed, the user signs out, or a day passes without use.
 - When two tabs of one browser sign in as two different people, authentik drops the limit for the
   second one, who gets the old behaviour.
-- An operator's recovery link signs in without this stage, so the limit does not apply to it.
+- An operator's recovery link signs in without this stage, so the limit does not apply to it, and
+  asks for no second step (§8.28).
 
 `scripts/check-authorization-redirect-posture.sh` holds the setting on both stages,
 `infra/ci/authentik-blueprint-order-test.py` checks it in the database, and
@@ -2598,7 +2599,8 @@ unknown client address cannot lock everybody out. The third needs real addresses
 
 - **Every lock ends by itself.** Counts are sliding windows over Authentik's event log and flow
   tokens. Refused attempts are not counted, so a lock does not extend itself. The lockout also covers
-  the MFA stage, where only the per-address rule applies.
+  the second-step pages (§8.28), after the password or Google, where only the per-address rule
+  applies. After Google it counts wrong codes only, so wrong passwords cannot close that way in.
 - **The current password on the change page** (#947) is under the same lockout.
 - **A password reset never refuses** (§8.24): past the mail limit or the daily ceiling it sends
   nothing and shows the same "Email sent" page.
@@ -2649,7 +2651,7 @@ carry the real address through, and all three are needed
 because a gateway that cannot see real addresses must not have it.
 
 - **dev/CI**: k3d hides client addresses, so all local browsers share one bucket. The
-  flow API's burst is 200 there, because the whole browser suite signs in through that bucket.
+  flow API's burst is 300 there, because the whole browser suite signs in through that bucket.
 - **staging**: on, and checked live on 2026-12-26 with v0.0.1-rc19 (#882). Failed logins from two networks
   recorded two public addresses, and while one network got `429`, a login from the other succeeded.
 - **prod**: configuration only. There is no prod cluster, so it is **not tested live**. When one is
@@ -2761,7 +2763,7 @@ found: to reach the other, enter its username.
 **What a reset does not do.**
 
 - The mailbox is a full key to the account, also for one that only used Google until then.
-- A linked Google account and second factors stay.
+- A linked Google account and second factors stay (§8.28).
 - An access token already issued works until it expires (15 minutes; about 20 for sync).
 - A sign-in lockout already running still ends only by itself.
 - A sign-in left unfinished since before this release is not rechecked: its plan was made without
@@ -2896,8 +2898,9 @@ one is Authentik's own binding, claimed like the password one (no `order`).
 **Limits.**
 
 - The tab and the first paint show the English title until the first challenge arrives.
-- A refusal before any stage, the page behind an emailed link that asks to continue, the Google
-  flows' refusal pages and Authentik's own two-step set-up flows keep an English title.
+- A refusal before any stage, the page behind an emailed link that asks to continue and the Google
+  flows' refusal pages keep an English title. Authentik's two-step set-up flows are titled
+  _Two-step verification_ in both languages (§8.28).
 - A version bump can break the mechanism without an error. The result is English titles, and the
   pages test fails on that bump's pull request.
 
@@ -2911,11 +2914,83 @@ reads the browser tab.
 
 **Undo.** Authentik keeps rows that leave the file, so after a revert the title bindings stay and keep
 working. To stop them, ship `beekeepingit-page-title` with the expression `return False`, or one
-release that marks its eight bindings and the two `policy-always-run` identification bindings
+release that marks its bindings and the two `policy-always-run` identification bindings
 `state: absent`, named with `!Find`. Never remove the `policy-always-run` pair alone: identification
 would be skipped.
 
-## 8.28 As built (#506) — leaving, switching and deleting an organization
+## 8.28 Two-step verification (#896, #964)
+
+Anybody may add an authenticator app or a passkey on the account page, and is then asked for it
+when signing in, by password and through Google. A **privileged** account must have a second step
+([D-32](../../requirements/decisions.md)): a superuser, `akadmin` included, or a member of
+`platform-operator`, parent groups included.
+
+### What a person meets
+
+| Who                                   | At sign-in                                            |
+| ------------------------------------- | ----------------------------------------------------- |
+| No device                             | Nothing new                                           |
+| App or passkey                        | The code page; a recovery code works there once       |
+| Privileged, no app and no passkey     | Sets up an app, sees six recovery codes, is signed in |
+| Privileged with recovery codes only   | Types a code, then sets up an app                     |
+| Privileged with no codes left or none | Is shown new codes after the app or passkey           |
+| Privileged with a passkey only        | Is asked for the passkey; no app is needed            |
+
+On the account page, codes follow the first app or passkey. Asking for codes without either sets up
+an app first: codes run out, and then nothing lets the person in. The forced set-up is the app; a
+passkey is added afterwards. A refresh token runs no flow, so **open sessions and refresh tokens go
+on**: the second step is asked at the next sign-in.
+
+### How it is built
+
+All in the [blueprint](../../infra/helm/beekeepingit/charts/authentik/files/beekeepingit.blueprint.yaml).
+
+| Flow                                 | Stages added (order)                                                           |
+| ------------------------------------ | ------------------------------------------------------------------------------ |
+| `default-authentication-flow`        | app set-up (32), recovery codes (34); the stock code page stays at 30          |
+| `beekeepingit-source-authentication` | code page (-40), app set-up (-30), recovery codes (-20), before the login at 0 |
+| Authentik's three set-up flows       | recovery codes after the app and the passkey; an app before codes on their own |
+
+- **One policy decides every set-up page**, `beekeepingit-two-step-setup`, on our bindings and on
+  Authentik's own. It runs on every request, the answer included, so a page that stopped being
+  wanted (the owner has set up a device in the meantime) cannot be answered. It also drops a secret
+  or codes that an earlier person left unconfirmed in the browser's session. An error skips the
+  stage.
+- **Set-up stages are bound directly.** A stage picked in a validation stage runs with no policy of
+  its own.
+- **The login stage is what refuses**, on all of password, sign-up, Google and Google sign-up
+  (`beekeepingit-login-own-account`). A privileged account gets a session only with a device that
+  this sign-in proved and that still exists, or with the app this sign-in set up (its key is noted
+  in the flow plan). The account is read again, so a sign-in begun before it became privileged, or
+  before a release, is refused. So is anybody else's begun before they added an app or a passkey.
+  A renamed Authentik module refuses only privileged accounts.
+- **Each sign-in shows a secret of its own.** Authentik would show again the one that an abandoned
+  sign-in left in the browser, which somebody else may have noted.
+- **Codes are not slowed down** (`static_otp_throttling_factor: 0`): Authentik tries a typed code on
+  the codes first, so app codes would count as failures there. The lockout (§8.21) still counts
+  wrong codes, on the Google path too.
+
+### Ways past it
+
+Both take access to the cluster, which reaches the database anyway.
+
+- **The emergency link** (`ak create_recovery_key`) runs no flow, so it asks for no second step.
+  It is the way back when a device and the codes are lost.
+- **`authentik-bootstrap-token`**, an API token of `akadmin` in a cluster Secret. A token is not a
+  sign-in. Nothing in the repository uses it.
+
+Nothing else skips it: password reset signs nobody in and leaves devices in place, an app password
+only passes the password step, and the providers offer no password or client-credentials grant.
+
+### Known limits
+
+- Authentik writes these pages' texts itself: English or Brazilian Portuguese (§8.27). The menu on
+  the account page says _Enroll_ / _Inscrever_, _TOTP Device_ and _WebAuthn device_.
+- Codes are shown once, with no copy or download button.
+- A passkey is bound to the host name of the sign-in server.
+- Lost devices: the runbook is in [infra/README.md](../../infra/README.md#two-step-verification-a-lost-device).
+
+## 8.29 As built (#506) — leaving, switching and deleting an organization
 
 The server side; the routes are in `contracts/openapi/organizations.openapi.yaml`.
 
