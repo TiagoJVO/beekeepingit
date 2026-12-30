@@ -283,7 +283,8 @@ GitHub Actions runs a **path-filtered monorepo** pipeline (#88, D-9; see
   when those files change; not a required check.
 - [`backup-drill.yml`](../../.github/workflows/backup-drill.yml) — back up, restore to a point in
   time and switch backups off, for the app database and Authentik's (`NFR-DR-1`, `#92`), with the
-  `postgres` and `authentik` charts and an object store inside the cluster. It also replaces the
+  `postgres` and `authentik` charts and an object store inside the cluster, over TLS, with a storage
+  key and an encryption key per database that must not reach the other's (`#1035`). It also replaces the
   databases', the operator's, cert-manager's and the backup plugin's certificates, runs the restore commands, has the
   watch read its store, gets overwritten files back with the runbook's commands, and
   measures the age of the newest stored data and the time of a restore. A second job replaces and

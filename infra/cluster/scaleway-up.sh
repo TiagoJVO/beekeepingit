@@ -35,9 +35,12 @@
 # (STAGING_APP_HOST/STAGING_AUTH_HOST are accepted as legacy aliases; there
 # has never been a STAGING_ADMIN_HOST, so ADMIN_HOST is the only spelling.)
 #
-# Optional database backup key (#92, NFR-DR-1): set BACKUP_ACCESS_KEY / BACKUP_SECRET_KEY, made by
-# scw-backup-setup.sh, and this script writes the `beekeepingit-backup-credentials` Secret. When the
-# database is to be created anew while there are backups, it stops first: see BK_START_EMPTY below.
+# Optional database backup keys (#92, #1035, NFR-DR-1, NFR-SEC-1): a storage key and an encryption
+# key per database, BACKUP_{APP,AUTHENTIK}_{ACCESS_KEY,SECRET_KEY,SSE_KEY}, made by
+# scw-backup-setup.sh. All six or none. With them this script writes the Secrets
+# `beekeepingit-backup-app` and `-authentik`; it never replaces the encryption key of a database
+# that is being backed up. When the database is to be created anew while there are backups, it stops
+# first: see BK_START_EMPTY below.
 #
 # Optional Authentik outbound-email relay credentials (#361, NFR-SEC-1): set
 # AUTHENTIK_EMAIL_USERNAME / AUTHENTIK_EMAIL_PASSWORD and this script creates/
@@ -107,14 +110,28 @@ auth_host="${AUTH_HOST:-${STAGING_AUTH_HOST:-}}"
 # variable today, and hard-requiring one would break the next prod bring-up.
 admin_host="${ADMIN_HOST:-}"
 
-if [ -n "${BACKUP_ACCESS_KEY:-}${BACKUP_SECRET_KEY:-}" ] &&
-  { [ -z "${BACKUP_ACCESS_KEY:-}" ] || [ -z "${BACKUP_SECRET_KEY:-}" ]; }; then
-  echo "error: set both BACKUP_ACCESS_KEY and BACKUP_SECRET_KEY, or neither" >&2
+backup_keys=""
+missing="$(missing_keys)"
+if [ "$(wc -w <<<"$missing")" = 0 ]; then
+  backup_keys=1
+  for database in "${backup_paths[@]}"; do
+    name="BACKUP_${database^^}_SSE_KEY"
+    if ! is_sse_key "${!name}"; then
+      echo "error: $name is not an encryption key: 32 bytes in base64" >&2
+      exit 1
+    fi
+  done
+  if same_key "$BACKUP_APP_SSE_KEY" "$BACKUP_AUTHENTIK_SSE_KEY"; then
+    echo "error: BACKUP_APP_SSE_KEY and BACKUP_AUTHENTIK_SSE_KEY are the same key: each database has its own" >&2
+    exit 1
+  fi
+elif [ "$(wc -w <<<"$missing")" != 6 ]; then
+  echo "error: set all six backup keys or none; not set: ${missing% }" >&2
   exit 1
 fi
 
 # scw itself was already checked by scw-common.sh above.
-for bin in kubectl helm flux yq; do
+for bin in kubectl helm flux yq python3; do
   if ! command -v "$bin" >/dev/null 2>&1; then
     echo "error: '$bin' not found on PATH" >&2
     exit 1
@@ -215,17 +232,44 @@ mark_rolled_out() {
   kubectl -n "$namespace" annotate secret "$1" "beekeepingit.io/rolled-out=$2" --overwrite
 }
 
-# 3b. The key of the database backups (#92), which the chart's ObjectStore reads once backups are
-# on. Before the GitOps bootstrap, so that a restored database finds it. Same argv-safety as below.
-if [ -n "${BACKUP_ACCESS_KEY:-}" ]; then
-  echo "creating/updating the beekeepingit-backup-credentials Secret in $namespace"
+# 3b. The keys of the database backups (#92, #1035), which the chart's ObjectStores read once
+# backups are on. Before the GitOps bootstrap, so that a restored database finds them. Same
+# argv-safety as below.
+#
+# A database that is backed up writes with the key in its Secret. Another key would leave one folder
+# written with two, and neither reads the whole of it.
+for database in "${backup_paths[@]}"; do
+  there="$(kubectl -n "$namespace" get secret "beekeepingit-backup-$database" --ignore-not-found \
+    -o 'jsonpath={.data.SSE_KEY}' | base64 -d)"
+  [ -n "$there" ] || continue
+  name="BACKUP_${database^^}_SSE_KEY"
+  if [ -n "${!name:-}" ] && same_key "${!name}" "$there"; then continue; fi
+  backed_up=beekeepingit-postgres
+  [ "$database" != authentik ] || backed_up=authentik-db
+  plugin="$(kubectl -n "$namespace" get clusters.postgresql.cnpg.io "$backed_up" --ignore-not-found \
+    -o 'jsonpath={.spec.plugins[?(@.name=="barman-cloud.cloudnative-pg.io")].parameters.serverName}')"
+  if [ -n "$plugin" ]; then
+    echo "error: $backed_up is being backed up, and $name is not the key its backups are written with (another one, or none, in GitHub).
+  Lost or wrong in GitHub: put your key file in place, delete the secret if there is one, run scw-backup-setup.sh and answer 'use'.
+  Replaced on purpose: switch backups off first (docs/operations/backups.md, \"Replace the encryption keys\")." >&2
+    exit 1
+  fi
+  [ -z "$backup_keys" ] ||
+    echo "the encryption key of the $database database is replaced in the cluster: the folders written so far open only with the old key's file"
+done
+if [ -n "$backup_keys" ]; then
   kubectl create namespace "$namespace" --dry-run=client -o yaml | kubectl apply -f -
-  kubectl -n "$namespace" create secret generic beekeepingit-backup-credentials \
-    --from-file=ACCESS_KEY_ID=<(printf %s "$BACKUP_ACCESS_KEY") \
-    --from-file=ACCESS_SECRET_KEY=<(printf %s "$BACKUP_SECRET_KEY") \
-    --dry-run=client -o yaml | kubectl apply -f -
+  for database in "${backup_paths[@]}"; do
+    echo "creating/updating the beekeepingit-backup-$database Secret in $namespace"
+    access="BACKUP_${database^^}_ACCESS_KEY" secret="BACKUP_${database^^}_SECRET_KEY" sse="BACKUP_${database^^}_SSE_KEY"
+    kubectl -n "$namespace" create secret generic "beekeepingit-backup-$database" \
+      --from-file=ACCESS_KEY_ID=<(printf %s "${!access}") \
+      --from-file=ACCESS_SECRET_KEY=<(printf %s "${!secret}") \
+      --from-file=SSE_KEY=<(printf %s "${!sse}") \
+      --dry-run=client -o yaml | kubectl apply -f -
+  done
 else
-  echo "BACKUP_ACCESS_KEY/BACKUP_SECRET_KEY not set — skipping the backup Secret (backups cannot be switched on without it)"
+  echo "no backup keys set — skipping the backup Secrets (backups cannot be switched on without them)"
 fi
 
 # 4. Out-of-band Authentik email-relay credentials (#361, NFR-SEC-1) — the ONE

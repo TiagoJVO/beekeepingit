@@ -26,7 +26,7 @@ global:
   authentikCnpgCluster: false
 
   # Backups of the databases to object storage, off until there are users (NFR-DR-1, #92).
-  # While on, the barman-cloud CNPG plugin and the credentials Secret (postgres.backup) must
+  # While on, the barman-cloud CNPG plugin and the two key Secrets (postgres.backup) must
   # already be on the cluster.
   #
   # `folder` names the place in the store that this database writes to. A folder is used ONCE:

@@ -22,7 +22,7 @@ work. Dates that only a live system knows are looked up as the linked section sa
 | Other keys, tokens and passwords we store                                       | Owner              | Yearly                                                  | `maintenance.yml`: an issue when due; before that, only what they do fails | [Steps](#replace-keys-and-passwords)                                                                                                                      |
 | Sync token's signing key                                                        | The `sync` service | A new one at every start                                | Nothing to notice: devices ask for a new token                             | Nothing                                                                                                                                                   |
 | Authentik's signing key, and the passwords and certificates made in the cluster | Owner              | Only after a leak                                       | Not watched                                                                | [Accounts and keys](backups.md#after-a-leak), [passwords](backups.md#replace-the-clusters-passwords), [certificates](backups.md#replace-the-certificates) |
-| Keys of the database backups, once there are some                               | Owner              | Every 400 days                                          | [`backup-watch.yml`][watch], hourly: an issue 30 days before               | [Steps](backups.md#replace-the-key)                                                                                                                       |
+| Storage keys of the database backups, once there are some                       | Owner              | Every 400 days                                          | [`backup-watch.yml`][watch], hourly: an issue 30 days before               | [Steps](backups.md#replace-the-key)                                                                                                                       |
 | Agreements on personal data                                                     | Owner              | Every 3 months, and when a supplier is added or changes | `maintenance.yml`: an issue when due                                       | [Steps](#agreements-on-personal-data)                                                                                                                     |
 
 ### What must be updated
@@ -148,8 +148,10 @@ not prove that production's own is good.
 Do it on **staging**, with backups on. Restoring destroys the running databases of that environment
 and loses what came after the chosen time, so the owner confirms it right before. Follow
 [Restore](backups.md#restore) and note how long it takes: the goal is 4 hours (`D-40`). Then sign in,
-and check that the data of the chosen time is there. Write the time and what went wrong in the issue
-before closing it.
+and check that the data of the chosen time is there. Before the restore, check that your copies of the
+[encryption keys](backups.md#the-encryption-keys), put back from the password manager, open the
+backups: `scw-backup-setup.sh staging key-check <folder>`. Write the time and what went wrong in the
+issue before closing it.
 
 If backups are off everywhere, there is nothing to restore: close the issue with a comment that says
 so. If only staging's are off, [switch them on](backups.md#switch-on) first.
@@ -175,7 +177,7 @@ the old one.
 | Scaleway API key, Cloudflare token                           | gate environments, see below                                                 | `cluster-ops` `up`                                                  |
 | Google client secret                                         | gate environments                                                            | `cluster-ops` `up`, then sign in                                    |
 | Platform operator, and `akadmin` if you changed its password | [Authentik](../../infra/README.md#the-platform-operator-account-899)         | Sign in, with the second step                                       |
-| Backup key, once there is one                                | gate environments, see [Replace the key](backups.md#replace-the-key)         | `cluster-ops` `up`                                                  |
+| Backup storage keys, once there are some                     | gate environments, see [Replace the key](backups.md#replace-the-key)         | `cluster-ops` `up`                                                  |
 | `GITOPS_PR_TOKEN`                                            | this repository's secrets                                                    | Run **maintenance**                                                 |
 | `DEPLOY_NOTIFY_TOKEN`                                        | `beekeepingit-gitops` secrets                                                | Run `deploy-token.yml` there; the next release records a deployment |
 

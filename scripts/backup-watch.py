@@ -148,19 +148,19 @@ class Store:
 
 
 def newest_files(store, environment, database, folder):
-    """(the newest finished base backup, the newest WAL file), each (name, time, key) or None.
+    """(the newest finished base backup, the newest WAL file), each (name, time) or None.
     Finished: its backup.info and a data.tar* that is not empty."""
     under = f"{environment}/{database}/{folder}"
     info, data = {}, set()
     for key, modified, size in store.listing(f"{under}/base/")[0]:
         backup, _, name = key[len(under) + len("/base/"):].rpartition("/")
         if name == "backup.info":
-            info[backup] = (modified, key)
+            info[backup] = modified
         elif name.startswith("data.tar") and size:
             data.add(backup)
-    base = max(((b, t, k) for b, (t, k) in info.items() if b in data), key=lambda x: x[1], default=None)
+    base = max(((b, t) for b, t in info.items() if b in data), key=lambda x: x[1], default=None)
     wal = max(store.listing(f"{under}/wals/")[0], key=lambda o: o[1], default=None)
-    return base, (wal[0].rsplit("/", 1)[1], wal[1], wal[0]) if wal else None
+    return base, (wal[0].rsplit("/", 1)[1], wal[1]) if wal else None
 
 
 # --- since when a backup is due ---
@@ -231,7 +231,8 @@ def moment(at):
 
 
 def key_date_problems(name, env, today):
-    for suffix, words in (("CLUSTER_KEY_EXPIRES", "the cluster's key"),
+    for suffix, words in (("APP_KEY_EXPIRES", "the app database's key"),
+                          ("AUTHENTIK_KEY_EXPIRES", "the Authentik database's key"),
                           ("WATCH_KEY_EXPIRES", "the watch key")):
         variable = f"{name.upper()}_{suffix}"
         try:
@@ -265,7 +266,7 @@ def check(name, values, since, env, gh, now, fetch=http_get, wait=time.sleep, lo
     bucket = (((values.get("postgres") or {}).get("backup") or {}).get("bucket")
               or f"beekeepingit-backups-{name}")
     store = Store(ENDPOINT, bucket, access, secret, fetch=fetch, wait=wait, now=now)
-    problems, newest, read_key = [], {}, None
+    problems, newest = [], {}
     try:
         for database in DATABASES:
             under = f"{name}/{database}/"
@@ -275,24 +276,25 @@ def check(name, values, since, env, gh, now, fetch=http_get, wait=time.sleep, lo
                 more = [f"and {len(others) - len(shown)} more"] if len(shown) < len(others) else []
                 log(f"{name} {database}: other folders: {', '.join(shown + more)}")
             newest[database] = newest_files(store, name, database, folder)
-            found = [x for x in newest[database] if x]
-            if not found and restore:
-                found = [x for x in newest_files(store, name, database, restore["from"]) if x]
-            read_key = read_key or (found[-1][2] if found else None)
     except Refused as error:
         problems.append(f"- listing the bucket failed ({error})")
 
-    # The bucket policy is what stops this key from reading, so it is tried. The object is not read.
-    if not problems and read_key:
-        for attempt in range(3):
-            if attempt:
-                wait(10)
-            status, _ = store.get(f"/{bucket}/{read_key}", headers={"Range": "bytes=0-0"}, read=False)
-            if status == 403:
+    # The bucket policy is what stops this key from reading, so it is tried, on a name that is not
+    # there: a key that may read is told so (404). A file that is there is encrypted, and the store
+    # can refuse it for the missing key alone (400), which would show nothing.
+    if not problems:
+        for database in DATABASES:
+            path = f"/{bucket}/{name}/{database}/watch-read-test"
+            for attempt in range(3):
+                if attempt:
+                    wait(10)
+                status, _ = store.get(path, headers={"Range": "bytes=0-0"}, read=False)
+                if status == 403:
+                    break
+            else:
+                answer = f"HTTP {status}" if status else "no answer"
+                problems.append(f"- the watch key is not refused a read ({answer})")
                 break
-        else:
-            answer = f"HTTP {status}" if status else "no answer"
-            problems.append(f"- the watch key is not refused a read ({answer})")
 
     listed = len(newest) == len(DATABASES)
     problems += key_date_problems(name, env, now.date())

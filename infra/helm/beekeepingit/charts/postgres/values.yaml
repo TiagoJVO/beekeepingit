@@ -114,7 +114,7 @@ historyTables:
   - sync_conflict_log
 
 # Where and how the databases are backed up while global.backups.enabled (NFR-DR-1, #92). Nothing
-# here expires anything: the cluster's key must not be able to delete, so the bucket's lifecycle
+# here expires anything: the cluster's keys must not be able to delete, so the bucket's lifecycle
 # rule does that. A `global.backups.folder` is used once, and CNPG does not catch a reused one:
 # see the umbrella's values.yaml.
 backup:
@@ -122,8 +122,13 @@ backup:
   bucket: ""
   endpointURL: https://s3.fr-par.scw.cloud
   region: fr-par
-  # Secret with the keys ACCESS_KEY_ID and ACCESS_SECRET_KEY, created outside the chart.
-  credentialsSecret: beekeepingit-backup-credentials
+  # The start of the names of the two Secrets, `-app` and `-authentik`, created outside the chart:
+  # ACCESS_KEY_ID and ACCESS_SECRET_KEY (that database's storage key) and SSE_KEY (its encryption
+  # key, 32 bytes in base64).
+  credentialsSecret: beekeepingit-backup
+  # A Secret's name and key with the certificate of an authority to trust for the store. Only the
+  # drill's store needs one.
+  endpointCA: {}
   # The nightly base backup (seconds first).
   schedule: "0 0 2 * * *"
   # A row committed this often, so that an idle database still has a recent point to restore to.

@@ -18,6 +18,7 @@ on:
       - "infra/helm/beekeepingit/environments/dev.yaml"
       - "infra/cluster/up.sh"
       - "infra/cluster/scw-backup-*.sh"
+      - "infra/cluster/s3-sse-headers.py"
       - "infra/cluster/replace-certificates.sh"
       - "infra/cluster/acme-requests.py"
       - "scripts/backup-watch.py"

@@ -169,8 +169,10 @@ install_cluster_prereqs() {
 
   # Database backups (NFR-DR-1, #92), next to the operator; it needs cert-manager. It has wide
   # rights over the cluster (ADR-0028), so it is installed only once the owner has set up a backup
-  # key. The version is the one backup-drill.yml tests (chart 0.9.0 is plugin 0.16.0).
-  if [ -n "${BACKUP_ACCESS_KEY:-}" ]; then
+  # key; one that is there is upgraded also by a run that is not given the keys (scale-up). The
+  # version is the one backup-drill.yml tests (chart 0.9.0 is plugin 0.16.0).
+  if [ -n "${BACKUP_APP_ACCESS_KEY:-}" ] ||
+    helm -n cnpg-system status plugin-barman-cloud >/dev/null 2>&1; then
     echo "installing/upgrading the Barman Cloud plugin"
     # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/charts/plugin-barman-cloud
     helm upgrade --install plugin-barman-cloud oci://ghcr.io/cloudnative-pg/charts/plugin-barman-cloud \
