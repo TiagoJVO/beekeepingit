@@ -75,9 +75,10 @@ started from a workstation is not seen.
 - Metrics and logs are kept in no environment that runs all the time (`#610`).
 - What the tables above call "not watched".
 - PowerSync replication stopping without a failing probe
-  ([powersync-service#1003](https://github.com/powersync-ja/powersync-service/issues/1003)), and the
-  WAL its replication slot then keeps. By hand
-  [after a config release](../../infra/README.md#changing-what-devices-download-1056).
+  ([powersync-service#1003](https://github.com/powersync-ja/powersync-service/issues/1003)), or a
+  copy that is stuck. By hand
+  [after a config release](../../infra/README.md#changing-what-devices-download-1056), and
+  [what to do](#powersync-stopped-replicating).
 
 **Before production** the list of what must be in place, and done at least once, is `#993`. Until it
 is closed, a release without `-rc` fails ([ADR-0018](../adr/0018-release-triggered-deploy-pipeline.md)).
@@ -208,6 +209,46 @@ so a certificate with a quarter or less left has failed to renew.
 
 - **No answer, or an error status.** `kubectl -n traefik get pods,svc`, then the pods of the
   namespace.
+- **`/sync-stream`: PowerSync is down or not ready.** Devices neither send nor receive; their changes
+  wait on them. Read the pod and its log
+  (`kubectl -n <ns> logs deployment/beekeepingit-powersync --tail=100`), then
+  [PowerSync stopped replicating](#powersync-stopped-replicating).
+
+## PowerSync stopped replicating
+
+PowerSync reads the database's changes through a replication slot, and Postgres keeps the WAL that
+the slot has not read. It keeps at most `max_slot_wal_keep_size`: 40% of the database volume, 512MB
+at least (the `postgres` chart). That protects a volume of 10Gi or more. A slot further behind is
+`lost` at the next checkpoint. The limit does not cover WAL that waits for a failing backup.
+
+The daily check sees only that PowerSync is down. Its probe stays good when replication has stopped,
+so the first sign can be that nothing new reaches the devices. Look at the slots and at PowerSync's
+copies:
+
+```sh
+kubectl -n <ns> exec beekeepingit-postgres-1 -c postgres -- psql -U postgres -c \
+  'SELECT slot_name, active, wal_status, pg_size_pretty(pg_current_wal_lsn() - restart_lsn)
+   FROM pg_replication_slots'
+kubectl -n <ns> exec beekeepingit-postgres-1 -c postgres -- psql -U postgres -d powersync_storage -c \
+  'SELECT slot_name, state, snapshot_done FROM powersync.sync_rules ORDER BY id'
+```
+
+- **A slot is `lost` and PowerSync had finished its copy.** It heals by itself: its log says
+  `PSYNC_S1146`, it copies everything again into a new slot and serves the old data meanwhile. Every
+  device then downloads everything once. Check after some minutes that one slot is left, `active`.
+- **A slot is `lost` and its copy is `PROCESSING`, `snapshot_done` `f`.** The copy is stuck, and a
+  restart does not help. Drop that slot, and PowerSync starts again:
+
+  ```sh
+  kubectl -n <ns> exec beekeepingit-postgres-1 -c postgres -- psql -U postgres -c \
+    "SELECT pg_drop_replication_slot('<slot_name>')"
+  ```
+
+  If it is lost again, the copy writes more WAL than the limit: give the database a bigger volume
+  (`postgres.storageSize`), and the limit grows with it.
+
+- **No slot is `lost` and nothing new arrives.** Restart it:
+  `kubectl -n <ns> rollout restart deployment/beekeepingit-powersync`.
 
 ## A weekly check fails or is off
 
@@ -278,11 +319,13 @@ end of support is on [postgresql.org](https://www.postgresql.org/support/version
    unused [folder](backups.md#the-folder) in the promotion pull request: the old backups and the new
    database do not go together. With backups off, take a `pg_dump` of each database.
 4. The upgrade stops with an error if PowerSync's replication slot is behind. Just before merging,
-   compare the two positions; they must be almost equal:
+   compare the two positions; they must be almost equal. No slot may be `lost` either: the upgrade
+   refuses it, so [drop it](#powersync-stopped-replicating).
 
    ```sh
    kubectl -n <ns> exec beekeepingit-postgres-1 -c postgres -- psql -U postgres -c \
-     'SELECT slot_name, confirmed_flush_lsn, pg_current_wal_lsn() FROM pg_replication_slots'
+     'SELECT slot_name, wal_status, confirmed_flush_lsn, pg_current_wal_lsn()
+      FROM pg_replication_slots'
    ```
 
 5. Merge the promotion pull request and wait until both are healthy:
