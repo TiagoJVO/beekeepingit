@@ -10,8 +10,7 @@ resourceTier: medium
 port: 8080
 
 # The nightly `compact` run (the umbrella's templates/powersync-compact-cronjob.yaml). UTC. An
-# hour after the 02:30 slot
-# of the organization purge, so that a purge leaves bucket storage the same night.
+# hour after the organization purge at 02:30, so that a purge leaves bucket storage the same night.
 compact:
   schedule: "30 3 * * *"
   activeDeadlineSeconds: 1800

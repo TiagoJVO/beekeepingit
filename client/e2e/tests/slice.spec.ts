@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { parse, stringify } from "yaml";
 import { test, expect } from "./fixtures";
+import { inPrimary, kubectl, psql } from "./cluster";
 import {
   APP_ORIGIN_RE,
   AUTH_ORIGIN_RE,
@@ -714,10 +715,6 @@ test("ending every session refuses the old refresh token and keeps unsent work (
 const POWERSYNC = "deployment/beekeepingit-powersync";
 const SYNC_CONFIG = "beekeepingit-powersync-config";
 
-function kubectl(namespace: string, ...args: string[]): string {
-  return execFileSync("kubectl", ["-n", namespace, ...args], { encoding: "utf8" });
-}
-
 /** The sync config of the Helm release, whatever an earlier attempt left in the cluster. */
 function releasedSyncConfig(namespace: string): string {
   const manifest = execFileSync("helm", ["-n", namespace, "get", "manifest", "beekeepingit"], {
@@ -757,30 +754,6 @@ function deploySyncConfig(namespace: string, text: string) {
   kubectl(namespace, "rollout", "restart", POWERSYNC);
   kubectl(namespace, "rollout", "status", POWERSYNC, "--timeout=180s");
 }
-
-/** Runs a command in the primary database pod. */
-function inPrimary(namespace: string, ...command: string[]): string {
-  const pod = kubectl(
-    namespace,
-    ...["get", "pod", "-l", "cnpg.io/cluster=beekeepingit-postgres,cnpg.io/instanceRole=primary"],
-    ...["-o", "jsonpath={.items[0].metadata.name}"],
-  );
-  return execFileSync(
-    "kubectl",
-    ["-n", namespace, "exec", pod, "-c", "postgres", "--", ...command],
-    {
-      encoding: "utf8",
-      // A dump of PowerSync's storage.
-      maxBuffer: 256 * 1024 * 1024,
-    },
-  );
-}
-
-const psql = (namespace: string, database: string, statement: string) =>
-  inPrimary(
-    namespace,
-    ...["psql", "-U", "postgres", "-d", database, "-tAX", "-v", "ON_ERROR_STOP=1", "-c", statement],
-  ).trim();
 
 /** One line per replication slot of PowerSync, on the primary database. */
 function powersyncSlots(namespace: string): string[] {
