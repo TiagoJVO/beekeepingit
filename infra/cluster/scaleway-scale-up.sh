@@ -136,6 +136,24 @@ fi
 # installs them on a first-ever bring-up.
 install_cluster_prereqs
 
+# 5. A night was missed while paused (#506): run the two nightly jobs now. Never fails the start.
+run_nightly_jobs() {
+  local ns="beekeepingit-$env_name" app job
+  # Ready means the database answers them.
+  for app in organizations beekeepingit-powersync; do
+    kubectl -n "$ns" rollout status "deployment/$app" --timeout=15m ||
+      { echo "nightly jobs not started: $app is not ready"; return 0; }
+  done
+  for job in organization-purge beekeepingit-powersync-compact; do
+    if [ "$(kubectl -n "$ns" get cronjob "$job" -o 'jsonpath={.spec.suspend}')" != false ]; then
+      echo "not started: CronJob $job is not there yet, or is suspended"
+    elif ! kubectl -n "$ns" create job "$job-start-$(date +%s)" --from="cronjob/$job"; then
+      echo "not started: CronJob $job could not be run"
+    fi
+  done
+}
+run_nightly_jobs
+
 cat <<EOF
 
 Cluster '$cluster_name' ($env_name) scaled up.

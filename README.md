@@ -12,7 +12,8 @@ a multi-organization path kept open.
 > services — `identity`, `organizations`, `apiaries`, `sync` — plus the shared
 > `servicetemplate`/`shared` libraries, and the Flutter PWA client (`client/`) with OIDC login,
 > offline-first sync, and apiary CRUD. The **React + TS web admin app** (`admin/`) has begun
-> (M7): OIDC login + an admin-role guard scaffold (`#72`). Source of truth (intent) is
+> (M7): OIDC login + an admin-role guard scaffold (`#72`). An organization's data can be exported
+> as CSV or JSON ([export](docs/architecture/export.md)). Source of truth (intent) is
 > [requirements/](requirements/); `docs/` documents the system as it's built.
 
 ## Intended stack (not final)

@@ -162,6 +162,12 @@ def cluster_state(env, name, gh):
     return "paused" if off else "running"
 
 
+def resumed_today(env, name, today, gh):
+    """Whether cluster-ops started this cluster today: what runs at night has not had its night."""
+    off, _, end = next(cluster_runs(env, name, gh), (False, None, None))
+    return not off and bool(end) and end[:10] == today.isoformat()
+
+
 def https_get(host):
     """(the certificate's start and end, the status of GET /). Verifies the chain and the name."""
     connection = http.client.HTTPSConnection(host, timeout=15, context=ssl.create_default_context())
@@ -225,6 +231,29 @@ def sync_health(host, fetch=https_body, wait=time.sleep):
         if tries_left:
             wait(10)
     return "PowerSync is down or not ready"
+
+
+def nightly_jobs(host, fetch=https_body, wait=time.sleep):
+    """What is wrong with the nightly erasure and compaction behind the app's host, "" when
+    nothing is, None when the release there has neither, after up to three tries."""
+    for tries_left in (2, 1, 0):
+        try:
+            status, body = fetch(host, "/v1/organizations/purge-status")
+            if status == 401:  # a release from before them asks for a token
+                return None
+            # A route that is not there answers 200 with the app's page, so the body is read.
+            overdue = json.loads(body)["overdue"] if status == 200 else None
+            if overdue is False:
+                return ""
+            if overdue is True:
+                return ("A deleted organization waits for its data to be erased, or a nightly job "
+                        "(that erasure, or PowerSync's compaction) has not finished, for more than "
+                        "36 hours.")
+        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+            pass
+        if tries_left:
+            wait(10)
+    return "The state of the nightly erasure and compaction could not be read."
 
 
 # --- the weekly checks ---
@@ -300,7 +329,7 @@ def token_problem(state, today):
 # --- the runs ---
 
 
-def run(tasks, hosts, env, today, gh, probe=probe, sync=sync_health):
+def run(tasks, hosts, env, today, gh, probe=probe, sync=sync_health, nightly=nightly_jobs):
     issues, failed, status = our_issues(env, gh), [], 0
 
     def attempt(what, action):
@@ -323,10 +352,16 @@ def run(tasks, hosts, env, today, gh, probe=probe, sync=sync_health):
         else:
             wrong = [(host, probe(host, today)) for host in names]
             app = gateway.get("appHost")
+            late, found = None, 0  # None: not looked at, its issue stays as it is
             if app and not dict(wrong)[app]:  # behind a failing host it says nothing more
                 wrong.append((f"{app}/sync-stream", sync(app)))
+                late = None if resumed_today(env, name, today, gh) else nightly(app)
+            if late is not None:
+                found = condition(env, today, gh, issues, f"nightly-{name}",
+                                  f"The {name} nightly erasure or compaction is late", late,
+                                  f"{DOCS}#a-nightly-job-is-late")
             wrong += [(h, "no host in gitops") for h in HOSTS if not gateway.get(h)]
-            return condition(env, today, gh, issues, f"site-{name}",
+            return found | condition(env, today, gh, issues, f"site-{name}",
                              f"The {name} site or its certificate needs attention",
                              "\n".join(f"- `{host}`: {why}" for host, why in wrong if why),
                              f"{DOCS}#a-certificate-or-a-site-fails")

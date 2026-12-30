@@ -29,6 +29,11 @@ linked through the repo-root `go.work`.
 | `GET /v1/organizations/{orgId}/invitations`                   | OIDC JWT | List the org's invitations, any status (admin only). Keyset-paginated.                                                                                                                                                                                                                                                          |
 | `POST /v1/organizations/{orgId}/invitations`                  | OIDC JWT | Invite an email to join at a role (default `user`, admin or platform operator). `409` if that email already has a pending invitation to this org.                                                                                                                                                                               |
 | `DELETE /v1/organizations/{orgId}/invitations/{invitationId}` | OIDC JWT | Revoke a still-pending invitation (admin only); `404` if it's already resolved or doesn't exist in this org.                                                                                                                                                                                                                    |
+| `GET /v1/organizations/{orgId}/leave-check`                   | OIDC JWT | What leaving would do now (#506, `auth.md` §8.29).                                                                                                                                                                                                                                                                              |
+| `POST /v1/organizations/{orgId}/leave`                        | OIDC JWT | Leave; the last member's leave deletes the organization.                                                                                                                                                                                                                                                                        |
+| `GET /v1/organizations/me/invitations`                        | OIDC JWT | Pending invitations to the caller's verified address.                                                                                                                                                                                                                                                                           |
+| `POST /v1/organizations/me/invitations/{invitationId}/accept` | OIDC JWT | Accept one, leaving the current organization in the same transaction.                                                                                                                                                                                                                                                           |
+| `GET /v1/organizations/purge-status`                          | none     | `{"overdue": bool}`: a purge or nightly job more than 36 hours late.                                                                                                                                                                                                                                                            |
 | `GET /internal/memberships/active?user_id=`                   | OIDC JWT | Resolve a user → `{ organization_id, role }` for its active membership / 404. **Internal only** — never routed through the gateway.                                                                                                                                                                                             |
 | `GET /healthz`, `GET /readyz`                                 | none     | Liveness / readiness (readiness pings the DB).                                                                                                                                                                                                                                                                                  |
 
@@ -61,6 +66,12 @@ carve-out, `api/platform_authz.go`) — recorded explicitly at write time by
 every writer (`api/audit.go`'s `writeAuditLog`/`actorScopeFor`), never
 inferred later. Append-only immutability (DB role grants) is out of scope
 here — that's [#62](https://github.com/TiagoJVO/beekeepingit/issues/62).
+
+## Commands
+
+Besides serving: `migrate` (deploy), and for the nightly purge (#506), as the schema's migrator,
+`purge list` (writes the due orders to `PURGE_ORDERS_FILE`), `purge` (erases this schema's part and
+closes them) and `nightly-done powersync-compact` (records the compaction's finished run).
 
 ## Configuration
 

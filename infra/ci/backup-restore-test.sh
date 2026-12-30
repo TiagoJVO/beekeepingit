@@ -159,7 +159,8 @@ delete_databases() {
   done
 }
 
-# The postgres and authentik charts. Arguments are added to the helm command.
+# The postgres and authentik charts. Arguments are added to the helm command. `--force-conflicts`, as
+# Flux applies a release: it takes back a field that `stop` patched.
 install() {
   local chart off=()
   for chart in mailpit minio gateway powersync services pwa admin; do
@@ -173,7 +174,7 @@ install() {
     --set postgres.backup.endpointCA.name=drill-store-ca \
     --set postgres.backup.endpointCA.key=ca.crt \
     --set-string 'postgres.backup.heartbeatSchedule=* * * * *' \
-    --namespace "$ns" --timeout 10m "$@"
+    --namespace "$ns" --timeout 10m --force-conflicts "$@"
 }
 on=(--set global.backups.enabled=true)
 
@@ -885,6 +886,8 @@ spec:
 YAML
 k -n "$ns" wait --for=condition=Failed job/identity-migrate --timeout=300s
 switch stop
+suspended() { k -n "$ns" get cronjob "$cluster-heartbeat" -o 'jsonpath={.spec.suspend}'; }
+[ "$(suspended)" = true ] || fail "stop left a CronJob running"
 switch save
 saved="$(echo "$saved_home"/beekeepingit-restore/*)"
 
@@ -917,6 +920,8 @@ put_backup_secret app "${sse_b[app]}"
 switch restore-check 5 4-clean "$target"
 install "${on[@]}" --set-string global.backups.folder=5 --set-string global.backups.restore.from=4-clean \
   --set-string "global.backups.restore.targetTime=$target"
+# What `stop` suspended runs again once the release is applied: the chart says `suspend: false`.
+[ "$(suspended)" = false ] || fail "the CronJob stayed suspended after the release was applied"
 wait_ready
 assert_markers before,second,off,off,off,on-again
 rto=$((SECONDS - restore_started))
@@ -965,13 +970,19 @@ before="$(rows)"
 switch bring-back "$saved" "$(id b2)" "$(id b1)"
 [ "$(rows)" = "$before" ] || fail "a second bring-back changed rows"
 [ "$(invitations)" = "heidi pending,ivan pending,judy pending" ] || fail "unexpected invitations: $(invitations)"
+# As an organization deleted since the time restored to comes back: `save` holds neither it nor its
+# invitation.
+sql "$(organization_row b9 D)
+  INSERT INTO organizations.invitations (id, organization_id, email, invited_by)
+  VALUES ('$(id d9)', '$(id b9)', 'zed@example.test', '$(id a1)');"
+grep -q "$(id b9)" <<<"$(switch differences "$saved" 2>&1)" || fail "differences does not list the deleted organization"
 switch close-invitations "$saved"
-[ "$(invitations)" = "heidi revoked,ivan accepted,judy pending" ] || fail "unexpected invitations: $(invitations)"
-[ "$(sql "SELECT count(*) FROM organizations.audit_log WHERE entity_type = 'invitation' AND change->'status'->>'from' = 'pending'")" = 2 ] ||
+[ "$(invitations)" = "heidi revoked,ivan accepted,judy pending,zed revoked" ] || fail "unexpected invitations: $(invitations)"
+[ "$(sql "SELECT count(*) FROM organizations.audit_log WHERE entity_type = 'invitation' AND change->'status'->>'from' = 'pending'")" = 3 ] ||
   fail "the closed invitations have no history"
 # As after a lost cluster, with nothing saved.
 switch close-invitations all
-[ "$(invitations)" = "heidi revoked,ivan accepted,judy revoked" ] || fail "unexpected invitations: $(invitations)"
+[ "$(invitations)" = "heidi revoked,ivan accepted,judy revoked,zed revoked" ] || fail "unexpected invitations: $(invitations)"
 
 step "11. Turn Authentik's own database off and on again: Helm does not delete it"
 # Backups off first, so that the database that stays behind needs nothing of the release.

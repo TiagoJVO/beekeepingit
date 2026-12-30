@@ -78,7 +78,7 @@ and the `disease` vocabulary, and harvest's `lot_batch`, added by #291/#292):
 
 | Type        | Required attributes                                                                                          | Optional attributes                                                                                            |
 | ----------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `harvest`   | `honey_supers` (int ≥ 0 — the primary yield metric)                                                          | `honey_kg`, `hives_involved`, `lot_batch` (#292, capture-only — export is EPIC-09-NEW-C), `notes`              |
+| `harvest`   | `honey_supers` (int ≥ 0 — the primary yield metric)                                                          | `honey_kg`, `hives_involved`, `lot_batch` (#292; in the data export, #294), `notes`                            |
 | `feeding`   | `feed_type` (vocab), `feed_amount`                                                                           | `hives_involved`, `notes`                                                                                      |
 | `treatment` | `treatment_context` (vocab); `treatment_type` (vocab, **required unless** context is `detection_only`, #291) | `disease` (vocab; **required** when context is `disease_specific`/`detection_only`), `hives_involved`, `notes` |
 | `generic`   | —                                                                                                            | `notes`                                                                                                        |
@@ -121,6 +121,7 @@ existing type, is a **code-only** change — append to `typeSchemas` in
 | ------------------------------------ | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POST /internal/activities/validate` | OIDC JWT + org scope | Stateless attribute-schema validation of `{type, occurred_at, attributes}`; never persists (#38). 200 `{"valid":true}` or 422 RFC 9457 with field detail.                                                                                                                                                                        |
 | `GET /v1/activities/{id}/history`    | OIDC JWT + org scope | The activity's combined change history -- `audit_log` entries plus `superseded` conflict-log events, chronological, unpaginated (#60/FR-HIS-1); 404 if the activity doesn't exist or belongs to another org. Online fallback only -- a synced device renders history from its local PowerSync-replicated tables (history.md §6). |
+| `GET /v1/activities/export`          | OIDC JWT + org scope | All the org's live activities, without `performed_by` ([export](../../docs/architecture/export.md), FR-IE-1).                                                                                                                                                                                                                    |
 | `POST /v1/activities`                | OIDC JWT + org scope | Create an activity (#39, online-only/direct callers -- the field PWA creates through sync instead). Verifies `apiary_id` ownership, derives `performed_by` from claims (FR-TEN-2), records history (FR-HIS-1). 201 with the created activity, or 422/409 on validation/idempotency conflict.                                     |
 | `PATCH /v1/activities/{id}`          | OIDC JWT + org scope | Edit an activity (#40, FR-AC-3, online-only/direct callers). Re-validates type/occurred_at/attributes, re-verifies `apiary_id` ownership only when the request carries one, records history. 200 with the updated activity, or 404/422.                                                                                          |
 | `DELETE /v1/activities/{id}`         | OIDC JWT + org scope | Delete an activity (#41, FR-AC-4, online-only/direct callers) -- a **tombstone** (`deleted_at`), not a hard delete. Records history. 204, or 404 if already gone.                                                                                                                                                                |
@@ -244,3 +245,9 @@ attribution isn't even representable on the wire. Covered by
 `TestActivitiesRest_Create_AttributionIsFromClaims_NeverClientSupplied` and
 the attribution assertion in
 `TestActivitiesSync_ValidateThenApply_CreateActivity_Success`.
+
+## Purge
+
+`purge` erases the organizations listed in `PURGE_ORDERS_FILE` from this schema, history included, as
+its migrator role: the nightly job of #506 (`history.md` §7.1). A new table with an
+`organization_id` needs a row in `testdata/purge_fixture.sql`.

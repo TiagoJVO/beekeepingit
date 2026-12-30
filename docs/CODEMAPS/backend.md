@@ -42,6 +42,12 @@ GET    /v1/organizations/{orgId}/invitations      → listInvitations     api/in
 POST   /v1/organizations/{orgId}/invitations      → createInvitation    api/invitations.go (admin or platform operator, #1115)
 POST   /v1/organizations/{orgId}/invitations/{id}/resend → resendInvitation api/invitations.go (admin, #641)
 DELETE /v1/organizations/{orgId}/invitations/{id} → revokeInvitation    api/invitations.go (admin)
+GET    /v1/organizations/{orgId}/leave-check      → leaveCheck          api/leave.go (#506)
+POST   /v1/organizations/{orgId}/leave            → leave/delete        api/leave.go (#506)
+GET    /v1/organizations/me/invitations           → listMyInvitations   api/my_invitations.go (#506)
+POST   /v1/organizations/me/invitations/{id}/accept → accept/switch     api/my_invitations.go (#506)
+GET    /v1/organizations/purge-status             → PurgeStatus         api/purge_status.go (public, #506)
+CLI    purge list | purge | nightly-done          → purge.go (nightly job; other services: purge)
 GET    /internal/memberships/active               → getActiveMembership api/memberships.go
 ```
 
@@ -49,6 +55,7 @@ GET    /internal/memberships/active               → getActiveMembership api/me
 
 ```text
 GET    /v1/apiaries                    → listApiaries       api/apiaries.go
+GET    /v1/apiaries/export             → exportApiaries     api/export.go (#69; with stock declarations)
 GET    /v1/apiaries/{id}               → getApiary          api/apiaries.go
 GET    /v1/apiaries/{id}/distance      → getApiaryDistance  api/apiaries.go (geo.go, PostGIS)
 POST   /v1/apiaries                    → createApiary       api/write.go
@@ -71,6 +78,7 @@ REST writes serve online-only/direct callers (Admin App, scripts); the PWA uses 
 
 ```text
 POST   /internal/activities/validate → validateHandler  api/validate.go (stateless, #38)
+GET    /v1/activities/export         → exportActivities api/export.go (#69)
 POST   /v1/activities                → createActivity   api/write.go (#39; online-only/direct callers)
 PATCH  /v1/activities/{id}           → updateActivity   api/write.go (#40; ownership re-verified only if apiary_id sent)
 DELETE /v1/activities/{id}           → deleteActivity   api/write.go (#41; soft-delete/tombstone)
@@ -97,6 +105,7 @@ edit.
 ### journeys (main.go; authnMW→orgMW→RequireRole(admin,user))
 
 ```text
+GET    /v1/journeys/export           → exportJourneys api/export.go (#69)
 GET    /v1/journeys/{id}             → getJourney     api/write.go (#46; org-scoped; 404s cross-org, ADR-0002 — also the target activities' JourneyVerifier calls)
 POST   /v1/journeys                  → createJourney  api/write.go (#45; status always starts open)
 PATCH  /v1/journeys/{id}             → updateJourney  api/write.go (#45; full plan-items replace; D-21 close rides here)

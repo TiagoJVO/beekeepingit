@@ -124,6 +124,7 @@ type journeyDTO struct {
 // transition) and delete.
 func Router(pool *pgxpool.Pool, verifier *ApiaryVerifier) http.Handler {
 	r := chi.NewRouter()
+	r.Get("/export", exportJourneys(pool))
 	r.Get("/{journeyId}", getJourney(pool))
 	r.Get("/{journeyId}/history", getJourneyHistory(pool))
 	r.Post("/", createJourney(pool, verifier))

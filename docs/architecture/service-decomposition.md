@@ -99,8 +99,9 @@ added later if response composition becomes awkward — it stays a boundary, not
 ### Not v1 services (kept as boundaries)
 
 - **Import/Export** (FR-IE-1/2, EPIC-09, M3) — a **cross-cutting capability** exposed per
-  owning service (or a small export composer later), not an M0 service. Touches MinIO + GDPR
-  export (NFR-CMP).
+  owning service (or a small export composer later), not an M0 service. The export is built as one
+  `GET /v1/{apiaries,activities,journeys}/export` per owning service, put into a file by the client,
+  with no object storage ([export.md](export.md)). The GDPR export (NFR-CMP) is not built.
 - **Billing / subscriptions / quotas** ([D-4](../../requirements/decisions.md)) — **deferred**;
   only the feature-toggle _mechanism_ lives in `identity` (FR-AU-2). EPIC-90/91 stubs.
 - **On-device AI** ([D-4](../../requirements/decisions.md)/[D-10](../../requirements/decisions.md))
@@ -261,6 +262,10 @@ in §3)
 Infrastructure is kept **behind logical components** (NFR-ARC-2): object storage via an
 S3-compatible interface (MinIO now, cloud later) and DB access via a typed query layer
 (pgx/sqlc) so the database/cloud can be swapped without touching domain logic.
+
+**Deleting an organization crosses the schemas without a service writing another's** (#506):
+`organizations` lists the ids, and a nightly job runs each service's own `purge` command on its own
+schema. No call between services is involved. `identity` holds no organization data.
 
 ---
 

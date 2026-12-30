@@ -90,6 +90,11 @@ testcontainers endpoint instead of the dev cluster's, exercising the exact same 
 unit tests (`objectstore/objectstore_test.go`, `dbaccess/config_test.go`) cover the pure-logic
 paths that don't need a live endpoint: fail-fast validation and DSN rendering/escaping.
 
+## `orgpurge`
+
+The nightly purge of deleted organizations (#506): the list the Job's containers share, and the
+deletion of every table with an `organization_id`. `orgpurgetest` is each service's proof of it.
+
 ## Development
 
 ```sh

@@ -27,6 +27,9 @@ AUTHENTIK_SECRET = "beekeepingit-authentik-db"
 SLOT_WAL_LIMIT = {"dev": "512MB", "staging": "4096MB", "prod": "4096MB"}
 # Each database: its Cluster, its folder in the store, and the database and owner inside it.
 APP = (CLUSTER, "app", "beekeepingit")
+# The nightly purge of deleted organizations and PowerSync's compaction (#506), not a part of the
+# backups.
+NIGHTLY = (("CronJob", "organization-purge"), ("CronJob", "beekeepingit-powersync-compact"))
 AUTHENTIK = (AUTHENTIK_CLUSTER, "authentik", "authentik")
 PLUGIN = "barman-cloud.cloudnative-pg.io"
 # The dev seed users get new ids and password hashes on every render.
@@ -106,10 +109,10 @@ def check_environment(env, authentik):
     clusters = {("Cluster", name) for name, _, _ in databases}
     flag = own(authentik)
     off = render(env, flag)
-    compact = ("CronJob", "beekeepingit-powersync-compact")
-    check(compact in off, f"{env}: no PowerSync compaction job")
+    for job in NIGHTLY:
+        check(job in off, f"{env}: {job[1]} does not render")
     for kind, name in off:
-        check(kind not in ("ObjectStore", "ScheduledBackup", "CronJob") or (kind, name) == compact,
+        check((kind, name) in NIGHTLY or kind not in ("ObjectStore", "ScheduledBackup", "CronJob"),
               f"{env}: {kind}/{name} renders with backups off")
     check({key for key in off if key[0] == "Cluster"} == clusters, f"{env}: unexpected Clusters")
     for cluster in clusters:
@@ -178,7 +181,7 @@ def check_environment(env, authentik):
     check((("Job", f"{AUTHENTIK_CLUSTER}-grants") in hooks) == authentik,
           f"{env}: unexpected grants hook for {AUTHENTIK_CLUSTER}")
     check(not any(is_hook(doc) for doc in restore.values()), f"{env}: hooks render during a restore")
-    check(compact not in restore, f"{env}: the compaction job renders during a restore")
+    check(not any(job in restore for job in NIGHTLY), f"{env}: a nightly job renders during a restore")
     before = replicas(off)
     held = {name for name, count in replicas(restore).items() if count == 0}
     want = set(before) - {"pwa", "admin", "beekeepingit-mailpit"}

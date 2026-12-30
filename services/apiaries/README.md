@@ -39,6 +39,7 @@ module, linked through the repo-root `go.work`.
 | Route                                 | Auth                 | Purpose                                                                                                                                                                                                                                                                                                                  |
 | ------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `GET /v1/apiaries`                    | OIDC JWT + org scope | Cursor-paginated list of the org's live apiaries (FR-AP-7).                                                                                                                                                                                                                                                              |
+| `GET /v1/apiaries/export`             | OIDC JWT + org scope | All the org's apiaries (deleted ones too) with their counters, and its live stock declarations ([export](../../docs/architecture/export.md), FR-IE-1).                                                                                                                                                                   |
 | `GET /v1/apiaries/{apiaryId}`         | OIDC JWT + org scope | One apiary, or 404.                                                                                                                                                                                                                                                                                                      |
 | `GET /v1/apiaries/{apiaryId}/history` | OIDC JWT + org scope | The apiary's combined change history — audit_log entries plus `superseded` conflict-log events, chronological, unpaginated (#60/FR-HIS-1); 404 if the apiary doesn't exist or belongs to another org. Online fallback only — a synced device renders history from its local PowerSync-replicated tables (history.md §6). |
 | `POST /v1/apiaries`                   | OIDC JWT + org scope | Create (client-supplied `id`); `Idempotency-Key`-safe re-send; 201 + `Location`/`ETag`.                                                                                                                                                                                                                                  |
@@ -109,3 +110,9 @@ sync-apply) are covered by `TestApiariesSlice_CrossOrg_*`/`TestApiariesRest_Cros
 `main_test.go`. See
 [ADR-0002](../../docs/adr/0002-multi-tenancy.md) for the tenancy model and the RLS-deferral
 decision.
+
+## Purge
+
+`purge` erases the organizations listed in `PURGE_ORDERS_FILE` from this schema, history included, as
+its migrator role: the nightly job of #506 (`history.md` §7.1). A new table with an
+`organization_id` needs a row in `testdata/purge_fixture.sql`.

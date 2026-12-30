@@ -289,6 +289,14 @@ func newOrgFixtureInternal(t *testing.T, users map[string]stubUser, claimsBySub 
 	if err := dbaccess.Migrate(ctx, dbCfg, store.MigrationsFS()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
+	return newOrgFixtureOn(t, dbCfg, users, claimsBySub, routerOpts...)
+}
+
+// newOrgFixtureOn serves the API against an already migrated database, as
+// whichever role dbCfg names.
+func newOrgFixtureOn(t *testing.T, dbCfg dbaccess.Config, users map[string]stubUser, claimsBySub map[string]tokenClaim, routerOpts ...api.RouterOption) *orgFixture {
+	t.Helper()
+	ctx := context.Background()
 	pool, err := dbaccess.Connect(ctx, dbCfg)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
@@ -315,6 +323,7 @@ func newOrgFixtureInternal(t *testing.T, users map[string]stubUser, claimsBySub 
 	}
 	userResolver := api.NewHTTPUserResolver(identity.srv.URL, nil)
 	srv.Mount("/v1", authnMW(api.PublicRouter(pool, userResolver, routerOpts...)))
+	srv.Router().Get(api.PurgeStatusPath, api.PurgeStatus(pool))
 
 	return &orgFixture{logs: logs, srv: srv, idp: idp, identity: identity, pool: pool}
 }

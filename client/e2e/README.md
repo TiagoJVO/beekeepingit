@@ -54,6 +54,10 @@ stack** plus `E2E_MAILPIT_URL` (helm-e2e.yml port-forwards the sink and sets
 it) and self-skips when the env is absent; its tests are order-dependent
 within the file.
 
+`tests/purge.spec.ts` (#506) deletes the seed user's organization on the cluster and runs the
+nightly jobs by hand. It needs `E2E_PURGE=1` and `E2E_KUBE_NAMESPACE`, and runs after everything
+that needs that organization.
+
 ## Content-Security-Policy
 
 **Every spec fails if either app violates its own CSP** (#462, NFR-SEC-1).
@@ -126,6 +130,10 @@ config and back while two devices hold an apiary they could not send. It needs
 `E2E_KUBE_NAMESPACE=beekeepingit-dev npx playwright test slice.spec.ts --grep "sync config change"`.
 CI runs it when something that can change the answer moved. The other config is the released one
 without its last query.
+
+**`tests/export.spec.ts`** (#69, #294, FR-IE-1) makes an apiary, a journey and a harvest over REST,
+saves the organization's data as CSV and as JSON from the export screen, opens the zips and compares
+them with those records.
 
 **`tests/two-step.spec.ts`** (#896) makes an account, adds a passkey on the account page with Chrome's
 virtual authenticator, and expects to be asked for it at the next sign-in. It needs

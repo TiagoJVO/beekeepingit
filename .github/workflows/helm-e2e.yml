@@ -998,6 +998,19 @@ jobs:
           sleep 35
           npx playwright test slice.spec.ts --grep "compaction erases"
 
+      # Deleting an organization end to end (#506): the API, the nightly purge and compaction run by
+      # hand, one failing service, nothing left and another organization untouched. It deletes the
+      # seed user's organization, so it is after every spec that needs it.
+      - name: Verify that a deleted organization is erased everywhere
+        if: steps.changes.outputs.e2e == 'true'
+        working-directory: client/e2e
+        env:
+          E2E_KUBE_NAMESPACE: beekeepingit-dev
+          E2E_PURGE: "1"
+        run: |
+          sleep 35
+          npx playwright test purge.spec.ts
+
       - name: Upload the pictures of the sign-in pages
         if: always() && steps.changes.outputs.e2e == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

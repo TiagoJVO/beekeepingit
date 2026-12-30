@@ -70,8 +70,8 @@ RETURNING id, organization_id, user_id, role, status, created_at, updated_at;
 -- closing the TOCTOU race that would otherwise let two concurrent demotions each
 -- see "two admins" and together leave the org with zero. Locking the org row
 -- (rather than the admin membership rows) also avoids spuriously blocking on / by
--- an unrelated promotion. The caller is already an admin of this exact org
--- (requireOrgAdmin), so the row always exists.
+-- an unrelated promotion. No row means the organization was deleted
+-- meanwhile (#506): lockOrganization answers that with a 404.
 SELECT id
 FROM organizations.organizations
 WHERE id = $1
@@ -145,3 +145,12 @@ WHERE organization_id = $1
   AND (sqlc.narg('cursor')::uuid IS NULL OR id < sqlc.narg('cursor')::uuid)
 ORDER BY id DESC
 LIMIT $2;
+
+-- name: CountActiveMembers :one
+-- Under the organization lock, like CountActiveAdmins (#506).
+SELECT count(*)
+FROM organizations.memberships
+WHERE organization_id = $1 AND status = 'active';
+
+-- name: DeleteOrganizationMemberships :exec
+DELETE FROM organizations.memberships WHERE organization_id = $1;

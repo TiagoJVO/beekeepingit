@@ -54,6 +54,36 @@ paths:
         '500':
           $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
 
+  /journeys/export:
+    get:
+      operationId: exportJourneys
+      summary: Export the organization's journeys (FR-IE-1)
+      description: >-
+        Any active member of the organization. Unpaginated, read at one point in time, ordered
+        by `created_at` then `id`. Null values are written as null. No organization or user ids.
+        Deleted journeys are included (`deleted_at` set) because live activities refer to them.
+      tags: [Journeys]
+      parameters:
+        - $ref: './_shared/components.openapi.yaml#/components/parameters/ExpectedOrganizationHeader'
+      responses:
+        '200':
+          description: The whole export, never a part of it.
+          headers:
+            Cache-Control:
+              $ref: './_shared/components.openapi.yaml#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JourneyExport'
+        '401':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './_shared/components.openapi.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: './_shared/components.openapi.yaml#/components/responses/OrganizationMismatch'
+        '500':
+          $ref: './_shared/components.openapi.yaml#/components/responses/InternalError'
+
   /journeys/{journeyId}:
     parameters:
       - $ref: '#/components/parameters/JourneyId'
@@ -235,3 +265,44 @@ components:
           type: [object, 'null']
           description: Omitted keeps the stored ones, null clears them, an object replaces them.
       required: [name, main_activity_type, apiary_ids]
+
+    JourneyExport:
+      type: object
+      properties:
+        format_version:
+          type: integer
+          description: The version of this shape, `1`.
+        journeys:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExportedJourney'
+      required: [format_version, journeys]
+
+    ExportedJourney:
+      type: object
+      properties:
+        id:
+          $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+        name:
+          type: string
+        main_activity_type:
+          type: string
+        status:
+          type: string
+        default_attributes:
+          type: [object, "null"]
+        apiary_ids:
+          type: array
+          description: The planned apiaries.
+          items:
+            $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: [string, "null"]
+          format: date-time
+      required: [id, name, main_activity_type, status, default_attributes, apiary_ids, created_at, updated_at, deleted_at]
