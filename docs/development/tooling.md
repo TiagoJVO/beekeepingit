@@ -126,18 +126,18 @@ in [`helm-ci.yml`](../../.github/workflows/helm-ci.yml) instead, not by `task li
 
 Two bots open pull requests, assigned to the repository owner. Nothing merges by itself.
 
-| What                                                          | Tool                                                                   | How often        |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------- |
-| GitHub Actions, Go modules, Flutter pub, npm                  | [Dependabot](../../.github/dependabot.yml)                             | Monthly, grouped |
-| Docker base images                                            | Dependabot                                                             | Weekly           |
-| `mise.toml` tools, tools pinned in workflows                  | [Renovate](../../renovate.json)                                        | Monthly, grouped |
-| Flutter                                                       | Renovate                                                               | Monthly          |
-| Go toolchain (`mise.toml`), third-party images in Helm values | Renovate                                                               | Weekly           |
-| Observability charts, Traefik and cert-manager charts         | Renovate                                                               | Monthly          |
-| CloudNativePG operator                                        | Held until [#890](https://github.com/TiagoJVO/beekeepingit/issues/890) | —                |
-| A new major of Postgres                                       | Held until [#92](https://github.com/TiagoJVO/beekeepingit/issues/92)   | —                |
-| A new major of `typescript` (npm)                             | Held until [#910](https://github.com/TiagoJVO/beekeepingit/issues/910) | —                |
-| A new major of `@types/node`                                  | By hand, with the Node major in `mise.toml`                            | —                |
+| What                                                          | Tool                                                                                                             | How often        |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------- |
+| GitHub Actions, Go modules, Flutter pub, npm                  | [Dependabot](../../.github/dependabot.yml)                                                                       | Monthly, grouped |
+| Docker base images                                            | Dependabot                                                                                                       | Weekly           |
+| `mise.toml` tools, tools pinned in workflows                  | [Renovate](../../renovate.json)                                                                                  | Monthly, grouped |
+| Flutter                                                       | Renovate                                                                                                         | Monthly          |
+| Go toolchain (`mise.toml`), third-party images in Helm values | Renovate                                                                                                         | Weekly           |
+| Observability charts, Traefik and cert-manager charts         | Renovate                                                                                                         | Monthly          |
+| CloudNativePG operator                                        | Held until [#890](https://github.com/TiagoJVO/beekeepingit/issues/890)                                           | —                |
+| A new major of Postgres                                       | Renovate; `task lint` fails until [its steps](../operations/maintenance.md#move-postgres-to-a-new-major-version) | Weekly           |
+| A new major of `typescript` (npm)                             | Held until [#910](https://github.com/TiagoJVO/beekeepingit/issues/910)                                           | —                |
+| A new major of `@types/node`                                  | By hand, with the Node major in `mise.toml`                                                                      | —                |
 
 No bot watches test images, `NEXT_CNPG_*`, the distroless tag, the Authentik `appVersion` or the
 tools in the gitops repository's `minio-image.yml`.

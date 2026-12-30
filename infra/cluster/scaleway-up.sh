@@ -84,6 +84,8 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$script_dir/scw-common.sh"
 # shellcheck source=infra/cluster/scw-cluster-prereqs.sh
 . "$script_dir/scw-cluster-prereqs.sh"
+# The real store, always.
+unset BK_BACKUP_OVERRIDE
 # shellcheck source=infra/cluster/scw-backup-common.sh
 . "$script_dir/scw-backup-common.sh"
 
