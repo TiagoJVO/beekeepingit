@@ -2627,7 +2627,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'Changes that were not sent exist only on this device. They cannot be recovered.';
 
   @override
-  String get leaveDiscardNotExported => 'They are not in the export.';
+  String get leaveDiscardNotExported =>
+      'What exists only here is not in the export.';
 
   @override
   String get leaveDiscardButton => 'Leave and discard them';

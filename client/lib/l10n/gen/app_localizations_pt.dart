@@ -2668,7 +2668,8 @@ class AppLocalizationsPt extends AppLocalizations {
       'As alterações por enviar só existem neste dispositivo. Não é possível recuperá-las.';
 
   @override
-  String get leaveDiscardNotExported => 'Não estão incluídas na exportação.';
+  String get leaveDiscardNotExported =>
+      'O que só existe aqui não está na exportação.';
 
   @override
   String get leaveDiscardButton => 'Sair e descartá-las';

@@ -3277,7 +3277,7 @@
   "@leaveDiscardConfirm": {
     "description": "Confirmation before discarding changes"
   },
-  "leaveDiscardNotExported": "They are not in the export.",
+  "leaveDiscardNotExported": "What exists only here is not in the export.",
   "@leaveDiscardNotExported": {
     "description": "Added to the confirmation when the organization is deleted"
   },

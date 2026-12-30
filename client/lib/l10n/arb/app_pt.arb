@@ -924,7 +924,7 @@
   "leaveRefused": "{count, plural, =1{1 alteração foi rejeitada e só existe neste dispositivo.} other{{count} alterações foram rejeitadas e só existem neste dispositivo.}}",
   "leaveUnchecked": "Não foi possível verificar se há alterações por enviar neste dispositivo.",
   "leaveDiscardConfirm": "As alterações por enviar só existem neste dispositivo. Não é possível recuperá-las.",
-  "leaveDiscardNotExported": "Não estão incluídas na exportação.",
+  "leaveDiscardNotExported": "O que só existe aqui não está na exportação.",
   "leaveDiscardButton": "Sair e descartá-las",
   "leaveCancelButton": "Cancelar",
   "leaveOtherDevices": "As alterações noutros dispositivos que não foram enviadas perdem-se.",

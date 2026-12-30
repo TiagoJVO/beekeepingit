@@ -4373,7 +4373,7 @@ abstract class AppLocalizations {
   /// Added to the confirmation when the organization is deleted
   ///
   /// In en, this message translates to:
-  /// **'They are not in the export.'**
+  /// **'What exists only here is not in the export.'**
   String get leaveDiscardNotExported;
 
   /// Confirms discarding changes

@@ -656,7 +656,11 @@ void main() {
       expect(find.text('Delete organisation and discard them'), findsOneWidget);
       // At large text the end of the dialog is below the fold: this comes first.
       expect(
-        tester.getTopLeft(find.text('They are not in the export.')).dy,
+        tester
+            .getTopLeft(
+              find.text('What exists only here is not in the export.'),
+            )
+            .dy,
         lessThan(
           tester.getTopLeft(find.textContaining('cannot be recovered')).dy,
         ),
