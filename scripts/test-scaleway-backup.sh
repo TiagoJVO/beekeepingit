@@ -26,12 +26,19 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"' EXIT
 
 mkdir -p "${tmp}/bin" "${tmp}/cluster" "${tmp}/home/.config/scw"
-cp "${repo_root}"/infra/cluster/*.sh "${tmp}/cluster/"
+cp "${repo_root}"/infra/cluster/*.sh "${repo_root}"/infra/cluster/*.py "${tmp}/cluster/"
 : >"${tmp}/home/.config/scw/config.yaml"
 
 owner_secret=owner-secret-value
 key_secret=backup-secret-value
+authentik_secret=authentik-secret-value
 watch_secret=watch-secret-value
+# Encryption keys: base64 of 32 bytes. md5_of is what the store keeps to know one again.
+sse_of() { printf "$1%.0s" {1..32} | base64; }
+md5_of() { printf %s "$1" | base64 -d | openssl dgst -md5 -binary | base64; }
+app_sse="$(sse_of a)"
+authentik_sse="$(sse_of b)"
+other_sse="$(sse_of c)"
 
 # --- the fake cloud ---------------------------------------------------------
 # $FAKE/log          one line per call, with its arguments
@@ -41,6 +48,7 @@ watch_secret=watch-secret-value
 # $FAKE/gh-<env>     `NAME=value` per GitHub environment secret, $FAKE/var-<env> per variable
 # $FAKE/objects      one `bucket/key [size] [last modified]` per stored object
 # $FAKE/body/<bucket/key>  what an object holds
+# $FAKE/sse/<bucket/key>   the MD5 of the key an object is encrypted with; none: not encrypted
 # $FAKE/cluster      the Kubernetes cluster exists
 # $FAKE/database     the CNPG Cluster exists
 # AUTHENTIK_DB=1     Authentik's own CNPG Cluster exists too
@@ -95,7 +103,9 @@ case "$*" in
   "iam api-key create "*)
     case "$(value application-id "$@")" in
       *-watch) echo '{"access_key":"SCWWATCH","secret_key":"watch-secret-value","expires_at":"2028-02-03T10:00:00Z"}' ;;
-      *) echo '{"access_key":"SCWBACKUP","secret_key":"backup-secret-value","expires_at":"2028-02-03T10:00:00Z"}' ;;
+      *-app) echo '{"access_key":"SCWAPP","secret_key":"backup-secret-value","expires_at":"2028-02-03T10:00:00Z"}' ;;
+      *-authentik) echo '{"access_key":"SCWAUTHENTIK","secret_key":"authentik-secret-value","expires_at":"2028-02-03T10:00:00Z"}' ;;
+      *) echo "unexpected: scw $*" >&2; exit 1 ;;
     esac ;;
   "iam api-key delete "*) ;;
   "k8s cluster list "*) [ ! -e "$FAKE/cluster" ] || echo cluster-id ;;
@@ -144,11 +154,12 @@ case "$1 $2" in
 esac
 STUB
 
-# S3. The credentials come as a curl config on stdin, never as arguments.
+# S3. The credentials and the encryption key come as a curl config on stdin, never as arguments.
+# The store does what the bucket policy says: a database's key reaches its own path only.
 cat >"${tmp}/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
-method=GET url="" out=/dev/stdout body="" config=""
+method=GET url="" out=/dev/stdout body="" config="" copy="" curl_signs=""
 echo "curl $*" >>"$FAKE/argv"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -156,24 +167,55 @@ while [ $# -gt 0 ]; do
     -o) out="$2"; shift ;;
     -K) config="$(cat)"; shift ;;
     --data-binary) body="${2#@}"; shift ;;
-    -H | -w | --aws-sigv4) shift ;;
+    -H) case "$2" in x-amz-copy-source:*) copy="${2#*: /}" ;; esac; shift ;;
+    --aws-sigv4) curl_signs=1; shift ;;
+    -w) shift ;;
     http://* | https://*) url="$1" ;;
   esac
   shift
 done
-user="${config#*\"}" user="${user%%:*}"
-echo "s3 $method $url as $user" >>"$FAKE/log"
+user="$(sed -n -e 's/^user = "\([^:]*\):.*/\1/p' -e 's/^header = "Authorization: AWS4-HMAC-SHA256 Credential=\([^/]*\)\/.*/\1/p' <<<"$config")"
+header() { sed -n "s/^header = \"x-amz-server-side-encryption-customer-$1: \(.*\)\"$/\1/p" <<<"$config"; }
+algorithm="$(header algorithm)" key="$(header key)" sse="$(header key-md5)"
+note=""
+[ -z "$algorithm$key$sse" ] || note=" sse"
+echo "s3 $method $url as $user$note${copy:+ copy of $copy}" >>"$FAKE/log"
 [ -z "${S3_DOWN:-}" ] || { echo "curl: (6) Could not resolve host" >&2; exit 6; }
 path="${url#https://s3.fr-par.scw.cloud/}" query=""
 case "$path" in *\?*) query="${path#*\?}" path="${path%%\?*}" ;; esac
-answer() { printf '%s' "$2" >"$out"; printf '%s' "$1"; }
+answer() { printf '%s' "$2" >"$out"; printf '%s' "$1"; exit 0; }
+if [ -n "$note" ]; then
+  # curl 8.5.0 signs these headers in the wrong order, and a store refuses them. So the request
+  # comes signed, the headers in the order of their names.
+  [ -z "$curl_signs" ] &&
+    grep -q 'SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-server-side-encryption-customer-algorithm;x-amz-server-side-encryption-customer-key;x-amz-server-side-encryption-customer-key-md5,' <<<"$config" ||
+    answer 403 "<Error><Code>SignatureDoesNotMatch</Code></Error>"
+  [ "$algorithm" = AES256 ] && [ "$sse" = "$(printf %s "$key" | base64 -d | openssl dgst -md5 -binary | base64)" ] ||
+    answer 400 "<Error><Code>InvalidArgument</Code></Error>"
+  [ -z "$query" ] && [ "$method" != DELETE ] || answer 400 "<Error><Code>InvalidArgument</Code></Error>"
+fi
+has_object() { awk -v p="$1" '$1 == p { found = 1 } END { exit !found }' "$FAKE/objects"; }
+put_object() {
+  has_object "$1" || echo "$1" >>"$FAKE/objects"
+  mkdir -p "$(dirname "$FAKE/sse/$1")"
+  if [ -n "$sse" ]; then printf %s "$sse" >"$FAKE/sse/$1"; else rm -f "$FAKE/sse/$1"; fi
+}
+drop_object() {
+  awk -v p="$1" '$1 != p' "$FAKE/objects" >"$FAKE/objects.new"
+  mv "$FAKE/objects.new" "$FAKE/objects"
+  rm -f "$FAKE/sse/$1"
+}
+# The path of a database's own key.
+own=""
+case "$user" in SCWAPP) own=app ;; SCWAUTHENTIK) own=authentik ;; esac
+own_path() { [[ "$1" == */*/"$own"/* ]]; }
 case "$method $query" in
   "PUT lifecycle="*) cp "$body" "$FAKE/lifecycle"; answer 200 "" ;;
   "PUT policy="*)
-    [ -z "${POLICY_REFUSED:-}" ] || { answer 400 "<Error><Code>MalformedPolicy</Code></Error>"; exit 0; }
+    [ -z "${POLICY_REFUSED:-}" ] || answer 400 "<Error><Code>MalformedPolicy</Code></Error>"
     cp "$body" "$FAKE/bucket-policy"; answer 204 "" ;;
   "GET list-type=2"*)
-    [ -z "${S3_REFUSED:-}" ] || { answer 403 "<Error><Code>AccessDenied</Code></Error>"; exit 0; }
+    [ -z "${S3_REFUSED:-}" ] || answer 403 "<Error><Code>AccessDenied</Code></Error>"
     param() { tr '&' '\n' <<<"$query" | sed -n "s/^$1=//p" | sed 's|%2F|/|g'; }
     max="$(param max-keys)" max="${max:-${FAKE_PAGE:-1000}}"
     found="$(LC_ALL=C sort "$FAKE/objects" | LC_ALL=C awk -v p="$path/$(param prefix)" -v a="$path/$(param start-after)" 'index($1, p) == 1 && $1 > a')"
@@ -188,24 +230,44 @@ case "$method $query" in
     answer 200 "<ListBucketResult><KeyCount>$count</KeyCount><IsTruncated>$truncated</IsTruncated>$xml</ListBucketResult>" ;;
   "GET ")
     if [ "$user" = SCWWATCH ]; then
-      if [ -n "${WATCH_CAN_READ:-}" ]; then answer 200 probe; else answer 403 ""; fi
-    elif [ -e "$FAKE/body/$path" ]; then
-      answer 200 "$(cat "$FAKE/body/$path")"
-    elif grep -qxF "$path" "$FAKE/objects"; then
-      answer 200 probe
+      if [ -z "${WATCH_CAN_READ:-}" ]; then
+        # As some stores: an encrypted object without its key is a bad request before anything.
+        [ ! -e "$FAKE/sse/$path" ] || answer 400 ""
+        answer 403 ""
+      fi
+      has_object "$path" || answer 404 ""
+    fi
+    if [ -n "$own" ] && ! own_path "$path" && [ -z "${KEY_CAN_READ_OTHER:-}" ]; then answer 403 ""; fi
+    has_object "$path" || [ -e "$FAKE/body/$path" ] || answer 404 ""
+    if [ -e "$FAKE/sse/$path" ]; then
+      [ -n "$sse" ] || answer 400 ""
+      [ "$sse" = "$(cat "$FAKE/sse/$path")" ] || answer 403 ""
     else
-      answer 404 ""
-    fi ;;
+      [ -z "$sse" ] || answer 400 ""
+    fi
+    if [ -e "$FAKE/body/$path" ]; then answer 200 "$(cat "$FAKE/body/$path")"; fi
+    answer 200 probe ;;
   "PUT ")
-    case "$user" in
-      SCWWATCH) if [ -n "${WATCH_CAN_WRITE:-}" ]; then answer 200 ""; else answer 403 ""; fi; exit 0 ;;
-      SCWOWNER*) echo "$path" >>"$FAKE/objects"; answer 200 ""; exit 0 ;;
-    esac
+    if [ "$user" = SCWWATCH ]; then
+      if [ -n "${WATCH_CAN_WRITE:-}" ]; then answer 200 ""; fi
+      answer 403 ""
+    fi
+    if [ -z "$own" ]; then put_object "$path"; answer 200 ""; fi
+    if [ -n "$copy" ]; then
+      own_path "$path" || answer 403 ""
+      own_path "$copy" || [ -n "${KEY_CAN_COPY:-}" ] || answer 403 ""
+      put_object "$path"; answer 200 ""
+    fi
+    if ! own_path "$path"; then
+      [ -n "${KEY_CAN_WRITE_OTHER:-}" ] || answer 403 ""
+    fi
     # A new policy takes a moment to reach Object Storage.
     left="$(cat "$FAKE/not-yet" 2>/dev/null || echo 0)"
-    if [ "$left" -gt 0 ]; then echo $((left - 1)) >"$FAKE/not-yet"; answer 403 ""; else
-      echo "$path" >>"$FAKE/objects"; answer 200 ""; fi ;;
-  "DELETE ") if [ -n "${KEY_CAN_DELETE:-}" ]; then answer 204 ""; else answer 403 ""; fi ;;
+    if [ "$left" -gt 0 ]; then echo $((left - 1)) >"$FAKE/not-yet"; answer 403 ""; fi
+    put_object "$path"; answer 200 "" ;;
+  "DELETE ")
+    if [ -n "$own" ] && [ -z "${KEY_CAN_DELETE:-}" ]; then answer 403 ""; fi
+    drop_object "$path"; answer 204 "" ;;
   *) echo "unexpected: curl $method $url" >&2; exit 1 ;;
 esac
 STUB
@@ -220,8 +282,13 @@ case "$*" in
   cluster-info) ;;
   "create namespace "* | *" create secret generic "*)
     # The values come through process substitution: keep what they held.
+    secret=""
+    all="$*"
+    case "$all" in *" create secret generic "*) secret="${all#* generic }" secret="${secret%% *}" ;; esac
     for arg in "$@"; do
-      case "$arg" in --from-file=ACCESS_*) f="${arg#--from-file=}"; echo "${f%%=*}=$(cat "${f#*=}")" >>"$FAKE/k8s-secret" ;; esac
+      case "$arg" in
+        --from-file=*) f="${arg#--from-file=}"; echo "$secret ${f%%=*}=$(cat "${f#*=}")" >>"$FAKE/k8s-secret" ;;
+      esac
     done
     echo "kind: fake" ;;
   *"apply -f -")
@@ -273,12 +340,20 @@ case "$*" in
   *" get clusters.postgresql.cnpg.io authentik-db --ignore-not-found -o name")
     [ -z "${AUTHENTIK_DB:-}" ] || echo cluster.postgresql.cnpg.io/authentik-db ;;
   *" get clusters.postgresql.cnpg.io authentik-db -o jsonpath="*) printf %s "${AUTHENTIK_SERVER_NAME:-}" ;;
-  *" get secret beekeepingit-backup-credentials "*)
+  *" get secret beekeepingit-backup-app --ignore-not-found "*) [ -z "${THERE_APP:-}" ] || b64 "$THERE_APP" ;;
+  *" get secret beekeepingit-backup-authentik --ignore-not-found "*) [ -z "${THERE_AUTHENTIK:-}" ] || b64 "$THERE_AUTHENTIK" ;;
+  *" get secret beekeepingit-backup-"*)
     [ -z "${NO_SECRET:-}" ] || { echo "Error from server (NotFound)" >&2; exit 1; }
     case "$*" in
-      *ACCESS_KEY_ID*) b64 SCWBACKUP ;;
-      *ACCESS_SECRET_KEY*) b64 backup-secret-value ;;
+      *"backup-app "*ACCESS_KEY_ID*) b64 SCWAPP ;;
+      *"backup-app "*ACCESS_SECRET_KEY*) b64 backup-secret-value ;;
+      *"backup-app "*SSE_KEY*) b64 "$CLUSTER_APP_SSE" ;;
+      *"backup-authentik "*ACCESS_KEY_ID*) b64 SCWAUTHENTIK ;;
+      *"backup-authentik "*ACCESS_SECRET_KEY*) b64 authentik-secret-value ;;
+      *"backup-authentik "*SSE_KEY*) b64 "$CLUSTER_AUTHENTIK_SSE" ;;
     esac ;;
+  *" get clusters.postgresql.cnpg.io beekeepingit-postgres --ignore-not-found -o jsonpath="*) printf %s "${SERVER_NAME:-}" ;;
+  *" get clusters.postgresql.cnpg.io authentik-db --ignore-not-found -o jsonpath="*) printf %s "${AUTHENTIK_SERVER_NAME:-}" ;;
   "-n cnpg-system rollout status deployment/plugin-barman-cloud "*) [ -z "${NO_PLUGIN:-}" ] ;;
   *" get pvc "*cnpg.io/cluster=authentik-db*) printf %s "${AUTHENTIK_VOLUME:-10Gi}" ;;
   *" get pvc "*) printf %s "${VOLUME:-10Gi}" ;;
@@ -307,7 +382,7 @@ esac
 STUB
 
 # shellcheck disable=SC2016 # expanded by the stub
-printf '#!/usr/bin/env bash\necho "helm $*" >>"$FAKE/log"\n' >"${tmp}/bin/helm"
+printf '#!/usr/bin/env bash\necho "helm $*" >>"$FAKE/log"\ncase "$*" in *" status "*) [ -n "${PLUGIN_INSTALLED:-}" ] ;; esac\n' >"${tmp}/bin/helm"
 # shellcheck disable=SC2016 # expanded by the stub
 printf '#!/usr/bin/env bash\necho "flux $*" >>"$FAKE/log"\n' >"${tmp}/bin/flux"
 # The cases share a cluster name; the real lock would run them one by one.
@@ -331,6 +406,7 @@ scenario() {
   : >"${FAKE}/log"
   : >"${FAKE}/argv"
   : >"${FAKE}/objects"
+  rm -rf "${tmp}/home/beekeepingit-backup-keys"
 }
 
 # run <want: ok|fail> <script> [VAR=value ...] [-- script arguments]
@@ -345,16 +421,21 @@ run() {
   [ $# -eq 0 ] || shift
   env -i PATH="${tmp}/bin:${PATH}" HOME="${tmp}/home" FAKE="${FAKE}" \
     SCW_K8S_CLUSTER_NAME=backup-test BK_BLUEPRINT_WAIT_SECONDS=0 \
+    CLUSTER_APP_SSE="$app_sse" CLUSTER_AUTHENTIK_SSE="$authentik_sse" \
     BK_BACKUP_POLL_SECONDS=0 BK_BACKUP_WAIT_SECONDS=5 \
     "${vars[@]}" bash "${tmp}/cluster/${script}" "$@" >"${FAKE}/out" 2>&1 || got=fail
   if [ "${got}" != "${want}" ]; then
     fail "${script} ended '${got}', expected '${want}'; output was:"
     sed 's/^/    /' "${FAKE}/out" >&2
   fi
-  local secret
-  for secret in "$owner_secret" "$key_secret" "$watch_secret"; do
-    if grep -qF "$secret" "${FAKE}/out"; then fail "a secret key was printed"; fi
-    if grep -qF "$secret" "${FAKE}/log" "${FAKE}/argv"; then fail "a secret key was passed as an argument"; fi
+  local secret secrets=("$owner_secret" "$key_secret" "$authentik_secret" "$watch_secret") file
+  secrets+=("$app_sse" "$authentik_sse" "$other_sse")
+  for file in "${tmp}"/home/beekeepingit-backup-keys/*.key; do
+    [ ! -s "$file" ] || secrets+=("$(cat "$file")")
+  done
+  for secret in "${secrets[@]}"; do
+    if grep -qF -- "$secret" "${FAKE}/out"; then fail "a secret key was printed"; fi
+    if grep -qF -- "$secret" "${FAKE}/log" "${FAKE}/argv"; then fail "a secret key was passed as an argument"; fi
   done
 }
 called() { grep -qF -- "$1" "${FAKE}/log" || fail "expected a call with '$1'"; }
@@ -369,14 +450,25 @@ setup() { # setup <want> <env> [VAR=value ...]
   shift 2
   run "$want" scw-backup-setup.sh "$@" -- "$environment"
 }
-# rule <who> <jq filter>: the statement of the bucket policy for that principal, filtered.
+# rule <who> <jq filter>: the statements of the bucket policy for that principal, filtered.
 rule() {
   jq -c --arg who "$1" ".Statement[] | select(.Principal.SCW == \$who) | $2" "${FAKE}/bucket-policy"
 }
-cluster_app=application_id:id-beekeepingit-backups-staging
 watch_app=application_id:id-beekeepingit-backups-staging-watch
+key_dir="${tmp}/home/beekeepingit-backup-keys"
+# key_file <database> [env]: the newest of the owner's files.
+key_file() { find "$key_dir" -name "${2:-staging}-$1-*.key" 2>/dev/null | LC_ALL=C sort | tail -n 1; }
+# owner_file <database> <key> [stamp]: a file as an earlier run left it.
+owner_file() {
+  mkdir -p "$key_dir"
+  printf %s "$2" >"$key_dir/staging-$1-${3:-20260101T000000Z}.key"
+}
+# no_probe_left: what the keys were tried with is gone, so that it is never taken for a backup.
+no_probe_left() {
+  if grep -q '/probe/' "${FAKE}/objects"; then fail "probes were left: $(grep /probe/ "${FAKE}/objects")"; fi
+}
 
-scenario "setup for staging creates everything, and the key goes to the gate environment"
+scenario "setup for staging creates everything, a storage key and an encryption key per database"
 setup ok staging
 called "account project create name=beekeepingit-backups-staging"
 called "object bucket create beekeepingit-backups-staging project-id=id-beekeepingit-backups-staging region=fr-par enable-versioning=true"
@@ -384,24 +476,79 @@ called "s3 PUT https://s3.fr-par.scw.cloud/beekeepingit-backups-staging?lifecycl
 has "${FAKE}/lifecycle" "<Expiration><Days>7</Days></Expiration>"
 has "${FAKE}/lifecycle" "<NoncurrentVersionExpiration><NoncurrentDays>7</NoncurrentDays></NoncurrentVersionExpiration>"
 has "${FAKE}/lifecycle" "<AbortIncompleteMultipartUpload>"
-policy="${FAKE}/policy-beekeepingit-backups-staging"
-has "$policy" "rules.0.project-ids.0=id-beekeepingit-backups-staging"
-for set_name in ObjectStorageObjectsRead ObjectStorageObjectsWrite ObjectStorageBucketsRead; do
-  has "$policy" "$set_name"
+for database in app authentik; do
+  policy="${FAKE}/policy-beekeepingit-backups-staging-$database"
+  has "$policy" "rules.0.project-ids.0=id-beekeepingit-backups-staging"
+  for set_name in ObjectStorageObjectsRead ObjectStorageObjectsWrite ObjectStorageBucketsRead; do
+    has "$policy" "$set_name"
+  done
+  [ "$(grep -c permission-set-names "$policy")" = 3 ] || fail "a key got more than three permission sets"
+  called "s3 DELETE https://s3.fr-par.scw.cloud/beekeepingit-backups-staging/staging/$database/probe/"
 done
-[ "$(grep -c permission-set-names "$policy")" = 3 ] || fail "the key got more than three permission sets"
+not_called "application create name=beekeepingit-backups-staging -o"
 called "default-project-id=id-beekeepingit-backups-staging"
-called "s3 DELETE https://s3.fr-par.scw.cloud/beekeepingit-backups-staging/probe/"
-has "${FAKE}/gh-staging-gate" "BACKUP_ACCESS_KEY=SCWBACKUP"
-has "${FAKE}/gh-staging-gate" "BACKUP_SECRET_KEY=${key_secret}"
-has "${FAKE}/var-backup-watch" "STAGING_CLUSTER_KEY_EXPIRES=2028-02-03"
+has "${FAKE}/gh-staging-gate" "BACKUP_APP_ACCESS_KEY=SCWAPP"
+has "${FAKE}/gh-staging-gate" "BACKUP_APP_SECRET_KEY=${key_secret}"
+has "${FAKE}/gh-staging-gate" "BACKUP_AUTHENTIK_ACCESS_KEY=SCWAUTHENTIK"
+has "${FAKE}/gh-staging-gate" "BACKUP_AUTHENTIK_SECRET_KEY=${authentik_secret}"
+has "${FAKE}/var-backup-watch" "STAGING_APP_KEY_EXPIRES=2028-02-03"
+has "${FAKE}/var-backup-watch" "STAGING_AUTHENTIK_KEY_EXPIRES=2028-02-03"
+no_probe_left
+says "password manager"
+
+scenario "setup writes each encryption key to the owner's file first, and the secret from it"
+setup ok staging
+for database in app authentik; do
+  file="$(key_file "$database")"
+  [ -n "$file" ] || { fail "no file for the $database key"; continue; }
+  [ "$(stat -c %a "$file")" = 600 ] || fail "the file is not 600"
+  [ "$(base64 -d <"$file" | wc -c)" = 32 ] || fail "the key is not 32 bytes"
+  has "${FAKE}/gh-staging-gate" "BACKUP_${database^^}_SSE_KEY=$(cat "$file")"
+  # Proved at the store: written and read with it, and read without it.
+  grep -q "s3 PUT .*/staging/$database/probe/.* as SCWOWNER@.* sse" "${FAKE}/log" || fail "the $database key was not tried"
+done
+[ "$(cat "$(key_file app)")" != "$(cat "$(key_file authentik)")" ] || fail "one key for both databases"
+says "$(key_file app)"
+if grep -q "list-type.* sse" "${FAKE}/log"; then fail "a listing carried the encryption key"; fi
+
+scenario "a secret that cannot be stored leaves the file, and the next run asks before using it"
+setup fail staging FAIL_SECRET_SET=BACKUP_APP_SSE_KEY
+file="$(key_file app)"
+[ -n "$file" ] || fail "the file was not written before the secret"
+kept="$(cat "$file" 2>/dev/null)"
+no_probe_left
+setup fail staging </dev/null
+[ "$(cat "$file")" = "$kept" ] || fail "the file was overwritten"
+[ "$(find "$key_dir" -name 'staging-app-*' | wc -l)" = 1 ] || fail "another file was made without a word"
+setup ok staging <<<use
+has "${FAKE}/gh-staging-gate" "BACKUP_APP_SSE_KEY=$kept"
+
+scenario "a file and no secret: 'new' makes another key under another name"
+owner_file app "$other_sse"
+setup ok staging <<<new
+[ "$(cat "$key_dir/staging-app-20260101T000000Z.key")" = "$other_sse" ] || fail "the old file was changed"
+[ "$(find "$key_dir" -name 'staging-app-*' | wc -l)" = 2 ] || fail "expected a second file"
+has "${FAKE}/gh-staging-gate" "BACKUP_APP_SSE_KEY=$(cat "$(key_file app)")"
+
+scenario "a file that does not hold a key is not stored"
+owner_file app "not-a-key"
+setup fail staging <<<use
+if grep -q BACKUP_APP_SSE_KEY "${FAKE}/gh-staging-gate"; then fail "stored"; fi
+no_probe_left
+
+scenario "a secret without the owner's file fails, and says how to get the key back"
+echo "BACKUP_APP_SSE_KEY=x" >"${FAKE}/gh-staging-gate"
+setup fail staging
+says "beekeepingit-backup-app"
+says "replace"
+not_called "gh secret set BACKUP_APP_SSE_KEY"
 
 scenario "setup also makes the watch: a key that only lists, in an environment only main can use"
 setup ok staging
 watch_policy="${FAKE}/policy-beekeepingit-backups-staging-watch"
 has "$watch_policy" "rules.0.permission-set-names.0=ObjectStorageObjectsRead"
 [ "$(grep -c permission-set-names "$watch_policy")" = 1 ] || fail "the watch got more than one permission set"
-[ "$(grep -c "api-key create .*expires-at=+400d" "${FAKE}/log")" = 2 ] || fail "both keys must end in 400 days"
+[ "$(grep -c "api-key create .*expires-at=+400d" "${FAKE}/log")" = 3 ] || fail "all three keys must end in 400 days"
 called "gh api -X PUT repos/TiagoJVO/beekeepingit/environments/backup-watch -F deployment_branch_policy[protected_branches]=false -F deployment_branch_policy[custom_branch_policies]=true"
 called "deployment-branch-policies -f name=main -f type=branch"
 has "${FAKE}/gh-backup-watch" "STAGING_WATCH_ACCESS_KEY=SCWWATCH"
@@ -413,15 +560,23 @@ key_at="$(grep -n "secret set STAGING_WATCH" "${FAKE}/log" | cut -d: -f1 | head 
 [ "${rule_at:-999}" -lt "${key_at:-0}" ] || fail "a key was stored before the branch rule"
 # It was tried: it lists, and neither reads nor writes.
 called "s3 GET https://s3.fr-par.scw.cloud/beekeepingit-backups-staging?list-type=2&max-keys=1 as SCWWATCH"
-called "s3 GET https://s3.fr-par.scw.cloud/beekeepingit-backups-staging/probe/"
+[ "$(grep -c "s3 GET .*/staging/app/probe/.* as SCWWATCH" "${FAKE}/log")" = 2 ] ||
+  fail "the watch key was not tried with a name that is not there and an encrypted file"
 grep -q "s3 PUT .*/probe/.* as SCWWATCH" "${FAKE}/log" || fail "the watch key was not tried with a write"
+no_probe_left
 
-scenario "the bucket policy: the cluster cannot delete, the watch only lists, the owner keeps all"
+scenario "the bucket policy: each database's key reaches its own path, deletes nothing"
 setup ok staging
 [ "$(jq -r .Version "${FAKE}/bucket-policy")" = 2023-04-17 ] || fail "wrong policy version"
-[ "$(jq '.Statement | length' "${FAKE}/bucket-policy")" = 3 ] || fail "expected three statements"
-[ "$(rule "$cluster_app" '.Action | sort')" = '["s3:AbortMultipartUpload","s3:GetObject","s3:ListBucket","s3:ListBucketMultipartUploads","s3:ListMultipartUploadParts","s3:PutObject"]' ] ||
-  fail "the cluster's actions are '$(rule "$cluster_app" .Action)'"
+[ "$(jq '.Statement | length' "${FAKE}/bucket-policy")" = 6 ] || fail "expected six statements"
+[ "$(jq '[.Statement[].Sid] | unique | length' "${FAKE}/bucket-policy")" = 6 ] || fail "the Sids are not unique"
+[ "$(jq '[.Statement[] | select(.Condition)] | length' "${FAKE}/bucket-policy")" = 0 ] || fail "a condition would refuse HeadBucket"
+for database in app authentik; do
+  who="application_id:id-beekeepingit-backups-staging-$database"
+  [ "$(rule "$who" '[.Action, .Resource]')" = '[["s3:ListBucket"],"beekeepingit-backups-staging"]
+[["s3:GetObject","s3:PutObject","s3:ListMultipartUploadParts","s3:AbortMultipartUpload"],"beekeepingit-backups-staging/staging/'"$database"'/*"]' ] ||
+    fail "the $database key's rights are '$(rule "$who" .)'"
+done
 [ "$(rule "$watch_app" '[.Action, .Resource]')" = '["s3:ListBucket","beekeepingit-backups-staging"]' ] ||
   fail "the watch is '$(rule "$watch_app" .)'"
 [ "$(rule user_id:owner-user-id '[.Action, .Resource]')" = '["s3:*",["beekeepingit-backups-staging","beekeepingit-backups-staging/*"]]' ] ||
@@ -431,9 +586,10 @@ scenario "setup for prod keeps 14 days and uses the production gate"
 setup ok prod
 has "${FAKE}/lifecycle" "<Expiration><Days>14</Days></Expiration>"
 has "${FAKE}/lifecycle" "<NoncurrentDays>14</NoncurrentDays>"
-has "${FAKE}/gh-production-gate" "BACKUP_SECRET_KEY=${key_secret}"
+has "${FAKE}/gh-production-gate" "BACKUP_APP_SECRET_KEY=${key_secret}"
+has "${FAKE}/gh-production-gate" "BACKUP_AUTHENTIK_SSE_KEY=$(cat "$(key_file authentik prod)")"
 has "${FAKE}/gh-backup-watch" "PROD_WATCH_SECRET_KEY=${watch_secret}"
-has "${FAKE}/var-backup-watch" "PROD_CLUSTER_KEY_EXPIRES=2028-02-03"
+has "${FAKE}/var-backup-watch" "PROD_APP_KEY_EXPIRES=2028-02-03"
 called "object bucket create beekeepingit-backups-prod "
 
 scenario "a second run creates nothing, sets the expiry and rights again"
@@ -450,40 +606,51 @@ not_called "gh variable set"
 not_called "-f name=main"
 called "?lifecycle="
 called "?policy="
-called "iam rule update policy-beekeepingit-backups-staging "
+called "iam rule update policy-beekeepingit-backups-staging-app "
+called "iam rule update policy-beekeepingit-backups-staging-authentik "
 called "iam rule update policy-beekeepingit-backups-staging-watch "
 
-scenario "one of the two secrets missing makes a new key"
-echo "BACKUP_ACCESS_KEY=old" >"${FAKE}/gh-staging-gate"
-echo "STAGING_WATCH_ACCESS_KEY=old" >"${FAKE}/gh-backup-watch"
+scenario "one of the two secrets missing makes a new storage key, and no new encryption key"
 setup ok staging
-[ "$(grep -c "api-key create" "${FAKE}/log")" = 2 ] || fail "expected two new keys"
+sed -i '/^BACKUP_AUTHENTIK_SECRET_KEY=/d' "${FAKE}/gh-staging-gate"
+: >"${FAKE}/log"
+setup ok staging
+[ "$(grep -c "api-key create" "${FAKE}/log")" = 1 ] || fail "expected one new key"
+called "gh secret set BACKUP_AUTHENTIK_SECRET_KEY"
+not_called "SSE_KEY"
 
 scenario "a secret that cannot be stored leaves no pair for the next run to keep"
-echo "BACKUP_SECRET_KEY=old" >"${FAKE}/gh-staging-gate"
-setup fail staging FAIL_SECRET_SET=BACKUP_SECRET_KEY
-called "iam api-key delete SCWBACKUP"
-if grep -q BACKUP_SECRET_KEY "${FAKE}/gh-staging-gate"; then fail "the old secret was left beside the new one"; fi
+echo "BACKUP_APP_SECRET_KEY=old" >"${FAKE}/gh-staging-gate"
+setup fail staging FAIL_SECRET_SET=BACKUP_APP_SECRET_KEY
+called "iam api-key delete SCWAPP"
+if grep -q BACKUP_APP_SECRET_KEY "${FAKE}/gh-staging-gate"; then fail "the old secret was left beside the new one"; fi
+no_probe_left
 setup ok staging
-has "${FAKE}/gh-staging-gate" "BACKUP_SECRET_KEY=${key_secret}"
+has "${FAKE}/gh-staging-gate" "BACKUP_APP_SECRET_KEY=${key_secret}"
 
-scenario "a key that can delete is removed and never stored"
-setup fail staging KEY_CAN_DELETE=1
-called "iam api-key delete SCWBACKUP"
-[ ! -e "${FAKE}/gh-staging-gate" ] || fail "the key was stored"
+for can in KEY_CAN_DELETE=1 KEY_CAN_WRITE_OTHER=1 KEY_CAN_READ_OTHER=1 KEY_CAN_COPY=1; do
+  scenario "a key that can do too much is removed, never stored, and its probes are deleted: $can"
+  setup fail staging "$can"
+  called "iam api-key delete SCWAPP"
+  [ ! -e "${FAKE}/gh-staging-gate" ] || fail "the key was stored"
+  no_probe_left
+done
+# The copy is tried as CopyObject, of an object of yours in the other path.
+grep -q "copy of beekeepingit-backups-staging/staging/authentik/probe/" "${FAKE}/log" || fail "no copy was tried"
 
 for can in WATCH_CAN_READ=1 WATCH_CAN_WRITE=1; do
   scenario "a watch key that can do too much is removed and never stored: $can"
   setup fail staging "$can"
   called "iam api-key delete SCWWATCH"
-  not_called "iam api-key delete SCWBACKUP"
+  not_called "iam api-key delete SCWAPP"
   [ ! -e "${FAKE}/gh-backup-watch" ] || fail "the watch key was stored"
+  no_probe_left
 done
 
 scenario "a policy that takes a moment is waited for"
 echo 2 >"${FAKE}/not-yet"
 setup ok staging
-has "${FAKE}/gh-staging-gate" "BACKUP_ACCESS_KEY=SCWBACKUP"
+has "${FAKE}/gh-staging-gate" "BACKUP_APP_ACCESS_KEY=SCWAPP"
 
 scenario "rights that cannot be set stop the setup"
 setup fail staging IAM_REFUSED=1
@@ -493,6 +660,7 @@ not_called "api-key create"
 scenario "a bucket policy that is refused stops the setup before a key exists"
 setup fail staging POLICY_REFUSED=1
 not_called "api-key create"
+[ ! -e "$key_dir" ] || fail "an encryption key was made"
 
 scenario "an environment that another branch can use gets no key"
 echo other >"${FAKE}/branches"
@@ -508,10 +676,68 @@ for stops in BUCKET_TAKEN=1 GH_DOWN=1 SCW_VERSION=2.30.0; do
   scenario "setup stops before a key is made: $stops"
   setup fail staging "$stops"
   not_called "api-key create"
+  [ ! -e "$key_dir" ] || fail "an encryption key was made"
 done
 
+# backup_of <database> <folder> <ended> [status] [encryption key]: a base backup that started with
+# WAL segment 3, encrypted with the database's key.
+backup_of() {
+  local dir="beekeepingit-backups-staging/staging/$1/$2/base/20260102T020000" key="${5:-$app_sse}"
+  [ "$1" != authentik ] || key="${5:-$authentik_sse}"
+  echo "$dir/data.tar.gz 500" >>"${FAKE}/objects"
+  echo "$dir/backup.info 200" >>"${FAKE}/objects"
+  mkdir -p "${FAKE}/body/$dir" "${FAKE}/sse/$dir"
+  printf 'status=%s\nbegin_wal=000000010000000000000003\nend_time=%s\n' "${4:-DONE}" "$3" >"${FAKE}/body/$dir/backup.info"
+  md5_of "$key" >"${FAKE}/sse/$dir/backup.info"
+}
+
+# --- the check of the owner's copy -------------------------------------------
+key_check() { # key_check <want> <folder> [VAR=value ...]
+  local want="$1" folder="$2"
+  shift 2
+  run "$want" scw-backup-setup.sh "$@" -- staging key-check "$folder"
+}
+a_bucket() { echo beekeepingit-backups-staging >"${FAKE}/projects"; }
+
+scenario "key-check reads the newest backup of each database with the owner's files"
+a_bucket
+backup_of app 1 "2026-01-02 02:00:10+00:00"
+backup_of authentik 1 "2026-01-02 02:00:10+00:00"
+owner_file app "$app_sse"
+owner_file app "$other_sse" 20260201T000000Z
+owner_file authentik "$authentik_sse"
+key_check ok 1
+says "staging-app-20260101T000000Z.key"
+says "staging-authentik-20260101T000000Z.key"
+not_called "create"
+not_called "?policy="
+not_called "gh "
+
+scenario "key-check fails when no file opens a backup, also an unencrypted one"
+a_bucket
+backup_of app 1 "2026-01-02 02:00:10+00:00"
+backup_of authentik 1 "2026-01-02 02:00:10+00:00"
+owner_file app "$app_sse"
+owner_file authentik "$other_sse"
+key_check fail 1
+says "authentik"
+rm -r "${FAKE}/sse"
+owner_file authentik "$authentik_sse"
+key_check fail 1
+
+scenario "key-check fails without a backup, and refuses the folder name probe"
+a_bucket
+owner_file app "$app_sse"
+owner_file authentik "$authentik_sse"
+key_check fail 7
+says "no backup"
+key_check fail probe
+says "folder"
+
 # --- bring-up ----------------------------------------------------------------
-keys=(BACKUP_ACCESS_KEY=SCWBACKUP "BACKUP_SECRET_KEY=${key_secret}")
+keys=(BACKUP_APP_ACCESS_KEY=SCWAPP "BACKUP_APP_SECRET_KEY=${key_secret}" "BACKUP_APP_SSE_KEY=${app_sse}"
+  BACKUP_AUTHENTIK_ACCESS_KEY=SCWAUTHENTIK "BACKUP_AUTHENTIK_SECRET_KEY=${authentik_secret}"
+  "BACKUP_AUTHENTIK_SSE_KEY=${authentik_sse}")
 
 # gitops <enabled> <folder> [restore from]: the checkout bring-up reads.
 gitops() {
@@ -540,22 +766,81 @@ scenario "without a key bring-up installs nothing for backups, and says it canno
 gitops absent 1
 up ok
 started
-not_called "beekeepingit-backup-credentials"
+not_called "create secret generic beekeepingit-backup"
 not_called "s3 "
-not_called "plugin-barman-cloud"
+not_called "upgrade --install plugin-barman-cloud"
 says "stored backups cannot be seen"
 
-scenario "the credentials become the Secret the chart reads"
+scenario "a plugin that is installed is still upgraded without a key, as scale-up does"
+gitops false 1
+up ok PLUGIN_INSTALLED=1
+called "upgrade --install plugin-barman-cloud"
+
+scenario "the keys become one Secret per database, which the chart reads"
 gitops false 1
 up ok "${keys[@]}"
 started
-called "create secret generic beekeepingit-backup-credentials"
-has "${FAKE}/k8s-secret" "ACCESS_KEY_ID=SCWBACKUP"
-has "${FAKE}/k8s-secret" "ACCESS_SECRET_KEY=${key_secret}"
+has "${FAKE}/k8s-secret" "beekeepingit-backup-app ACCESS_KEY_ID=SCWAPP"
+has "${FAKE}/k8s-secret" "beekeepingit-backup-app ACCESS_SECRET_KEY=${key_secret}"
+has "${FAKE}/k8s-secret" "beekeepingit-backup-app SSE_KEY=${app_sse}"
+has "${FAKE}/k8s-secret" "beekeepingit-backup-authentik ACCESS_KEY_ID=SCWAUTHENTIK"
+has "${FAKE}/k8s-secret" "beekeepingit-backup-authentik SSE_KEY=${authentik_sse}"
 
-scenario "one credential without the other is an error"
+for unset in BACKUP_APP_SECRET_KEY BACKUP_AUTHENTIK_SSE_KEY; do
+  scenario "some of the keys without the others is an error: $unset"
+  gitops false 1
+  up fail "${keys[@]}" "$unset="
+  says "$unset"
+  not_called "create secret generic beekeepingit-backup"
+done
+
+scenario "one encryption key for both databases is refused"
 gitops false 1
-up fail BACKUP_ACCESS_KEY=SCWBACKUP
+up fail "${keys[@]}" "BACKUP_AUTHENTIK_SSE_KEY=${app_sse}"
+says "same"
+not_called "create secret generic beekeepingit-backup"
+
+scenario "an encryption key that is not 32 bytes is refused"
+gitops false 1
+up fail "${keys[@]}" BACKUP_APP_SSE_KEY=c2hvcnQ=
+says "BACKUP_APP_SSE_KEY"
+not_called "create secret generic beekeepingit-backup"
+
+running() {
+  : >"${FAKE}/cluster"
+  : >"${FAKE}/database"
+}
+
+scenario "the same key over the Secret that is there is no change"
+gitops true 1
+running
+up ok "${keys[@]}" "THERE_APP=${app_sse}" "THERE_AUTHENTIK=${authentik_sse}" SERVER_NAME=1 AUTHENTIK_SERVER_NAME=1
+started
+
+for database in APP AUTHENTIK; do
+  plugin=SERVER_NAME=1
+  [ "$database" != AUTHENTIK ] || plugin=AUTHENTIK_SERVER_NAME=1
+  scenario "another encryption key is not written while the database is backed up: $database"
+  gitops true 1
+  running
+  up fail "${keys[@]}" "THERE_$database=${other_sse}" "$plugin"
+  says "switch backups off"
+  not_called "create secret generic beekeepingit-backup"
+  not_called "gitops applied"
+
+  scenario "an encryption key that GitHub lost stops bring-up while the database is backed up: $database"
+  gitops false 1
+  running
+  up fail "THERE_$database=${other_sse}" "$plugin"
+  says "switch backups off"
+  not_called "gitops applied"
+done
+
+scenario "with backups off, a new encryption key replaces the old one"
+gitops false 1
+running
+up ok "${keys[@]}" "THERE_APP=${other_sse}"
+has "${FAKE}/k8s-secret" "beekeepingit-backup-app SSE_KEY=${app_sse}"
 
 scenario "backups on and no restore: no new cluster without confirmation"
 gitops true 1
@@ -597,14 +882,6 @@ up fail "${keys[@]}"
 not_called "k8s cluster create"
 says "start empty"
 
-# backup_of <database> <folder> <ended> [status]: a base backup that started with WAL segment 3.
-backup_of() {
-  local dir="beekeepingit-backups-staging/staging/$1/$2/base/20260102T020000"
-  echo "$dir/data.tar.gz 500" >>"${FAKE}/objects"
-  echo "$dir/backup.info 200" >>"${FAKE}/objects"
-  mkdir -p "${FAKE}/body/$dir"
-  printf 'status=%s\nbegin_wal=000000010000000000000003\nend_time=%s\n' "${4:-DONE}" "$3" >"${FAKE}/body/$dir/backup.info"
-}
 # wal <database> <folder> <segment name> <stored at>
 wal() {
   echo "beekeepingit-backups-staging/staging/$1/$2/wals/${3:0:16}/$3.gz 100 $4" >>"${FAKE}/objects"
@@ -626,6 +903,13 @@ gitops true 2 1
 both
 up ok "${keys[@]}"
 started
+
+scenario "a restore of a folder written with another key is refused before the cluster is made"
+gitops true 2 1
+both
+up fail "${keys[@]}" "BACKUP_AUTHENTIK_SSE_KEY=${other_sse}"
+not_called "k8s cluster create"
+says "another encryption key"
 
 scenario "a restore that cannot work is refused before the cluster is made"
 gitops true 2 1
@@ -650,7 +934,14 @@ scenario "backups on and no key to look with is refused"
 gitops true 1
 up fail BK_START_EMPTY=backup-test
 not_called "k8s cluster create"
-says "BACKUP_ACCESS_KEY"
+says "BACKUP_APP_ACCESS_KEY"
+says "BACKUP_AUTHENTIK_SSE_KEY"
+
+scenario "the folder name probe is refused, the keys are tried there"
+gitops true probe
+up fail "${keys[@]}" BK_START_EMPTY=backup-test
+not_called "k8s cluster create"
+says "probe"
 
 scenario "a store that cannot be asked is not an empty store"
 gitops false 1
@@ -701,6 +992,11 @@ called "plugin-barman-cloud oci://ghcr.io/cloudnative-pg/charts/plugin-barman-cl
 certs="$(grep -n "upgrade --install cert-manager" "${FAKE}/log" | cut -d: -f1 | head -1)"
 plugin="$(grep -n "upgrade --install plugin-barman-cloud" "${FAKE}/log" | cut -d: -f1 | head -1)"
 [ "${certs:-0}" -lt "${plugin:-0}" ] || fail "the plugin was installed before cert-manager"
+scenario "cluster-ops gives the keys to the action up only"
+key_lines="$(grep -E '^ +BACKUP_[A-Z_]+_KEY: ' "${repo_root}/.github/workflows/cluster-ops.yml")"
+[ "$(wc -l <<<"$key_lines")" = 6 ] || fail "expected the six keys, once each"
+if grep -qvF "inputs.action == 'up' && secrets." <<<"$key_lines"; then fail "a key is given to another action"; fi
+
 # --- switching on ------------------------------------------------------------
 switch() { # switch <want> [VAR=value ...] -- <arguments>
   local want="$1"
@@ -708,10 +1004,32 @@ switch() { # switch <want> [VAR=value ...] -- <arguments>
   run "$want" scw-backup-switch.sh "$@"
 }
 
+owners_keys() {
+  owner_file app "$app_sse"
+  owner_file authentik "$authentik_sse"
+}
+
 scenario "check passes on a new folder, a ready plugin and a large enough volume"
+owners_keys
 switch ok -- staging check 1
-called "-n beekeepingit-staging get secret beekeepingit-backup-credentials"
+called "-n beekeepingit-staging get secret beekeepingit-backup-app"
+called "-n beekeepingit-staging get secret beekeepingit-backup-authentik"
 says "ok"
+
+scenario "check refuses without the owner's copy of a key"
+owner_file app "$app_sse"
+switch fail -- staging check 1
+says "authentik"
+owner_file authentik "$other_sse"
+switch fail -- staging check 1
+says "authentik"
+owner_file authentik "$authentik_sse" 20260201T000000Z
+switch ok -- staging check 1
+
+scenario "check refuses a Secret without an encryption key"
+owners_keys
+switch fail CLUSTER_APP_SSE= -- staging check 1
+says "beekeepingit-backup-app"
 
 scenario "check refuses a folder that has objects"
 stored 3
@@ -732,6 +1050,7 @@ switch fail AUTHENTIK_DB=1 AUTHENTIK_VOLUME=1Gi -- staging check 1
 says "authentik-db"
 
 scenario "check passes with both databases"
+owners_keys
 switch ok AUTHENTIK_DB=1 -- staging check 1
 called "get pvc -l cnpg.io/cluster=authentik-db"
 
@@ -742,17 +1061,50 @@ done
 
 scenario "check refuses a folder name the chart would refuse"
 switch fail -- staging check "A/b"
+says "folder"
+switch fail -- staging check probe
+says "folder"
+
+new_backups() {
+  backup_of app 2 "2026-01-02 03:05:00+00:00"
+  backup_of authentik 2 "2026-01-02 03:05:00+00:00"
+}
 
 scenario "first-backup takes one and waits for it"
+new_backups
 switch ok SERVER_NAME=2 -- staging first-backup
 has "${FAKE}/backup" "name: beekeepingit-postgres-first-2-"
 has "${FAKE}/backup" "method: plugin"
 
 scenario "first-backup takes one of each database"
+new_backups
+owners_keys
 switch ok AUTHENTIK_DB=1 SERVER_NAME=2 AUTHENTIK_SERVER_NAME=2 -- staging first-backup
 has "${FAKE}/backup" "name: beekeepingit-postgres-first-2-"
 has "${FAKE}/backup" "name: authentik-db-first-2-"
 has "${FAKE}/backup" "cluster: { name: authentik-db }"
+not_said "warning"
+
+scenario "first-backup warns without the owner's copy, the backup is taken"
+new_backups
+switch ok SERVER_NAME=2 -- staging first-backup
+says "warning"
+
+scenario "first-backup does not count a backup stored without encryption"
+new_backups
+rm -r "${FAKE}/sse"
+switch fail SERVER_NAME=2 -- staging first-backup
+not_said "completed:"
+
+scenario "first-backup does not count a backup under a key the Secret does not hold"
+new_backups
+switch fail SERVER_NAME=2 "CLUSTER_APP_SSE=${other_sse}" -- staging first-backup
+not_said "completed:"
+says "another encryption key"
+
+scenario "first-backup does not count a backup that is not in the store"
+switch fail SERVER_NAME=2 -- staging first-backup
+not_said "completed:"
 
 scenario "first-backup takes none while Authentik's database has no backups on"
 switch fail AUTHENTIK_DB=1 SERVER_NAME=2 -- staging first-backup
@@ -781,8 +1133,20 @@ restore_check() { # restore_check <want> [VAR=value ...]
 
 scenario "restore-check passes with WAL up to 10 minutes after the time"
 both
+owners_keys
 restore_check ok
 says "ok"
+not_said "warning"
+
+scenario "restore-check only warns without the owner's copy"
+both
+restore_check ok
+says "warning"
+
+scenario "restore-check refuses a folder written with another key"
+both
+restore_check fail "CLUSTER_AUTHENTIK_SSE=${other_sse}"
+says "another encryption key"
 
 scenario "restore-check reads every page of a listing"
 both
@@ -880,15 +1244,16 @@ scenario "resume refuses while a database is left"
 switch fail RELEASE_VALUES="$release" LEFT_PODS=pod/authentik-db-1 -- staging resume 2 1 "$at"
 not_called "flux resume"
 
-new_backups() {
-  backup_of app 2 "2026-01-02 03:05:00+00:00"
-  backup_of authentik 2 "2026-01-02 03:05:00+00:00"
-}
-
 scenario "restored passes with both ready, a backup each and restore still set"
 new_backups
 switch ok SERVER_NAME=2 AUTHENTIK_SERVER_NAME=2 -- staging restored
 says "minutes"
+
+scenario "restored refuses a new backup that is not encrypted"
+new_backups
+rm -r "${FAKE}/sse"
+switch fail SERVER_NAME=2 AUTHENTIK_SERVER_NAME=2 -- staging restored
+not_said "ok: beekeepingit-postgres"
 
 for wrong in READY=False RESTORE_FROM= AUTHENTIK_SERVER_NAME=; do
   scenario "restored refuses: $wrong"
@@ -1105,7 +1470,7 @@ cat >"${tmp}/cluster/where.sh" <<'SH'
 env_name=staging
 . "$(dirname "$0")/scw-backup-common.sh"
 echo "$backup_endpoint $backup_bucket $backup_env_path"
-S3_ACCESS=a S3_SECRET=b
+BACKUP_APP_ACCESS_KEY=a BACKUP_APP_SECRET_KEY=b BACKUP_AUTHENTIK_ACCESS_KEY=c BACKUP_AUTHENTIK_SECRET_KEY=d
 stored_in 1/
 SH
 elsewhere=(BK_BACKUP_ENDPOINT=http://store.test BK_BACKUP_BUCKET=drill BK_BACKUP_ENV_PATH=dev)

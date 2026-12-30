@@ -24,7 +24,7 @@
 #     SCW_DEFAULT_ORGANIZATION_ID, CF_API_TOKEN, CF_ZONE_ID, and (optional)
 #     AUTHENTIK_EMAIL_USERNAME/AUTHENTIK_EMAIL_PASSWORD, and (#363/#364)
 #     AUTHENTIK_GOOGLE_CLIENT_ID/AUTHENTIK_GOOGLE_CLIENT_SECRET, and (optional, #92)
-#     BACKUP_ACCESS_KEY/BACKUP_SECRET_KEY. Store them scoped to
+#     BACKUP_{APP,AUTHENTIK}_{ACCESS_KEY,SECRET_KEY,SSE_KEY} (only `up` gets them). Store them scoped to
 #     the gate ENVIRONMENTS (staging-gate/production-gate), not repo-wide: the
 #     `run` job carries the gate environment, so `secrets.X` resolves the
 #     environment copy first — and the ungated staging path then never holds
@@ -142,9 +142,6 @@ jobs:
       AUTHENTIK_EMAIL_PASSWORD: ${{ secrets.AUTHENTIK_EMAIL_PASSWORD }}
       AUTHENTIK_GOOGLE_CLIENT_ID: ${{ secrets.AUTHENTIK_GOOGLE_CLIENT_ID }}
       AUTHENTIK_GOOGLE_CLIENT_SECRET: ${{ secrets.AUTHENTIK_GOOGLE_CLIENT_SECRET }}
-      # Optional (#92): the key of the database backups, made by scw-backup-setup.sh.
-      BACKUP_ACCESS_KEY: ${{ secrets.BACKUP_ACCESS_KEY }}
-      BACKUP_SECRET_KEY: ${{ secrets.BACKUP_SECRET_KEY }}
       # `up` refuses to start an empty database over backups unless this is the cluster name.
       BK_START_EMPTY: ${{ inputs.confirm }}
       # Optional (#899): the chart generates the operator's password when unset.
@@ -187,6 +184,14 @@ jobs:
       - name: Run scaleway-${{ inputs.action }}.sh
         env:
           ACTION: ${{ inputs.action }}
+          # Optional (#92, #1035): a storage key and an encryption key per database, made by
+          # scw-backup-setup.sh. Only `up` writes them into the cluster, so no other action has them.
+          BACKUP_APP_ACCESS_KEY: ${{ inputs.action == 'up' && secrets.BACKUP_APP_ACCESS_KEY || '' }}
+          BACKUP_APP_SECRET_KEY: ${{ inputs.action == 'up' && secrets.BACKUP_APP_SECRET_KEY || '' }}
+          BACKUP_APP_SSE_KEY: ${{ inputs.action == 'up' && secrets.BACKUP_APP_SSE_KEY || '' }}
+          BACKUP_AUTHENTIK_ACCESS_KEY: ${{ inputs.action == 'up' && secrets.BACKUP_AUTHENTIK_ACCESS_KEY || '' }}
+          BACKUP_AUTHENTIK_SECRET_KEY: ${{ inputs.action == 'up' && secrets.BACKUP_AUTHENTIK_SECRET_KEY || '' }}
+          BACKUP_AUTHENTIK_SSE_KEY: ${{ inputs.action == 'up' && secrets.BACKUP_AUTHENTIK_SSE_KEY || '' }}
         run: |
           set -euo pipefail
           "infra/cluster/scaleway-${ACTION}.sh"

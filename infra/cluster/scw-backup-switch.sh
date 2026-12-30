@@ -65,23 +65,44 @@ poll() {
   done
 }
 
-secret_value() {
-  k get secret beekeepingit-backup-credentials -o "jsonpath={.data.$1}" | base64 -d
-}
-
 # The same rules as values.schema.json.
 a_folder() {
-  [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ ]] || die "'$1' is not a folder name"
+  # `probe` is where the setup script tries the keys.
+  [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ && "$1" != probe ]] || die "'$1' is not a folder name"
 }
 a_time() {
   [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$ ]] ||
     die "'$1' is not a time like 2026-01-02T03:04:05Z"
 }
 
-use_the_clusters_key() {
-  S3_ACCESS="$(secret_value ACCESS_KEY_ID)" && S3_SECRET="$(secret_value ACCESS_SECRET_KEY)" &&
-    [ -n "$S3_ACCESS" ] && [ -n "$S3_SECRET" ] ||
-    die "the Secret beekeepingit-backup-credentials is not in $namespace: run cluster-ops \`up\`"
+# The keys of both databases, as the cluster has them: BACKUP_<DATABASE>_ACCESS_KEY, _SECRET_KEY
+# and _SSE_KEY, for use_key.
+use_the_clusters_keys() {
+  local path pair value
+  for path in "${backup_paths[@]}"; do
+    for pair in ACCESS_KEY=ACCESS_KEY_ID SECRET_KEY=ACCESS_SECRET_KEY SSE_KEY=SSE_KEY; do
+      value="$(k get secret "beekeepingit-backup-$path" -o "jsonpath={.data.${pair#*=}}" | base64 -d)" &&
+        [ -n "$value" ] ||
+        die "the Secret beekeepingit-backup-$path with ${pair#*=} is not in $namespace: run cluster-ops \`up\`"
+      printf -v "BACKUP_${path^^}_${pair%=*}" %s "$value"
+    done
+  done
+}
+
+# owner_copy <database>: the owner's files on this machine hold the cluster's encryption key.
+owner_copy() {
+  local name="BACKUP_${1^^}_SSE_KEY"
+  owner_has_key "$1" "${!name}"
+}
+no_copy() {
+  echo "no file in $backup_key_dir holds the encryption key of the $1 database that the cluster has (docs/operations/backups.md, \"The encryption keys\")"
+}
+# After a step that only reads, or has been done: the cluster's key may be right and the file old.
+warn_owner_copies() {
+  local path
+  for path in "${backup_paths[@]}"; do
+    owner_copy "$path" || echo "warning: $(no_copy "$path")" >&2
+  done
 }
 
 unused() {
@@ -92,7 +113,7 @@ unused() {
 
 check() {
   a_folder "$folder"
-  use_the_clusters_key
+  use_the_clusters_keys
 
   kubectl -n cnpg-system rollout status deployment/plugin-barman-cloud --timeout=60s ||
     die "the Barman Cloud plugin is not running: run cluster-ops \`up\`"
@@ -110,7 +131,12 @@ check() {
 
   unused "$folder"
 
-  echo "ok: '$folder' is unused, the plugin runs, the Secret is there and the volumes are:$sizes"
+  local path
+  for path in "${backup_paths[@]}"; do
+    owner_copy "$path" || die "$(no_copy "$path")"
+  done
+
+  echo "ok: '$folder' is unused, the plugin runs, the Secrets are there, the owner's files hold their keys and the volumes are:$sizes"
 }
 
 sidecar_present() {
@@ -140,9 +166,19 @@ first_backup() {
     [ -n "$on" ] || die "backups are not on for $one: merge the gitops change and wait for Flux"
   done
 
+  use_the_clusters_keys
   for one in "${clusters[@]}"; do
     take_backup "$one"
   done
+  warn_owner_copies
+}
+
+# A backup counts only when the store holds it encrypted with the key in the Secret.
+must_be_encrypted() { # <cluster> <folder>
+  local path=app problem
+  [ "$1" != authentik-db ] || path=authentik
+  problem="$(backup_problem "$path" "$2")" || die "cannot read the backups"
+  [ -z "$problem" ] || die "$problem"
 }
 
 take_backup() {
@@ -168,6 +204,7 @@ YAML
   poll backup_ended || die "the backup '$backup' did not end (phase '$phase')"
   [ "$phase" = completed ] ||
     die "the backup '$backup' failed: $(k get backups.postgresql.cnpg.io "$backup" -o 'jsonpath={.status.error}')"
+  must_be_encrypted "$one" "$on"
   echo "completed: there is a base backup of $one in folder '$on'"
 }
 
@@ -219,7 +256,7 @@ last_archived() {
 restore_check() {
   local new="$1" from="$2" target="$3" problem
   restore_args "$new" "$from" "$target"
-  use_the_clusters_key
+  use_the_clusters_keys
   unused "$new"
   local one last=()
   for one in "${databases[@]}"; do
@@ -229,6 +266,7 @@ restore_check() {
   done
   problem="$(restore_problem "$from" "$target" "${last[@]}")" || die "cannot tell whether the restore can work"
   [ -z "$problem" ] || die "$problem"
+  warn_owner_copies
   echo "ok: both databases can be restored from folder '$from' to $target, into the unused folder '$new'"
 }
 
@@ -309,7 +347,8 @@ not_ready() {
 
 restored() {
   local one path on ready from backup list started made target
-  use_the_clusters_key
+  local S3_ACCESS S3_SECRET S3_SSE_KEY
+  use_the_clusters_keys
   for one in "${databases[@]}"; do
     path=app
     [ "$one" != authentik-db ] || path=authentik
@@ -324,12 +363,15 @@ restored() {
       die "$one was made at $made, not after the time to restore to ($target): nothing was restored into it"
     on="$(folder_of "$one")"
     [ -n "$on" ] || die "$one has no backups on"
+    use_key "$path"
     list="$(stored_list "$backup_env_path/$path/$on/")" || die "cannot list the backups"
     backup="$(finished_backup "$list" "$backup_env_path/$path/$on" "$(($(date -u +%s) + 3600))")" || die "cannot read the backups"
     [ -n "$backup" ] || die "the $path database has no finished backup in folder '$on' yet"
+    must_be_encrypted "$one" "$on"
     echo "ok: $one is ready, restored from '$from', with a backup in '$on' and restore still set"
   done
 
+  warn_owner_copies
   echo "newest change in each audit log:"
   local schema
   for schema in identity organizations apiaries activities journeys todos; do

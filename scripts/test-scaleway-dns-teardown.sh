@@ -150,6 +150,7 @@ fi
 case "$*" in
   "create namespace "* | *" create secret generic "*) echo "kind: fake" ;;
   "apply -f -") cat >/dev/null; echo "fake configured" ;;
+  *" get secret beekeepingit-backup-"*" --ignore-not-found "*) ;; # no backup Secrets (#1035)
   "apply -f "*)
     echo "kubectl apply gitops" >>"$FAKE/log"
     [ -z "${APPLY_FAILS:-}" ] || exit 1 ;;

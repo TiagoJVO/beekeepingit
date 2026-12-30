@@ -1,29 +1,39 @@
 #!/usr/bin/env bash
-# Sets up, once per environment, where the database backups go (NFR-DR-1, D-26, #92). The OWNER
-# runs it, with their own Scaleway key and `gh` signed in:
+# Sets up, once per environment, where the database backups go (NFR-DR-1, NFR-SEC-1, D-26, #92,
+# #1035). The OWNER runs it, with their own Scaleway key and `gh` signed in:
 #
 #   infra/cluster/scw-backup-setup.sh staging|prod
+#   infra/cluster/scw-backup-setup.sh staging|prod key-check <folder>
 #
 # It creates what is missing of:
 #   - the Scaleway project beekeepingit-backups-<env>, apart from the cluster's, with a versioned
 #     bucket of the same name;
 #   - the bucket's expiry: objects go after 7 days (staging) or 14 (prod), and their old versions as
 #     many days later, so that what a leaked key overwrites can still be got back;
-#   - an IAM application whose key may read and write that bucket, and NOT delete;
-#   - a second one for the watch (backup-watch.yml), whose key may only list the bucket;
+#   - an IAM application per database (-app, -authentik), whose key may list the bucket, read and
+#     write that database's path, and NOT delete;
+#   - a third one for the watch (backup-watch.yml), whose key may only list the bucket;
 #   - the bucket's policy, which holds each of them to that and keeps everything for you;
-#   - the GitHub environment secrets BACKUP_ACCESS_KEY and BACKUP_SECRET_KEY, from which
-#     cluster-ops `up` makes the cluster's Secret;
+#   - the GitHub environment secrets BACKUP_{APP,AUTHENTIK}_{ACCESS_KEY,SECRET_KEY}, from which
+#     cluster-ops `up` makes the cluster's Secrets;
+#   - an encryption key per database (SSE-C: Scaleway encrypts with it and does not keep it), as the
+#     GitHub secrets BACKUP_{APP,AUTHENTIK}_SSE_KEY, and first as a file of yours in
+#     ~/beekeepingit-backup-keys/. WITHOUT THAT KEY THE BACKUPS CANNOT BE READ BY ANYBODY;
 #   - the GitHub environment `backup-watch`, which only `main` can use, with the watch's secrets and
 #     the date each key ends.
-# Both keys end after 400 days. Each is tried before it is stored, and deleted when it can do more
-# than it should. No key is ever shown.
+# The storage keys end after 400 days. Each key is tried before it is stored; a storage key that can
+# do more than it should is deleted. What the keys are tried with is deleted again. No key is ever
+# shown.
 #
 # Safe to run again: the expiry, the rights and the policy are set again, and no new key is made
-# while both its secrets exist. To replace a key: delete one of its secrets, run this again, run
-# cluster-ops `up` (the cluster's key), and only then delete the old key in the console.
+# while its secrets exist. To replace a storage key: delete one of its secrets, run this again, run
+# cluster-ops `up`, and only then delete the old key in the console. An encryption key is replaced
+# only after a leak or a lost copy (docs/operations/backups.md, "After a leak").
 #
-# Needs scw, gh, curl, jq and openssl: in WSL, `mise exec -- infra/cluster/scw-backup-setup.sh <env>`.
+# `key-check` changes nothing: it reads the newest backup of each database in the folder with the
+# keys in your files.
+#
+# Needs scw, gh, curl, jq, openssl and python3: in WSL, `mise exec -- infra/cluster/scw-backup-setup.sh <env>`.
 # The owner's key is SCW_ACCESS_KEY/SCW_SECRET_KEY, or else the `scw init` profile. infra/cluster/.env
 # is deliberately not read: the key kept there is the cluster's.
 set -euo pipefail
@@ -36,14 +46,28 @@ watch_env=backup-watch
 # The version the commands below were written against (mise.toml).
 scw_needed=2.69.0
 
-env_name="${1:-}"
+usage() {
+  echo "usage: $0 staging|prod [key-check <folder>]" >&2
+  exit 1
+}
+die() {
+  echo "error: $1" >&2
+  exit 1
+}
+
+env_name="${1:-}" action="${2:-}" folder="${3:-}"
 case "$env_name" in
   staging) days=7 gate=staging-gate ;;
   prod) days=14 gate=production-gate ;;
-  *)
-    echo "usage: $0 staging|prod" >&2
-    exit 1
+  *) usage ;;
+esac
+case "$action" in
+  "") ;;
+  key-check)
+    [[ "$folder" =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ && "$folder" != probe ]] ||
+      die "'$folder' is not a folder name"
     ;;
+  *) usage ;;
 esac
 # This makes the real store: never another one.
 unset BK_BACKUP_OVERRIDE
@@ -52,7 +76,7 @@ unset BK_BACKUP_OVERRIDE
 project="$backup_bucket"
 
 # jq first: the version check reads with it.
-for bin in jq scw gh curl openssl; do
+for bin in jq scw gh curl openssl python3; do
   command -v "$bin" >/dev/null 2>&1 || {
     echo "error: '$bin' not found on PATH (run this in WSL with 'mise exec --')" >&2
     exit 1
@@ -69,6 +93,45 @@ owner_secret="${SCW_SECRET_KEY:-$(scw config get secret-key)}"
 
 # id_of <name>: the id of the entry of exactly that name in the JSON list on stdin, or nothing.
 id_of() { jq -r --arg name "$1" 'map(select(.name == $name)) | .[0].id // empty'; }
+
+# key_check: does a file of yours open the newest base backup of each database in the folder?
+key_check() {
+  local project_id path prefix list object file opened problem failed="" S3_ACCESS S3_SECRET S3_SSE_KEY
+  project_id="$(scw account project list name="$project" -o json | id_of "$project")"
+  [ -n "$project_id" ] || die "there is no Scaleway project '$project'"
+  S3_ACCESS="$owner_access@$project_id" S3_SECRET="$owner_secret"
+  for path in "${backup_paths[@]}"; do
+    prefix="$backup_env_path/$path/$folder"
+    list="$(stored_list "$prefix/")" || return 1
+    object="$(newest_info "$list" "$prefix")"
+    if [ -z "$object" ]; then
+      echo "error: there is no backup of the $path database in folder '$folder'" >&2
+      failed=1
+      continue
+    fi
+    opened=""
+    while read -r file; do
+      if [ -z "$file" ] || ! is_sse_key "$(file_key "$file")"; then continue; fi
+      S3_SSE_KEY="$(file_key "$file")"
+      problem="$(encryption_problem "$backup_bucket/$object")" || return 1
+      if [ -z "$problem" ]; then
+        opened="$file"
+        break
+      fi
+    done < <(find "$backup_key_dir" -name "$env_name-$path-*.key" 2>/dev/null | LC_ALL=C sort -r)
+    if [ -n "$opened" ]; then
+      echo "ok: $opened opens $object"
+    else
+      echo "error: no file of the $path database in $backup_key_dir opens $object" >&2
+      failed=1
+    fi
+  done
+  [ -z "$failed" ]
+}
+if [ "$action" = key-check ]; then
+  key_check
+  exit
+fi
 
 # The bucket policy names you, so your key must be a user's. Looked up first: nothing is made yet.
 owner_user="$(scw iam api-key list -o json |
@@ -133,21 +196,28 @@ application() {
   fi
   echo "$id"
 }
-app_id="$(application "$project" ObjectStorageObjectsRead ObjectStorageObjectsWrite ObjectStorageBucketsRead)"
+app_rights=(ObjectStorageObjectsRead ObjectStorageObjectsWrite ObjectStorageBucketsRead)
+app_id="$(application "$project-app" "${app_rights[@]}")"
+authentik_id="$(application "$project-authentik" "${app_rights[@]}")"
 watch_app_id="$(application "$project-watch" ObjectStorageObjectsRead)"
 
 # 4. The bucket's policy. IAM cannot narrow a key to less than a whole project's objects, this can.
-# What it does not name is refused.
-jq -n --arg bucket "$backup_bucket" --arg cluster "$app_id" --arg watch "$watch_app_id" --arg owner "$owner_user" '
+# What it does not name is refused. Listing has no prefix condition: a HeadBucket, which every
+# backup command makes, carries no prefix.
+jq -n --arg bucket "$backup_bucket" --arg env "$backup_env_path" --arg app "$app_id" \
+  --arg authentik "$authentik_id" --arg watch "$watch_app_id" --arg owner "$owner_user" '
   def allow($sid; $who; $actions; $on):
     {Sid: $sid, Effect: "Allow", Principal: {SCW: $who}, Action: $actions, Resource: $on};
-  [$bucket, $bucket + "/*"] as $all |
+  def database($name; $id):
+    allow($name + "-list"; "application_id:" + $id; ["s3:ListBucket"]; $bucket),
+    allow($name + "-files"; "application_id:" + $id;
+      ["s3:GetObject", "s3:PutObject", "s3:ListMultipartUploadParts", "s3:AbortMultipartUpload"];
+      $bucket + "/" + $env + "/" + $name + "/*");
   {Version: "2023-04-17", Id: "database-backups", Statement: [
-    allow("cluster"; "application_id:" + $cluster;
-      ["s3:ListBucket", "s3:ListBucketMultipartUploads", "s3:GetObject", "s3:PutObject",
-       "s3:ListMultipartUploadParts", "s3:AbortMultipartUpload"]; $all),
+    database("app"; $app),
+    database("authentik"; $authentik),
     allow("watch"; "application_id:" + $watch; "s3:ListBucket"; $bucket),
-    allow("owner"; "user_id:" + $owner; "s3:*"; $all)]}' >"$work/policy.json"
+    allow("owner"; "user_id:" + $owner; "s3:*"; [$bucket, $bucket + "/*"])]}' >"$work/policy.json"
 status="$(s3_request PUT "$backup_bucket?policy=" "$work/policy.json")"
 if [ "$status" != 200 ] && [ "$status" != 204 ]; then
   echo "error: could not set the policy of '$backup_bucket' (HTTP $status)" >&2
@@ -172,16 +242,32 @@ fi
 gate_secrets="$(gh secret list --env "$gate" --repo "$repo" --json name --jq '.[].name')"
 watch_secrets="$(gh secret list --env "$watch_env" --repo "$repo" --json name --jq '.[].name')"
 
-# A key that can do too much, or one that was never tried, is not kept.
+# A key that can do too much, or one that was never tried, is not kept. What the keys are tried with
+# goes too, also after a failure: a file left under a database's path would read as a backup.
 pending=""
-drop_key() {
+probes=()
+cleanup() {
+  local one status
   if [ -n "$pending" ]; then
     scw iam api-key delete "$pending" >/dev/null ||
       echo "error: could not delete the new API key; delete it in the console (project '$project')" >&2
   fi
+  export S3_ANSWER="$work/answer"
+  for one in "${probes[@]}"; do
+    status="$(S3_ACCESS="$owner_access@$project_id" S3_SECRET="$owner_secret" s3_request DELETE "$one")" || status=""
+    [ "$status" = 204 ] ||
+      echo "error: could not delete '$one' (HTTP $status); delete it in the console, or a new database will think there are backups" >&2
+  done
   rm -rf "$work"
 }
-trap drop_key EXIT
+trap cleanup EXIT
+
+# probe_in <database>: sets `probe` to a new name under its path, and has it deleted at the end.
+probe_in() {
+  probe="$backup_bucket/$backup_env_path/$1/probe/$(openssl rand -hex 8)"
+  probes+=("$probe")
+}
+as_owner() { S3_ACCESS="$owner_access@$project_id" S3_SECRET="$owner_secret" S3_SSE_KEY=""; }
 
 # new_key <application id> <description>: sets S3_ACCESS, S3_SECRET and key_ends.
 new_key() {
@@ -226,57 +312,125 @@ has_secrets() { grep -qx "${2}ACCESS_KEY" <<<"$1" && grep -qx "${2}SECRET_KEY" <
 upper="$(tr '[:lower:]' '[:upper:]' <<<"$env_name")"
 echo probe >"$work/probe"
 
-# The cluster's: it must write and list, and must not delete.
-if has_secrets "$gate_secrets" BACKUP_; then
-  echo "the '$gate' environment already holds a backup key — keeping it"
-else
-  new_key "$app_id" "database backups of $env_name"
-  probe="$backup_bucket/probe/$(openssl rand -hex 8)"
-  if ! answers 200 PUT "$probe" "$work/probe"; then
-    echo "error: the new key cannot write to '$backup_bucket' (HTTP $status)" >&2
-    exit 1
+# must_refuse <what> <s3_request arguments>
+must_refuse() {
+  local what="$1"
+  shift
+  status="$(s3_request "$@")"
+  [ "$status" = 403 ] || die "the new key was not refused $what (HTTP $status) — removing it"
+}
+
+# A database's: it must write and list its own path, must not delete, and must neither read, write
+# nor copy the other database's.
+storage_key() { # <database> <application id> <the other database>
+  local name="BACKUP_${1^^}_" theirs mine
+  if has_secrets "$gate_secrets" "$name"; then
+    echo "the '$gate' environment already holds a storage key of the $1 database — keeping it"
+    return
   fi
-  stored_backups probe/ >/dev/null
-  status="$(s3_request DELETE "$probe")"
-  if [ "$status" != 403 ]; then
-    echo "error: the new key was not refused a delete (HTTP $status) — removing it" >&2
-    exit 1
-  fi
-  echo "the new key can write and cannot delete"
-  store_key "$gate" BACKUP_ "${upper}_CLUSTER_KEY_EXPIRES" "$gate_secrets"
-fi
+  # A file of yours in the other path, for it to fail to read and to copy.
+  as_owner
+  probe_in "$3"
+  theirs="$probe"
+  answers 200 PUT "$theirs" "$work/probe" || die "your key cannot write to '$backup_bucket' (HTTP $status)"
+  new_key "$2" "database backups of $env_name, $1"
+  probe_in "$1"
+  mine="$probe"
+  answers 200 PUT "$mine" "$work/probe" || die "the new key cannot write to '$backup_bucket' (HTTP $status)"
+  stored_backups "$backup_env_path/$1/probe/" >/dev/null
+  must_refuse "a delete" DELETE "$mine"
+  must_refuse "a read in the other path" GET "$theirs"
+  probe_in "$1"
+  S3_COPY_SOURCE="$theirs" must_refuse "a copy from the other path" PUT "$probe"
+  probe_in "$3"
+  must_refuse "a write in the other path" PUT "$probe" "$work/probe"
+  echo "the new $1 key can write its own path, and cannot delete or reach the other one"
+  store_key "$gate" "$name" "${upper}_${1^^}_KEY_EXPIRES" "$gate_secrets"
+}
+storage_key app "$app_id" authentik
+storage_key authentik "$authentik_id" app
 
 # The watch's: it must list, and must neither read nor write.
 if has_secrets "$watch_secrets" "${upper}_WATCH_"; then
   echo "the '$watch_env' environment already holds a watch key of $env_name — keeping it"
 else
-  # Something for it to fail to read, written with your key.
-  probe="$backup_bucket/probe/$(openssl rand -hex 8)"
-  S3_ACCESS="$owner_access@$project_id" S3_SECRET="$owner_secret"
-  if ! answers 200 PUT "$probe" "$work/probe"; then
-    echo "error: your key cannot write to '$backup_bucket' (HTTP $status)" >&2
-    exit 1
-  fi
+  # An encrypted file for it to fail to read, under a key that is kept nowhere.
+  as_owner
+  S3_SSE_KEY="$(openssl rand -base64 32)"
+  probe_in app
+  sealed="$probe"
+  answers 200 PUT "$sealed" "$work/probe" || die "your key cannot write to '$backup_bucket' (HTTP $status)"
+  S3_SSE_KEY=""
   new_key "$watch_app_id" "backup watch of $env_name"
-  if ! answers 200 GET "$backup_bucket?list-type=2&max-keys=1"; then
-    echo "error: the watch key cannot list '$backup_bucket' (HTTP $status)" >&2
-    exit 1
-  fi
-  if ! answers 403 GET "$probe"; then
-    echo "error: the watch key was not refused a read (HTTP $status) — removing it" >&2
-    exit 1
-  fi
-  if ! answers 403 PUT "$probe" "$work/probe"; then
-    echo "error: the watch key was not refused a write (HTTP $status) — removing it" >&2
-    exit 1
-  fi
+  answers 200 GET "$backup_bucket?list-type=2&max-keys=1" ||
+    die "the watch key cannot list '$backup_bucket' (HTTP $status)"
+  # A name that is not there: a key that may read is told so (404). The store can refuse an
+  # encrypted file for the missing key alone (400), so that file does not show it.
+  probe_in app
+  answers 403 GET "$probe" || die "the watch key was not refused a read (HTTP $status) — removing it"
+  status="$(s3_request GET "$sealed")"
+  [ "$status" = 403 ] || [ "$status" = 400 ] ||
+    die "the watch key was not refused a read (HTTP $status) — removing it"
+  answers 403 PUT "$probe" "$work/probe" ||
+    die "the watch key was not refused a write (HTTP $status) — removing it"
   echo "the watch key can list and can neither read nor write"
   store_key "$watch_env" "${upper}_WATCH_" "${upper}_WATCH_KEY_EXPIRES" "$watch_secrets"
 fi
 
+# 7. The encryption keys. A file of yours first, then the secret, from that file.
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+encryption_key() { # <database>
+  local name="BACKUP_${1^^}_SSE_KEY" files file="" answer problem
+  shopt -s nullglob
+  files=("$backup_key_dir/$env_name-$1-"*.key)
+  shopt -u nullglob
+  [ "${#files[@]}" = 0 ] || file="${files[-1]}"
+
+  if grep -qx "$name" <<<"$gate_secrets"; then
+    [ -n "$file" ] || die "the '$gate' environment holds $name, and this machine has no copy of it, which GitHub cannot show.
+Put your copy from the password manager back as $backup_key_dir/$env_name-$1-$stamp.key, or get it from the
+cluster (in a shell with its kubeconfig):
+  (umask 077; mkdir -p $backup_key_dir; kubectl -n beekeepingit-$env_name get secret beekeepingit-backup-$1 -o jsonpath='{.data.SSE_KEY}' | base64 -d >$backup_key_dir/$env_name-$1-$stamp.key)
+Where neither has it, replace the key (docs/operations/backups.md, \"Replace the encryption keys\")."
+    echo "the '$gate' environment already holds $name — keeping it (your newest file: $file)"
+    return
+  fi
+  if [ -n "$file" ]; then
+    echo "'$file' is there and '$gate' has no $name. Type 'use' to store the key of that file, or 'new' to make another one (the file stays)."
+    read -r answer || answer=""
+    case "$answer" in
+      use) ;;
+      new) file="" ;;
+      *) die "nothing was stored" ;;
+    esac
+  fi
+  if [ -z "$file" ]; then
+    file="$backup_key_dir/$env_name-$1-$stamp.key"
+    (umask 077 && mkdir -p "$backup_key_dir" && set -C && openssl rand -base64 32 | tr -d '\n' >"$file") ||
+      die "could not write '$file'"
+    echo "a new encryption key of the $1 database is in $file"
+  fi
+
+  as_owner
+  S3_SSE_KEY="$(file_key "$file")"
+  is_sse_key "$S3_SSE_KEY" || die "'$file' does not hold a key: 32 bytes in base64"
+  probe_in "$1"
+  answers 200 PUT "$probe" "$work/probe" ||
+    die "the store does not take a file encrypted with the key (HTTP $status)"
+  problem="$(encryption_problem "$probe")"
+  [ -z "$problem" ] || die "$problem"
+  file_key "$file" | gh secret set "$name" --env "$gate" --repo "$repo"
+  S3_SSE_KEY=""
+}
+encryption_key app
+encryption_key authentik
+
 cat <<EOF
 
-Done. The cluster's key is in the '$gate' GitHub environment, the watch's in '$watch_env', and nowhere
-else. Next: run cluster-ops \`up\` for $env_name, which installs the plugin and makes the cluster's
-Secret. Backups stay off until gitops turns them on (docs/operations/backups.md).
+Done. The keys are in the '$gate' and '$watch_env' GitHub environments, and the encryption keys also
+in $backup_key_dir.
+COPY THOSE FILES TO YOUR PASSWORD MANAGER NOW. Without them, after GitHub and the cluster are gone,
+nobody can read the backups.
+Next: run cluster-ops \`up\` for $env_name, which installs the plugin and makes the cluster's Secrets.
+Backups stay off until gitops turns them on (docs/operations/backups.md).
 EOF

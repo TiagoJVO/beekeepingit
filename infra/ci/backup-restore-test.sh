@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Back up the app database and Authentik's, restore them, switch backups off and on again, on a
-# throwaway k3d cluster with an object store inside it (NFR-DR-1, #92). On the way it replaces the
+# throwaway k3d cluster with an object store inside it (NFR-DR-1, #92). The store speaks TLS, as
+# encryption with our own keys (SSE-C) needs, and each database has a storage key and an encryption
+# key of its own, which reach nothing of the other's (NFR-SEC-1, #1035). Each restore into the next
+# folder reads with the key it was written with; the last one, after the keys changed, reads and
+# writes with the new ones. On the way it replaces the
 # databases' certificates (#1103), tries the restore commands of infra/cluster/scw-backup-switch.sh,
 # has the watch read the store (#1024), gets overwritten files back with the runbook's own commands,
 # and measures how old the newest stored data is and how long a restore takes. Run by
@@ -30,6 +34,14 @@ clusters=("$cluster" "$ak")
 # The digest services/shared/objectstore/store_test.go uses; it holds the server and `mc` (ADR-0012).
 store_image=cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
 store_password="$(openssl rand -hex 16)"
+# Each database's storage key (the user drill-<database>) and its encryption keys: `a` from the
+# start, `b` after they are replaced. Made here, for this throwaway cluster only.
+declare -A user_password=() sse_a=() sse_b=()
+for database in app authentik; do
+  user_password[$database]="$(openssl rand -hex 16)"
+  sse_a[$database]="$(openssl rand -base64 32)"
+  sse_b[$database]="$(openssl rand -base64 32)"
+done
 # The name the chart would give the bucket of this environment, so that the runbook's paths fit.
 bucket=beekeepingit-backups-dev
 
@@ -47,11 +59,20 @@ fail() {
 }
 trap 'fail "command failed at line $LINENO: $BASH_COMMAND"' ERR
 
-node="" forward_pid=""
+node=""
 saved_home="$(mktemp -d)"
+store_ca="$saved_home/store-ca.crt"
+# The owner's copies of the encryption keys, where the switch commands look for them.
+(
+  umask 077
+  mkdir "$saved_home/beekeepingit-backup-keys"
+  for database in app authentik; do
+    printf %s "${sse_a[$database]}" >"$saved_home/beekeepingit-backup-keys/staging-$database-a.key"
+    printf %s "${sse_b[$database]}" >"$saved_home/beekeepingit-backup-keys/staging-$database-b.key"
+  done
+)
 cleanup() {
   [ -z "$node" ] || k uncordon "$node" >/dev/null 2>&1 || true
-  [ -z "$forward_pid" ] || kill "$forward_pid" 2>/dev/null || true
   rm -rf "$saved_home"
 }
 trap cleanup EXIT
@@ -148,18 +169,31 @@ install() {
     -f infra/helm/beekeepingit/environments/dev.yaml \
     --set "global.namespace=$ns" "${off[@]}" \
     --set "postgres.backup.bucket=$bucket" \
-    --set "postgres.backup.endpointURL=http://minio.$store_ns:9000" \
+    --set "postgres.backup.endpointURL=https://minio.$store_ns:9000" \
+    --set postgres.backup.endpointCA.name=drill-store-ca \
+    --set postgres.backup.endpointCA.key=ca.crt \
     --set-string 'postgres.backup.heartbeatSchedule=* * * * *' \
     --namespace "$ns" --timeout 10m "$@"
 }
 on=(--set global.backups.enabled=true)
 
-# The namespace with what the chart expects to find: the credentials, and here a way to the store,
-# which in the cloud is port 443 and already open (allow-cnpg-instance-plumbing).
+# The Secret of a database's keys, as scaleway-up.sh makes it, or with other values over it.
+put_backup_secret() { # <database> <encryption key>
+  k -n "$ns" create secret generic "beekeepingit-backup-$1" \
+    --from-file=ACCESS_KEY_ID=<(printf drill-%s "$1") \
+    --from-file=ACCESS_SECRET_KEY=<(printf %s "${user_password[$1]}") \
+    --from-file=SSE_KEY=<(printf %s "$2") \
+    --dry-run=client -o yaml | k -n "$ns" apply -f - >/dev/null
+}
+
+# The namespace with what the chart expects to find: the credentials, the store's certificate, and
+# here a way to the store, which in the cloud is port 443 and already open
+# (allow-cnpg-instance-plumbing).
 prepare_namespace() {
   k create namespace "$ns"
-  k -n "$ns" create secret generic beekeepingit-backup-credentials \
-    --from-literal=ACCESS_KEY_ID=drill --from-literal="ACCESS_SECRET_KEY=$store_password"
+  put_backup_secret app "${sse_a[app]}"
+  put_backup_secret authentik "${sse_a[authentik]}"
+  k -n "$ns" create secret generic drill-store-ca --from-file="ca.crt=$store_ca"
   k -n "$ns" apply -f - <<YAML
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -180,17 +214,82 @@ spec:
 YAML
 }
 
-store_exec() { k -n "$store_ns" exec deploy/minio -- "$@"; }
-make_bucket() {
-  store_exec mc alias set local http://localhost:9000 drill "$store_password" >/dev/null &&
-    store_exec mc mb --ignore-existing "local/$bucket" &&
-    # Like the real one: what is overwritten stays as an older version.
-    store_exec mc version enable "local/$bucket" &&
-    # The owner's key, under the name the runbook's commands give it: <access key>@<project id>.
-    store_exec mc admin user add local drill@drill "$store_password" &&
-    store_exec mc admin policy attach local readwrite --user drill@drill
+# The store's certificate is its own authority, which mc is not given.
+store_mc() { k -n "$store_ns" exec deploy/minio -- mc --insecure "$@"; }
+# What the bucket policy of scw-backup-setup.sh gives a database's key.
+database_policy() { # <database>
+  jq -n --arg all "arn:aws:s3:::$bucket" --arg path "$1" '{Version: "2012-10-17", Statement: [
+    {Effect: "Allow", Action: ["s3:ListBucket"], Resource: [$all]},
+    {Effect: "Allow", Action: ["s3:GetObject", "s3:PutObject", "s3:ListMultipartUploadParts",
+      "s3:AbortMultipartUpload"], Resource: [$all + "/dev/" + $path + "/*"]}]}'
 }
-stored_objects() { store_exec mc ls --recursive "local/$bucket" | wc -l; }
+make_bucket() {
+  local database
+  store_mc alias set local https://localhost:9000 drill "$store_password" >/dev/null &&
+    store_mc mb --ignore-existing "local/$bucket" &&
+    # Like the real one: what is overwritten stays as an older version.
+    store_mc version enable "local/$bucket" &&
+    # The owner's key, under the name the runbook's commands give it: <access key>@<project id>.
+    store_mc admin user add local drill@drill "$store_password" &&
+    store_mc admin policy attach local readwrite --user drill@drill || return 1
+  for database in app authentik; do
+    database_policy "$database" |
+      k -n "$store_ns" exec -i deploy/minio -- mc --insecure admin policy create local "db-$database" /dev/stdin &&
+      store_mc admin user add local "drill-$database" "${user_password[$database]}" &&
+      store_mc admin policy attach local "db-$database" --user "drill-$database" || return 1
+  done
+}
+stored_objects() { store_mc ls --recursive "local/$bucket" | wc -l; }
+
+# as <user> <secret> <method> <path> [file]: the status the store answers, asked as the cluster
+# scripts ask it. SSE=<key> and COPY=<bucket/key> as S3_SSE_KEY and S3_COPY_SOURCE there.
+as() {
+  (
+    export CURL_CA_BUNDLE="$store_ca"
+    env_name=staging
+    BK_BACKUP_OVERRIDE=1 BK_BACKUP_ENDPOINT="$store_url" BK_BACKUP_BUCKET="$bucket"
+    # shellcheck source=infra/cluster/scw-backup-common.sh
+    . infra/cluster/scw-backup-common.sh
+    S3_ACCESS="$1" S3_SECRET="$2" S3_SSE_KEY="${SSE:-}" S3_COPY_SOURCE="${COPY:-}" S3_ANSWER=/dev/null
+    shift 2
+    s3_request "$@"
+  )
+}
+answered() { # <want> <what> <as arguments>
+  local want="$1" what="$2" got
+  shift 2
+  got="$(as "$@")"
+  [ "$got" = "$want" ] || fail "$what: HTTP $got, expected $want"
+}
+# Each database's key reads and writes its own path only, and its files open with its encryption key
+# only.
+assert_keys_apart() {
+  local database other key theirs mine info
+  echo probe >"$saved_home/probe"
+  for database in app authentik; do
+    other=authentik
+    [ "$database" != authentik ] || other=app
+    key=(drill-"$database" "${user_password[$database]}")
+    theirs="$bucket/dev/$other/probe/theirs" mine="$bucket/dev/$database/probe/mine"
+    answered 200 "the owner writes" drill "$store_password" PUT "$theirs" "$saved_home/probe"
+    answered 200 "$database writes its path" "${key[@]}" PUT "$mine" "$saved_home/probe"
+    COPY="$mine" answered 200 "$database copies in its path" "${key[@]}" PUT "$mine-copy"
+    answered 403 "$database reads the other path" "${key[@]}" GET "$theirs"
+    answered 403 "$database writes the other path" "${key[@]}" PUT "$bucket/dev/$other/probe/mine" "$saved_home/probe"
+    COPY="$theirs" answered 403 "$database copies from the other path" "${key[@]}" PUT "$bucket/dev/$database/probe/copy"
+    answered 403 "$database deletes" "${key[@]}" DELETE "$mine"
+    info="$(store_mc find "local/$bucket/dev/$database/1/base" --name backup.info | head -n 1)"
+    [ -n "$info" ] || fail "no backup.info of $database"
+    info="${info#local/}"
+    SSE="${sse_a[$database]}" answered 200 "$database reads its backup.info" "${key[@]}" GET "$info"
+    answered 400 "backup.info of $database without the key" "${key[@]}" GET "$info"
+    # As the setup script tries an encryption key: a file written with it, and read without.
+    SSE="${sse_a[$database]}" answered 200 "$database writes with its key" "${key[@]}" PUT "$mine-sealed" "$saved_home/probe"
+    answered 400 "$database reads that file without the key" "${key[@]}" GET "$mine-sealed"
+    store_mc rm --recursive --force "local/$bucket/dev/$database/probe" >/dev/null
+    store_mc rm --recursive --force "local/$bucket/dev/$other/probe" >/dev/null
+  done
+}
 
 backup_phase() { k -n "$ns" get backups.postgresql.cnpg.io "$@" -o jsonpath='{.items[*].status.phase}'; }
 backup_ended() { case " $(backup_phase "$@") " in *" completed "* | *" failed "*) ;; *) return 1 ;; esac }
@@ -243,7 +342,7 @@ assert_roles_connect() {
 stored_at() { # <cluster> <folder> <segment>
   local path=app at
   [ "$1" != "$ak" ] || path=authentik
-  at="$(store_exec mc ls --recursive --json "local/$bucket/dev/$path/$2/wals/" |
+  at="$(store_mc ls --recursive --json "local/$bucket/dev/$path/$2/wals/" |
     jq -r --arg name "$3.gz" 'select(.key | endswith($name)) | .lastModified')"
   [ -n "$at" ] || return 1
   date -u -d "$at" +%s
@@ -254,7 +353,7 @@ stored_at() { # <cluster> <folder> <segment>
 # told where its config is.
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
 switch() {
-  HOME="$saved_home" BK_BACKUP_OVERRIDE=1 BK_BACKUP_NAMESPACE="$ns" BK_BACKUP_ENDPOINT="$store_url" BK_BACKUP_BUCKET="$bucket" \
+  HOME="$saved_home" CURL_CA_BUNDLE="$store_ca" BK_BACKUP_OVERRIDE=1 BK_BACKUP_NAMESPACE="$ns" BK_BACKUP_ENDPOINT="$store_url" BK_BACKUP_BUCKET="$bucket" \
     BK_BACKUP_ENV_PATH=dev BK_BACKUP_NO_FLUX=1 BK_BACKUP_WAL_MARGIN_SECONDS=1 \
     infra/cluster/scw-backup-switch.sh staging "$@"
 }
@@ -270,7 +369,7 @@ refused() {
 # the cluster says it took and the WAL the drill had shipped.
 watch_sees() {
   local found of path latest wal seen
-  found="$(BACKUP_ACCESS_KEY=drill BACKUP_SECRET_KEY="$store_password" \
+  found="$(SSL_CERT_FILE="$store_ca" BACKUP_ACCESS_KEY=drill BACKUP_SECRET_KEY="$store_password" \
     python3 -B scripts/backup-watch.py newest "$store_url" "$bucket" dev "$1")"
   echo "the watch reads: $found"
   for of in "${clusters[@]}"; do
@@ -290,19 +389,19 @@ watch_sees() {
 overwrite_folder() {
   local path key files
   for path in app authentik; do
-    files="$(store_exec mc find "local/$bucket/dev/$path/$1")"
+    files="$(store_mc find "local/$bucket/dev/$path/$1")"
     grep -q '/base/.*/data\.tar' <<<"$files" || fail "$path: no base backup file to overwrite"
     grep -q '/wals/' <<<"$files" || fail "$path: no WAL file to overwrite"
     while read -r key; do
-      k -n "$store_ns" exec -i deploy/minio -- mc pipe --quiet "$key" <<<rubbish >/dev/null
+      k -n "$store_ns" exec -i deploy/minio -- mc --insecure pipe --quiet "$key" <<<rubbish >/dev/null
     done <<<"$files"
   done
 }
 
 # The commands of the runbook's "Get back overwritten files", as they are written there, with the
 # placeholders filled in, the drill's store in place of Scaleway's and a stand-in for `scw`.
-get_back() { # <folder> <time>
-  local commands
+get_back() { # <folder> <time> <keys it was written with: a|b> <keys the cluster has: a|b>
+  local commands database
   commands="$(awk '/^### Get back overwritten files$/ { here = 1 }
     here && /^```bash$/ { code = 1; next }
     code && /^```$/ { exit }
@@ -310,6 +409,11 @@ get_back() { # <folder> <time>
   commands="${commands//<env>/dev}"
   commands="${commands//<folder>/$1}"
   commands="${commands//<time>/$2}"
+  for database in app authentik; do
+    commands="${commands//<old $database key>/staging-$database-$3.key}"
+    commands="${commands//<new $database key>/staging-$database-$4.key}"
+  done
+  commands="${commands//\$HOME\/beekeepingit-backup-keys/$saved_home\/beekeepingit-backup-keys}"
   commands="${commands//s3.fr-par.scw.cloud/$store_url}"
   grep -q 'rclone copy' <<<"$commands" || fail "the runbook's commands were not found"
   mkdir -p "$saved_home/bin"
@@ -323,7 +427,8 @@ case "$*" in
 esac
 SCW
   chmod +x "$saved_home/bin/scw"
-  PATH="$saved_home/bin:$PATH" DRILL_STORE_PASSWORD="$store_password" bash <<<"$commands" 2>&1 |
+  SSL_CERT_FILE="$store_ca" PATH="$saved_home/bin:$PATH" DRILL_STORE_PASSWORD="$store_password" \
+    bash <<<"$commands" 2>&1 |
     tee "$saved_home/copy"
   grep -qx 'both copies are good' "$saved_home/copy" || fail "the runbook's copy failed"
 }
@@ -439,6 +544,30 @@ helm --kube-context "$context" upgrade --install plugin-barman-cloud \
 
 step "2. Start the object store"
 k create namespace "$store_ns"
+# The way to the store from here: a port of the node, which Docker lets this machine reach. A
+# `kubectl port-forward` hung under the runbook's copies.
+node_ip="$(k get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')"
+store_url="https://$node_ip:30900"
+# TLS, or the store takes no encryption key with a file. The certificate is its own authority.
+k -n "$store_ns" apply -f - <<YAML
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: { name: selfsigned }
+spec: { selfSigned: {} }
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: minio }
+spec:
+  secretName: minio-tls
+  # curl refuses a certificate without a subject.
+  commonName: minio
+  dnsNames: [minio.$store_ns, minio.$store_ns.svc, localhost]
+  ipAddresses: [127.0.0.1, $node_ip]
+  issuerRef: { name: selfsigned }
+YAML
+k -n "$store_ns" wait --for=condition=Ready certificate/minio --timeout=300s
+k -n "$store_ns" get secret minio-tls -o jsonpath='{.data.tls\.crt}' | base64 -d >"$store_ca"
 k -n "$store_ns" apply -f - <<YAML
 apiVersion: apps/v1
 kind: Deployment
@@ -454,25 +583,33 @@ spec:
       containers:
         - name: minio
           image: $store_image
-          args: ["server", "/data"]
+          args: ["server", "/data", "--certs-dir", "/certs"]
           env:
             - { name: MINIO_ROOT_USER, value: drill }
             - { name: MINIO_ROOT_PASSWORD, value: "$store_password" }
           readinessProbe:
-            httpGet: { path: /minio/health/ready, port: 9000 }
+            httpGet: { path: /minio/health/ready, port: 9000, scheme: HTTPS }
           volumeMounts:
             - { name: data, mountPath: /data }
+            - { name: certs, mountPath: /certs, readOnly: true }
       volumes:
         - { name: data, emptyDir: {} }
+        - name: certs
+          secret:
+            secretName: minio-tls
+            items:
+              - { key: tls.crt, path: public.crt }
+              - { key: tls.key, path: private.key }
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: minio
 spec:
+  type: NodePort
   selector: { app: minio }
   ports:
-    - { port: 9000 }
+    - { port: 9000, nodePort: 30900 }
 YAML
 k -n "$store_ns" rollout status deploy/minio --timeout=300s
 retry 60 make_bucket
@@ -515,6 +652,13 @@ for of in "${clusters[@]}"; do
   retry 180 sql_is "$of" "SELECT count(*) FROM public.backup_heartbeat" 1 || fail "$of: no heartbeat row"
 done
 assert_only_authentik
+
+step "4a. Each database has its own keys; the runbook's first backup counts them"
+assert_keys_apart
+taken="$(switch first-backup 2>&1)" || fail "first-backup: $taken"
+echo "$taken"
+[ "$(grep -c '^completed:' <<<"$taken")" = 2 ] || fail "first-backup did not count both"
+if grep -q warning <<<"$taken"; then fail "the owner's copies were not found"; fi
 
 step "4b. Replace the certificates of the databases, the operator, cert-manager and the plugin"
 for part in databases operator cert-manager plugin; do
@@ -612,6 +756,11 @@ retry 60 owner_connects || fail "the owner cannot sign in after the second resto
 assert_only_authentik
 
 step "9. Switch backups off: nothing fails and nothing more is stored"
+# A time that folder 3, written with the first keys, can be restored to after they are replaced.
+target3="$(now_utc)"
+sleep 3
+sql_both "CREATE TABLE public.drill_third (id int)"
+ship_wal 300
 install --set-string global.backups.folder=3
 retry 600 sidecars absent || fail "a database kept the backup sidecar"
 wait_ready
@@ -634,6 +783,8 @@ for of in "${clusters[@]}"; do
     fail "$of: the archiver failed"
 done
 [ "$(stored_objects)" = "$objects" ] || fail "something was still written to the store"
+# The encryption keys are replaced while nothing writes, as after a leak.
+for database in app authentik; do put_backup_secret "$database" "${sse_b[$database]}"; done
 
 step "10. Switch backups on again, in a new folder, and restore from it"
 # A folder is used once. The databases have by now been restored twice and run without backups.
@@ -680,12 +831,6 @@ sql "ALTER TABLE identity.users ADD COLUMN drill_added text NOT NULL DEFAULT 'ne
   $(user_row a7 gina) $(organization_row b3 C) $(audit_row organizations b3 organization b3 create)
   $(member_row c8 b3 a7 admin active)"
 ship_wal 300
-
-forward_log="$saved_home/port-forward"
-k -n "$store_ns" port-forward svc/minio :9000 >"$forward_log" 2>&1 &
-forward_pid=$!
-retry 60 grep -q '^Forwarding' "$forward_log" || fail "no way to the store: $(cat "$forward_log")"
-store_url="http://127.0.0.1:$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\).*/\1/p' "$forward_log")"
 
 switch restore-check 5 4 "$target"
 refused "no finished base backup" restore-check 5 4 2020-01-01T00:00:00Z
@@ -742,15 +887,26 @@ sleep 2
 before_leak="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 sleep 2
 overwrite_folder 4
-refused "no finished base backup" restore-check 5 4 "$target"
-get_back 4 "$before_leak"
+# The rubbish is not encrypted, so the check stops when it reads it.
+refused "another encryption key" restore-check 5 4 "$target"
+get_back 4 "$before_leak" b b
 switch restore-check 5 4-clean "$target"
+# Folder 3 was written with the first keys: copied with them on one side and today's on the other, it
+# can be restored again; as it is, it cannot.
+get_back 3 "$(date -u +%Y-%m-%dT%H:%M:%SZ)" a b
+switch restore-check 5 3-clean "$target3"
+refused "another encryption key" restore-check 5 3 "$target3"
 
 size="$(sql "SELECT pg_size_pretty(pg_database_size(current_database()))")"
 ak_size="$(sql_on "$ak" "SELECT pg_size_pretty(pg_database_size(current_database()))")"
 restore_started=$SECONDS
 delete_databases
 switch gone
+# Another key in the Secret, with nothing running that could write with it.
+put_backup_secret app "${sse_a[app]}"
+refused "another encryption key" restore-check 5 4-clean "$target"
+put_backup_secret app "${sse_b[app]}"
+switch restore-check 5 4-clean "$target"
 install "${on[@]}" --set-string global.backups.folder=5 --set-string global.backups.restore.from=4-clean \
   --set-string "global.backups.restore.targetTime=$target"
 wait_ready

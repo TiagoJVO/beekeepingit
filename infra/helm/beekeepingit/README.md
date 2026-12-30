@@ -113,8 +113,9 @@ check a removal on a running environment, see
 
 `global.backups.enabled` (off everywhere) makes CNPG archive each database's WAL and take a
 nightly base backup through the Barman Cloud plugin, into S3 storage set by `postgres.backup`; a
-heartbeat row is committed every 5 minutes. It needs the plugin and the credentials Secret on the
-cluster, which `scaleway-up.sh` installs and writes (the runbook is
+heartbeat row is committed every 5 minutes. It needs the plugin and, per database, a Secret with its
+storage key and its encryption key (`beekeepingit-backup-app`, `-authentik`) on the cluster, which
+`scaleway-up.sh` installs and writes (the runbook is
 [`docs/operations/backups.md`](../../../docs/operations/backups.md)). A `folder` is used once: raise it for
 a new database and every time backups are switched on. CNPG does not catch a reused one. After
 switching on, a base backup is taken by hand. `restore` creates a database from an older folder, up

@@ -137,10 +137,21 @@ def check_environment(env, authentik):
         destination = stored["configuration"]["destinationPath"]
         check(destination == f"s3://beekeepingit-backups-{env}/{env}/{path}",
               f"{env}: unexpected destinationPath {destination}")
-        # The same values for both databases, but for the folder.
-        same = dict(stored, configuration=dict(stored["configuration"], destinationPath=None))
-        app = dict(app_store, configuration=dict(app_store["configuration"], destinationPath=None))
-        check(same == app, f"{env}: {store} differs from the app's in more than its path")
+        # Each database's own storage key and encryption key (#1035).
+        keys = {field: {"name": f"beekeepingit-backup-{path}", "key": key} for field, key in (
+            ("accessKeyId", "ACCESS_KEY_ID"), ("secretAccessKey", "ACCESS_SECRET_KEY"),
+            ("sseCustomerKey", "SSE_KEY"))}
+        check(stored["configuration"]["s3Credentials"] == keys,
+              f"{env}: unexpected {stored['configuration']['s3Credentials']}")
+        # The plugin takes one or the other, and `encryption` would ask the store for its own key.
+        check(not any("encryption" in (stored["configuration"].get(part) or {}) for part in ("data", "wal")),
+              f"{env}: {store} sets `encryption` beside its own key")
+        check("endpointCA" not in stored["configuration"], f"{env}: {store} trusts another authority")
+        # The same values for both databases, but for the folder and the keys.
+        own_to_each = {"destinationPath": None, "s3Credentials": None}
+        same = dict(stored, configuration=dict(stored["configuration"], **own_to_each))
+        app = dict(app_store, configuration=dict(app_store["configuration"], **own_to_each))
+        check(same == app, f"{env}: {store} differs from the app's in more than its path and keys")
         check("retentionPolicy" not in stored,
               f"{env}: the cluster's key cannot delete, so the plugin must not apply retention")
         schedule = on[("ScheduledBackup", f"{name}-1")]["spec"]
@@ -403,10 +414,18 @@ def check_values():
           "a restore with backups off must read the store and archive nothing")
 
     restore_2 = ["--set-string", "global.backups.folder=2", "--set-string"]
+    trusted = render("dev", ON + ["--set", "postgres.backup.endpointCA.name=store-ca",
+                                  "--set", "postgres.backup.endpointCA.key=ca.crt"])
+    for name in (CLUSTER, AUTHENTIK_CLUSTER):
+        check(trusted[("ObjectStore", f"{name}-backups")]["spec"]["configuration"]["endpointCA"]
+              == {"name": "store-ca", "key": "ca.crt"}, f"{name}: endpointCA is not set")
+
     refused = {
         "restore from the folder it archives to": ["--set-string", "global.backups.restore.from=1"],
         "a folder that is a number": ["--set", "global.backups.folder=2"],
         "a folder that is not a name": ["--set-string", "global.backups.folder=../1"],
+        # The setup script tries the keys under this name.
+        "the folder 'probe'": ["--set-string", "global.backups.folder=probe"],
         "enabled that is not a boolean": ["--set-string", "global.backups.enabled=false"],
         # The newest point is the first gap in the archive, which can be long past.
         "a restore without a target time": restore_2 + ["global.backups.restore.from=1"],

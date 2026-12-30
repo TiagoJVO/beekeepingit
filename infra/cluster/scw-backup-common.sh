@@ -2,12 +2,17 @@
 # Sourced (not executed) by scaleway-up.sh, scw-backup-setup.sh and scw-backup-switch.sh: where the
 # database backups of an environment are (NFR-DR-1, D-26, #92) and how to ask the store about them.
 # The names are the chart's defaults (charts/postgres/values.yaml, `backup`). The app's database
-# and Authentik's each have a path of their own in the bucket, and share the folder name.
+# and Authentik's each have a path of their own in the bucket, and share the folder name. Each also
+# has a storage key and an encryption key of its own (SSE-C: the store encrypts with our key and
+# does not keep it).
 #
-# The caller sets env_name. S3 calls sign with S3_ACCESS and S3_SECRET, which reach curl on stdin,
-# never as arguments.
+# The caller sets env_name. S3 calls sign with S3_ACCESS and S3_SECRET, and objects are read and
+# written with the encryption key S3_SSE_KEY when it is set. All three go on stdin, never as
+# arguments. use_key takes them from BACKUP_<DATABASE>_ACCESS_KEY, _SECRET_KEY and _SSE_KEY.
 
 backup_region=fr-par
+# Signs what curl cannot: a request with an encryption key.
+backup_signer="$(dirname "${BASH_SOURCE[0]}")/s3-sse-headers.py"
 backup_endpoint="https://s3.fr-par.scw.cloud"
 # A bucket per environment, in a Scaleway project of its own with the same name.
 # shellcheck disable=SC2154 # env_name is set by the caller
@@ -15,6 +20,8 @@ backup_bucket="beekeepingit-backups-$env_name"
 backup_paths=(app authentik)
 # The first part of every path in the bucket.
 backup_env_path="$env_name"
+# Where the owner keeps a copy of the encryption keys: <env>-<database>-<time>.key, one key a file.
+backup_key_dir="$HOME/beekeepingit-backup-keys"
 
 # How long after targetTime the WAL has to reach, so that it holds a commit later than targetTime:
 # the heartbeat commits every 5 minutes. Without such a commit a restore fails.
@@ -35,10 +42,50 @@ if [ "${BK_BACKUP_OVERRIDE:-}" = 1 ]; then
   restore_margin="${BK_BACKUP_WAL_MARGIN_SECONDS:-$restore_margin}"
 fi
 
+# use_key <database>: what follows is asked with that database's storage key and encryption key.
+# The caller declares S3_ACCESS, S3_SECRET and S3_SSE_KEY local where they must not stay.
+use_key() {
+  local upper="${1^^}" name
+  name="BACKUP_${upper}_ACCESS_KEY" S3_ACCESS="${!name:-}"
+  name="BACKUP_${upper}_SECRET_KEY" S3_SECRET="${!name:-}"
+  name="BACKUP_${upper}_SSE_KEY" S3_SSE_KEY="${!name:-}"
+}
+
+# missing_keys: the variables of the databases' keys that are not set, each followed by a space.
+missing_keys() {
+  local path part name
+  for path in "${backup_paths[@]}"; do
+    for part in ACCESS_KEY SECRET_KEY SSE_KEY; do
+      name="BACKUP_${path^^}_$part"
+      [ -n "${!name:-}" ] || printf '%s ' "$name"
+    done
+  done
+}
+
+# An encryption key is 32 bytes in base64.
+is_sse_key() { [[ "$1" =~ ^[A-Za-z0-9+/]{43}=$ ]]; }
+# same_key <key> <key>: the same bytes.
+same_key() {
+  [ "$(printf %s "$1" | base64 -d | openssl dgst -sha256 -r)" = "$(printf %s "$2" | base64 -d | openssl dgst -sha256 -r)" ]
+}
+# A file as an editor or a password manager may give it back.
+file_key() { tr -d '[:space:]' <"$1"; }
+# owner_has_key <database> <key>: one of the owner's files on this machine holds it.
+owner_has_key() {
+  local file
+  for file in "$backup_key_dir/$env_name-$1-"*.key; do
+    if [ -f "$file" ] && is_sse_key "$(file_key "$file")" && same_key "$(file_key "$file")" "$2"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 # stored_in <suffix under a database's path>: prints 1 when either database has an object there.
 stored_in() {
-  local path one
+  local path one S3_ACCESS S3_SECRET S3_SSE_KEY
   for path in "${backup_paths[@]}"; do
+    use_key "$path"
     one="$(stored_backups "$backup_env_path/$path/$1")" || return 1
     if [ "$one" = 1 ]; then
       echo 1
@@ -49,15 +96,31 @@ stored_in() {
 }
 
 # s3_request <method> <path and query> [file to send]: prints the HTTP status and leaves the answer
-# in the file S3_ANSWER. Fails only when the store cannot be reached.
+# in the file S3_ANSWER. Fails only when the store cannot be reached. An object is read and written
+# with S3_SSE_KEY when that is set. S3_COPY_SOURCE=<bucket/key> makes a PUT a copy of that object.
 s3_request() {
-  local method="$1" path="$2" file="${3:-/dev/null}"
-  local headers=(-H "x-amz-content-sha256: $(openssl dgst -sha256 -r "$file" | cut -d' ' -f1)")
+  local method="$1" path="$2" file="${3:-/dev/null}" sse="" hash
+  local sign=(--aws-sigv4 "aws:amz:$backup_region:s3")
+  hash="$(openssl dgst -sha256 -r "$file" | cut -d' ' -f1)"
+  local headers=(-H "x-amz-content-sha256: $hash")
   if [ "$file" != /dev/null ]; then
     headers+=(-H "Content-MD5: $(openssl dgst -md5 -binary "$file" | base64)" --data-binary "@$file")
   fi
-  printf 'user = "%s:%s"\n' "$S3_ACCESS" "$S3_SECRET" |
-    curl -sS -K - --aws-sigv4 "aws:amz:$backup_region:s3" --max-time 60 -X "$method" "${headers[@]}" \
+  if [ -n "${S3_COPY_SOURCE:-}" ]; then
+    headers+=(-H "x-amz-copy-source: /$S3_COPY_SOURCE" -H "Content-Length: 0")
+  fi
+  # Never on a listing, the policy or the expiry.
+  if [ "$method" != DELETE ] && [[ "$path" == */* && "$path" != *\?* ]]; then sse="${S3_SSE_KEY:-}"; fi
+  [ -z "$sse" ] || sign=()
+  {
+    if [ -z "$sse" ]; then
+      printf 'user = "%s:%s"\n' "$S3_ACCESS" "$S3_SECRET"
+    else
+      printf '%s\n' "$S3_ACCESS" "$S3_SECRET" "$sse" |
+        python3 -B "$backup_signer" "$method" "$backup_endpoint/$path" "$backup_region" "$hash"
+    fi
+  } |
+    curl -sS -K - "${sign[@]}" --max-time 60 -X "$method" "${headers[@]}" \
       -o "$S3_ANSWER" -w '%{http_code}' "$backup_endpoint/$path"
 }
 
@@ -102,9 +165,43 @@ stored_list() {
   rm -f "$S3_ANSWER"
 }
 
+# encryption_problem <bucket/key>: why the object is not stored with the key S3_SSE_KEY, or nothing.
+# Fails when the store cannot be asked.
+encryption_problem() {
+  local status S3_ANSWER
+  S3_ANSWER="$(mktemp)"
+  status="$(s3_request GET "$1")" || return 1
+  if [ "$status" != 200 ]; then
+    echo "'$1' is not read with its encryption key (HTTP $status): it may have been written with another encryption key, or with none"
+  else
+    status="$(S3_SSE_KEY="" s3_request GET "$1")" || return 1
+    [ "$status" != 200 ] || echo "'$1' is read without a key: it is not encrypted"
+  fi
+  rm -f "$S3_ANSWER"
+}
+
+# newest_info <list> <prefix>: the backup.info of the newest base backup under the prefix, or nothing.
+newest_info() {
+  sed -n "s|^\($2/base/[^/]*/backup\.info\) .*|\1|p" <<<"$1" | LC_ALL=C sort | tail -n 1
+}
+
+# backup_problem <database> <folder>: why its newest base backup there does not count as one that is
+# stored with its encryption key, or nothing. Fails when the store does not say.
+backup_problem() {
+  local prefix="$backup_env_path/$1/$2" list object S3_ACCESS S3_SECRET S3_SSE_KEY
+  use_key "$1"
+  list="$(stored_list "$prefix/")" || return 1
+  object="$(newest_info "$list" "$prefix")"
+  if [ -z "$object" ]; then
+    echo "there is no base backup under '$prefix' in the store"
+    return 0
+  fi
+  encryption_problem "$backup_bucket/$object"
+}
+
 # finished_backup <list> <prefix> <before, in epoch seconds>: the first WAL segment of the newest base
 # backup under the prefix that is complete and ended before that time, or nothing. It reads the
-# backup.info, so it also shows that the key can read.
+# backup.info, so it also shows that the keys in use can read.
 finished_backup() {
   local list="$1" prefix="$2" before="$3" id status ended S3_ANSWER
   S3_ANSWER="$(mktemp)"
@@ -114,7 +211,7 @@ finished_backup() {
       END { exit !found }' <<<"$list" || continue
     status="$(s3_request GET "$backup_bucket/$prefix/base/$id/backup.info")" || return 1
     if [ "$status" != 200 ]; then
-      echo "error: could not read $prefix/base/$id/backup.info (HTTP $status)" >&2
+      echo "error: could not read $prefix/base/$id/backup.info (HTTP $status): the folder may have been written with another encryption key" >&2
       return 1
     fi
     grep -q '^status=DONE' "$S3_ANSWER" || continue
@@ -133,6 +230,7 @@ finished_backup() {
 # stored says nothing about the time of what it holds. Fails when the store does not say.
 restore_problem() {
   local from="$1" target="$2" last=("${@:3}") i=-1 at need path prefix list begin next n name stored newest
+  local S3_ACCESS S3_SECRET S3_SSE_KEY
   if ! at="$(date -u -d "$target" +%s 2>/dev/null)" || [ -z "$target" ]; then
     echo "'$target' is not a time to restore to"
     return 0
@@ -141,6 +239,7 @@ restore_problem() {
   for path in "${backup_paths[@]}"; do
     i=$((i + 1))
     prefix="$backup_env_path/$path/$from"
+    use_key "$path"
     list="$(stored_list "$prefix/")" || return 1
     begin="$(finished_backup "$list" "$prefix" "$at")" || return 1
     if [ -z "$begin" ]; then
@@ -175,7 +274,7 @@ restore_problem() {
 # that cannot work speaks against it too. Fails when it cannot tell. The caller sets env_name and
 # cluster_name.
 empty_start_problem() {
-  local file="$1" enabled folder restore in_folder any
+  local file="$1" enabled folder restore in_folder any missing
   if [ ! -f "$file" ]; then
     echo "error: '$file' does not exist, so it is unknown whether backups are on" >&2
     return 1
@@ -184,15 +283,20 @@ empty_start_problem() {
   folder="$(yq -r '.spec.values.global.backups.folder // "1"' "$file")" || return 1
   restore="$(yq -r '.spec.values.global.backups.restore.from // ""' "$file")" || return 1
 
-  if [ -z "${BACKUP_ACCESS_KEY:-}" ] || [ -z "${BACKUP_SECRET_KEY:-}" ]; then
+  if [ "$folder" = probe ] || [ "$restore" = probe ]; then
+    echo "the backups folder 'probe' is not allowed: the setup script tries the keys there"
+    return 0
+  fi
+
+  missing="$(missing_keys)"
+  if [ -n "$missing" ]; then
     if [ "$enabled" = true ] || [ -n "$restore" ]; then
-      echo "backups are on in gitops, but BACKUP_ACCESS_KEY and BACKUP_SECRET_KEY are not set (cluster-ops has them)"
+      echo "backups are on in gitops, but these are not set: ${missing% } (cluster-ops has them)"
     else
-      echo "warning: BACKUP_ACCESS_KEY and BACKUP_SECRET_KEY are not set, so stored backups cannot be seen: a new database starts empty without asking" >&2
+      echo "warning: not set: ${missing% }, so stored backups cannot be seen: a new database starts empty without asking" >&2
     fi
     return 0
   fi
-  local S3_ACCESS="$BACKUP_ACCESS_KEY" S3_SECRET="$BACKUP_SECRET_KEY"
 
   # The database writes into `folder`, so it has to be unused, restore or not.
   if [ "$enabled" = true ]; then

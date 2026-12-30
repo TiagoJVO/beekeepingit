@@ -1,6 +1,6 @@
 {{/*
 Where the Barman Cloud plugin reads and writes backups (NFR-DR-1, #92). No retentionPolicy: the
-cluster's key must not be able to delete, so the bucket's own lifecycle rule expires old files.
+cluster's keys must not be able to delete, so the bucket's own lifecycle rule expires old files.
 */}}
 {{- $backups := .Values.global.backups | default dict }}
 {{- if and .Values.enabled (or $backups.enabled $backups.restore) }}
@@ -18,13 +18,22 @@ spec:
   configuration:
     destinationPath: s3://{{ $.Values.backup.bucket | default (printf "beekeepingit-backups-%s" $.Values.global.environment) }}/{{ $.Values.global.environment }}/{{ $db.path }}
     endpointURL: {{ $.Values.backup.endpointURL }}
+    {{- with $.Values.backup.endpointCA }}
+    endpointCA:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+    # Each database's own storage key and encryption key (#1035). The store encrypts with that key
+    # and does not keep it (SSE-C), so there is no `encryption` under data or wal.
     s3Credentials:
       accessKeyId:
-        name: {{ $.Values.backup.credentialsSecret }}
+        name: {{ $.Values.backup.credentialsSecret }}-{{ $db.path }}
         key: ACCESS_KEY_ID
       secretAccessKey:
-        name: {{ $.Values.backup.credentialsSecret }}
+        name: {{ $.Values.backup.credentialsSecret }}-{{ $db.path }}
         key: ACCESS_SECRET_KEY
+      sseCustomerKey:
+        name: {{ $.Values.backup.credentialsSecret }}-{{ $db.path }}
+        key: SSE_KEY
     data:
       compression: gzip
     wal:
