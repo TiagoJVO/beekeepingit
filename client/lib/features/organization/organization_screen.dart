@@ -11,6 +11,7 @@ import '../../core/widgets/character_limit.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/field_error.dart';
 import '../../core/widgets/pinned_action_bar.dart';
+import '../../core/widgets/revealed.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theming/brand_dimens.dart';
 import '../../theming/brand_widgets.dart';
@@ -40,6 +41,9 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
   bool _saving = false;
   Map<String, String> _fieldErrors = {};
 
+  /// Refused while deleted organizations wait to be erased (#506).
+  bool _tooManyDeletions = false;
+
   @override
   void dispose() {
     _nameController.dispose();
@@ -67,6 +71,7 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
     setState(() {
       _saving = true;
       _fieldErrors = {};
+      _tooManyDeletions = false;
     });
     try {
       await ref
@@ -90,6 +95,11 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
         stackTrace: st,
       );
       if (!mounted) return;
+      // Too long for a toast, and it lasts until tomorrow.
+      if (e.code == 'organization.too_many_deletions') {
+        setState(() => _tooManyDeletions = true);
+        return;
+      }
       setState(() {
         _fieldErrors = {
           for (final fe in e.fieldErrors)
@@ -99,8 +109,6 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
       if (_fieldErrors.isEmpty) {
         final failed = l10n.organizationSaveError;
         showAppToast(ScaffoldMessenger.of(context), switch (e.statusCode) {
-          429 when e.code == 'organization.too_many_deletions' =>
-            '$failed ${l10n.organizationTooManyDeletions}',
           403 => '$failed ${l10n.organizationEmailUnconfirmed}',
           409 => '$failed ${l10n.organizationAlreadyMember}',
           _ => actionErrorMessage(l10n, failed, e),
@@ -219,6 +227,24 @@ class _OrganizationScreenState extends ConsumerState<OrganizationScreen> {
                       ),
                     ),
                   ),
+                  if (_tooManyDeletions) ...[
+                    const SizedBox(height: 16),
+                    Revealed(
+                      text: l10n.organizationTooManyDeletions,
+                      child: Semantics(
+                        key: const Key('organization-create-refused'),
+                        container: true,
+                        liveRegion: true,
+                        child: Text(
+                          l10n.organizationTooManyDeletions,
+                          style: Theme.of(context).textTheme.bodyLarge
+                              ?.copyWith(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 24),
                   SecondaryActionButton(
                     key: const Key('organization-join-instead-button'),

@@ -235,6 +235,9 @@ void main() {
     testWidgets('three deletions waiting to be erased are said, $locale', (
       tester,
     ) async {
+      useViewport(tester, size: const Size(360, 800));
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await tester.pumpWidget(
         _buildScreen(
           _FakeOrganizationController(
@@ -249,6 +252,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('organization-name-field')),
+      );
       await tester.enterText(
         find.byKey(const Key('organization-name-field')),
         'Melargil',
@@ -256,7 +262,13 @@ void main() {
       await tester.tap(find.byKey(const Key('organization-save-button')));
       await tester.pumpAndSettle();
 
+      // On the screen and whole, not a toast that cuts it.
+      final message = find.byKey(const Key('organization-create-refused'));
       expect(find.textContaining(said), findsOneWidget);
+      expectLiveRegion(tester, message);
+      final seen = tester.getRect(find.byType(SingleChildScrollView));
+      expect(tester.getRect(message).top, greaterThanOrEqualTo(seen.top));
+      expect(tester.getRect(message).bottom, lessThanOrEqualTo(seen.bottom));
     });
   }
 

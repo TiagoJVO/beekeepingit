@@ -773,6 +773,31 @@ void main() {
       expect(notice?.organizationName, 'Apiary A');
     });
 
+    test('after that wipe the store is remembered by the new name', () async {
+      await filledByOrgA();
+      device.prefs.values[kLocalStoreOrgNameKey] = 'Apiary A';
+      device.prefs.values[kOrganizationCacheKey] = jsonEncode({
+        'id': 'org-b',
+        'name': 'Apiary B',
+      });
+
+      await open(signedIn());
+
+      expect(device.prefs.values[kLocalStoreOrgNameKey], 'Apiary B');
+    });
+
+    // The first sign-in's purge forgets the name written before it.
+    test('a store emptied for a new sign-in still learns the name', () async {
+      await filledByOrgA();
+      device.prefs.values[kLocalStoreSubjectKey] = 'someone else';
+      final container = signedIn();
+      await container.read(organizationProvider.future);
+
+      await open(container);
+
+      expect(device.prefs.values[kLocalStoreOrgNameKey], 'org-a');
+    });
+
     test('nothing is wiped for the same organization, or for none', () async {
       await filledByOrgA();
 

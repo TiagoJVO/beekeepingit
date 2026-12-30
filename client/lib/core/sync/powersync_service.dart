@@ -468,6 +468,8 @@ final powerSyncProvider = FutureProvider<PowerSyncSession>((ref) async {
     final answered = organization.value;
     if (!organization.isLoading && answered != null && !answered.fromCache) {
       prefs.write(kLocalStoreOrgKey, answered.id);
+      // Forgotten with the marker by the purge above (#506).
+      prefs.write(kLocalStoreOrgNameKey, answered.name);
     }
   }
   final filledFor = StoreOrganization(prefs);

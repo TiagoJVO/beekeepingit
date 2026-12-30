@@ -95,4 +95,16 @@ Future<void> wipeReporting({
   }
   await wipe();
   notice.report(organizationId, name, removed);
+  // A switch: the store is the cached organization's now.
+  _rememberName(prefs);
+}
+
+void _rememberName(LocalPrefs prefs) {
+  try {
+    final cached = jsonDecode(prefs.read(kOrganizationCacheKey) ?? 'null');
+    final name = cached is Map ? cached['name'] : null;
+    if (name is String) prefs.write(kLocalStoreOrgNameKey, name);
+  } on FormatException {
+    prefs.remove(kLocalStoreOrgNameKey);
+  }
 }
