@@ -121,6 +121,7 @@ func Router(pool *pgxpool.Pool) http.Handler {
 	q := sqlcgen.New(pool)
 	r := chi.NewRouter()
 	r.Get("/", listApiaries(q))
+	r.Get("/export", exportApiaries(pool))
 	r.Get("/{apiaryId}", getApiary(q))
 	r.Get("/{apiaryId}/distance", getApiaryDistance(q))
 	r.Get("/{apiaryId}/history", getApiaryHistory(q))

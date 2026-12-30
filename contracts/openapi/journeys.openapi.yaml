@@ -270,7 +270,8 @@ components:
       type: object
       properties:
         format_version:
-          const: 1
+          type: integer
+          description: The version of this shape, `1`.
         journeys:
           type: array
           items:
