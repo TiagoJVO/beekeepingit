@@ -116,6 +116,12 @@ final Map<String, List<_AttrSpec>> _typeSchemas = {
   activityTypeGeneric: [const _AttrSpec('notes', maxLen: _maxNotesLength)],
 };
 
+/// Every attribute key of every type, in the order the registry names them.
+final List<String> knownActivityAttributeKeys = List.unmodifiable({
+  for (final specs in _typeSchemas.values)
+    for (final spec in specs) spec.key,
+});
+
 /// Validates [attributes] (already JSON-decoded, so a JSON number arrives as
 /// `num`) against [type]'s registered schema. Returns one
 /// [ActivityAttributeError] per violation — unknown activity type, an
