@@ -10,7 +10,8 @@ on.
 | App (and PowerSync's) | `beekeepingit-postgres` | `<env>/app/<folder>`       |
 | Authentik's           | `authentik-db`          | `<env>/authentik/<folder>` |
 
-Each has a backup of its own; one switch, folder name and restore time cover both.
+Each has a backup of its own; one switch, folder name and restore time cover both. Each also has a
+storage key and an [encryption key](#the-encryption-keys) of its own.
 
 What an environment keeps: its Scaleway project and bucket, both `beekeepingit-backups-<env>`, with
 a full backup of each database every night and its WAL about every 5 minutes, for 7 days (staging)
@@ -53,8 +54,12 @@ Nothing in the database catches a reused folder, and reusing one can spoil what 
 ## Set up an environment, once
 
 1. With your own Scaleway key (`scw init`; a user's key, not an application's) and `gh` signed in:
-   `mise exec -- infra/cluster/scw-backup-setup.sh <env>`. It makes the bucket and its policy, the
-   cluster's key, which cannot delete, and the key of [the watch](#the-watch), which can only list.
+   `mise exec -- infra/cluster/scw-backup-setup.sh <env>`. It makes the bucket and its policy, a
+   storage key per database, which reaches that database's path only and cannot delete, the key of
+   [the watch](#the-watch), which can only list, and an
+   [encryption key](#the-encryption-keys) per database.
+
+   **Then copy both files in `~/beekeepingit-backup-keys/` to your password manager.**
 
    If it stops because your own key is refused on the bucket, the bucket's policy no longer names
    you. The owner of the Scaleway organization can still remove the policy (not tried). Remove it,
@@ -66,10 +71,39 @@ Nothing in the database catches a reused folder, and reusing one can spoil what 
        "https://s3.fr-par.scw.cloud/beekeepingit-backups-<env>?policy="
    ```
 
-2. Run `cluster-ops` `up`. With the key set, it installs the plugin and writes the cluster's Secret.
+2. Run `cluster-ops` `up`. With the keys set, it installs the plugin and writes the cluster's two
+   Secrets, `beekeepingit-backup-app` and `beekeepingit-backup-authentik`.
 3. Make both database volumes at least 10Gi in gitops (`postgres.storageSize` and
    `postgres.authentikDatabase.storageSize` under `spec.values`) and wait for Flux. A volume cannot
    be made smaller again.
+
+## The encryption keys
+
+Scaleway encrypts each file with a key of ours as it arrives and does not keep the key (SSE-C).
+**Without that key nobody can read the backups.** Each database has one, the same in every folder,
+replaced only after a leak or a lost copy. It protects against a leaked storage key and against files
+read where they are stored, not against the provider, which sees the key and the data while it
+handles each request.
+
+A key is in these places, and in no log, argument or output:
+
+- your file, `~/beekeepingit-backup-keys/<env>-<database>-<time>.key`, and your copy of it in the
+  password manager;
+- the GitHub secret `BACKUP_APP_SSE_KEY` or `BACKUP_AUTHENTIK_SSE_KEY` of `<env>-gate`, which
+  nothing can show again;
+- the cluster's Secret `beekeepingit-backup-<database>`, field `SSE_KEY`, so whoever can read the
+  cluster's Secrets has the key.
+
+**Check your copy** once there are backups, and after you put the files back from the password
+manager (any name `<env>-<database>-<anything>.key`):
+`mise exec -- infra/cluster/scw-backup-setup.sh <env> key-check <folder>`. It opens the newest backup
+of each database with your files. `scw-backup-switch.sh check` also compares them with the cluster's
+keys, and refuses without them.
+
+The setup script, run again, checks that one of your files opens the newest backup of each database.
+If none does, it goes on only when you type `keep`: right only where the key was replaced and the old
+file is lost. If GitHub lost a secret, or holds a wrong one (delete it first), put your
+file in place, run the setup script and answer `use`; with several files it asks for the name.
 
 ## Switch on
 
@@ -148,39 +182,72 @@ versions stay as long again, so the files are gone after 14 days (staging) or 28
 
 ## Replace the key
 
-There are two, and both end 400 days after they are made. The watch warns 30 days before.
+This is about the three storage keys: one per database, and the watch's. Each ends 400 days after it
+is made, and the watch warns 30 days before. The [encryption keys](#the-encryption-keys) do not end,
+and replacing a storage key does not touch them.
 
-The cluster's key, in this order, or the database is left with a key that no longer works. The
-watch's issue about this key closes after step 1, while the cluster still has the old one: go on to
-step 2.
+A database's key, in this order, or the database is left with a key that no longer works. The watch's
+issue about this key closes after step 1, while the cluster still has the old one: go on to step 2.
 
-1. Delete one of the two secrets (`gh secret delete BACKUP_ACCESS_KEY --env <env>-gate`;
-   `production-gate` for prod), then run the setup script again. It makes a new key.
+1. Delete one of its two secrets (`gh secret delete BACKUP_APP_ACCESS_KEY --env <env>-gate`, or
+   `BACKUP_AUTHENTIK_ACCESS_KEY`; `production-gate` for prod), then run the setup script again. It
+   makes a new key. It also wants your files of the encryption keys on this machine.
 2. Run `cluster-ops` `up`, which puts the new key into the cluster.
-3. Delete the old key in the Scaleway console (IAM application `beekeepingit-backups-<env>`).
+3. Delete the old key in the Scaleway console (IAM application `beekeepingit-backups-<env>-app` or
+   `-authentik`).
 
 The watch's key: `gh secret delete <ENV>_WATCH_ACCESS_KEY --env backup-watch` (`STAGING` or `PROD`),
 run the setup script, then delete the old key in the console (IAM application
 `beekeepingit-backups-<env>-watch`).
 
-After a leak of the cluster's key, follow [After a leak](#after-a-leak) too.
+After a leak of a storage key, follow [After a leak](#after-a-leak) too.
 
 ## After a leak
 
-Whoever held the storage key could **read both databases**: the files are compressed, not encrypted
-by us, and one key serves both (`#1035`). So treat everything in them as known: password hashes,
-second-factor secrets, Authentik's signing key and tokens, the Google client secret, and all personal
-data (which may have to be reported under GDPR). The key could also overwrite files: the earlier
-versions stay in the bucket for 7 or 14 days, so
-[get them back](#get-back-overwritten-files) before then.
+What leaked decides:
 
-If the cluster's Secrets or a kubeconfig may have leaked too, also
-[replace the cluster's passwords](#replace-the-clusters-passwords): before these steps, or right after
-step 6 where a restore is running.
+- **A storage key alone** reads nothing: the files are encrypted with a key that is not it. It can
+  list the names of the files, and add or overwrite files in its own database's path. [Replace
+  it](#replace-the-key). What it overwrote stays in the bucket as an older version for 7 or 14 days,
+  so [get it back](#get-back-overwritten-files) before then. Nothing else is needed.
+- **The cluster's Secrets, a kubeconfig or the GitHub environment** give the storage keys **and the
+  encryption keys**, so both databases could be read. Treat everything in them as known: password
+  hashes, second-factor secrets, Authentik's signing key and tokens, the Google client secret, and
+  all personal data (which may have to be reported under GDPR). Do all that follows.
 
-[Replace the key](#replace-the-key) first, then, in this order. `ak` runs as
-`kubectl -n <ns> exec -i deploy/authentik-worker -- ak shell -c "$(cat <file>)"`, with each block
-below saved as that file.
+Where a kubeconfig or the cluster's Secrets may have leaked, **first close the way in**: step 1 of
+[Replace the cluster's passwords](#replace-the-clusters-passwords), its first paragraph, also while a
+restore runs. New keys put into the cluster before that are read too.
+
+Then [replace the storage keys](#replace-the-key). Then, where the cluster may have leaked,
+[replace its passwords](#replace-the-clusters-passwords): now, or right after step 6 below where a
+restore is running. Then the encryption keys, then Authentik's.
+
+### Replace the encryption keys
+
+A folder is written with one key, so backups go on in a new folder:
+
+1. [Switch backups off](#switch-off) and wait for Flux. `cluster-ops` `up` refuses to change the key
+   of a database that is still backed up.
+2. Delete both secrets (`production-gate` for prod):
+
+   ```bash
+   gh secret delete BACKUP_APP_SSE_KEY --env <env>-gate
+   gh secret delete BACKUP_AUTHENTIK_SSE_KEY --env <env>-gate
+   ```
+
+3. Run the setup script and answer `new` for each database. Keep the old files: the older folders
+   open with them. Copy the new files to your password manager.
+4. Run `cluster-ops` `up`, then [switch on](#switch-on) with the next folder, up to `first-backup`.
+
+**The old key never goes into the cluster again.** To restore from before the change, [copy the
+folder](#get-back-overwritten-files) with the old key as `old` and the new one as `new`, and restore
+from `<folder>-clean`.
+
+### Replace Authentik's keys and passwords
+
+`ak` runs as `kubectl -n <ns> exec -i deploy/authentik-worker -- ak shell -c "$(cat <file>)"`, with
+each block below saved as that file. In this order:
 
 1. **Authentik's signing key pair**, under the same name (the blueprint finds it by name, and
    Authentik makes a new one only when none has it):
@@ -245,29 +312,50 @@ below saved as that file.
 
 ### Get back overwritten files
 
-Where the leaked key may have changed files, do not restore from the folder as it is. rclone can read
+Where a leaked key may have changed files, do not restore from the folder as it is. rclone can read
 a bucket as it was at a time: copy each database's folder, as it was just before the leak, into a new
-folder, and restore from that one. Nothing is overwritten or deleted. It needs your own key, and the
-old key already replaced. Run it in one shell, started with `mise exec -- bash`:
+folder, and restore from that one. Nothing is overwritten or deleted. It needs your own storage key,
+and the leaked one already replaced.
+
+The same commands move a folder to new encryption keys: give the files with the keys that wrote it as
+`old`, and those the cluster has now as `new`. The old key never goes into the cluster.
+
+Run it in one shell, started with `mise exec -- bash`:
 
 ```bash
 env=<env>
 from=<folder> # the one the databases wrote to
+keys="$HOME/beekeepingit-backup-keys"
+ls "$keys"
+# Names of files there: `old`, the keys the folder was written with; `new`, the keys the cluster has
+# now. Each new one is the same file as the old one unless the keys were replaced.
+old_app=<old app key> old_authentik=<old authentik key>
+new_app=<new app key> new_authentik=<new authentik key>
 project="$(scw account project list name=beekeepingit-backups-$env -o json | jq -er '.[0].id')"
 export RCLONE_CONFIG_OLD_TYPE=s3 RCLONE_CONFIG_NEW_TYPE=s3
 export RCLONE_S3_PROVIDER=Scaleway RCLONE_S3_ENDPOINT=s3.fr-par.scw.cloud RCLONE_S3_REGION=fr-par
 export RCLONE_S3_NO_CHECK_BUCKET=true
 export RCLONE_S3_ACCESS_KEY_ID="$(scw config get access-key)@$project"
 export RCLONE_S3_SECRET_ACCESS_KEY="$(scw config get secret-key)"
-export RCLONE_CONFIG_OLD_VERSION_AT=<time> # just before the leak, in UTC: 2026-01-02T03:04:05Z
+# In UTC, like 2026-01-02T03:04:05Z: just before the leak. Where no file was changed and the folder
+# only moves to new keys: now.
+export RCLONE_CONFIG_OLD_VERSION_AT=<time>
+export RCLONE_CONFIG_OLD_SSE_CUSTOMER_ALGORITHM=AES256 RCLONE_CONFIG_NEW_SSE_CUSTOMER_ALGORITHM=AES256
 checked=0
 for database in app authentik; do
+  old="old_$database" new="new_$database"
+  # Without its key a copy would be stored unencrypted.
+  [ -s "$keys/${!old}" ] && [ -s "$keys/${!new}" ] || break
+  export RCLONE_CONFIG_OLD_SSE_CUSTOMER_KEY_BASE64="$(cat "$keys/${!old}")"
+  export RCLONE_CONFIG_NEW_SSE_CUSTOMER_KEY_BASE64="$(cat "$keys/${!new}")"
   path="beekeepingit-backups-$env/$env/$database"
   rclone copy -v "OLD:$path/$from" "NEW:$path/$from-clean" || break
-  rclone check "OLD:$path/$from" "NEW:$path/$from-clean" || break
+  # --download: with our own keys the store has no checksum to compare.
+  rclone check --download "OLD:$path/$from" "NEW:$path/$from-clean" || break
   checked=$((checked + 1))
 done
 unset RCLONE_S3_ACCESS_KEY_ID RCLONE_S3_SECRET_ACCESS_KEY
+unset RCLONE_CONFIG_OLD_SSE_CUSTOMER_KEY_BASE64 RCLONE_CONFIG_NEW_SSE_CUSTOMER_KEY_BASE64
 [ "$checked" = 2 ] && echo "both copies are good" || echo "stop: a copy failed"
 ```
 
@@ -539,7 +627,9 @@ public route and the grants and migration Jobs do not run. Both databases are re
 ### If the cluster is gone
 
 1. Merge the change **first**.
-2. Run `cluster-ops` `up`. It refuses a `folder` that is already used.
+2. Run `cluster-ops` `up`. It refuses a `folder` that is already used, and a folder to restore from
+   whose newest backup does not open with the key in GitHub. Where GitHub lost the keys, put your
+   files in place and run the setup script first ([encryption keys](#the-encryption-keys)).
 3. [Reach the cluster](#reach-the-cluster).
 
 ### If the cluster is still there

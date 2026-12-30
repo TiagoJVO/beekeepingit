@@ -34,7 +34,8 @@ ACCESS, SECRET = "SCWWATCHKEYID", "watch-secret-value"
 ENV = {"GITHUB_REPOSITORY": "owner/repo", "GITHUB_REPOSITORY_OWNER": "Owner",
        "RUN_URL": "https://github.test/run/1",
        "STAGING_WATCH_ACCESS_KEY": ACCESS, "STAGING_WATCH_SECRET_KEY": SECRET,
-       "STAGING_CLUSTER_KEY_EXPIRES": "2028-01-01", "STAGING_WATCH_KEY_EXPIRES": "2028-01-01"}
+       "STAGING_APP_KEY_EXPIRES": "2028-01-01",
+       "STAGING_AUTHENTIK_KEY_EXPIRES": "2028-01-01", "STAGING_WATCH_KEY_EXPIRES": "2028-01-01"}
 
 
 def stamp(when):
@@ -244,13 +245,6 @@ class Listing(Base):
             self.store.put(f"{under}/base/20000101T000000/data.tar", NOW - HOUR)
         self.assertEqual(self.check(), "")
 
-    def test_the_read_is_tried_on_the_restored_folder_while_the_new_one_is_empty(self):
-        self.store.healthy("1")
-        self.store.read_status = 200
-        self.assertIn("not refused a read", self.check(RESTORE, since=NOW - HOUR))
-        reads = [path for path, query, *_ in self.store.asked if "list-type" not in query]
-        self.assertIn("/1/", reads[0])
-
     def test_only_folder_names_are_printed_from_the_bucket(self):
         self.store.healthy()
         for folder in ("old-7", "Not_A_Folder", "x" * 40):
@@ -269,20 +263,31 @@ class Listing(Base):
         self.assertNotIn("folder `1`", self.log())
 
     def test_the_watch_key_must_not_read(self):
+        # A name that is not there: an encrypted file may be refused for its key alone (400).
         self.store.healthy()
-        for status in (200, 206, 404, 500):
+        for status in (200, 206, 400, 404, 500):
             self.store.read_status, self.store.asked = status, []
             self.assertIn(f"HTTP {status}", self.check(), status)
             reads = [a for a in self.store.asked if "list-type" not in a[1]]
             self.assertEqual({read for *_, read in reads}, {False})
-        self.store.read_status = 403
+        self.store.read_status, self.store.asked = 403, []
         self.assertEqual(self.check(), "")
+        reads = {path for path, query, *_ in self.store.asked if "list-type" not in query}
+        self.assertEqual({path.rsplit("/", 1)[0] for path in reads},
+                         {f"/beekeepingit-backups-staging/staging/{d}" for d in ("app", "authentik")})
+        for path in reads:
+            self.assertNotIn(path.split("/", 2)[2], self.store.objects)
+
+    def test_the_read_is_tried_in_an_empty_bucket_too(self):
+        self.store.read_status = 404
+        self.assertIn("not refused a read", self.check(since=NOW - MINUTE))
 
 
 class KeyDates(Base):
     def test_within_30_days(self):
         self.store.healthy()
-        for name, words in (("STAGING_CLUSTER_KEY_EXPIRES", "cluster's key"),
+        for name, words in (("STAGING_APP_KEY_EXPIRES", "the app database's key"),
+                            ("STAGING_AUTHENTIK_KEY_EXPIRES", "Authentik database's key"),
                             ("STAGING_WATCH_KEY_EXPIRES", "watch key")):
             self.assertEqual(self.check(**{name: "2027-01-10"}), "")  # 31 days
             for date in ("2027-01-09", "2026-12-01"):
@@ -298,9 +303,9 @@ class KeyDates(Base):
 
     def test_also_while_paused_and_when_the_listing_fails(self):
         self.github.runs = [("scale-down", "success", NOW - HOUR)]
-        self.assertIn("2026-12-11", self.check(STAGING_CLUSTER_KEY_EXPIRES="2026-12-11"))
+        self.assertIn("2026-12-11", self.check(STAGING_APP_KEY_EXPIRES="2026-12-11"))
         self.store.list_answers = [403] * 3
-        self.assertIn("2026-12-11", self.check(STAGING_CLUSTER_KEY_EXPIRES="2026-12-11"))
+        self.assertIn("2026-12-11", self.check(STAGING_APP_KEY_EXPIRES="2026-12-11"))
 
 
 class Times(Base):
