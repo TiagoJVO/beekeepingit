@@ -22,6 +22,11 @@ type OrganizationsAuditLog struct {
 	Change         []byte             `json:"change"`
 }
 
+type OrganizationsDeletedDeliveryTime struct {
+	ID          pgtype.UUID        `json:"id"`
+	AttemptedAt pgtype.Timestamptz `json:"attempted_at"`
+}
+
 type OrganizationsInvitation struct {
 	ID                   pgtype.UUID          `json:"id"`
 	OrganizationID       pgtype.UUID          `json:"organization_id"`
@@ -36,6 +41,7 @@ type OrganizationsInvitation struct {
 	CreatedAt            pgtype.Timestamptz   `json:"created_at"`
 	UpdatedAt            pgtype.Timestamptz   `json:"updated_at"`
 	DeliveryAttemptTimes []pgtype.Timestamptz `json:"delivery_attempt_times"`
+	RequiresAcceptance   bool                 `json:"requires_acceptance"`
 }
 
 type OrganizationsMembership struct {
@@ -57,4 +63,9 @@ type OrganizationsOrganization struct {
 	CreatedBy          pgtype.UUID        `json:"created_by"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type OrganizationsPendingPurge struct {
+	OrganizationID pgtype.UUID        `json:"organization_id"`
+	DeletedAt      pgtype.Timestamptz `json:"deleted_at"`
 }

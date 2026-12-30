@@ -79,3 +79,27 @@ WHERE (sqlc.narg('cursor')::uuid IS NULL OR o.id < sqlc.narg('cursor')::uuid)
   AND (sqlc.narg('q')::text IS NULL OR o.name ILIKE sqlc.narg('q')::text ESCAPE '\')
 ORDER BY o.id DESC
 LIMIT $1;
+
+-- name: DeleteOrganization :exec
+DELETE FROM organizations.organizations WHERE id = $1;
+
+-- name: InsertPendingPurge :exec
+INSERT INTO organizations.pending_purges (organization_id) VALUES ($1);
+
+-- name: HasPendingPurge :one
+SELECT EXISTS (SELECT 1 FROM organizations.pending_purges WHERE organization_id = $1);
+
+-- name: ListDuePurges :many
+SELECT organization_id FROM organizations.pending_purges
+WHERE deleted_at < sqlc.arg(before)::timestamptz
+ORDER BY deleted_at
+LIMIT sqlc.arg('limit');
+
+-- name: DeletePendingPurge :exec
+DELETE FROM organizations.pending_purges WHERE organization_id = $1;
+
+-- name: HasOverduePurge :one
+SELECT EXISTS (
+    SELECT 1 FROM organizations.pending_purges
+    WHERE deleted_at < clock_timestamp() - INTERVAL '36 hours'
+);

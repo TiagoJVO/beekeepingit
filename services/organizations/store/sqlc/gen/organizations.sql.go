@@ -57,6 +57,24 @@ func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganization
 	return i, err
 }
 
+const deleteOrganization = `-- name: DeleteOrganization :exec
+DELETE FROM organizations.organizations WHERE id = $1
+`
+
+func (q *Queries) DeleteOrganization(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteOrganization, id)
+	return err
+}
+
+const deletePendingPurge = `-- name: DeletePendingPurge :exec
+DELETE FROM organizations.pending_purges WHERE organization_id = $1
+`
+
+func (q *Queries) DeletePendingPurge(ctx context.Context, organizationID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deletePendingPurge, organizationID)
+	return err
+}
+
 const getOrganizationForUpdate = `-- name: GetOrganizationForUpdate :one
 SELECT id, name, address, registration_number, locale, created_by, created_at, updated_at
 FROM organizations.organizations
@@ -84,6 +102,72 @@ func (q *Queries) GetOrganizationForUpdate(ctx context.Context, id pgtype.UUID) 
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const hasOverduePurge = `-- name: HasOverduePurge :one
+SELECT EXISTS (
+    SELECT 1 FROM organizations.pending_purges
+    WHERE deleted_at < clock_timestamp() - INTERVAL '36 hours'
+)
+`
+
+func (q *Queries) HasOverduePurge(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOverduePurge)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hasPendingPurge = `-- name: HasPendingPurge :one
+SELECT EXISTS (SELECT 1 FROM organizations.pending_purges WHERE organization_id = $1)
+`
+
+func (q *Queries) HasPendingPurge(ctx context.Context, organizationID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPendingPurge, organizationID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const insertPendingPurge = `-- name: InsertPendingPurge :exec
+INSERT INTO organizations.pending_purges (organization_id) VALUES ($1)
+`
+
+func (q *Queries) InsertPendingPurge(ctx context.Context, organizationID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, insertPendingPurge, organizationID)
+	return err
+}
+
+const listDuePurges = `-- name: ListDuePurges :many
+SELECT organization_id FROM organizations.pending_purges
+WHERE deleted_at < $1::timestamptz
+ORDER BY deleted_at
+LIMIT $2
+`
+
+type ListDuePurgesParams struct {
+	Before pgtype.Timestamptz `json:"before"`
+	Limit  int32              `json:"limit"`
+}
+
+func (q *Queries) ListDuePurges(ctx context.Context, arg ListDuePurgesParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listDuePurges, arg.Before, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var organization_id pgtype.UUID
+		if err := rows.Scan(&organization_id); err != nil {
+			return nil, err
+		}
+		items = append(items, organization_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listOrganizations = `-- name: ListOrganizations :many

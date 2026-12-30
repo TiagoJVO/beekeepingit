@@ -167,6 +167,11 @@ func registerMemberAndInvitationRoutes(r chi.Router, pool *pgxpool.Pool, q *sqlc
 	// is claimed under the same per-org lock the create budget takes.
 	r.Post("/organizations/{orgId}/invitations/{invitationId}/resend", resendInvitationHandler(pool, q, resolver, sender))
 	r.Delete("/organizations/{orgId}/invitations/{invitationId}", revokeInvitationHandler(pool, q, resolver))
+	// Leaving, switching and deleting (#506): leave.go, my_invitations.go.
+	r.Get("/organizations/{orgId}/leave-check", leaveCheckHandler(q, resolver))
+	r.Post("/organizations/{orgId}/leave", leaveHandler(pool, q, resolver))
+	r.Get("/organizations/me/invitations", listMyInvitationsHandler(q, resolver))
+	r.Post("/organizations/me/invitations/{invitationId}/accept", acceptMyInvitationHandler(pool, q, resolver))
 }
 
 // requireOrgMember resolves the caller's active membership and asserts {orgId}
@@ -413,8 +418,8 @@ func createInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 			// an open relay does not hold under the only attack that matters.
 			// Locking serializes this org's invitation creations, so the
 			// count is stable until this transaction commits.
-			if _, err := txq.LockOrganizationForUpdate(r.Context(), member.OrgID); err != nil {
-				return fmt.Errorf("lock organization for invitation budget: %w", err)
+			if err := lockOrganization(r.Context(), txq, member.OrgID); err != nil {
+				return err
 			}
 			if err := recheckAdmin(r.Context(), txq, member); err != nil {
 				return err
@@ -607,8 +612,8 @@ func resendInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 		)
 		txErr := withTx(r.Context(), pool, func(tx pgx.Tx) error {
 			txq := q.WithTx(tx)
-			if _, err := txq.LockOrganizationForUpdate(r.Context(), member.OrgID); err != nil {
-				return fmt.Errorf("lock organization for invitation resend: %w", err)
+			if err := lockOrganization(r.Context(), txq, member.OrgID); err != nil {
+				return err
 			}
 			if err := recheckAdmin(r.Context(), txq, member); err != nil {
 				return err
@@ -746,8 +751,8 @@ func revokeInvitationHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 		var revoked invitationRow
 		txErr := withTx(r.Context(), pool, func(tx pgx.Tx) error {
 			txq := q.WithTx(tx)
-			if _, err := txq.LockOrganizationForUpdate(r.Context(), member.OrgID); err != nil {
-				return fmt.Errorf("lock organization for invitation revoke: %w", err)
+			if err := lockOrganization(r.Context(), txq, member.OrgID); err != nil {
+				return err
 			}
 			if err := recheckAdmin(r.Context(), txq, member); err != nil {
 				return err
@@ -823,7 +828,7 @@ func acceptPendingInvitationByEmail(ctx context.Context, pool *pgxpool.Pool, q *
 		return callerMembership{}, fmt.Errorf("get pending invitation by email: %w", err)
 	}
 
-	var membership sqlcgen.OrganizationsMembership
+	var membership callerMembership
 	txErr := withTx(ctx, pool, func(tx pgx.Tx) error {
 		txq := q.WithTx(tx)
 
@@ -838,92 +843,101 @@ func acceptPendingInvitationByEmail(ctx context.Context, pool *pgxpool.Pool, q *
 		// is a deadlock cycle, and the side that loses it is a 500 out of
 		// GET /v1/organizations/me at the invitee's very first login. Every
 		// transaction here now takes the organization row first.
-		if _, err := txq.LockOrganizationForUpdate(ctx, invitation.OrganizationID); err != nil {
-			return fmt.Errorf("lock organization for invitation accept: %w", err)
+		if err := lockOrganization(ctx, txq, invitation.OrganizationID); err != nil {
+			return err
 		}
-		now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
-
-		existing, err := txq.GetMembership(ctx, sqlcgen.GetMembershipParams{
-			OrganizationID: invitation.OrganizationID,
-			UserID:         userID,
-		})
-		hasRow := err == nil
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("get existing membership: %w", err)
-		}
-		// The lookup above ran outside the lock, so a removal may have
-		// committed since: check again that this invitation is newer (#459).
-		if hasRow && existing.Status == "removed" && !existing.UpdatedAt.Time.Before(invitation.CreatedAt.Time) {
-			return fmt.Errorf("invitation predates the member's removal: %w", pgx.ErrNoRows)
-		}
-
-		accepted, err := txq.AcceptInvitation(ctx, invitation.ID)
-		if err != nil {
-			// Lost the race with another accept/revoke of the same
-			// invitation between the read above and this update. Wrapped
-			// with %w (not returned bare) -- errors.Is unwraps through it,
-			// so getMyOrganization's errors.Is(err, pgx.ErrNoRows) still
-			// matches; the caller still has no org.
-			return fmt.Errorf("accept invitation: %w", err)
-		}
-
-		// History (FR-HIS-1, #165): the accept is an update on the
-		// invitation (pending -> accepted) -- the accepting user IS the
-		// actor here (there is no admin action on this path), in the same
-		// transaction as the domain update (history.md section 4).
-		// actor_scope (#470) is always actorScopeMember: this is the
-		// invitee's own self-service accept-on-login, never reachable via
-		// the platform-operator carve-out (there is no callerMembership with
-		// an AuthorizedVia to derive from at this call site).
-		if err := writeAuditLog(ctx, txq, accepted.OrganizationID, entityTypeInvitation, accepted.ID, userID, actorScopeMember, now,
-			history.ChangeUpdate, invitationFields(invitationRow(invitation)), invitationFields(invitationRow(accepted))); err != nil {
-			return fmt.Errorf("write invitation audit log: %w", err)
-		}
-
-		// UNIQUE(organization_id, user_id) keeps one row per person, so
-		// someone who was removed comes back on their old row (#459).
-		changeType := history.ChangeCreate
-		var before map[string]any
-		switch {
-		case !hasRow:
-			membership, err = txq.CreateMembershipWithRole(ctx, sqlcgen.CreateMembershipWithRoleParams{
-				ID:             pgtype.UUID{Bytes: uuid.New(), Valid: true},
-				OrganizationID: accepted.OrganizationID,
-				UserID:         userID,
-				Role:           accepted.Role,
-			})
-			if err != nil {
-				return fmt.Errorf("create membership: %w", err)
-			}
-		case existing.Status == "removed":
-			membership, err = txq.ReactivateMembership(ctx, sqlcgen.ReactivateMembershipParams{
-				OrganizationID: accepted.OrganizationID,
-				UserID:         userID,
-				Role:           accepted.Role,
-			})
-			if err != nil {
-				return fmt.Errorf("reactivate membership: %w", err)
-			}
-			changeType, before = history.ChangeUpdate, membershipFields(existing)
-		case existing.Status == "active":
-			membership = existing
-			return nil
-		default:
-			return fmt.Errorf("unexpected membership status %q", existing.Status)
-		}
-
-		// The membership's own history row, same transaction (mirrors
-		// organizations.go's createOrganization writing both the org's and its
-		// creator membership's rows together). Same actor_scope reasoning as
-		// the invitation's own accept row above.
-		if err := writeAuditLog(ctx, txq, membership.OrganizationID, entityTypeMembership, membership.ID, userID, actorScopeMember, now,
-			changeType, before, membershipFields(membership)); err != nil {
-			return fmt.Errorf("write membership audit log: %w", err)
-		}
-		return nil
+		membership, err = acceptInvitationTx(ctx, txq, invitationRow(invitation), userID)
+		return err
 	})
 	if txErr != nil {
 		return callerMembership{}, txErr
+	}
+	return membership, nil
+}
+
+// acceptInvitationTx marks invitation accepted and gives userID the membership
+// it offers, with their history rows. The caller's transaction holds the
+// organization lock. pgx.ErrNoRows means the invitation cannot be accepted.
+func acceptInvitationTx(ctx context.Context, txq *sqlcgen.Queries, invitation invitationRow, userID pgtype.UUID) (callerMembership, error) {
+	var none callerMembership
+	now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
+
+	var membership sqlcgen.OrganizationsMembership
+	existing, err := txq.GetMembership(ctx, sqlcgen.GetMembershipParams{
+		OrganizationID: invitation.OrganizationID,
+		UserID:         userID,
+	})
+	hasRow := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return none, fmt.Errorf("get existing membership: %w", err)
+	}
+	// The invitation was found outside the lock, so a removal may have
+	// committed since: check again that this invitation is newer (#459).
+	if hasRow && existing.Status == "removed" && !existing.UpdatedAt.Time.Before(invitation.CreatedAt.Time) {
+		return none, fmt.Errorf("invitation predates the member's removal: %w", pgx.ErrNoRows)
+	}
+
+	accepted, err := txq.AcceptInvitation(ctx, invitation.ID)
+	if err != nil {
+		// Lost the race with another accept/revoke of the same
+		// invitation between the read above and this update. Wrapped
+		// with %w (not returned bare) -- errors.Is unwraps through it,
+		// so getMyOrganization's errors.Is(err, pgx.ErrNoRows) still
+		// matches; the caller still has no org.
+		return none, fmt.Errorf("accept invitation: %w", err)
+	}
+
+	// History (FR-HIS-1, #165): the accept is an update on the
+	// invitation (pending -> accepted) -- the accepting user IS the
+	// actor here (there is no admin action on this path), in the same
+	// transaction as the domain update (history.md section 4).
+	// actor_scope (#470) is always actorScopeMember: this is the
+	// invitee's own self-service accept-on-login, never reachable via
+	// the platform-operator carve-out (there is no callerMembership with
+	// an AuthorizedVia to derive from at this call site).
+	if err := writeAuditLog(ctx, txq, accepted.OrganizationID, entityTypeInvitation, accepted.ID, userID, actorScopeMember, now,
+		history.ChangeUpdate, invitationFields(invitation), invitationFields(invitationRow(accepted))); err != nil {
+		return none, fmt.Errorf("write invitation audit log: %w", err)
+	}
+
+	// UNIQUE(organization_id, user_id) keeps one row per person, so
+	// someone who was removed comes back on their old row (#459).
+	changeType := history.ChangeCreate
+	var before map[string]any
+	switch {
+	case !hasRow:
+		membership, err = txq.CreateMembershipWithRole(ctx, sqlcgen.CreateMembershipWithRoleParams{
+			ID:             pgtype.UUID{Bytes: uuid.New(), Valid: true},
+			OrganizationID: accepted.OrganizationID,
+			UserID:         userID,
+			Role:           accepted.Role,
+		})
+		if err != nil {
+			return none, fmt.Errorf("create membership: %w", err)
+		}
+	case existing.Status == "removed":
+		membership, err = txq.ReactivateMembership(ctx, sqlcgen.ReactivateMembershipParams{
+			OrganizationID: accepted.OrganizationID,
+			UserID:         userID,
+			Role:           accepted.Role,
+		})
+		if err != nil {
+			return none, fmt.Errorf("reactivate membership: %w", err)
+		}
+		changeType, before = history.ChangeUpdate, membershipFields(existing)
+	case existing.Status == "active":
+		return callerMembership{OrgID: existing.OrganizationID, UserID: userID, Role: existing.Role}, nil
+	default:
+		return none, fmt.Errorf("unexpected membership status %q", existing.Status)
+	}
+
+	// The membership's own history row, same transaction (mirrors
+	// organizations.go's createOrganization writing both the org's and its
+	// creator membership's rows together). Same actor_scope reasoning as
+	// the invitation's own accept row above.
+	if err := writeAuditLog(ctx, txq, membership.OrganizationID, entityTypeMembership, membership.ID, userID, actorScopeMember, now,
+		changeType, before, membershipFields(membership)); err != nil {
+		return none, fmt.Errorf("write membership audit log: %w", err)
 	}
 	return callerMembership{OrgID: membership.OrganizationID, UserID: userID, Role: membership.Role}, nil
 }

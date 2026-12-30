@@ -849,6 +849,16 @@ func createOrganization(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRes
 			if err != nil {
 				return fmt.Errorf("create organization: %w", err)
 			}
+			// The id of a deleted organization cannot be claimed while its data
+			// waits for the purge (#506). Asked after the insert: a concurrent
+			// deletion has committed by the time the insert returns.
+			beingPurged, err := txq.HasPendingPurge(r.Context(), org.ID)
+			if err != nil {
+				return fmt.Errorf("check pending purge: %w", err)
+			}
+			if beingPurged {
+				return errIDBeingPurged
+			}
 
 			// History (FR-HIS-1, #165): the org's own create row, in the
 			// same D-3 transaction as the domain write. occurred_at is
@@ -889,6 +899,10 @@ func createOrganization(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRes
 			}
 			return nil
 		})
+		if errors.Is(txErr, errIDBeingPurged) {
+			problem.Write(w, r, problem.Conflict("an organisation with this id already exists"))
+			return
+		}
 		if txErr != nil {
 			if isUniqueViolation(txErr) {
 				if !org.ID.Valid {
@@ -1035,6 +1049,8 @@ func getOrganization(q *sqlcgen.Queries, resolver UserResolver) http.HandlerFunc
 // rolls back, leaving the org unchanged) rather than proceeding with the write.
 var errStaleIfMatch = errors.New("api: stale If-Match on organization update")
 
+var errIDBeingPurged = errors.New("api: organization id is waiting to be purged")
+
 // updateOrganizationRequest is the PATCH /organizations/{orgId} request body
 // (OrganizationUpdate schema): name, address and/or registration_number.
 // All are pointers so an absent key is distinguishable from a supplied one,
@@ -1101,19 +1117,11 @@ func updateOrganization(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRes
 			txq := q.WithTx(tx)
 			// Row-locking read (FOR UPDATE) so the If-Match check and the write
 			// are atomic against a concurrent PATCH (optimistic concurrency,
-			// FR-TEN-2). For the ordinary membership path, member.OrgID is
-			// guaranteed to exist -- the caller's active membership references
-			// it -- so pgx.ErrNoRows here is a genuine fault, not a business
-			// 404. #466: on the platform-operator path there is no membership
-			// row backing this guarantee -- member.OrgID's existence was only
-			// confirmed by platform_authz.go's own, separate GetOrganization
-			// read moments earlier (a TOCTOU window: the org could theoretically
-			// be deleted between that check and this one). Still treated as a
-			// fault today because no endpoint deletes an organization -- if one
-			// is ever added, this call site needs its own pgx.ErrNoRows -> 404
-			// handling for the platform path, the same way platform_authz.go's
-			// GetOrganization already does.
+			// FR-TEN-2). No row: the organization was deleted meanwhile (#506).
 			current, err := txq.GetOrganizationForUpdate(r.Context(), member.OrgID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errOrganizationGone
+			}
 			if err != nil {
 				return fmt.Errorf("get organization for update: %w", err)
 			}

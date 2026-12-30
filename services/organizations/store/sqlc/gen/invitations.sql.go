@@ -152,17 +152,24 @@ func (q *Queries) ClaimInvitationDeliverySlot(ctx context.Context, arg ClaimInvi
 }
 
 const countAllInvitationDeliveriesSince = `-- name: CountAllInvitationDeliveriesSince :one
-SELECT count(*) AS used
-FROM organizations.invitations i
-CROSS JOIN LATERAL unnest(i.delivery_attempt_times) AS a(at)
-WHERE i.last_delivery_at >= $1::timestamptz
-  AND a.at >= $1::timestamptz
+SELECT ((
+    SELECT count(*)
+    FROM organizations.invitations i
+    CROSS JOIN LATERAL unnest(i.delivery_attempt_times) AS a(at)
+    WHERE i.last_delivery_at >= $1::timestamptz
+      AND a.at >= $1::timestamptz
+) + (
+    SELECT count(*)
+    FROM organizations.deleted_delivery_times d
+    WHERE d.attempted_at >= $1::timestamptz
+))::bigint AS used
 `
 
 // The whole environment's outbound mail (#417, NFR-SEC-1). Counts across
 // organizations on purpose and returns a number only, no organization's data.
 // ClaimInvitationDeliverySlot writes last_delivery_at with every attempt time, so
 // no row last used before `since` has a time to count, and none is unnested.
+// Deleted organizations' sends still count (#506).
 func (q *Queries) CountAllInvitationDeliveriesSince(ctx context.Context, since pgtype.Timestamptz) (int64, error) {
 	row := q.db.QueryRow(ctx, countAllInvitationDeliveriesSince, since)
 	var used int64
@@ -294,6 +301,15 @@ func (q *Queries) DatabaseNow(ctx context.Context) (pgtype.Timestamptz, error) {
 	return column_1, err
 }
 
+const deleteOrganizationInvitations = `-- name: DeleteOrganizationInvitations :exec
+DELETE FROM organizations.invitations WHERE organization_id = $1
+`
+
+func (q *Queries) DeleteOrganizationInvitations(ctx context.Context, organizationID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteOrganizationInvitations, organizationID)
+	return err
+}
+
 const getInvitation = `-- name: GetInvitation :one
 SELECT id, organization_id, email, role, status, delivery_status, delivery_error,
        delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
@@ -341,11 +357,70 @@ func (q *Queries) GetInvitation(ctx context.Context, arg GetInvitationParams) (G
 	return i, err
 }
 
+const getInvitationForAddress = `-- name: GetInvitationForAddress :one
+SELECT id, organization_id, email, role, status, delivery_status, delivery_error,
+       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
+FROM organizations.invitations
+WHERE invitations.id = $1 AND lower(email) = lower($2) AND invitations.status = 'pending'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM organizations.memberships m
+    WHERE m.organization_id = invitations.organization_id
+      AND m.user_id = $3
+      AND m.status = 'removed'
+      AND m.updated_at >= invitations.created_at
+  )
+`
+
+type GetInvitationForAddressParams struct {
+	ID     pgtype.UUID `json:"id"`
+	Email  string      `json:"email"`
+	UserID pgtype.UUID `json:"user_id"`
+}
+
+type GetInvitationForAddressRow struct {
+	ID               pgtype.UUID        `json:"id"`
+	OrganizationID   pgtype.UUID        `json:"organization_id"`
+	Email            string             `json:"email"`
+	Role             string             `json:"role"`
+	Status           string             `json:"status"`
+	DeliveryStatus   string             `json:"delivery_status"`
+	DeliveryError    string             `json:"delivery_error"`
+	DeliveryAttempts int32              `json:"delivery_attempts"`
+	LastDeliveryAt   pgtype.Timestamptz `json:"last_delivery_at"`
+	InvitedBy        pgtype.UUID        `json:"invited_by"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+// One pending invitation to a verified address, not older than this user's
+// removal from its organization (#459, #506).
+func (q *Queries) GetInvitationForAddress(ctx context.Context, arg GetInvitationForAddressParams) (GetInvitationForAddressRow, error) {
+	row := q.db.QueryRow(ctx, getInvitationForAddress, arg.ID, arg.Email, arg.UserID)
+	var i GetInvitationForAddressRow
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Email,
+		&i.Role,
+		&i.Status,
+		&i.DeliveryStatus,
+		&i.DeliveryError,
+		&i.DeliveryAttempts,
+		&i.LastDeliveryAt,
+		&i.InvitedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getPendingInvitationByEmail = `-- name: GetPendingInvitationByEmail :one
 SELECT id, organization_id, email, role, status, delivery_status, delivery_error,
        delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
 FROM organizations.invitations
 WHERE lower(email) = lower($1) AND status = 'pending'
+  AND NOT requires_acceptance
   AND NOT EXISTS (
     SELECT 1
     FROM organizations.memberships m
@@ -389,6 +464,9 @@ type GetPendingInvitationByEmailRow struct {
 // able to join. Delivery state drives what the ADMIN sees, never who may
 // accept.
 //
+// One that was waiting when the address left another organization is accepted
+// only explicitly (#506, requires_acceptance).
+//
 // An invitation made before this user was removed from its organization never
 // matches (#459): it must not bring them back. The test belongs here, not only
 // in the accept transaction: the oldest invitation wins, so a stale one would
@@ -411,6 +489,24 @@ func (q *Queries) GetPendingInvitationByEmail(ctx context.Context, arg GetPendin
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const keepDeliveryTimes = `-- name: KeepDeliveryTimes :exec
+INSERT INTO organizations.deleted_delivery_times (attempted_at)
+SELECT a.at
+FROM organizations.invitations i
+CROSS JOIN LATERAL unnest(i.delivery_attempt_times) AS a(at)
+WHERE i.organization_id = $1 AND a.at >= $2::timestamptz
+`
+
+type KeepDeliveryTimesParams struct {
+	OrganizationID pgtype.UUID        `json:"organization_id"`
+	Since          pgtype.Timestamptz `json:"since"`
+}
+
+func (q *Queries) KeepDeliveryTimes(ctx context.Context, arg KeepDeliveryTimesParams) error {
+	_, err := q.db.Exec(ctx, keepDeliveryTimes, arg.OrganizationID, arg.Since)
+	return err
 }
 
 const listInvitations = `-- name: ListInvitations :many
@@ -480,6 +576,69 @@ func (q *Queries) ListInvitations(ctx context.Context, arg ListInvitationsParams
 	return items, nil
 }
 
+const listInvitationsForAddress = `-- name: ListInvitationsForAddress :many
+SELECT i.id, o.name AS organization_name, i.role, i.created_at
+FROM organizations.invitations i
+JOIN organizations.organizations o ON o.id = i.organization_id
+WHERE lower(i.email) = lower($1) AND i.status = 'pending'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM organizations.memberships m
+    WHERE m.organization_id = i.organization_id
+      AND m.user_id = $2
+      AND (m.status = 'active' OR (m.status = 'removed' AND m.updated_at >= i.created_at))
+  )
+  AND ($3::uuid IS NULL OR i.id < $3::uuid)
+ORDER BY i.id DESC
+LIMIT $4
+`
+
+type ListInvitationsForAddressParams struct {
+	Email  string      `json:"email"`
+	UserID pgtype.UUID `json:"user_id"`
+	Cursor pgtype.UUID `json:"cursor"`
+	Limit  int32       `json:"limit"`
+}
+
+type ListInvitationsForAddressRow struct {
+	ID               pgtype.UUID        `json:"id"`
+	OrganizationName string             `json:"organization_name"`
+	Role             string             `json:"role"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+// The same invitations, for the person to choose from, without their own
+// organization's (#506). Crosses organizations by the verified address only.
+func (q *Queries) ListInvitationsForAddress(ctx context.Context, arg ListInvitationsForAddressParams) ([]ListInvitationsForAddressRow, error) {
+	rows, err := q.db.Query(ctx, listInvitationsForAddress,
+		arg.Email,
+		arg.UserID,
+		arg.Cursor,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInvitationsForAddressRow
+	for rows.Next() {
+		var i ListInvitationsForAddressRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationName,
+			&i.Role,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockInvitationDailyCeiling = `-- name: LockInvitationDailyCeiling :exec
 SELECT pg_advisory_xact_lock(hashtext('organizations.invitation_daily_ceiling'))
 `
@@ -488,6 +647,16 @@ SELECT pg_advisory_xact_lock(hashtext('organizations.invitation_daily_ceiling'))
 // and spent (#417). Released at the end of the transaction.
 func (q *Queries) LockInvitationDailyCeiling(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockInvitationDailyCeiling)
+	return err
+}
+
+const pruneDeletedDeliveryTimes = `-- name: PruneDeletedDeliveryTimes :exec
+DELETE FROM organizations.deleted_delivery_times
+WHERE attempted_at < $1::timestamptz
+`
+
+func (q *Queries) PruneDeletedDeliveryTimes(ctx context.Context, before pgtype.Timestamptz) error {
+	_, err := q.db.Exec(ctx, pruneDeletedDeliveryTimes, before)
 	return err
 }
 
@@ -560,6 +729,24 @@ func (q *Queries) RecordInvitationDeliveryOutcome(ctx context.Context, arg Recor
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const requireAcceptanceElsewhere = `-- name: RequireAcceptanceElsewhere :exec
+UPDATE organizations.invitations
+SET requires_acceptance = true
+WHERE organization_id <> $1 AND lower(email) = lower($2) AND status = 'pending'
+`
+
+type RequireAcceptanceElsewhereParams struct {
+	OrganizationID pgtype.UUID `json:"organization_id"`
+	Email          string      `json:"email"`
+}
+
+// On a leave or a deletion: what was already waiting at other organizations must
+// be accepted explicitly (#506). updated_at stays: the invitation did not change.
+func (q *Queries) RequireAcceptanceElsewhere(ctx context.Context, arg RequireAcceptanceElsewhereParams) error {
+	_, err := q.db.Exec(ctx, requireAcceptanceElsewhere, arg.OrganizationID, arg.Email)
+	return err
 }
 
 const revokeInvitation = `-- name: RevokeInvitation :one
