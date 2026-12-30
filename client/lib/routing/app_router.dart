@@ -18,6 +18,7 @@ import '../features/apiaries/apiary_detail_screen.dart';
 import '../features/apiaries/apiary_form_screen.dart';
 import '../features/auth/leaving_screen.dart';
 import '../features/auth/login_screen.dart';
+import '../features/export/export_screen.dart';
 import '../features/history/history_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/journeys/journey_detail_screen.dart';
@@ -418,6 +419,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'organizationDetails',
         onExit: confirmDiscard(),
         builder: (context, state) => const OrganizationDetailsScreen(),
+      ),
+      // The export of the organization's data (#69, FR-IE-1), every member's.
+      GoRoute(
+        path: '/organization/export',
+        name: 'organizationExport',
+        builder: (context, state) => const ExportScreen(),
       ),
       // The stock-declaration log (#298, FR-AP-10). A normal authenticated
       // route reached from the account screen and from the needs-fix list's

@@ -41,6 +41,8 @@ dependencies:
   crypto: ^3.0.8
   meta: ^1.19.0
   clock: ^1.1.2
+  # The zip of the organization export (#69).
+  archive: ^4.0.9
   web: ^1.1.2
   uuid: ^4.7.0
   # Provider-agnostic OIDC: discovery (`Issuer.discover`) + Authorization Code

@@ -153,8 +153,7 @@ var typeSchemas = map[string][]attrSpec{
 	// FR-AC-1, D-19) is an OPTIONAL free-text lot/batch identifier captured
 	// at harvest time for future traceability (Reg (EC) 178/2002 Art. 18,
 	// Reg (EU) 931/2011, Dir 2011/91/EU, Dir 2001/110/EC as amended by Dir
-	// (EU) 2024/1438) — capture-side only here; surfacing it in exports is
-	// a separate story (EPIC-09-NEW-C) blocked by #292, not this schema.
+	// (EU) 2024/1438). The data export has it (#294).
 	TypeHarvest: {
 		{key: "honey_supers", required: true, kind: kindInteger, min: floatPtr(0)},
 		{key: "honey_kg", kind: kindNumber, min: floatPtr(0)},

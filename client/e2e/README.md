@@ -131,6 +131,10 @@ config and back while two devices hold an apiary they could not send. It needs
 CI runs it when something that can change the answer moved. The other config is the released one
 without its last query.
 
+**`tests/export.spec.ts`** (#69, #294, FR-IE-1) makes an apiary, a journey and a harvest over REST,
+saves the organization's data as CSV and as JSON from the export screen, opens the zips and compares
+them with those records.
+
 **`tests/two-step.spec.ts`** (#896) makes an account, adds a passkey on the account page with Chrome's
 virtual authenticator, and expects to be asked for it at the next sign-in. It needs
 `E2E_KUBE_NAMESPACE`.

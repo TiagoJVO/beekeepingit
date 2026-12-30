@@ -78,8 +78,7 @@ final Map<String, List<_AttrSpec>> _typeSchemas = {
     const _AttrSpec('hives_involved', kind: _Kind.integer, min: 0),
     // lot_batch (#292, FR-AC-1, D-19): optional free-text lot/batch
     // identifier captured at harvest time, for future traceability.
-    // Capture-side only — export coverage is a separate story
-    // (EPIC-09-NEW-C).
+    // The data export has it (#294, features/export/).
     const _AttrSpec('lot_batch', maxLen: _maxLotBatchLength),
     const _AttrSpec('notes', maxLen: _maxNotesLength),
   ],
@@ -115,6 +114,12 @@ final Map<String, List<_AttrSpec>> _typeSchemas = {
   ],
   activityTypeGeneric: [const _AttrSpec('notes', maxLen: _maxNotesLength)],
 };
+
+/// Every attribute key of every type, in the order the registry names them.
+final List<String> knownActivityAttributeKeys = List.unmodifiable({
+  for (final specs in _typeSchemas.values)
+    for (final spec in specs) spec.key,
+});
 
 /// Validates [attributes] (already JSON-decoded, so a JSON number arrives as
 /// `num`) against [type]'s registered schema. Returns one

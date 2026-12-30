@@ -194,6 +194,7 @@ class OrganizationRepository {
   }
 
   static const _uuid = Uuid();
+  static const _timeout = Duration(seconds: 60);
 
   /// Fetches the caller's own organization, or throws [ApiException] (404)
   /// if they have none yet — the signal the org-completion gate probes for.
@@ -201,7 +202,7 @@ class OrganizationRepository {
     // Taken before the request: whose token it goes out with.
     final subject = _subject?.call();
     try {
-      final resp = await _api.get('/organizations/me');
+      final resp = await _api.get('/organizations/me', timeout: _timeout);
       // The version stamp of THIS read travels with the organization it
       // describes (see [Organization.etag]) — the cache keeps the body only.
       // Read before caching: an unreadable body must not replace a good one.

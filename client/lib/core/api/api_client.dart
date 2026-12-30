@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -121,10 +122,28 @@ class ApiClient {
   /// As [getJson], but also hands back the response headers (see
   /// [ApiResponse]) — for a caller that needs the `ETag` of the exact read it
   /// is about to base a write on (#601).
-  Future<ApiResponse> get(String path) async {
+  Future<ApiResponse> get(String path, {Duration? timeout}) async {
     final headers = await _headers();
-    final resp = await _send(() => _http.get(_uri(path), headers: headers));
+    final resp = await _send(() {
+      final request = _http.get(_uri(path), headers: headers);
+      return timeout == null ? request : request.timeout(timeout);
+    });
     return _response(resp);
+  }
+
+  /// The body of a `GET` as it arrived, for data kept byte for byte.
+  Future<Uint8List> getBytes(
+    String path, {
+    required Duration timeout,
+    Map<String, String>? headers,
+  }) async {
+    final merged = await _headers(headers);
+    final resp = await _send(
+      () => _http.get(_uri(path), headers: merged).timeout(timeout),
+    );
+    // Throws the response's Problem.
+    if (resp.statusCode < 200 || resp.statusCode >= 300) _decode(resp);
+    return resp.bodyBytes;
   }
 
   /// [headers] are merged into the standard set for this one request — the

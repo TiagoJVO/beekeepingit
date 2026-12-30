@@ -32,6 +32,7 @@ onException:    any unmatched location → /home/not-found (#638; logs the attem
 /account                   AccountScreen          features/account   (FR-AU-1)
   licences                 LicencesScreen         features/account   (#1088; `client/NOTICES`)
 /sync-needs-fix            SyncNeedsFixScreen      features/sync      (D-12 dead-letter)
+/organization/export       ExportScreen           features/export    (#69, FR-IE-1; export.md)
 /organization/details      OrganizationDetailsScreen features/organization (FR-AP-9, #296 — org
                                                   details incl. the beekeeper registration
                                                   number, the org-wide default; reached from
@@ -45,7 +46,7 @@ onException:    any unmatched location → /home/not-found (#638; logs the attem
   NOTE (#639, FR-UX-2/FR-AX-1): the routes above sit OUTSIDE the shell, so they have neither
   bottom navigation nor the rail, and the installed PWA (D-10, display: standalone) has no
   browser back button. The five NON-GATE ones (/organization/members, /account,
-  /sync-needs-fix, /organization/details, /stock-declarations) therefore each owe their OWN
+  /sync-needs-fix, /organization/details, /organization/export, /stock-declarations) therefore each owe their OWN
   AppBar `leading` back control with a tooltip. One rule says where it lands (#820):
   Back goes to the leaf's parent. Account's parent is /home; every screen listed in Account has
   /account. A second entry point may name itself in the URL, and Back then returns there
