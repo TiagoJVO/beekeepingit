@@ -494,6 +494,23 @@ jobs:
               purged = schemas(pod["spec"]["initContainers"] + pod["spec"]["containers"])
               if purged != served - {"identity"}:
                   found.append(f"the purge covers {sorted(purged)}, not {sorted(served - {'identity'})}")
+              # Each container holds its own schema's owner and nobody else's.
+              for c in pod["spec"]["initContainers"] + pod["spec"]["containers"]:
+                  secrets = {e["valueFrom"]["secretKeyRef"]["name"] for e in c.get("env", [])
+                             if "valueFrom" in e}
+                  own = {f"{schema}-migrator-credentials" for schema in schemas([c])}
+                  if secrets != own or "envFrom" in c:
+                      found.append(f"purge container {c['name']} reads {sorted(secrets)}, not {sorted(own)}")
+              if any(set(v) != {"name", "emptyDir"} for v in pod["spec"]["volumes"]):
+                  found.append("the purge pod mounts something besides an empty folder")
+              ports = set()
+              for d in docs:
+                  if (d["kind"] == "NetworkPolicy" and "Egress" in d["spec"]["policyTypes"]
+                          and selects(d["spec"]["podSelector"], pod["metadata"]["labels"])):
+                      for rule in d["spec"].get("egress", []):
+                          ports |= {p["port"] for p in rule.get("ports", [{"port": "any"}])}
+              if ports != {53, 5432}:
+                  found.append(f"the purge pod may leave on {sorted(map(str, ports))}")
               return found
 
           def select_purge(docs):
@@ -505,6 +522,20 @@ jobs:
                   if d["kind"] == "CronJob" and d["metadata"]["name"] == "organization-purge":
                       pod = d["spec"]["jobTemplate"]["spec"]["template"]["spec"]
                       pod["initContainers"] = [c for c in pod["initContainers"] if c["name"] != "todos"]
+
+          def purge_pod(docs):
+              return next(d for d in docs if d["kind"] == "CronJob" and d["metadata"]["name"]
+                          == "organization-purge")["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+
+          def borrowed_secret(docs):
+              env = purge_pod(docs)["initContainers"][-1]["env"]
+              next(e for e in env if e["name"] == "DB_PASSWORD")["valueFrom"]["secretKeyRef"]["name"] = (
+                  "organizations-migrator-credentials")
+
+          def open_egress(docs):
+              docs.append({"kind": "NetworkPolicy", "metadata": {"name": "extra-egress"}, "spec": {
+                  "podSelector": {"matchLabels": {"app.kubernetes.io/component": "purge"}},
+                  "policyTypes": ["Egress"], "egress": [{}]}})
 
           def route(docs, path):
               for d in docs:
@@ -558,6 +589,8 @@ jobs:
                                     ("an extra caller", extra_caller),
                                     ("a Service for the purge pod", select_purge),
                                     ("a schema left out of the purge", forgotten_schema),
+                                    ("another schema's owner in a purge container", borrowed_secret),
+                                    ("a way out of the purge pod", open_egress),
                                     ("an unlisted Go service", new_service),
                                     ("an IngressRoute to identity", ingress_route(
                                         lambda r: r["services"][0].update(name="identity"))),
@@ -615,6 +648,8 @@ jobs:
               check(record["args"] == ["nightly-done", "powersync-compact"]
                     and record["image"].split("/")[-1].startswith("services-organizations:"),
                     "nothing records the finished run")
+              check({e["valueFrom"]["secretKeyRef"]["name"] for e in record["env"] if "valueFrom" in e}
+                    == {"organizations-svc-credentials"}, "the record is not the runtime role")
               check(pod["volumes"] == service["volumes"] and one["volumeMounts"] == main["volumeMounts"],
                     "not the service's config map and probes folder")
               check(pod["securityContext"] == service["securityContext"]

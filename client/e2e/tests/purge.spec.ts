@@ -186,6 +186,12 @@ test("the last member's leave erases the organization everywhere (#506)", async 
     return dump.includes(marker) || dump.includes(Buffer.from(marker).toString("hex"));
   };
   await expect.poll(anywhere, { timeout: 90_000 }).toBe(false);
+  // Nor does any operation's data still name the organization itself.
+  await expect
+    .poll(() => storage(`SELECT count(*) FROM powersync.bucket_data WHERE data LIKE '%${gone}%'`), {
+      timeout: 90_000,
+    })
+    .toBe("0");
 
   await context.close();
 });

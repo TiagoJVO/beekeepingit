@@ -107,16 +107,16 @@ spec:
       value: {{ $root.Values.db.sslmode | quote }}
     - name: DB_SEARCH_PATH
       value: {{ $svc.db.schema | quote }}
-    # This schema's migrator, as the migrate Job's: never the runtime role.
+    # The purge is this schema's migrator, as the migrate Job; only it is.
     - name: DB_USER
       valueFrom:
         secretKeyRef:
-          name: {{ printf "%s-migrator-credentials" $svc.db.schema }}
+          name: {{ .secret | default (printf "%s-migrator-credentials" $svc.db.schema) }}
           key: username
     - name: DB_PASSWORD
       valueFrom:
         secretKeyRef:
-          name: {{ printf "%s-migrator-credentials" $svc.db.schema }}
+          name: {{ .secret | default (printf "%s-migrator-credentials" $svc.db.schema) }}
           key: password
   resources:
     {{- index $root.Values.global.resources $root.Values.resourceTier | toYaml | nindent 4 }}

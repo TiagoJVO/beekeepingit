@@ -97,7 +97,7 @@ spec:
               resources:
                 {{- toYaml .Values.compact.resources | nindent 16 }}
           containers:
-            {{- include "services.purgeContainer" (dict "root" $services "name" "organizations" "as" "record" "args" (list "nightly-done" "powersync-compact")) | nindent 12 }}
+            {{- include "services.purgeContainer" (dict "root" $services "name" "organizations" "as" "record" "secret" $services.Values.services.organizations.db.secret "args" (list "nightly-done" "powersync-compact")) | nindent 12 }}
           volumes:
             - name: config
               configMap:

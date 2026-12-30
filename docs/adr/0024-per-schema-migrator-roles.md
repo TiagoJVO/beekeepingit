@@ -197,9 +197,8 @@ Owner decision. The `organization-purge` CronJob erases deleted organizations, h
 owner can. So `<schema>_migrator` is mounted every night, and not only in the release's migrate Job,
 in one pod that runs the service images in sequence, each with its own schema's Secret, and reaches
 Postgres only. The ids to erase come from `organizations`; a compromise of that service can
-therefore order the deletion of whole organizations, at most 20 a run. PowerSync's compaction job
-records its finished run with the `organizations` migrator too. The rejected alternatives all gave
-a running role the right to delete history.
+therefore order the deletion of whole organizations, at most 20 a run. The rejected alternatives all
+gave a running role the right to delete history.
 
 ## Alternatives considered
 
