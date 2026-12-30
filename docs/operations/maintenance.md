@@ -320,10 +320,25 @@ night:
 kubectl -n <namespace> create job purge-now --from=cronjob/organization-purge
 ```
 
-More than 20 deletions waiting: each run takes 20 and ends as failed until none are left. Deletions
-that nobody asked for mean the `organizations` service may be compromised: suspend the CronJob
-(`kubectl -n <namespace> patch cronjob organization-purge -p '{"spec":{"suspend":true}}'`) before
-looking further.
+**A paused environment misses its night.** `cluster-ops` `scale-up` therefore runs both jobs once the
+release answers: a Job from `organization-purge`, then one from the compaction CronJob. It starts
+neither while the CronJobs are not there yet or are suspended, never fails the start because of them,
+and says so in its log.
+
+More than 20 deletions waiting: each run takes 20 and ends as failed until none are left.
+
+**Deletions that nobody asked for** mean the `organizations` service may be compromised. Stop the
+erasure before looking further, in this order: the release first, because the chart says
+`suspend: false` and the next upgrade would resume the CronJob.
+
+```sh
+flux suspend hr beekeepingit -n flux-system
+kubectl -n <namespace> patch cronjob organization-purge -p '{"spec":{"suspend":true}}'
+```
+
+Before resuming the release, remove the false rows from `organizations.pending_purges`. The
+organizations they name have already lost their members and invitations, so they need a
+[restore](backups.md#restore).
 
 ## The backup watch does not run
 
