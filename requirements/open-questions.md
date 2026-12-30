@@ -69,4 +69,7 @@ where there's a sensible one.
 ## Tier 4 — Smaller clarifications
 
 - **Q-EXPORT-PII** — Export (FR-IE-1) of activities tied to users may include PII;
-  confirm what's allowed under GDPR.
+  confirm what's allowed under GDPR. The organization export
+  ([export.md](../docs/architecture/export.md)) holds apiaries, activities, journeys, stock
+  declarations and the organization's name and registration number, free text included; it leaves out
+  members and who did each activity. #71 and #90 decide the rest.

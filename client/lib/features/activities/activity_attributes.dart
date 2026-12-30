@@ -78,8 +78,7 @@ final Map<String, List<_AttrSpec>> _typeSchemas = {
     const _AttrSpec('hives_involved', kind: _Kind.integer, min: 0),
     // lot_batch (#292, FR-AC-1, D-19): optional free-text lot/batch
     // identifier captured at harvest time, for future traceability.
-    // Capture-side only — export coverage is a separate story
-    // (EPIC-09-NEW-C).
+    // The data export has it (#294, features/export/).
     const _AttrSpec('lot_batch', maxLen: _maxLotBatchLength),
     const _AttrSpec('notes', maxLen: _maxNotesLength),
   ],
