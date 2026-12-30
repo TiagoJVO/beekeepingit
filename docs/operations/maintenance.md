@@ -175,7 +175,7 @@ the old one.
 | Email key                                                    | `staging-gate`, see [Replace the key](../../infra/README.md#replace-the-key) | **Email check**                                                     |
 | Scaleway API key, Cloudflare token                           | gate environments, see below                                                 | `cluster-ops` `up`                                                  |
 | Google client secret                                         | gate environments                                                            | `cluster-ops` `up`, then sign in                                    |
-| Platform operator, and `akadmin` if you changed its password | [Authentik](../../infra/README.md#the-platform-operator-account-899)         | Sign in                                                             |
+| Platform operator, and `akadmin` if you changed its password | [Authentik](../../infra/README.md#the-platform-operator-account-899)         | Sign in, with the second step                                       |
 | Backup storage keys, once there are some                     | gate environments, see [Replace the key](backups.md#replace-the-key)         | `cluster-ops` `up`                                                  |
 | `GITOPS_PR_TOKEN`                                            | this repository's secrets                                                    | Run **maintenance**                                                 |
 | `DEPLOY_NOTIFY_TOKEN`                                        | `beekeepingit-gitops` secrets                                                | Run `deploy-token.yml` there; the next release records a deployment |

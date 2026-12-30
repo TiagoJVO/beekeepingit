@@ -12,3 +12,6 @@
 - model: authentik_core.user
   state: absent
   identifiers: { username: non.operator@beekeepingit.local }
+- model: authentik_core.user
+  state: absent
+  identifiers: { username: test.operator@beekeepingit.local }

@@ -127,6 +127,15 @@ config and back while two devices hold an apiary they could not send. It needs
 CI runs it when something that can change the answer moved. The other config is the released one
 without its last query.
 
+**`tests/two-step.spec.ts`** (#896) makes an account, adds a passkey on the account page with Chrome's
+virtual authenticator, and expects to be asked for it at the next sign-in. It needs
+`E2E_KUBE_NAMESPACE`.
+
+**Platform operators sign in with a second step** (#964). `tests/admin-token.spec.ts` removes the
+devices of `test.operator` and `platform-operator` first (with `E2E_KUBE_NAMESPACE`; without it only
+a new stack passes), sets an authenticator app up at the first sign-in and computes its codes
+afterwards (`tests/helpers.ts`, `finishTwoStep`).
+
 **`tests/phone-look.spec.ts`** (#1081, FR-UX-1, FR-AX-1, NFR-I18N-1, D-18) opens every main screen as
 two phones show it (a Pixel 7 and a 360 by 800 Android), light and dark, in English and Portuguese, at
 100% and 200% text, in four passes that cover each value twice, and the sign-in and home screens at 320 pixels. It
