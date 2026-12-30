@@ -296,7 +296,9 @@ harvest, which requires visiting all apiaries).
     a **client route**, not a membership status and not a pending
     organization: the client re-checks `GET /v1/organizations/me` on
     resume/refresh, and that call already performs the accept-on-login step
-    (FR-ONB-3), so the moment a matching invitation exists the user is joined.
+    (FR-ONB-3), so the moment a matching invitation exists the user is joined,
+    except by one that was already waiting when they left an organization
+    (FR-ONB-3).
     **No new endpoint and no new server-side state** for the waiting itself.
     Invitations waiting for the person are also offered on the onboarding
     screens (FR-ONB-3).
@@ -310,14 +312,17 @@ harvest, which requires visiting all apiaries).
     organization sees the invitation in their account settings and accepts it
     explicitly, which leaves their organization and joins the other in one step.
     The invitation email says so.
-  - _Leaving (D-3 / #506, decided 2026-12-29 and 2026-12-30):_ a member can
-    **leave** their organization. The only admin of an organization with other
-    members gives the role to another member first. When the **last member**
-    leaves, or switches, the organization and all its data are deleted: before
-    confirming, the app says that it cannot be undone and that keeping the legal
-    records is theirs to do, offers the **export** of the data (FR-IE-1) and asks
-    for a tick. Invitations that were already waiting are not accepted by signing
-    in after a leave: the person accepts one explicitly.
+  - _Leaving (D-3 / #506, decided 2026-12-26, 2026-12-29 and 2026-12-30):_ a
+    member can **leave** their organization. The only admin of an organization
+    with other members gives the role to another member first. When the **last
+    member** leaves, or switches, the organization and all its data are deleted:
+    before confirming, the app says that it cannot be undone and that keeping the
+    legal records is theirs to do, and offers the **export** of the data
+    (FR-IE-1). Belonging to several organizations at once is separate work
+    (#960).
+  - _As built (#506):_ the last member also ticks a box before deleting. After a
+    leave, invitations that were already waiting are not accepted by signing in:
+    the person accepts one explicitly.
   - _Unsent changes (D-3 / #506):_ leaving or switching never drops changes that
     were not sent without saying so: the app shows how many there are, offers to
     send or fix them and asks before discarding them. When a device learns that

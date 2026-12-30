@@ -6,7 +6,7 @@ wins over earlier requirement wording.
 > Decisions are the working **default, not immutable**. If contradicting one makes sense,
 > propose it to the user; on confirmation, update it here (and the affected requirements).
 
-_Last updated: 2026-12-26._
+_Last updated: 2026-12-30._
 
 ---
 
@@ -90,7 +90,8 @@ _Last updated: 2026-12-26._
   #416, NFR-SEC-1 — not re-decided here.)_
 - **One membership at a time, and a way out of it (#362, #506).** An account holds at most one
   active membership (control 2 above), so a person who belongs to an organization and is invited to
-  another one is never moved by signing in. **Decided by the owner, 2026-12-29 and 2026-12-30:**
+  another one is never moved by signing in. **Decided by the owner, 2026-12-26, 2026-12-29 and
+  2026-12-30:**
   - A member can **leave**, and can **accept an invitation explicitly**, which leaves and joins in
     one step.
   - The only admin of an organization with other members hands the role over first: the last-admin
@@ -105,6 +106,8 @@ _Last updated: 2026-12-26._
     organizations, at most 20 a night. A second nightly job compacts PowerSync's storage, and the
     daily maintenance check opens an issue when a job stops.
 
+  Belonging to several organizations at once is separate work (#960).
+
   Signing in still joins a person with no membership to a pending invitation, except one that was
   already waiting when they left an organization: that one is accepted explicitly. (`auth.md` §8.29.)
 
@@ -112,6 +115,7 @@ _Last updated: 2026-12-26._
   not the only way out of onboarding: a caller with no membership may wait for an invitation,
   re-checked on resume and refresh through `GET /v1/organizations/me`, the call that performs
   accept-on-login. Waiting is a client route, not a membership status. _(FR-ONB-2.)_
+- **Still open:** invitation expiry (minor — for planning detail).
 
 ## D-4 — v1 scope deferrals
 
