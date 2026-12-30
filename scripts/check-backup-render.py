@@ -23,6 +23,8 @@ HELM = shlex.split(os.environ.get("HELM", "helm"))
 CLUSTER = "beekeepingit-postgres"
 AUTHENTIK_CLUSTER = "authentik-db"
 AUTHENTIK_SECRET = "beekeepingit-authentik-db"
+# The most WAL a replication slot may hold in the app's database: 40% of its volume, 512MB at least.
+SLOT_WAL_LIMIT = {"dev": "512MB", "staging": "4096MB", "prod": "4096MB"}
 # Each database: its Cluster, its folder in the store, and the database and owner inside it.
 APP = (CLUSTER, "app", "beekeepingit")
 AUTHENTIK = (AUTHENTIK_CLUSTER, "authentik", "authentik")
@@ -382,6 +384,13 @@ def check_guard():
               f"{what}: refused for another reason\n{result.stderr}")
 
 
+def check_slot_wal_limit(env):
+    parameters = render(env)[("Cluster", CLUSTER)]["spec"]["postgresql"]["parameters"]
+    got = parameters.get("max_slot_wal_keep_size")
+    check(got == SLOT_WAL_LIMIT[env],
+          f"{env}: max_slot_wal_keep_size is {got}, expected {SLOT_WAL_LIMIT[env]}")
+
+
 def check_values():
     off = render("dev", ["--set-string", "global.backups.folder=2",
                          "--set-string", "global.backups.restore.from=1",
@@ -402,6 +411,7 @@ def check_values():
         "a target time without a zone": restore_2 + [
             "global.backups.restore.from=1",
             "--set-string", "global.backups.restore.targetTime=2026-01-02 03:04:05"],
+        "a storage size that is not whole Gi": ["--set-string", "postgres.storageSize=1500Mi"],
         "a misspelt key": ["--set", "global.backups.enable=true"],
         "a switch for Authentik's database that is not a boolean": [
             "--set-string", "global.authentikCnpgCluster=false"],
@@ -415,6 +425,7 @@ def main():
         for authentik in (False, True):
             check_environment(env, authentik)
         check_authentik_database(env)
+        check_slot_wal_limit(env)
         print(f"{env}: backups off, on and restore render as expected")
     # The chart has it off. dev.yaml turns it on, so that CI runs with it; the other overlays follow
     # their environment's gitops values.
