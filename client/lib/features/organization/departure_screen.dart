@@ -30,6 +30,9 @@ class DepartureScreen extends ConsumerStatefulWidget {
 }
 
 class _DepartureScreenState extends ConsumerState<DepartureScreen> {
+  /// This visit's own [leaveCheckProvider].
+  final _visit = Object();
+
   /// The organization the box was ticked for.
   String? _tickedFor;
   bool _busy = false;
@@ -126,7 +129,7 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
       if (!mounted) return;
       if (departure.result == DepartureResult.changed ||
           departure.result == DepartureResult.notDone) {
-        ref.invalidate(leaveCheckProvider(from.id));
+        ref.invalidate(leaveCheckProvider((from.id, _visit)));
       }
       if (departure.result == DepartureResult.invitationGone) {
         ref.invalidate(myInvitationsProvider);
@@ -140,7 +143,7 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
   }
 
   void _checkAgain(String organizationId) {
-    ref.invalidate(leaveCheckProvider(organizationId));
+    ref.invalidate(leaveCheckProvider((organizationId, _visit)));
     ref.invalidate(myInvitationsProvider);
     setState(() {
       _last = null;
@@ -239,7 +242,7 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
       return [_announced(l10n.invitationGone)];
     }
 
-    final check = ref.watch(leaveCheckProvider(organization.id));
+    final check = ref.watch(leaveCheckProvider((organization.id, _visit)));
     final failure = invitations?.error ?? check.error;
     if (failure != null && !_busy) {
       return _stopped(

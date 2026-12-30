@@ -157,10 +157,12 @@ final departureServiceProvider = Provider<DepartureService>(
   DepartureService.new,
 );
 
-/// What leaving the organization with this id would do now.
+/// What leaving would do now. Keyed by the organization's id and by who asks, so
+/// that no visit is shown the answer another one got.
 final leaveCheckProvider = FutureProvider.autoDispose
-    .family<LeaveOutcome, String>(
-      (ref, id) => ref.watch(organizationRepositoryProvider).leaveCheck(id),
+    .family<LeaveOutcome, (String, Object)>(
+      (ref, key) =>
+          ref.watch(organizationRepositoryProvider).leaveCheck(key.$1),
       retry: (_, _) => null,
     );
 

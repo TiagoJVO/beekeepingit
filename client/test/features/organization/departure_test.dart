@@ -107,6 +107,25 @@ void main() {
       expect(_onConfirm(tester), isNull);
     });
 
+    testWidgets('every visit asks again what leaving does', (tester) async {
+      final h = Harness()..server.outcome = 'hand_over_first';
+      await h.pump(tester);
+      h.router.go('/account');
+      await tester.pumpAndSettle();
+      h.server.outcome = 'leave';
+      h.router.go('/organization/leave');
+      await tester.pumpAndSettle();
+      expect(find.byKey(_confirm), findsOneWidget);
+
+      // Also before the screen left behind is gone.
+      h.server.outcome = 'delete_organization';
+      h.router.go('/account');
+      await tester.pump();
+      h.router.go('/organization/leave');
+      await tester.pumpAndSettle();
+      expect(find.byKey(_tick), findsOneWidget);
+    });
+
     testWidgets('the export comes back here', (tester) async {
       final h = Harness()..server.outcome = 'delete_organization';
       await h.pump(tester);
