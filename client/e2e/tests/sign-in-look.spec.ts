@@ -307,6 +307,8 @@ test("sign-in look", async ({ page, browser, request }) => {
   await submitButton(page).first().click();
   await page.waitForURL(/\/if\/user\//, { timeout: 60_000 });
 
+  // Off the page first: an answer still on its way to it would put the session cookie back.
+  await page.goto("about:blank");
   await page.context().clearCookies();
   await page.goto(signInUrl());
   await submitAuthentikForm(page, EMAIL, PASSWORD);
