@@ -480,8 +480,9 @@ class _DiscardDialog extends StatelessWidget {
             if (changes.queued > 0) Text(l10n.leaveUnsent(changes.queued)),
             if (changes.refused > 0) Text(l10n.leaveRefused(changes.refused)),
           ],
-          Text(l10n.leaveDiscardConfirm),
+          // First: it is what the export offered above does not save.
           if (deletes) Text(l10n.leaveDiscardNotExported),
+          Text(l10n.leaveDiscardConfirm),
         ],
       ),
       actions: [

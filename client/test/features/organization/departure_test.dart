@@ -654,6 +654,13 @@ void main() {
       await _tap(tester, _tick);
       await _tap(tester, _confirm);
       expect(find.text('Delete organisation and discard them'), findsOneWidget);
+      // At large text the end of the dialog is below the fold: this comes first.
+      expect(
+        tester.getTopLeft(find.text('They are not in the export.')).dy,
+        lessThan(
+          tester.getTopLeft(find.textContaining('cannot be recovered')).dy,
+        ),
+      );
     });
   });
 
