@@ -100,7 +100,9 @@ manager (any name `<env>-<database>-<anything>.key`):
 of each database with your files. `scw-backup-switch.sh check` also compares them with the cluster's
 keys, and refuses without them.
 
-If GitHub lost a secret, put your file in place, run the setup script and answer `use`.
+The setup script, run again, checks that one of your files opens the newest backup of each database,
+and stops if none does. If GitHub lost a secret, or holds a wrong one (delete it first), put your
+file in place, run the setup script and answer `use`; with several files it asks for the name.
 
 ## Switch on
 
@@ -212,9 +214,13 @@ What leaked decides:
   hashes, second-factor secrets, Authentik's signing key and tokens, the Google client secret, and
   all personal data (which may have to be reported under GDPR). Do all that follows.
 
-First [replace the storage keys](#replace-the-key). Then, if the cluster's Secrets or a kubeconfig may
-have leaked, [replace the cluster's passwords](#replace-the-clusters-passwords): now, or right after
-step 6 below where a restore is running. Then the encryption keys, then Authentik's.
+Where a kubeconfig or the cluster's Secrets may have leaked, **first close the way in**: step 1 of
+[Replace the cluster's passwords](#replace-the-clusters-passwords), its first paragraph, also while a
+restore runs. New keys put into the cluster before that are read too.
+
+Then [replace the storage keys](#replace-the-key). Then, where the cluster may have leaked,
+[replace its passwords](#replace-the-clusters-passwords): now, or right after step 6 below where a
+restore is running. Then the encryption keys, then Authentik's.
 
 ### Replace the encryption keys
 
@@ -222,7 +228,13 @@ A folder is written with one key, so backups go on in a new folder:
 
 1. [Switch backups off](#switch-off) and wait for Flux. `cluster-ops` `up` refuses to change the key
    of a database that is still backed up.
-2. `gh secret delete BACKUP_APP_SSE_KEY --env <env>-gate`, and `BACKUP_AUTHENTIK_SSE_KEY`.
+2. Delete both secrets (`production-gate` for prod):
+
+   ```bash
+   gh secret delete BACKUP_APP_SSE_KEY --env <env>-gate
+   gh secret delete BACKUP_AUTHENTIK_SSE_KEY --env <env>-gate
+   ```
+
 3. Run the setup script and answer `new` for each database. Keep the old files: the older folders
    open with them. Copy the new files to your password manager.
 4. Run `cluster-ops` `up`, then [switch on](#switch-on) with the next folder, up to `first-backup`.
@@ -322,7 +334,9 @@ export RCLONE_S3_PROVIDER=Scaleway RCLONE_S3_ENDPOINT=s3.fr-par.scw.cloud RCLONE
 export RCLONE_S3_NO_CHECK_BUCKET=true
 export RCLONE_S3_ACCESS_KEY_ID="$(scw config get access-key)@$project"
 export RCLONE_S3_SECRET_ACCESS_KEY="$(scw config get secret-key)"
-export RCLONE_CONFIG_OLD_VERSION_AT=<time> # just before the leak, in UTC: 2026-01-02T03:04:05Z
+# In UTC, like 2026-01-02T03:04:05Z: just before the leak. Where no file was changed and the folder
+# only moves to new keys: now.
+export RCLONE_CONFIG_OLD_VERSION_AT=<time>
 export RCLONE_CONFIG_OLD_SSE_CUSTOMER_ALGORITHM=AES256 RCLONE_CONFIG_NEW_SSE_CUSTOMER_ALGORITHM=AES256
 checked=0
 for database in app authentik; do

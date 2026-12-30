@@ -264,7 +264,7 @@ answered() { # <want> <what> <as arguments>
 # Each database's key reads and writes its own path only, and its files open with its encryption key
 # only.
 assert_keys_apart() {
-  local database other key theirs mine info
+  local database other key theirs mine info data wal file
   echo probe >"$saved_home/probe"
   for database in app authentik; do
     other=authentik
@@ -280,9 +280,15 @@ assert_keys_apart() {
     answered 403 "$database deletes" "${key[@]}" DELETE "$mine"
     info="$(store_mc find "local/$bucket/dev/$database/1/base" --name backup.info | head -n 1)"
     [ -n "$info" ] || fail "no backup.info of $database"
-    info="${info#local/}"
-    SSE="${sse_a[$database]}" answered 200 "$database reads its backup.info" "${key[@]}" GET "$info"
-    answered 400 "backup.info of $database without the key" "${key[@]}" GET "$info"
+    data="$(store_mc find "local/$bucket/dev/$database/1/base" --name 'data.tar*' | head -n 1)"
+    wal="$(store_mc find "local/$bucket/dev/$database/1/wals" --name '*.gz' | head -n 1)"
+    [ -n "$data" ] && [ -n "$wal" ] || fail "no data or WAL file of $database"
+    # The data and the WAL too, not only the file about them.
+    for file in "$info" "$data" "$wal"; do
+      file="${file#local/}"
+      SSE="${sse_a[$database]}" answered 200 "$database reads $file" "${key[@]}" GET "$file"
+      answered 400 "$file without the key" "${key[@]}" GET "$file"
+    done
     # As the setup script tries an encryption key: a file written with it, and read without.
     SSE="${sse_a[$database]}" answered 200 "$database writes with its key" "${key[@]}" PUT "$mine-sealed" "$saved_home/probe"
     answered 400 "$database reads that file without the key" "${key[@]}" GET "$mine-sealed"
