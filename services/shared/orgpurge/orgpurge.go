@@ -22,6 +22,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/TiagoJVO/beekeepingit/services/shared/dbaccess"
@@ -111,8 +112,7 @@ func Connect(ctx context.Context, cfg dbaccess.Config) (*pgxpool.Pool, error) {
 	deadline := time.Now().Add(connectWait)
 	for {
 		pool, err := dbaccess.Connect(ctx, cfg)
-		var opErr *net.OpError
-		if err == nil || !errors.As(err, &opErr) || time.Now().After(deadline) {
+		if err == nil || !retryable(err) || time.Now().After(deadline) {
 			return pool, err
 		}
 		select {
@@ -121,6 +121,17 @@ func Connect(ctx context.Context, cfg dbaccess.Config) (*pgxpool.Pool, error) {
 		case <-time.After(connectRetry):
 		}
 	}
+}
+
+// retryable says whether the server may only not be there yet: no route, no
+// name, or starting up (57P03, cannot_connect_now).
+func retryable(err error) bool {
+	var (
+		opErr  *net.OpError
+		dnsErr *net.DNSError
+		pgErr  *pgconn.PgError
+	)
+	return errors.As(err, &opErr) || errors.As(err, &dnsErr) || (errors.As(err, &pgErr) && pgErr.Code == "57P03")
 }
 
 // Tables returns the tables of schema that have an organization_id column, read
