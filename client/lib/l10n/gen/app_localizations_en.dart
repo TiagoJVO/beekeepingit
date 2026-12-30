@@ -2553,11 +2553,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get leaveOrganizationButton => 'Leave organisation';
 
   @override
-  String leaveTitle(String name) {
-    return 'Leave $name';
-  }
-
-  @override
   String leaveBody(String name) {
     return 'You will lose access to $name. Its data is removed from this device.';
   }

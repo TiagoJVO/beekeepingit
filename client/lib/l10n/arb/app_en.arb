@@ -3193,15 +3193,6 @@
   "@leaveOrganizationButton": {
     "description": "Account button that opens the leaving screen"
   },
-  "leaveTitle": "Leave {name}",
-  "@leaveTitle": {
-    "description": "Title of the leaving screen",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
   "leaveBody": "You will lose access to {name}. Its data is removed from this device.",
   "@leaveBody": {
     "description": "What leaving does while others stay",
@@ -3343,7 +3334,7 @@
   },
   "invitationJoinButton": "Join {name}",
   "@invitationJoinButton": {
-    "description": "Accepts an invitation; also the title of its screen",
+    "description": "Accepts an invitation",
     "placeholders": {
       "name": {
         "type": "String"

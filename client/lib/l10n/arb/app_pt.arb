@@ -908,7 +908,6 @@
   "exportOrganizationChanged": "A sua organização mudou, por isso nada foi exportado.",
   "exportSaveFailed": "Não foi possível guardar o ficheiro. Tente novamente.",
   "leaveOrganizationButton": "Sair da organização",
-  "leaveTitle": "Sair de {name}",
   "leaveBody": "Deixa de ter acesso a {name}. Os dados são removidos deste dispositivo.",
   "leaveConfirmButton": "Sair",
   "leaveHandOverFirst": "Mais ninguém administra esta organização. Dê a função de administrador a outro membro antes de sair.",

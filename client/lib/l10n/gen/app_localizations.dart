@@ -4274,12 +4274,6 @@ abstract class AppLocalizations {
   /// **'Leave organisation'**
   String get leaveOrganizationButton;
 
-  /// Title of the leaving screen
-  ///
-  /// In en, this message translates to:
-  /// **'Leave {name}'**
-  String leaveTitle(String name);
-
   /// What leaving does while others stay
   ///
   /// In en, this message translates to:
@@ -4436,7 +4430,7 @@ abstract class AppLocalizations {
   /// **'See invitation'**
   String get invitationCardButton;
 
-  /// Accepts an invitation; also the title of its screen
+  /// Accepts an invitation
   ///
   /// In en, this message translates to:
   /// **'Join {name}'**

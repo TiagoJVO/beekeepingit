@@ -511,7 +511,7 @@ void main() {
   testWidgets('in Portuguese', (tester) async {
     final h = Harness()..server.outcome = 'delete_organization';
     await h.pump(tester, locale: const Locale('pt', 'PT'));
-    expect(find.text('Sair de Melargil'), findsOneWidget);
+    expect(find.text('Sair da organização'), findsOneWidget);
     expect(find.text('Sair elimina Melargil'), findsOneWidget);
     expect(find.textContaining('Não há mais membros.'), findsOneWidget);
     expect(find.text('Compreendo que não é possível anular'), findsOneWidget);

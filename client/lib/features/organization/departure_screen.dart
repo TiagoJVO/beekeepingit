@@ -176,9 +176,10 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
         ? _joining
         : invitations?.value?.where((i) => i.id == id).firstOrNull;
 
+    // Short: the bar shrinks a long name past reading. The body names them.
     final title = id == null
-        ? l10n.leaveTitle(organization?.name ?? '')
-        : l10n.invitationJoinButton(invitation?.organizationName ?? '…');
+        ? l10n.leaveOrganizationButton
+        : l10n.organizationWaitingTitle;
 
     return Scaffold(
       appBar: AppBar(
