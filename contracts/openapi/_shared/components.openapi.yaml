@@ -80,7 +80,8 @@ components:
       description: >-
         The organization the caller means. It is only compared with the caller's current
         organization, never used to choose it (ADR-0002); a different one gets `409`
-        `organization.mismatch`.
+        `organization.mismatch`. The membership is cached for up to 60 seconds, so a caller moved
+        or removed less than a minute ago can still get the old organization's data.
       schema:
         type: string
         format: uuid

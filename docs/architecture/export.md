@@ -4,7 +4,8 @@ Any member of an organization saves a copy of its data from **Account → Export
 (`/organization/export`), in CSV or JSON, for backup or analysis
 ([#69](https://github.com/TiagoJVO/beekeepingit/issues/69),
 [#294](https://github.com/TiagoJVO/beekeepingit/issues/294)). It is online only and holds what the
-server has: a change still waiting on a device is not in it, and the screen says so.
+server has: a change still waiting on a device is not in it, and the screen says so, or says that it
+could not check.
 
 ## What is in it
 
@@ -28,8 +29,10 @@ declarations), `GET /v1/activities/export` and `GET /v1/journeys/export`. The sc
 
 - Any active member (`admin` or `user`). The organization comes from the token's membership, never
   from the request (ADR-0002).
-- `X-Expected-Organization` names the organization meant; if the caller was moved, the answer is
-  `409 organization.mismatch`.
+- `X-Expected-Organization` names the organization meant; if it is not the caller's, the answer is
+  `409 organization.mismatch`. Each service caches the membership for up to 60 seconds, so a member
+  moved or removed less than a minute ago can still get the old organization's data, as with every
+  other read.
 - Unpaginated, read in one read-only repeatable-read transaction per service, encoded before it is
   sent, `Cache-Control: no-store`.
 - Each body is `{"format_version": 1, ...}`, ordered by `created_at` then `id`, with null written as
@@ -41,7 +44,9 @@ and journey they refer to is in the later two.
 ## The file
 
 `beekeepingit-export-YYYY-MM-DD.zip` (the device's date). The client builds it, all or nothing: if a
-request fails, takes over 60 seconds or the organization changed, there is no file.
+request fails, takes over 60 seconds or the organization changed, there is no file. The
+organization's name and registration number are read from the server at that moment, never from the
+offline cache.
 
 - **JSON:** `apiaries.json`, `activities.json` and `journeys.json` are the server's bytes, unchanged.
   `organization.json` is `{"format_version": 1, "name", "registration_number"}`.
@@ -59,7 +64,8 @@ it. The app cannot tell whether it was saved, so it asks the person to check.
 - With the app in **Portuguese** the separator is `;` and decimals use a comma, which is what a
   Portuguese spreadsheet opens with a double tap. In **English**: `,` and `.`.
 - A column marked JSON holds JSON text in one cell, always with `.` for decimals.
-- An empty cell is null or absent.
+- An empty cell is null, absent or an empty text (a stock declaration's `registration_number` is
+  `''` when unset). The JSON tells them apart.
 - **Formula guard.** A text cell that starts with `=`, `+`, `-`, `@`, a tab, a carriage return or
   `'` has one `'` put before it. **To get the exact value back, remove one leading `'`** from a text
   cell. Numbers are not guarded.

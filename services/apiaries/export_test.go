@@ -23,6 +23,9 @@ import (
 
 const oddText = "Serra d'Água \"Norte\"; =1,5\nsegunda\r\nterceira 🐝"
 
+// More than 9 decimals, so a rounded export would differ.
+const exportLon, exportLat = -8.601234567891234, 41.101234567891234
+
 type apiaryExport struct {
 	FormatVersion     int              `json:"format_version"`
 	Apiaries          []map[string]any `json:"apiaries"`
@@ -62,7 +65,7 @@ func TestApiariesExport_EveryFieldOfTheCallersOrganizationOnly(t *testing.T) {
 	live, gone, declared, removed := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	data, _ := json.Marshal(map[string]any{
 		"name": oddText, "notes": oddText, "place_label": "Montargil", "registration_number": "PT-7",
-		"hive_count": 3, "location_lon": -8.6, "location_lat": 41.1,
+		"hive_count": 3, "location_lon": exportLon, "location_lat": exportLat,
 	})
 	f.apply(t,
 		api.Op{Op: "put", EntityType: "apiary", ID: live, Data: data, UpdatedAt: t0},
@@ -115,7 +118,7 @@ func TestApiariesExport_EveryFieldOfTheCallersOrganizationOnly(t *testing.T) {
 	a := byID[live]
 	want := map[string]any{
 		"id": live, "name": oddText, "notes": oddText, "place_label": "Montargil", "registration_number": "PT-7",
-		"location":   map[string]any{"type": "Point", "coordinates": []any{-8.6, 41.1}},
+		"location":   map[string]any{"type": "Point", "coordinates": []any{exportLon, exportLat}},
 		"counters":   map[string]any{"hive": 3.0, "super": 4.0, "empty_hive": 5.0, "swarm": 0.0},
 		"created_at": a["created_at"], "updated_at": a["updated_at"], "deleted_at": nil,
 	}
