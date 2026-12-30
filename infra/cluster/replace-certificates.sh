@@ -269,26 +269,29 @@ keep_current() {
 }
 
 # Once per incident. The account is deactivated first: deleting its Secret alone leaves it valid,
-# and its key could revoke the new certificate, or order others for our hosts.
+# and its key could revoke the new certificate, or order others for our hosts. Its address is
+# recorded as soon as that worked, so that a run that stops there does not take the new account for
+# the leaked one.
 replace_account() {
-  local account uri at
+  local account uri at old
   account="$(issuer_field '{.spec.acme.privateKeySecretRef.name}')"
   uri="$(issuer_field '{.status.acme.uri}')"
-  if [ "$(recorded "$keep/account" || true)" = "$uri" ]; then
-    echo "the ACME account was replaced by an earlier run"
-    return 0
+  old="$(recorded "$keep/old-account" || true)"
+  if [ -z "$old" ]; then
+    old="$uri"
+    if [ -n "$(uid cert-manager "$account")" ]; then
+      value cert-manager "$account" 'tls\.key' >"$work/account.key"
+      # A test server is reached under another name than the cluster knows it by.
+      at="$uri"
+      [ -z "$test_server" ] || at="$(cut -d/ -f1-3 <<<"$server")/$(cut -d/ -f4- <<<"$uri")"
+      "$python" "$script_dir/acme-requests.py" "$server" "$ca_file" deactivate "$at" "$work/account.key" ||
+        die "the old ACME account could not be deactivated; its key stays in the Secret '$account'"
+    fi
+    echo "$old" >"$keep/old-account"
   fi
-  if [ -n "$(uid cert-manager "$account")" ]; then
-    value cert-manager "$account" 'tls\.key' >"$work/account.key"
-    # A test server is reached under another name than the cluster knows it by.
-    at="$uri"
-    [ -z "$test_server" ] || at="$(cut -d/ -f1-3 <<<"$server")/$(cut -d/ -f4- <<<"$uri")"
-    "$python" "$script_dir/acme-requests.py" "$server" "$ca_file" deactivate "$at" "$work/account.key" ||
-      die "the old ACME account could not be deactivated; its key stays in the Secret '$account'"
-    kubectl -n cert-manager delete secret "$account"
-  fi
-  poll "a new ACME account" new_account "$uri"
-  issuer_field '{.status.acme.uri}' >"$keep/account"
+  # Still the old one: its Secret goes, and cert-manager makes another account.
+  [ "$uri" != "$old" ] || kubectl -n cert-manager delete secret "$account" --ignore-not-found
+  poll "a new ACME account" new_account "$old"
 }
 
 site() {
@@ -310,7 +313,7 @@ site() {
   from="$(recorded "$keep/renewing" || true)"
   if [ -n "$from" ] && [ "$from" != "$now" ]; then
     echo "not renewing: serial $now is already the replacement an earlier run of the last day made."
-    echo "If it has leaked since, remove $keep/renewing and run this again."
+    echo "If it has leaked since, remove $keep/renewing and $keep/old-account, and run this again."
   else
     keep_current
     from="$now"
@@ -346,7 +349,7 @@ site() {
     rm -rf "$dir"
   done
   [ -z "$failed" ] || die "run this again"
-  rm -rf "$keep"
+  # What stays in the folder holds no key: it says what was renewed, so that another run does not.
   openssl x509 -noout -ext crlDistributionPoints -in "$work/new.crt" 2>/dev/null || true
 }
 

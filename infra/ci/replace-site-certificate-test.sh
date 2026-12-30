@@ -187,10 +187,16 @@ new="$(serial)"
 [ "$(status "$old")" = Revoked ] || fail "the old certificate is not revoked: $(status "$old")"
 [ "$(status "$earlier")" = Revoked ] || fail "the earlier one is not revoked: $(status "$earlier")"
 [ "$(status "$new")" = Valid ] || fail "the new certificate is not valid: $(status "$new")"
-[ ! -e "$work/old-certificate" ] || fail "an old key was left behind"
+[ -z "$(find "$work/old-certificate" -name '*.key')" ] || fail "an old key was left behind"
 [ "$(account)" != "$old_account" ] || fail "the ACME account was not replaced"
 # Pebble refuses the old account's key.
 said="$("${BK_PYTHON:-/usr/bin/python3}" infra/cluster/acme-requests.py "$acme" "$work/pebble.pem" deactivate \
   "${acme%/dir}/$(cut -d/ -f4- <<<"$old_account")" "$work/old-account.key")"
 [ "$said" = "already deactivated" ] || fail "the old account was still usable: $said"
+# A second run of the same incident renews nothing and keeps the account.
+new_account="$(account)"
+BK_SITE_ADDRESS="$site" BK_CERTIFICATE_DIR="$work/old-certificate" replace site "$acme" "$work/pebble.pem"
+[ "$(serial)" = "$new" ] || fail "a second run renewed again"
+[ "$(account)" = "$new_account" ] || fail "a second run replaced the account again"
+[ "$(status "$new")" = Valid ] || fail "a second run revoked the new certificate"
 echo "the site's certificate was replaced, $earlier and $old revoked, $new served, the old account deactivated"

@@ -714,6 +714,23 @@ YAML
   k -n "$ns" rollout status "deployment/$name" --timeout=300s
 done
 refused "stop" save
+# A migrate Job that failed leaves its pod behind, which writes nothing.
+k -n "$ns" apply -f - >/dev/null <<YAML
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: identity-migrate
+  labels: { app.kubernetes.io/part-of: beekeepingit, app.kubernetes.io/name: identity-migrate }
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: { app.kubernetes.io/part-of: beekeepingit, app.kubernetes.io/name: identity-migrate }
+    spec:
+      restartPolicy: Never
+      containers: [{ name: fails, image: "rancher/mirrored-library-busybox:1.37.0", command: ["false"] }]
+YAML
+k -n "$ns" wait --for=condition=Failed job/identity-migrate --timeout=300s
 switch stop
 switch save
 saved="$(echo "$saved_home"/beekeepingit-restore/*)"

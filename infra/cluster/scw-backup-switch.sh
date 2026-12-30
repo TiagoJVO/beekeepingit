@@ -10,7 +10,7 @@
 # Restoring
 #   restore-check <new folder> <from> <time>    reads only: can the restore work?
 #   stop                                        takes the services and PowerSync away
-#   save [without-app|without-authentik]        keeps what the restore loses, before the databases go
+#   save [without-app|-authentik|-<table>]...   keeps what the restore loses, before the databases go
 #   gone                                        is the release suspended and nothing left?
 #   resume <new folder> <from> <time>           resumes the release, when it says what was checked
 #   restored                                    are both databases back?
@@ -247,7 +247,14 @@ release_suspended() {
 # PowerSync. Their Jobs write too, so their pods count.
 writers='app.kubernetes.io/part-of=beekeepingit,app.kubernetes.io/name notin (pwa,admin,mailpit)'
 writer_pods='app.kubernetes.io/part-of=beekeepingit,app.kubernetes.io/name notin (pwa,admin,mailpit,postgres,authentik-db)'
-writing() { k get pods -l "$writer_pods" -o name; }
+# A Job that is over leaves its pods behind. One between two tries has none, and would start another.
+writing() {
+  local pods jobs
+  pods="$(k get pods -l "$writer_pods" --field-selector=status.phase!=Succeeded,status.phase!=Failed -o name)" &&
+    jobs="$(k get jobs -l "$writer_pods" -o 'jsonpath={range .items[*]}job/{.metadata.name} {.status.conditions[?(@.status=="True")].type}{"\n"}{end}')" ||
+    return 1
+  printf '%s\n' "$pods" "$jobs" | sed -E '/ (.* )?(Complete|Failed)( |$)/d; s/ +$//; /^$/d'
+}
 nothing_writes() { local pods; pods="$(writing)" && [ -z "$pods" ]; }
 refuse_while_services_run() {
   local pods
@@ -288,6 +295,18 @@ resume() {
 
 cluster_field() { k get clusters.postgresql.cnpg.io "$1" -o "jsonpath=$2"; }
 
+# Says which it is: a restore that still runs, or one that is over and failed.
+not_ready() {
+  local jobs failed
+  jobs="$(k get jobs -l "cnpg.io/cluster=$1" -o 'jsonpath={range .items[*]}{.metadata.name} {.status.conditions[?(@.type=="Failed")].status}{"\n"}{end}')" ||
+    die "$1 is not ready, and its Jobs cannot be listed"
+  echo "$1: phase '$(cluster_field "$1" '{.status.phase}')', reason '$(cluster_field "$1" '{.status.phaseReason}')'"
+  failed="$(grep -E 'recovery[^ ]* True' <<<"$jobs" || true)"
+  [ -z "$failed" ] ||
+    die "the restore of $1 has FAILED (Job ${failed% True}) and is not tried again: follow \"If the restore fails\" in docs/operations/backups.md"
+  die "$1 is not ready, and no recovery Job of it has failed: the restore is still running. Run this again"
+}
+
 restored() {
   local one path on ready from backup list started made target
   use_the_clusters_key
@@ -295,7 +314,7 @@ restored() {
     path=app
     [ "$one" != authentik-db ] || path=authentik
     ready="$(cluster_field "$one" '{.status.conditions[?(@.type=="Ready")].status}')" || die "there is no $one"
-    [ "$ready" = True ] || die "$one is not ready"
+    [ "$ready" = True ] || not_ready "$one"
     from="$(cluster_field "$one" '{.spec.externalClusters[*].plugin.parameters.serverName}')"
     [ -n "$from" ] || die "$one has no restore set any more: the services and sign-in may be open"
     # A database that was there all along keeps its data when the release gets `restore`.
@@ -351,17 +370,25 @@ snapshot() {
       printf 'COPY (%s) TO STDOUT WITH (FORMAT csv, HEADER);\n' "${one#*=}"
     done
     echo 'COMMIT;'
-  } | "$run" >"$dir/all" || die "could not read the database: nothing was saved"
+  } | "$run" >"$dir/all" ||
+    die "could not read the database: nothing was saved. Where one table is the cause (see above), leave it out: save without-<table>"
   awk -v mark="$mark " -v dir="$dir" 'index($0, mark) == 1 { out = dir "/" substr($0, length(mark) + 1); printf "" >out; next }
     { print >out }' "$dir/all"
   rm "$dir/all"
 }
 
+audited=(identity organizations apiaries activities journeys todos)
+left_out() { [[ " ${left[*]} " == *" without-$1 "* ]]; }
+
 # Personal data: the owner's files only. All of the history, not from a time on: a second try may go
 # further back.
 save() {
-  local leave="${1:-}" dir table schema files=()
-  case "$leave" in "" | without-app | without-authentik) ;; *) usage ;; esac
+  local left=("$@") dir table schema one files=()
+  local known=" app authentik ${saved_tables[*]} ${audited[*]/%/.audit_log} "
+  for one in "$@"; do
+    [[ "$one" == without-* && "$known" == *" ${one#without-} "* ]] ||
+      die "'$one' cannot be left out. Name without-app, without-authentik or without-<table>, a table being one of:${known# app authentik}"
+  done
   refuse_while_services_run
   umask 077
   dir="$HOME/beekeepingit-restore/$env_name-$(date -u +%Y%m%dT%H%M%SZ)"
@@ -369,30 +396,36 @@ save() {
   # shellcheck disable=SC2064 # the folder of this run
   trap "rm -rf '$dir.part'" EXIT
 
-  if [ "$leave" != without-app ]; then
+  if ! left_out app; then
     for table in "${saved_tables[@]}"; do
-      files+=("${table/./-}.csv=SELECT * FROM $table")
+      left_out "$table" || files+=("${table/./-}.csv=SELECT * FROM $table")
     done
-    for schema in identity organizations apiaries activities journeys todos; do
-      if has_table app_sql "$schema.audit_log"; then files+=("$schema-audit.csv=SELECT * FROM $schema.audit_log"); fi
+    for schema in "${audited[@]}"; do
+      if ! left_out "$schema.audit_log" && has_table app_sql "$schema.audit_log"; then
+        files+=("$schema-audit.csv=SELECT * FROM $schema.audit_log")
+      fi
     done
     snapshot app_sql "$dir.part" "${files[@]}"
   fi
-  if [ "$leave" != without-authentik ]; then
+  if ! left_out authentik; then
     has_table authentik_sql authentik_events_event || die "Authentik's database has no table of events: nothing was saved"
     snapshot authentik_sql "$dir.part" "authentik-events.csv=SELECT * FROM authentik_events_event"
   fi
 
   mv "$dir.part" "$dir"
-  [ -z "$leave" ] || echo "NOT saved: ${leave#without-}. What that database loses cannot be looked at later."
+  for one in "$@"; do echo "NOT saved: ${one#without-}. What it loses cannot be looked at later."; done
   echo "saved in: $dir"
   echo "it holds personal data: keep it on this machine only, and delete it when the restore is done"
 }
 
+# saved_folder <folder> <what to say when a file is not there> <file>...: each command asks only for
+# what it reads.
 saved_folder() {
-  local table
-  for table in "${saved_tables[@]}"; do
-    [ -f "$1/${table/./-}.csv" ] || die "'$1' is not a folder that save wrote: ${table/./-}.csv is missing"
+  local dir="$1" without="$2" file
+  shift 2
+  [ -d "$dir" ] || die "there is no folder '$dir'"
+  for file in "$@"; do
+    [ -f "$dir/$file" ] || die "$file was not saved in '$dir'. $without"
   done
 }
 
@@ -464,6 +497,7 @@ load() {
   printf "DO \$do\$ BEGIN PERFORM pg_temp.take('raw_%s', '%s'); END \$do\$;\n" "$2" "$2"
 }
 compared_files=(identity-users.csv organizations-organizations.csv organizations-memberships.csv)
+not_comparable="Without it, differences and bring-back are not possible"
 load_compared() { # <folder>
   take_function
   load "$1" saved_users identity.users identity-users.csv
@@ -472,7 +506,7 @@ load_compared() { # <folder>
 }
 
 differences() {
-  saved_folder "$1"
+  saved_folder "$1" "$not_comparable" "${compared_files[@]}"
   checked_columns "$1" "${compared_files[@]}"
   to_pod "$1" "${compared_files[@]}"
   {
@@ -506,7 +540,8 @@ close_invitations() {
   local from="$1"
   [ -n "$from" ] || usage
   if [ "$from" != all ]; then
-    saved_folder "$from"
+    saved_folder "$from" "That counts as nothing saved for the invitations: use close-invitations all" \
+      organizations-invitations.csv
     checked_columns "$from" organizations-invitations.csv
   fi
   refuse_while_open
@@ -559,7 +594,7 @@ bring_back() {
       die "'$id' is not an organization id"
     ids="$ids${ids:+,}$id"
   done
-  saved_folder "$dir"
+  saved_folder "$dir" "$not_comparable" "${compared_files[@]}"
   local files=("${compared_files[@]}")
   for schema in identity organizations; do
     [ ! -f "$dir/$schema-audit.csv" ] || files+=("$schema-audit.csv")
@@ -646,7 +681,7 @@ case "$action" in
   first-backup) first_backup ;;
   restore-check) restore_check "${3:-}" "${4:-}" "${5:-}" ;;
   stop) stop ;;
-  save) save "${3:-}" ;;
+  save) save "${@:3}" ;;
   gone) gone ;;
   resume) resume "${3:-}" "${4:-}" "${5:-}" ;;
   restored) restored ;;

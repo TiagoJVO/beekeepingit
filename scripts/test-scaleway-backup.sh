@@ -237,7 +237,17 @@ case "$*" in
   *" get clusters.postgresql.cnpg.io "*externalClusters*) printf %s "${RESTORE_FROM-1}" ;;
   *" get clusters.postgresql.cnpg.io "*creationTimestamp*) printf %s "${CREATED:-2026-01-02T03:30:00Z}" ;;
   *" get clusters.postgresql.cnpg.io "*recoveryTarget*) printf %s 2026-01-02T03:04:05Z ;;
-  *" get pods -l app.kubernetes.io/part-of=beekeepingit,"*) printf %s "${APP_PODS:-}" ;;
+  # APP_PODS: "name phase", one a line; APP_JOBS: "job/name [condition]".
+  *" get pods -l app.kubernetes.io/part-of=beekeepingit,"*)
+    while read -r pod phase; do
+      [ -n "$pod" ] || continue
+      [[ "$*" != *"status.phase!=${phase:-Running}"* ]] || continue
+      echo "$pod"
+    done <<<"${APP_PODS:-}" ;;
+  *" get jobs -l app.kubernetes.io/part-of=beekeepingit,"*) printf %s "${APP_JOBS:-}" ;;
+  *" get jobs -l cnpg.io/cluster=beekeepingit-postgres "*) printf %s "${RECOVERY_JOBS:-}" ;;
+  *" get jobs -l cnpg.io/cluster=authentik-db "*) ;;
+  *" get clusters.postgresql.cnpg.io "*status.phase*) printf %s "${CLUSTER_PHASE:-Setting up primary}" ;;
   *" scale deployment -l app.kubernetes.io/part-of=beekeepingit,"* | *" delete deployment -l app.kubernetes.io/part-of=beekeepingit,"*) ;;
   *" exec beekeepingit-postgres-1 -c postgres -- rm -rf "*) [ -z "${RM_FAILS:-}" ] ;;
   *" exec beekeepingit-postgres-1 -c postgres -- sh -c "*) ;;
@@ -284,7 +294,12 @@ case "$*" in
   *" get certificate beekeepingit-gateway-tls -o jsonpath="*dnsNames*) printf %s site.test ;;
   *" get certificate beekeepingit-gateway-tls -o jsonpath="*secretName*) printf %s site-tls ;;
   "get clusterissuer letsencrypt-prod -o jsonpath="*privateKeySecretRef*) printf %s account-key ;;
+  "get clusterissuer letsencrypt-prod -o jsonpath="*status.acme.uri*) printf %s "${ACCOUNT_URI:-https://acme.test/acct/old}" ;;
+  "get clusterissuer letsencrypt-prod -o jsonpath="*Ready*) printf %s True ;;
   "get clusterissuer letsencrypt-prod -o jsonpath="*) printf %s https://acme.test/x ;;
+  *" get secret account-key --ignore-not-found "*) printf %s some-uid ;;
+  *" get secret account-key -o jsonpath={.data.tls\\.key}") printf %s key | base64 ;;
+  "-n cert-manager delete secret account-key"*) ;;
   *" get secret site-tls -o jsonpath={.data.tls\\.crt}") base64 <"$FAKE/tls.crt" | tr -d '\n' ;;
   *" get secret site-tls -o jsonpath={.data.tls\\.key}") base64 <"$FAKE/tls.key" | tr -d '\n' ;;
   *) echo "unexpected: kubectl $*" >&2; exit 1 ;;
@@ -926,6 +941,26 @@ says "NOT saved: app"
 saved_file authentik-events.csv || fail "Authentik's events were not saved"
 save fail -- without-everything
 
+scenario "stop and save are not held up by a Job that is over"
+save ok $'APP_PODS=pod/identity-migrate-x Failed\npod/todos-migrate-y Succeeded' $'APP_JOBS=job/identity-migrate Failed\njob/todos-migrate Complete'
+switch ok $'APP_PODS=pod/identity-migrate-x Failed' $'APP_JOBS=job/identity-migrate FailureTarget Failed' -- staging stop
+
+scenario "a Job that will try again counts as writing"
+save fail $'APP_JOBS=job/identity-migrate '
+says "job/identity-migrate"
+switch fail $'APP_JOBS=job/identity-migrate ' BK_BACKUP_WAIT_SECONDS=1 -- staging stop
+
+scenario "save can leave out a table by name, and says so"
+save ok PSQL_FAIL=organizations.invitations -- without-organizations.invitations
+says "NOT saved: organizations.invitations"
+saved_file organizations-memberships.csv || fail "the memberships were not saved"
+if saved_file organizations-invitations.csv; then fail "the table left out was saved"; fi
+save ok -- without-organizations.audit_log without-organizations.invitations
+says "NOT saved: organizations.audit_log"
+save fail -- without-organizations.invitation
+save fail PSQL_FAIL=organizations.invitations
+says "without-"
+
 scenario "save refuses while the services run"
 save fail APP_PODS=pod/identity-x
 says "stop"
@@ -978,6 +1013,22 @@ for open in RESTORE_FROM= APP_PODS=pod/organizations-x; do
   [ ! -e "${FAKE}/sql" ] || fail "SQL was run"
 done
 
+scenario "each command asks only for the files it reads"
+saved
+rm "${FAKE}"/saved/organizations-invitations.csv
+switch ok "${closed[@]}" -- staging differences "${FAKE}/saved"
+switch ok "${closed[@]}" -- staging bring-back "${FAKE}/saved" "$organization"
+switch fail "${closed[@]}" -- staging close-invitations "${FAKE}/saved"
+says "close-invitations all"
+
+scenario "without the app's rows, only close-invitations all is left"
+mkdir -p "${FAKE}/saved"
+echo id >"${FAKE}/saved/authentik-events.csv"
+switch fail "${closed[@]}" -- staging close-invitations "${FAKE}/saved"
+says "close-invitations all"
+switch fail "${closed[@]}" -- staging differences "${FAKE}/saved"
+says "not saved"
+
 scenario "close-invitations all needs nothing saved"
 switch ok "${closed[@]}" -- staging close-invitations all
 has "${FAKE}/sql" "status = 'revoked'"
@@ -991,6 +1042,18 @@ called "organizations-memberships.csv"
 not_called "authentik-events.csv"
 not_called "apiaries-audit.csv"
 says "personal data"
+
+scenario "restored says that a restore is still running"
+new_backups
+switch fail READY=False "RECOVERY_JOBS=beekeepingit-postgres-1-full-recovery " -- staging restored
+says "Setting up primary"
+says "still running"
+
+scenario "restored says that a restore has failed"
+new_backups
+switch fail READY=False "RECOVERY_JOBS=beekeepingit-postgres-1-full-recovery True" -- staging restored
+says "Setting up primary"
+says "If the restore fails"
 
 scenario "restored refuses a database that was made before the time restored to"
 new_backups
@@ -1084,6 +1147,44 @@ says "do not match"
 not_called "delete secret"
 not_called "patch certificate"
 cmp -s "${FAKE}/good.key" "$kept/tls.key" || fail "the good key was overwritten"
+
+# `site` as far as the look at what the site serves, which nothing answers here: an earlier run of
+# the last day renewed, so only the account is left to do.
+cat >"${tmp}/bin/acme-python" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = -c ] || echo "acme $4" >>"$FAKE/log"
+STUB
+chmod +x "${tmp}/bin/acme-python"
+account_run() { # account_run [VAR=value ...]; the old account recorded when $1 asks
+  run fail replace-certificates.sh BK_PYTHON="${tmp}/bin/acme-python" BK_CERTIFICATE_DIR="${FAKE}/kept" \
+    BK_CERTIFICATE_WAIT_SECONDS=1 BK_SITE_ADDRESS=127.0.0.1:1 "$@" -- drill site
+}
+site_after_renewal() {
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=site.test -keyout "${FAKE}/tls.key" -out "${FAKE}/tls.crt" 2>/dev/null
+  mkdir -p "${FAKE}/kept"
+  echo 0123 >"${FAKE}/kept/renewing"
+}
+
+scenario "the ACME account is deactivated, then its Secret removed"
+site_after_renewal
+account_run
+called "acme deactivate"
+called "delete secret account-key"
+
+scenario "a run that stopped after removing the old account does not take the new one for leaked"
+site_after_renewal
+echo https://acme.test/acct/old >"${FAKE}/kept/old-account"
+account_run ACCOUNT_URI=https://acme.test/acct/new
+not_called "acme deactivate"
+not_called "delete secret"
+says "to serve the new certificate"
+
+scenario "a run that stopped before removing the old account only removes it"
+site_after_renewal
+echo https://acme.test/acct/old >"${FAKE}/kept/old-account"
+account_run
+not_called "acme deactivate"
+called "delete secret account-key"
 
 if [ "${failures}" -gt 0 ]; then
   printf '✗ [scaleway-backup-test] %s checks failed (%s cases)\n' "${failures}" "${cases}" >&2

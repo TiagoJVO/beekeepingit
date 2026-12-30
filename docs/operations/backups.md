@@ -450,7 +450,7 @@ backups are on).
 Encrypt gives 5 certificates for the same names in 7 days, and revoking does not give one back. A
 certificate that was not revoked yet stays, with its key, in `~/beekeepingit-old-certificate-<ns>/`:
 run `site` again. Within a day of a run that renewed, it does not renew once more, and says which
-file to remove to do so. A revocation shows within 24 hours in the list at the address printed at the
+files to remove to do so. The folder keeps two small files for that, without keys. A revocation shows within 24 hours in the list at the address printed at the
 end, and not every browser looks there.
 
 ## Restore
@@ -504,7 +504,11 @@ mise exec -- infra/cluster/scw-backup-switch.sh <env> save
 `save` keeps, in `~/beekeepingit-restore/`, all accounts, organizations, memberships, invitations and
 history of the app, and Authentik's events. It prints the folder: the `<saved folder>` below. It saves
 everything or fails. Only where one database is really dead, save the other with
-`save without-authentik` or `save without-app`. The files hold personal data: keep them only there,
+`save without-authentik` or `save without-app`. Where one table cannot be read, leave out that one,
+for example `save without-organizations.invitations`. It says what was `NOT saved`. A command that
+needs a file that was left out says so: without the app's invitations use `close-invitations all`,
+and without the app's accounts, organizations or memberships `differences` and `bring-back` are not
+possible. The files hold personal data: keep them only there,
 on the owner's own machine, never in the repository, an issue or a chat, and **delete them once the
 redoing is done**. What was damaged is in them too. Do not replay them: only the commands below write
 from them.
@@ -561,7 +565,8 @@ then: there is nothing new to save, so keep the folder of the first `save`.
 
 ### Then, in both cases
 
-1. `mise exec -- infra/cluster/scw-backup-switch.sh <env> restored` until it says `ok` for both. It
+1. `mise exec -- infra/cluster/scw-backup-switch.sh <env> restored` until it says `ok` for both.
+   Until then it says whether the restore still runs or [has failed](#if-the-restore-fails). It
    also prints the newest changes, the accounts that are in one database only, and the minutes since
    the start.
 2. Restart Authentik, which kept running or started before its database was there:
@@ -571,7 +576,8 @@ then: there is nothing new to save, so keep the folder of the first `save`.
 3. Check the data: the newest records and accounts you expect are there.
 4. **Close invitations** that were revoked or used since `targetTime`, or signing in accepts them:
    `mise exec -- infra/cluster/scw-backup-switch.sh <env> close-invitations <saved folder>`. With
-   nothing saved: `close-invitations all`, which revokes every open one.
+   nothing saved, or the app's invitations left out: `close-invitations all`, which revokes every
+   open one.
 5. [Bring back the organizations](#organizations-made-since-the-time-restored-to).
 6. Make accounts and people agree, redo what was undone, and end every session (below).
 7. Remove `restore` from gitops (keep `enabled` and `folder`) and merge. The grants and migration
@@ -604,6 +610,9 @@ mise exec -- $switch <env> differences <saved folder>
   history of that. Somebody who moved leaves the other organization. A member removed, or a role
   lowered, since `targetTime` is not changed: redo that
   [in the app](#accounts-and-people-after-a-restore).
+- A role raised since `targetTime` comes back lowered, and `differences` shows it: raise it again in
+  the app.
+- Invitations made since `targetTime` are lost: send them again.
 - A column added by a migration since `targetTime` is left out, and named in the output.
 - **Keep out whoever is still listed with more than was saved**, or in no organization: deactivate
   the account ([how](#accounts-and-people-after-a-restore), step 2) until it is put right in the app.
