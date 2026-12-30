@@ -146,8 +146,10 @@ jobs:
             sync_config:
               - 'infra/helm/beekeepingit/charts/powersync/**'
               - 'infra/helm/beekeepingit/charts/postgres/**'
+              - 'infra/helm/beekeepingit/charts/networkpolicy/**'
               - 'infra/helm/beekeepingit/values.yaml'
               - 'infra/cluster/**'
+              - 'infra/ci/powersync-slot-test.sh'
               - '.github/workflows/helm-e2e.yml'
               - 'client/lib/core/sync/**'
               - 'client/pubspec.yaml'
@@ -957,6 +959,14 @@ jobs:
           sleep 35
           npx playwright test phone-look.spec.ts
 
+      # A stopped PowerSync loses its slot at the WAL limit, then copies again (NFR-DR-1). It leaves
+      # one slot, which the next step needs, and runs under the same condition.
+      - name: Verify that a stopped PowerSync cannot fill the database volume
+        if: >-
+          steps.changes.outputs.e2e == 'true' &&
+          (steps.changes.outputs.sync_config == 'true' || github.event_name == 'push')
+        run: infra/ci/powersync-slot-test.sh beekeepingit-dev
+
       # A change of the sync config with devices that hold unsent work (#1056, FR-OF-1). Only
       # when something that can change the answer moved, and always on main. After the other
       # browser specs: it restarts PowerSync twice. After a quiet spell: it signs in twice.
@@ -970,6 +980,18 @@ jobs:
         run: |
           sleep 35
           npx playwright test slice.spec.ts --grep "sync config change"
+
+      # PowerSync's nightly compaction job, run by hand (#506, NFR-CMP-1). Same condition as above.
+      - name: Verify that compaction erases a deleted row from PowerSync's storage
+        if: >-
+          steps.changes.outputs.e2e == 'true' &&
+          (steps.changes.outputs.sync_config == 'true' || github.event_name == 'push')
+        working-directory: client/e2e
+        env:
+          E2E_KUBE_NAMESPACE: beekeepingit-dev
+        run: |
+          sleep 35
+          npx playwright test slice.spec.ts --grep "compaction erases"
 
       - name: Upload the pictures of the sign-in pages
         if: always() && steps.changes.outputs.e2e == 'true'

@@ -435,6 +435,11 @@ edges:
     from: { app.kubernetes.io/name: powersync }
     to: { cnpgCluster: true }
     port: 5432
+  # The nightly compaction job (charts/powersync): storage, and the source in the same database.
+  - name: powersync-compact-to-postgres
+    from: { app.kubernetes.io/name: powersync-compact }
+    to: { cnpgCluster: true }
+    port: 5432
   # The postgres chart's own migration-time Job/test-hook pods
   # (schema-grants-job, table-grants-job, migrator-adopt-job,
   # tests/postgis-smoke-test — each connects to Postgres as PGHOST at hook/test

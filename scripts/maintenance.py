@@ -200,6 +200,33 @@ def probe(host, today, fetch=https_get, wait=time.sleep):
     return problem
 
 
+def https_body(host, path):
+    """(the status, the start of the body) of GET `path`."""
+    connection = http.client.HTTPSConnection(host, timeout=15, context=ssl.create_default_context())
+    try:
+        connection.request("GET", path)
+        response = connection.getresponse()
+        return response.status, response.read(10_000)
+    finally:
+        connection.close()
+
+
+def sync_health(host, fetch=https_body, wait=time.sleep):
+    """What is wrong with PowerSync behind the app's host, or None, after up to three tries. It only
+    sees that PowerSync is down: its probe stays good when replication has stopped."""
+    for tries_left in (2, 1, 0):
+        try:
+            status, body = fetch(host, "/sync-stream/probes/liveness")
+            # A route that is not there answers 200 with the app's page, so the body is read.
+            if status == 200 and json.loads(body)["ready"] is True:
+                return None
+        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+            pass
+        if tries_left:
+            wait(10)
+    return "PowerSync is down or not ready"
+
+
 # --- the weekly checks ---
 
 
@@ -273,7 +300,7 @@ def token_problem(state, today):
 # --- the runs ---
 
 
-def run(tasks, hosts, env, today, gh, probe=probe):
+def run(tasks, hosts, env, today, gh, probe=probe, sync=sync_health):
     issues, failed, status = our_issues(env, gh), [], 0
 
     def attempt(what, action):
@@ -295,6 +322,9 @@ def run(tasks, hosts, env, today, gh, probe=probe):
             print(f"{name}: paused, not checked")
         else:
             wrong = [(host, probe(host, today)) for host in names]
+            app = gateway.get("appHost")
+            if app and not dict(wrong)[app]:  # behind a failing host it says nothing more
+                wrong.append((f"{app}/sync-stream", sync(app)))
             wrong += [(h, "no host in gitops") for h in HOSTS if not gateway.get(h)]
             return condition(env, today, gh, issues, f"site-{name}",
                              f"The {name} site or its certificate needs attention",

@@ -11,32 +11,32 @@ work. Dates that only a live system knows are looked up as the linked section sa
 
 ### What expires
 
-| What                                                           | Who                | How often                                               | How we notice                                                              | What to do                                                                                           |
-| -------------------------------------------------------------- | ------------------ | ------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| TLS certificates                                               | cert-manager       | When a third of the lifetime is left                    | [`maintenance.yml`][maintenance], daily: one issue per environment         | [Steps](#a-certificate-or-a-site-fails)                                                              |
-| Domain `melargil.pt`                                           | Owner              | The date in [the table][table]                          | `maintenance.yml`: an issue 30 days before                                 | [Steps](#renew-the-domain)                                                                           |
-| DNSSEC record at the registrar                                 | Owner              | When the DNS provider or its key moves                  | `maintenance.yml`: the sites do not answer                                 | [Steps](#a-certificate-or-a-site-fails)                                                              |
-| Email key                                                      | Owner              | Yearly                                                  | [`email-check.yml`][email], daily: an issue 30 days before                 | [Steps](../../infra/README.md#replace-the-key)                                                       |
-| Token for the release pull request                             | Owner              | Yearly                                                  | `maintenance.yml`, daily: an issue 30 days before                          | [Steps](#replace-keys-and-passwords)                                                                 |
-| Token of the gitops repository (`DEPLOY_NOTIFY_TOKEN`)         | Owner              | Yearly                                                  | `maintenance.yml`: an issue when `deploy-token.yml` there fails            | [Steps](#replace-keys-and-passwords)                                                                 |
-| Other keys, tokens and passwords we store                      | Owner              | Yearly                                                  | `maintenance.yml`: an issue when due; before that, only what they do fails | [Steps](#replace-keys-and-passwords)                                                                 |
-| Sync token's signing key                                       | The `sync` service | A new one at every start                                | Nothing to notice: devices ask for a new token                             | Nothing                                                                                              |
-| Authentik's signing key, and the passwords made in the cluster | Owner              | Only after a leak                                       | Not watched                                                                | [Accounts and keys](backups.md#after-a-leak), [passwords](backups.md#replace-the-clusters-passwords) |
-| Keys of the database backups, once there are some              | Owner              | Every 400 days                                          | [`backup-watch.yml`][watch], hourly: an issue 30 days before               | [Steps](backups.md#replace-the-key)                                                                  |
-| Agreements on personal data                                    | Owner              | Every 3 months, and when a supplier is added or changes | `maintenance.yml`: an issue when due                                       | [Steps](#agreements-on-personal-data)                                                                |
+| What                                                                            | Who                | How often                                               | How we notice                                                              | What to do                                                                                                                                                |
+| ------------------------------------------------------------------------------- | ------------------ | ------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TLS certificates                                                                | cert-manager       | When a third of the lifetime is left                    | [`maintenance.yml`][maintenance], daily: one issue per environment         | [Steps](#a-certificate-or-a-site-fails)                                                                                                                   |
+| Domain `melargil.pt`                                                            | Owner              | The date in [the table][table]                          | `maintenance.yml`: an issue 30 days before                                 | [Steps](#renew-the-domain)                                                                                                                                |
+| DNSSEC record at the registrar                                                  | Owner              | When the DNS provider or its key moves                  | `maintenance.yml`: the sites do not answer                                 | [Steps](#a-certificate-or-a-site-fails)                                                                                                                   |
+| Email key                                                                       | Owner              | Yearly                                                  | [`email-check.yml`][email], daily: an issue 30 days before                 | [Steps](../../infra/README.md#replace-the-key)                                                                                                            |
+| Token for the release pull request                                              | Owner              | Yearly                                                  | `maintenance.yml`, daily: an issue 30 days before                          | [Steps](#replace-keys-and-passwords)                                                                                                                      |
+| Token of the gitops repository (`DEPLOY_NOTIFY_TOKEN`)                          | Owner              | Yearly                                                  | `maintenance.yml`: an issue when `deploy-token.yml` there fails            | [Steps](#replace-keys-and-passwords)                                                                                                                      |
+| Other keys, tokens and passwords we store                                       | Owner              | Yearly                                                  | `maintenance.yml`: an issue when due; before that, only what they do fails | [Steps](#replace-keys-and-passwords)                                                                                                                      |
+| Sync token's signing key                                                        | The `sync` service | A new one at every start                                | Nothing to notice: devices ask for a new token                             | Nothing                                                                                                                                                   |
+| Authentik's signing key, and the passwords and certificates made in the cluster | Owner              | Only after a leak                                       | Not watched                                                                | [Accounts and keys](backups.md#after-a-leak), [passwords](backups.md#replace-the-clusters-passwords), [certificates](backups.md#replace-the-certificates) |
+| Keys of the database backups, once there are some                               | Owner              | Every 400 days                                          | [`backup-watch.yml`][watch], hourly: an issue 30 days before               | [Steps](backups.md#replace-the-key)                                                                                                                       |
+| Agreements on personal data                                                     | Owner              | Every 3 months, and when a supplier is added or changes | `maintenance.yml`: an issue when due                                       | [Steps](#agreements-on-personal-data)                                                                                                                     |
 
 ### What must be updated
 
-| What                                                       | Who                             | How often                                             | How we notice                                                                                                | What to do                                                        |
-| ---------------------------------------------------------- | ------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| Security fixes in the images that run                      | Owner                           | Critical in 7 days, high in 30 (`D-39`)               | [`image-rescan.yml`][rescan], weekly: one issue with deadlines                                               | [Steps](#a-fix-with-a-deadline)                                   |
-| Libraries, languages, tools, base images, charts           | [Dependabot and Renovate][bots] | [Weekly or monthly][bots]                             | Pull requests; a monthly issue to merge them                                                                 | [Steps](#merge-the-updates)                                       |
-| Authentik                                                  | Owner                           | Monthly                                               | `image-rescan.yml`; Renovate pull requests in gitops                                                         | [Steps](../../infra/README.md#updating-authentik-1003)            |
-| CloudNativePG and its backup plugin, cert-manager, Traefik | Renovate                        | Monthly; the CloudNativePG operator held until `#890` | Pull requests                                                                                                | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
-| Flux                                                       | Renovate                        | Monthly                                               | Pull requests; `image-rescan.yml` scans its controllers                                                      | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
-| Kubernetes                                                 | Owner                           | Every 3 months                                        | `maintenance.yml`: an issue when due                                                                         | [Steps](#update-kubernetes)                                       |
-| Postgres, same major version                               | Renovate                        | Weekly                                                | Pull requests; the PostGIS extension follows the image (`#1034`)                                             | [Steps](#merge-the-updates)                                       |
-| Postgres, new major version                                | Owner                           | Before the running one loses support                  | Not watched while it is [held][bots]; the hold ends when backups are switched on (`#92`), then pull requests | [Steps](#move-postgres-to-a-new-major-version)                    |
+| What                                                       | Who                             | How often                                             | How we notice                                                        | What to do                                                        |
+| ---------------------------------------------------------- | ------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Security fixes in the images that run                      | Owner                           | Critical in 7 days, high in 30 (`D-39`)               | [`image-rescan.yml`][rescan], weekly: one issue with deadlines       | [Steps](#a-fix-with-a-deadline)                                   |
+| Libraries, languages, tools, base images, charts           | [Dependabot and Renovate][bots] | [Weekly or monthly][bots]                             | Pull requests; a monthly issue to merge them                         | [Steps](#merge-the-updates)                                       |
+| Authentik                                                  | Owner                           | Monthly                                               | `image-rescan.yml`; Renovate pull requests in gitops                 | [Steps](../../infra/README.md#updating-authentik-1003)            |
+| CloudNativePG and its backup plugin, cert-manager, Traefik | Renovate                        | Monthly; the CloudNativePG operator held until `#890` | Pull requests                                                        | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
+| Flux                                                       | Renovate                        | Monthly                                               | Pull requests; `image-rescan.yml` scans its controllers              | [Merge](#merge-the-updates), [failed](#a-failed-operator-upgrade) |
+| Kubernetes                                                 | Owner                           | Every 3 months                                        | `maintenance.yml`: an issue when due                                 | [Steps](#update-kubernetes)                                       |
+| Postgres, same major version                               | Renovate                        | Weekly                                                | Pull requests; the PostGIS extension follows the image (`#1034`)     | [Steps](#merge-the-updates)                                       |
+| Postgres, new major version                                | Renovate                        | Before the running one loses support                  | A pull request, which `task lint` fails until the steps are followed | [Steps](#move-postgres-to-a-new-major-version)                    |
 
 ### What must be checked
 
@@ -70,13 +70,15 @@ started from a workstation is not seen.
 **Not watched yet** (known gaps):
 
 - Nothing outside GitHub notices if the daily run itself stops (`#993`).
+- Nothing outside GitHub starts the backup watch on time, so it can warn hours late (`#993`).
 - What Scaleway runs in the cluster is not scanned.
 - Metrics and logs are kept in no environment that runs all the time (`#610`).
 - What the tables above call "not watched".
 - PowerSync replication stopping without a failing probe
-  ([powersync-service#1003](https://github.com/powersync-ja/powersync-service/issues/1003)), and the
-  WAL its replication slot then keeps. By hand
-  [after a config release](../../infra/README.md#changing-what-devices-download-1056).
+  ([powersync-service#1003](https://github.com/powersync-ja/powersync-service/issues/1003)), or a
+  copy that is stuck. By hand
+  [after a config release](../../infra/README.md#changing-what-devices-download-1056), and
+  [what to do](#powersync-stopped-replicating).
 
 **Before production** the list of what must be in place, and done at least once, is `#993`. Until it
 is closed, a release without `-rc` fails ([ADR-0018](../adr/0018-release-triggered-deploy-pipeline.md)).
@@ -207,6 +209,81 @@ so a certificate with a quarter or less left has failed to renew.
 
 - **No answer, or an error status.** `kubectl -n traefik get pods,svc`, then the pods of the
   namespace.
+- **`/sync-stream`: PowerSync is down or not ready.** Devices neither send nor receive; their changes
+  wait on them. Read the pod and its log
+  (`kubectl -n <ns> logs deployment/beekeepingit-powersync --tail=100`), then
+  [PowerSync stopped replicating](#powersync-stopped-replicating).
+
+## PowerSync compaction
+
+PowerSync keeps the operations it sends to devices in the database `powersync_storage`, and
+self-hosted it never tidies them: the data of a deleted row stays there until `compact` runs
+([Compacting buckets](https://docs.powersync.com/maintenance-ops/compacting-buckets)). The CronJob
+`beekeepingit-powersync-compact` runs it at 03:30 UTC (`powersync.compact` in the chart), off during a
+restore. To run it now:
+
+```sh
+kubectl -n <ns> create job compact-now --from=cronjob/beekeepingit-powersync-compact
+kubectl -n <ns> logs -f job/compact-now -c compact
+```
+
+**Nothing sends a message when it fails or stops running.** Look for it:
+
+```sh
+kubectl -n <ns> get cronjob beekeepingit-powersync-compact   # LAST SCHEDULE
+kubectl -n <ns> get jobs                                     # a failed run stays, the last three
+kubectl -n <ns> logs job/<name> -c compact
+```
+
+A run can also succeed and leave data behind:
+
+- **PowerSync is still copying** (a new sync config, a new replication slot). The log says
+  `Skipping compacting`, then `Successfully compacted storage` all the same. The next night covers it.
+  With no copy at all, it does nothing and says nothing.
+- **A bucket with more rows than it can track.** It skips the least recently changed ones without a
+  word: some 700,000 rows of one organization fit. Raise `powersync.compact.maxOldSpaceMb`, with the
+  memory limit.
+
+What `compact` does not remove: PowerSync's own copy of every row that is still in its table. A row
+deleted in the app stays in its table as a tombstone, so that copy stays until the row is removed
+from the database. The database also frees the old bytes only later (vacuum, WAL, and backups until
+they expire).
+
+## PowerSync stopped replicating
+
+PowerSync reads the database's changes through a replication slot, and Postgres keeps the WAL that
+the slot has not read. It keeps at most `max_slot_wal_keep_size`: 40% of the database volume, 512MB
+at least (the `postgres` chart). That protects a volume of 10Gi or more. A slot further behind is
+`lost` at the next checkpoint. The limit does not cover WAL that waits for a failing backup.
+
+The daily check sees only that PowerSync is down. Its probe stays good when replication has stopped,
+so the first sign can be that nothing new reaches the devices. Look at the slots and at PowerSync's
+copies:
+
+```sh
+kubectl -n <ns> exec beekeepingit-postgres-1 -c postgres -- psql -U postgres -c \
+  'SELECT slot_name, active, wal_status, pg_size_pretty(pg_current_wal_lsn() - restart_lsn)
+   FROM pg_replication_slots'
+kubectl -n <ns> exec beekeepingit-postgres-1 -c postgres -- psql -U postgres -d powersync_storage -c \
+  'SELECT slot_name, state, snapshot_done FROM powersync.sync_rules ORDER BY id'
+```
+
+- **A slot is `lost` and PowerSync had finished its copy.** It heals by itself: its log says
+  `PSYNC_S1146`, it copies everything again into a new slot and serves the old data meanwhile. Every
+  device then downloads everything once. Check after some minutes that one slot is left, `active`.
+- **A slot is `lost` and its copy is `PROCESSING`, `snapshot_done` `f`.** The copy is stuck, and a
+  restart does not help. Drop that slot, and PowerSync starts again:
+
+  ```sh
+  kubectl -n <ns> exec beekeepingit-postgres-1 -c postgres -- psql -U postgres -c \
+    "SELECT pg_drop_replication_slot('<slot_name>')"
+  ```
+
+  If it is lost again, the copy writes more WAL than the limit: give the database a bigger volume
+  (`postgres.storageSize`), and the limit grows with it.
+
+- **No slot is `lost` and nothing new arrives.** Restart it:
+  `kubectl -n <ns> rollout restart deployment/beekeepingit-powersync`.
 
 ## A weekly check fails or is off
 
@@ -271,17 +348,19 @@ end of support is on [postgresql.org](https://www.postgresql.org/support/version
    Authentik and the pinned operator support the new version, and that there is a PostGIS image for
    it on the same system (`trixie`, the end of the tag).
 2. Change `image` in `infra/helm/beekeepingit/values.yaml` and in its `charts/postgres/values.yaml`,
-   and publish a release.
+   and `major` in `scripts/check-postgres-major.sh`, and publish a release.
 3. With backups on, take a full one of both databases
    (`mise exec -- infra/cluster/scw-backup-switch.sh <env> first-backup`), and put the next
    unused [folder](backups.md#the-folder) in the promotion pull request: the old backups and the new
    database do not go together. With backups off, take a `pg_dump` of each database.
 4. The upgrade stops with an error if PowerSync's replication slot is behind. Just before merging,
-   compare the two positions; they must be almost equal:
+   compare the two positions; they must be almost equal. No slot may be `lost` either: the upgrade
+   refuses it, so [drop it](#powersync-stopped-replicating).
 
    ```sh
    kubectl -n <ns> exec beekeepingit-postgres-1 -c postgres -- psql -U postgres -c \
-     'SELECT slot_name, confirmed_flush_lsn, pg_current_wal_lsn() FROM pg_replication_slots'
+     'SELECT slot_name, wal_status, confirmed_flush_lsn, pg_current_wal_lsn()
+      FROM pg_replication_slots'
    ```
 
 5. Merge the promotion pull request and wait until both are healthy:

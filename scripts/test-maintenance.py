@@ -102,13 +102,14 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.github = GitHub()
         self.sites = {}
+        self.sync = {}  # per app host: what is wrong with PowerSync
 
     def run_maintenance(self, tasks=(), today=TODAY, hosts=None, **env):
         self.github.today = today
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = m.run(list(tasks), hosts or {}, {**ENV, **env}, today, self.github,
-                         lambda host, _: self.sites.get(host))
+                         lambda host, _: self.sites.get(host), self.sync.get)
         self.out = out.getvalue()
         return code
 
@@ -222,6 +223,30 @@ class Sites(Base):
         self.sites = {}
         self.assertEqual(self.check(), 0)
         self.assertEqual(self.github.open, [])
+
+    def test_powersync_that_is_not_ready_is_one_more_line_of_the_site_issue(self):
+        self.sync = {"app.test": "PowerSync is not ready"}
+        self.assertEqual(self.check(), 1)
+        [issue] = self.github.open
+        self.assertEqual(issue["title"], "The staging site or its certificate needs attention")
+        self.assertIn("- `app.test/sync-stream`: PowerSync is not ready", issue["body"])
+        self.sites = {"auth.test": "no answer"}
+        self.check()
+        [issue] = self.github.open
+        self.assertIn("auth.test", issue["body"])
+        self.sites, self.sync = {}, {}
+        self.assertEqual(self.check(), 0)
+        self.assertEqual(self.github.open, [])
+
+    def test_powersync_is_not_asked_behind_an_app_host_that_fails(self):
+        self.sites, self.sync = {"app.test": "no answer"}, {"app.test": "PowerSync is not ready"}
+        self.check()
+        self.assertNotIn("sync-stream", self.github.open[0]["body"])
+
+    def test_powersync_is_not_asked_on_a_paused_cluster(self):
+        self.sync = {"app.test": "PowerSync is not ready"}
+        self.github.runs = [("scale-down staging cluster", "success")]
+        self.assertEqual(self.check(), 0)
 
     def test_an_outsiders_issue_is_not_ours(self):
         # The API filter by creator leaves it out; a bot issue without our marker is not ours.
@@ -486,6 +511,35 @@ class Probe(unittest.TestCase):
         self.assertIsNone(self.probe(errors=[TimeoutError()] * 2))
         self.probe(error=TimeoutError())
         self.assertEqual(self.tries, 3)
+
+
+class SyncHealth(unittest.TestCase):
+    def health(self, *answers):
+        answers, self.asked = list(answers), []
+
+        def fetch(host, path):
+            self.asked.append((host, path))
+            answer = answers[min(len(self.asked), len(answers)) - 1]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        return m.sync_health("app.test", fetch, lambda seconds: None)
+
+    def test_ready(self):
+        self.assertIsNone(self.health((200, b'{"ready": true, "started": true}')))
+        self.assertEqual(self.asked, [("app.test", "/sync-stream/probes/liveness")])
+
+    def test_anything_else_is_not(self):
+        # A missing route answers 200 with the app's page.
+        for answer in ((200, b"<!DOCTYPE html>"), (200, b'{"ready": false}'), (200, b"[true]"),
+                       (200, b'{"ready": "true"}'), (400, b'{"ready": true}'),
+                       (503, b"no available server"), TimeoutError()):
+            self.assertIn("PowerSync", self.health(answer) or "", answer)
+            self.assertEqual(len(self.asked), 3, answer)
+
+    def test_one_good_try_is_enough(self):
+        self.assertIsNone(self.health(TimeoutError(), (200, b'{"ready": true}')))
 
 
 class Token(unittest.TestCase):
