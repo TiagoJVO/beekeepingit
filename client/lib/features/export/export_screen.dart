@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,6 +42,23 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
 
   /// The built file, and the organization it is of.
   (String, ExportFile)? _built;
+
+  /// A local store that hangs neither opens nor fails.
+  static const _countTimeout = Duration(seconds: 10);
+  late final Timer _countTimer;
+  bool _gaveUp = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _countTimer = Timer(_countTimeout, () => setState(() => _gaveUp = true));
+  }
+
+  @override
+  void dispose() {
+    _countTimer.cancel();
+    super.dispose();
+  }
 
   Future<void> _export(Organization organization) async {
     final l10n = AppLocalizations.of(context);
@@ -153,18 +172,25 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
     final refused = refusedRead.value ?? 0;
     // Both counts wait while a store that failed to open is retried.
     final storeFailed = ref.watch(powerSyncProvider).hasError;
-    final counted =
-        storeFailed ||
-        [
-          unsentRead,
-          refusedRead,
-        ].every((read) => read.hasValue || read.hasError);
+    final answered = [
+      unsentRead,
+      refusedRead,
+    ].every((read) => read.hasValue || read.hasError);
+    final counted = answered || storeFailed || _gaveUp;
     final uncounted =
-        storeFailed || unsentRead.hasError || refusedRead.hasError;
+        storeFailed ||
+        unsentRead.hasError ||
+        refusedRead.hasError ||
+        (_gaveUp && !answered);
     final built = _built != null && _built!.$1 == organization?.id
         ? _built!.$2
         : null;
     final body = theme.textTheme.bodyLarge;
+    final ready = built == null
+        ? ''
+        : _saveTried
+        ? l10n.exportCheckFile
+        : l10n.exportReady(built.name);
 
     return Scaffold(
       appBar: AppBar(
@@ -193,6 +219,43 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // First: seen before Export is tapped.
+                if (uncounted) ...[
+                  NotesCard(
+                    icon: BrandIcons.warning,
+                    text: l10n.exportUnchecked,
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                if (unsent > 0) ...[
+                  NotesCard(
+                    icon: BrandIcons.warning,
+                    text: l10n.exportUnsent(unsent),
+                  ),
+                  const SizedBox(height: 8),
+                  SecondaryActionButton(
+                    key: const Key('export-sync-now-button'),
+                    label: l10n.accountSyncNowButton,
+                    icon: BrandIcons.syncing,
+                    // What it sends would be missing from the file being built.
+                    onPressed: _busy ? null : _syncNow,
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                if (refused > 0) ...[
+                  NotesCard(
+                    icon: BrandIcons.rejected,
+                    text: l10n.exportRefused(refused),
+                  ),
+                  const SizedBox(height: 8),
+                  SecondaryActionButton(
+                    key: const Key('export-needs-fix-button'),
+                    label: l10n.syncNeedsFixCount(refused),
+                    icon: BrandIcons.rejected,
+                    onPressed: () => context.go('/sync-needs-fix'),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 Text(l10n.exportIntro, style: body),
                 const SizedBox(height: 12),
                 Text(l10n.exportNotIncluded, style: body),
@@ -210,64 +273,31 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
                     selected: format == _format,
                     onTap: () => _choose(format),
                   ),
-                if (uncounted) ...[
-                  const SizedBox(height: 16),
-                  NotesCard(
-                    icon: BrandIcons.warning,
-                    text: l10n.exportUnchecked,
-                  ),
-                ],
-                if (unsent > 0) ...[
-                  const SizedBox(height: 16),
-                  NotesCard(
-                    icon: BrandIcons.warning,
-                    text: l10n.exportUnsent(unsent),
-                  ),
-                  const SizedBox(height: 8),
-                  SecondaryActionButton(
-                    key: const Key('export-sync-now-button'),
-                    label: l10n.accountSyncNowButton,
-                    icon: BrandIcons.syncing,
-                    // What it sends would be missing from the file being built.
-                    onPressed: _busy ? null : _syncNow,
-                  ),
-                ],
-                if (refused > 0) ...[
-                  const SizedBox(height: 16),
-                  NotesCard(
-                    icon: BrandIcons.rejected,
-                    text: l10n.exportRefused(refused),
-                  ),
-                  const SizedBox(height: 8),
-                  SecondaryActionButton(
-                    key: const Key('export-needs-fix-button'),
-                    label: l10n.syncNeedsFixCount(refused),
-                    icon: BrandIcons.rejected,
-                    onPressed: () => context.go('/sync-needs-fix'),
-                  ),
-                ],
                 if (_error != null) ...[
                   const SizedBox(height: 16),
-                  Semantics(
-                    key: const Key('export-error'),
-                    container: true,
-                    liveRegion: true,
-                    child: Text(
-                      _error!,
-                      style: body?.copyWith(color: theme.colorScheme.error),
+                  _Revealed(
+                    key: const ValueKey('export-error-shown'),
+                    text: _error!,
+                    child: Semantics(
+                      key: const Key('export-error'),
+                      container: true,
+                      liveRegion: true,
+                      child: Text(
+                        _error!,
+                        style: body?.copyWith(color: theme.colorScheme.error),
+                      ),
                     ),
                   ),
                 ],
                 if (built != null) ...[
                   const SizedBox(height: 16),
-                  Semantics(
-                    container: true,
-                    liveRegion: true,
-                    child: Text(
-                      _saveTried
-                          ? l10n.exportCheckFile
-                          : l10n.exportReady(built.name),
-                      style: body,
+                  _Revealed(
+                    key: const ValueKey('export-ready-shown'),
+                    text: ready,
+                    child: Semantics(
+                      container: true,
+                      liveRegion: true,
+                      child: Text(ready, style: body),
                     ),
                   ),
                 ],
@@ -294,4 +324,43 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
       ),
     );
   }
+}
+
+/// Scrolls [child] into view when it appears or its [text] changes: with large
+/// text it lands below the fold.
+class _Revealed extends StatefulWidget {
+  const _Revealed({required this.text, required this.child, super.key});
+
+  final String text;
+  final Widget child;
+
+  @override
+  State<_Revealed> createState() => _RevealedState();
+}
+
+class _RevealedState extends State<_Revealed> {
+  @override
+  void initState() {
+    super.initState();
+    _reveal();
+  }
+
+  @override
+  void didUpdateWidget(_Revealed old) {
+    super.didUpdateWidget(old);
+    if (old.text != widget.text) _reveal();
+  }
+
+  void _reveal() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted) return;
+    Scrollable.ensureVisible(
+      context,
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 200),
+    );
+  });
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

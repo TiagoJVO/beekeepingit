@@ -425,6 +425,102 @@ void main() {
     );
   });
 
+  // What can be seen: the body ends above the pinned bar.
+  Rect seen(WidgetTester tester) =>
+      tester.getRect(find.byType(SingleChildScrollView));
+
+  void expectSeen(WidgetTester tester, Finder finder) {
+    final rect = tester.getRect(finder);
+    expect(rect.top, greaterThanOrEqualTo(seen(tester).top));
+    expect(rect.bottom, lessThanOrEqualTo(seen(tester).bottom));
+  }
+
+  for (final still in [false, true]) {
+    testWidgets('200%: what happened is scrolled into view, still: $still', (
+      tester,
+    ) async {
+      useViewport(tester);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: still);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      var offline = true;
+      await _pump(
+        tester,
+        unsent: 2,
+        refused: 1,
+        textScale: 2,
+        answer: (r) async =>
+            offline ? throw http.ClientException('off') : _ok(r),
+      );
+      await _tapAction(tester);
+      expectSeen(tester, find.byKey(const Key('export-error')));
+      offline = false;
+      await _tapAction(tester);
+      expectSeen(tester, find.textContaining('is ready'));
+      await _tapAction(tester);
+      expectSeen(tester, find.textContaining('Check that the file is there'));
+    });
+  }
+
+  final warnings = <String, (int, int, List<Override>?, String)>{
+    'not sent': (2, 0, null, 'not sent yet'),
+    'rejected': (0, 1, null, 'was rejected'),
+    'unchecked': (
+      0,
+      0,
+      [
+        exportUnsentCountProvider.overrideWith((ref) async => throw Error()),
+        syncNeedsFixCountProvider.overrideWith((ref) => Stream.value(0)),
+      ],
+      'Could not check for changes',
+    ),
+  };
+  for (final MapEntry(key: name, value: (unsent, refused, counts, text))
+      in warnings.entries) {
+    testWidgets('200%: the warning "$name" is seen without scrolling', (
+      tester,
+    ) async {
+      useViewport(tester);
+      await _pump(
+        tester,
+        unsent: unsent,
+        refused: refused,
+        counts: counts,
+        textScale: 2,
+      );
+      final top = tester.getRect(find.textContaining(text)).top;
+      expect(top, greaterThanOrEqualTo(seen(tester).top));
+      // At least its first lines.
+      expect(top, lessThan(seen(tester).bottom - 80));
+    });
+  }
+
+  testWidgets('a store that never answers: says so after ten seconds', (
+    tester,
+  ) async {
+    final count = Completer<int>();
+    await _pump(
+      tester,
+      counts: [
+        exportUnsentCountProvider.overrideWith((ref) => count.future),
+        syncNeedsFixCountProvider.overrideWith((ref) => Stream.value(0)),
+      ],
+    );
+    await tester.pump(const Duration(seconds: 9));
+    expect(_onExport(tester), isNull);
+    expect(find.textContaining(unchecked), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.textContaining(unchecked), findsOneWidget);
+    expect(_onExport(tester), isNotNull);
+
+    count.complete(2);
+    await tester.pumpAndSettle();
+    expect(find.textContaining(unchecked), findsNothing);
+    expect(find.textContaining('2 changes on this device'), findsOneWidget);
+  });
+
   testWidgets('leaving while it builds drops the result', (tester) async {
     final answer = Completer<void>();
     final saver = await _pump(
