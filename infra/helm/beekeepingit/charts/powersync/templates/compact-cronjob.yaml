@@ -1,0 +1,92 @@
+{{/*
+PowerSync does not compact by itself when self-hosted: after a row is deleted, the earlier
+operation that holds its data stays in bucket storage (NFR-CMP-1, #506). Off during a restore,
+like the service itself.
+*/}}
+{{- if and .Values.enabled (not ((.Values.global.backups).restore)) }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  # Kubernetes allows 52 characters here.
+  name: {{ printf "%s-compact" (include "powersync.fullname" .) | trunc 52 | trimSuffix "-" }}
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "beekeepingit.labels" . | nindent 4 }}
+    app.kubernetes.io/name: powersync-compact
+spec:
+  schedule: {{ .Values.compact.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: {{ .Values.compact.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            {{- include "beekeepingit.labels" . | nindent 12 }}
+            # Not the Deployment's: the `powersync` Service must never select this pod.
+            app.kubernetes.io/name: powersync-compact
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 901
+            runAsGroup: 901
+          # A new pod's network rules take a moment, and until then the connection is refused.
+          # activeDeadlineSeconds ends the wait for a database that is down.
+          initContainers:
+            - name: wait-for-storage
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              command:
+                - node
+                - -e
+                - |
+                  const net = require("net");
+                  const url = new URL(process.env.PS_STORAGE_SOURCE_URI);
+                  (function connect() {
+                    const socket = net.connect(Number(url.port || 5432), url.hostname, () => socket.end());
+                    socket.on("error", () => setTimeout(connect, 2000));
+                  })();
+              env:
+                {{- include "powersync.env" . | nindent 16 }}
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                {{- toYaml .Values.compact.resources | nindent 16 }}
+          containers:
+            - name: compact
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              # No --incremental-only: Postgres storage does nothing with it.
+              args: ["compact"]
+              env:
+                {{- include "powersync.env" . | nindent 16 }}
+                # The compactor tracks the rows of a bucket in the heap limit less 128MB, and
+                # silently skips the rows that do not fit (values.yaml).
+                - name: NODE_OPTIONS
+                  value: --max-old-space-size={{ .Values.compact.maxOldSpaceMb }}
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: config
+                  mountPath: /config
+                - name: probes
+                  mountPath: /app/.probes
+              resources:
+                {{- toYaml .Values.compact.resources | nindent 16 }}
+          volumes:
+            - name: config
+              configMap:
+                name: {{ include "powersync.fullname" . }}-config
+            - name: probes
+              emptyDir:
+                sizeLimit: 16Mi
+{{- end }}

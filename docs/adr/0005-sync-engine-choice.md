@@ -35,6 +35,8 @@ Adopt **PowerSync**, **self-hosted (Open Edition)** on the k8s cluster, as the o
 
 - **Replication source:** the owning services' Postgres (one cluster, schema-per-service, D-6) with
   `wal_level=logical` and a `powersync` publication; PowerSync bucket storage in a **separate database**.
+  Self-hosted PowerSync does not compact that storage by itself, so a nightly CronJob does (#506,
+  [sync.md §3.7](../architecture/sync.md)).
 - **Client slice:** PowerSync **Sync Rules** define the replicated slice — **org-scoped** (and
   user-scoped for activity ownership), the on-device projection of the tenancy model in
   [ADR-0002](0002-multi-tenancy.md). Detailed slice/stream design is #106's.
