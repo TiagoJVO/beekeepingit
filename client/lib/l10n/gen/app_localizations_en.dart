@@ -2572,9 +2572,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'You are the only admin. Make another member an admin before you leave.';
 
   @override
-  String get leaveOpenMembersButton => 'Open members';
-
-  @override
   String leaveDeletesTitle(String name) {
     return 'Leaving deletes $name';
   }
@@ -2660,7 +2657,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String leaveDeletedDone(String name) {
-    return '$name was deleted.';
+    return 'You deleted $name.';
   }
 
   @override
@@ -2726,6 +2723,15 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get leaveDeleteDiscardButton => 'Delete organisation and discard them';
+
+  @override
+  String get switchOffline => 'You need a connection to join.';
+
+  @override
+  String get joinUnconfirmed => 'We could not confirm whether you joined.';
 }
 
 /// The translations for English, as used in the United Kingdom (`en_GB`).

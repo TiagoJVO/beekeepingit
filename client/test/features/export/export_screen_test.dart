@@ -367,6 +367,54 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  // The warning about unsent changes would then say less than the file lacks.
+  testWidgets('changes sent after the file was built drop it', (tester) async {
+    var unsent = 2;
+    late Ref counted;
+    final saver = await _pump(
+      tester,
+      counts: [
+        exportUnsentCountProvider.overrideWith((ref) async {
+          counted = ref;
+          return unsent;
+        }),
+        syncNeedsFixCountProvider.overrideWith((ref) => Stream.value(0)),
+      ],
+    );
+    await _tapAction(tester);
+    expect(find.text('Save file'), findsOneWidget);
+
+    unsent = 0;
+    counted.invalidateSelf();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Save file'), findsNothing);
+    expect(find.text('Export'), findsOneWidget);
+    expect(saver.saved, isEmpty);
+  });
+
+  testWidgets('a count that takes too long is not "nothing waiting"', (
+    tester,
+  ) async {
+    var reads = 0;
+    await _pump(
+      tester,
+      counts: [
+        exportUnsentCountProvider.overrideWith(
+          (ref) async => reads++ == 0 ? 0 : await Completer<int>().future,
+        ),
+        syncNeedsFixCountProvider.overrideWith((ref) => Stream.value(0)),
+      ],
+    );
+    await tester.tap(find.byKey(_action));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Could not check for changes'), findsOneWidget);
+  });
+
   testWidgets('a change sent while it builds: read again', (tester) async {
     var unsent = 1;
     await _pump(

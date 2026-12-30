@@ -4304,12 +4304,6 @@ abstract class AppLocalizations {
   /// **'You are the only admin. Make another member an admin before you leave.'**
   String get leaveHandOverFirst;
 
-  /// Goes to the members screen
-  ///
-  /// In en, this message translates to:
-  /// **'Open members'**
-  String get leaveOpenMembersButton;
-
   /// Heading for the only member
   ///
   /// In en, this message translates to:
@@ -4427,7 +4421,7 @@ abstract class AppLocalizations {
   /// Toast after the last member left
   ///
   /// In en, this message translates to:
-  /// **'{name} was deleted.'**
+  /// **'You deleted {name}.'**
   String leaveDeletedDone(String name);
 
   /// Card of an invitation waiting
@@ -4507,6 +4501,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1{1 unsent change on this device was removed.} other{{count} unsent changes on this device were removed.}}'**
   String removedChangesBody(int count);
+
+  /// Confirms discarding changes when the organization is deleted
+  ///
+  /// In en, this message translates to:
+  /// **'Delete organisation and discard them'**
+  String get leaveDeleteDiscardButton;
+
+  /// The request to join did not reach the server
+  ///
+  /// In en, this message translates to:
+  /// **'You need a connection to join.'**
+  String get switchOffline;
+
+  /// The answer to joining was lost, with nothing left behind
+  ///
+  /// In en, this message translates to:
+  /// **'We could not confirm whether you joined.'**
+  String get joinUnconfirmed;
 }
 
 class _AppLocalizationsDelegate

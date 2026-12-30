@@ -76,7 +76,9 @@ class _OrganizationWaitingScreenState
       if (!mounted) return;
       // Deliberately no navigation here: the router's redirect owns that.
       if (ref.read(organizationProvider).value == null && !silent) {
-        setState(() => _stillNone = true);
+        // Not beside the card of one that is waiting.
+        final waiting = await ref.read(myInvitationsProvider.future);
+        if (mounted && waiting.isEmpty) setState(() => _stillNone = true);
       }
     } on Exception catch (_) {
       // Narrowed to Exception, and a FIXED localized message — the same rule

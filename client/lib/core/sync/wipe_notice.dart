@@ -6,6 +6,7 @@ import '../auth/auth_controller.dart';
 import '../diagnostics/log.dart';
 import '../storage/local_prefs.dart';
 import 'local_store.dart';
+import 'local_store_owner.dart' show oidcSubject;
 import 'powersync_service.dart';
 import 'unsent_changes.dart';
 
@@ -26,14 +27,20 @@ class WipeNoticeController extends Notifier<WipeNotice?> {
 
   LocalPrefs get _prefs => ref.read(localPrefsProvider);
 
+  /// Who is signed in, or null. A session can end without a sign-out, which
+  /// would have forgotten the stored notice, so it is shown to its owner only.
+  String? _subject;
+
   @override
   WipeNotice? build() {
-    // A sign-out forgets the stored one with the other per-user keys.
-    ref.watch(isAuthenticatedProvider);
+    _subject = ref.watch(
+      authControllerProvider.select((auth) => oidcSubject(auth.value?.idToken)),
+    );
     try {
       final stored = _prefs.read(kRemovedChangesKey);
       if (stored == null) return null;
       final json = jsonDecode(stored) as Map<String, dynamic>;
+      if (json['subject'] != _subject) return null;
       return WipeNotice(
         count: json['count'] as int,
         organizationName: json['name'] as String?,
@@ -57,18 +64,22 @@ class WipeNoticeController extends Notifier<WipeNotice?> {
       if (removed <= confirmed.$2) return;
     }
     if (removed == 0) return;
-    state = WipeNotice(count: removed, organizationName: name);
+    // Whose the wiped store was.
+    final owner = _prefs.read(kLocalStoreSubjectKey) ?? _subject;
+    if (owner == _subject) {
+      state = WipeNotice(count: removed, organizationName: name);
+    }
     _quietly(
       () => _prefs.write(
         kRemovedChangesKey,
-        jsonEncode({'count': removed, 'name': name}),
+        jsonEncode({'count': removed, 'name': name, 'subject': owner}),
       ),
     );
   }
 
   void dismiss() {
-    _prefs.remove(kRemovedChangesKey);
     state = null;
+    _quietly(() => _prefs.remove(kRemovedChangesKey));
   }
 }
 

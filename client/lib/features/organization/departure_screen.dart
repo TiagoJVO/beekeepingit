@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +11,7 @@ import '../../core/sync/unsent_changes.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/revealed.dart';
+import '../../core/widgets/tap_target.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../shell/sync_status.dart';
 import '../../theming/brand_dimens.dart';
@@ -145,17 +148,24 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
   void _checkAgain(String organizationId) {
     ref.invalidate(leaveCheckProvider((organizationId, _visit)));
     ref.invalidate(myInvitationsProvider);
+    // Another device may have left meanwhile.
+    _askWhereTheyAre();
     setState(() {
       _last = null;
       _tickedFor = null;
     });
   }
 
+  void _askWhereTheyAre() =>
+      unawaited(ref.read(organizationProvider.notifier).confirm(now: true));
+
   Future<void> _sendNow() async {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     try {
       await ref.read(syncNowProvider)();
+      if (!mounted) return;
+      showAppToast(messenger, l10n.accountSyncNowTriggered);
       ref.invalidate(departureUnsentProvider);
     } catch (e, st) {
       appLog('sync now failed', name: 'organization', error: e, stackTrace: st);
@@ -243,12 +253,19 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
       return [_announced(l10n.invitationGone)];
     }
 
-    final check = ref.watch(leaveCheckProvider((organization.id, _visit)));
+    final asked = leaveCheckProvider((organization.id, _visit));
+    // "Not found": they are no longer a member of it.
+    ref.listen(asked, (_, next) {
+      if (next.error case final ApiException e when e.statusCode == 404) {
+        _askWhereTheyAre();
+      }
+    });
+    final check = ref.watch(asked);
     final failure = invitations?.error ?? check.error;
     if (failure != null && !_busy) {
       return _stopped(
         failure is ApiNetworkException
-            ? l10n.leaveOffline
+            ? (joining ? l10n.switchOffline : l10n.leaveOffline)
             : actionErrorMessage(l10n, l10n.leaveCouldNotCheck, failure),
         onCheckAgain: () => _checkAgain(organization.id),
       );
@@ -266,7 +283,7 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
         const SizedBox(height: 24),
         PrimaryActionButton(
           key: const Key('departure-members-button'),
-          label: l10n.leaveOpenMembersButton,
+          label: l10n.manageMembers,
           icon: BrandIcons.member,
           onPressed: () => context.go('/organization/members'),
         ),
@@ -279,7 +296,7 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
     final error = _last?.result == DepartureResult.notDone ? _last : null;
     final errorText = switch (error?.error) {
       null when error == null => null,
-      ApiNetworkException() => l10n.leaveOffline,
+      ApiNetworkException() => joining ? l10n.switchOffline : l10n.leaveOffline,
       final cause => actionErrorMessage(
         l10n,
         joining ? l10n.switchError : l10n.leaveError,
@@ -325,7 +342,9 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
           key: const Key('departure-fix-button'),
           label: l10n.syncNeedsFixCount(unsent.refused),
           icon: BrandIcons.rejected,
-          onPressed: _busy ? null : () => context.go('/sync-needs-fix'),
+          onPressed: _busy
+              ? null
+              : () => context.go(_fromHere('/sync-needs-fix')),
         ),
         const SizedBox(height: 16),
       ],
@@ -357,15 +376,7 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
           icon: BrandIcons.exportData,
           onPressed: _busy
               ? null
-              : () => context.go(
-                  Uri(
-                    path: '/organization/export',
-                    queryParameters: {
-                      'from': 'leave',
-                      'invitation': ?widget.invitationId,
-                    },
-                  ).toString(),
-                ),
+              : () => context.go(_fromHere('/organization/export')),
         ),
         const SizedBox(height: 16),
         CheckboxListTile(
@@ -398,6 +409,12 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
       ],
     ];
   }
+
+  /// [path], told to come back to this screen.
+  String _fromHere(String path) => Uri(
+    path: path,
+    queryParameters: {'from': 'leave', 'invitation': ?widget.invitationId},
+  ).toString();
 
   Widget _announced(String text, {bool error = false}) {
     final theme = Theme.of(context);
@@ -443,8 +460,15 @@ class _DiscardDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final changes = unsent;
+    final theme = Theme.of(context);
+    ButtonStyle style([Color? color]) => TextButton.styleFrom(
+      foregroundColor: color,
+      minimumSize: const Size(kMinTapTarget, kMinTapTarget),
+    );
     return AlertDialog(
       scrollable: true,
+      icon: Icon(BrandIcons.warning, color: theme.colorScheme.error),
+      title: Text(l10n.discardChangesTitle),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -463,13 +487,17 @@ class _DiscardDialog extends StatelessWidget {
       actions: [
         TextButton(
           key: const Key('departure-discard-cancel'),
+          style: style(),
           onPressed: () => Navigator.of(context).pop(false),
           child: Text(l10n.leaveCancelButton),
         ),
         TextButton(
           key: const Key('departure-discard-confirm'),
+          style: style(theme.colorScheme.error),
           onPressed: () => Navigator.of(context).pop(true),
-          child: Text(l10n.leaveDiscardButton),
+          child: Text(
+            deletes ? l10n.leaveDeleteDiscardButton : l10n.leaveDiscardButton,
+          ),
         ),
       ],
     );

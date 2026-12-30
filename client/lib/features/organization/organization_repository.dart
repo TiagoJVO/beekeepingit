@@ -160,8 +160,10 @@ enum LeaveOutcome {
 
   final String wire;
 
-  static LeaveOutcome fromWire(String wire) =>
-      values.firstWhere((outcome) => outcome.wire == wire);
+  static LeaveOutcome fromWire(String wire) => values.firstWhere(
+    (outcome) => outcome.wire == wire,
+    orElse: () => throw const FormatException('unknown leave outcome'),
+  );
 }
 
 /// An invitation waiting for the person's own verified address (FR-ONB-3).
@@ -235,6 +237,18 @@ class OrganizationRepository {
   static const _uuid = Uuid();
   static const _timeout = Duration(seconds: 60);
 
+  /// A body that is not what was asked for throws [ApiUnreadableResponse], not
+  /// the `TypeError` of parsing it, which no caller catches.
+  static T _read<T>(T Function() parse) {
+    try {
+      return parse();
+    } on FormatException catch (e) {
+      throw ApiUnreadableResponse(e);
+    } on TypeError catch (e) {
+      throw ApiUnreadableResponse(e);
+    }
+  }
+
   /// Fetches the caller's own organization, or throws [ApiException] (404)
   /// if they have none yet — the signal the org-completion gate probes for.
   Future<Organization> fetchMine() async {
@@ -246,7 +260,9 @@ class OrganizationRepository {
       // The version stamp of THIS read travels with the organization it
       // describes (see [Organization.etag]) — the cache keeps the body only.
       // Read before caching: an unreadable body must not replace a good one.
-      final org = Organization.fromJson(resp.body, etag: resp.headers['etag']);
+      final org = _read(
+        () => Organization.fromJson(resp.body, etag: resp.headers['etag']),
+      );
       if (asked == _departures) _cache(resp.body, subject);
       return org;
     } on ApiException catch (e) {
@@ -275,12 +291,12 @@ class OrganizationRepository {
       '/organizations/$organizationId/leave-check',
       timeout: _timeout,
     );
-    return LeaveOutcome.fromWire(resp.body['outcome'] as String);
+    return _read(() => LeaveOutcome.fromWire(resp.body['outcome'] as String));
   }
 
   /// Ends the person's own membership; [expected] is what they saw (#506).
   Future<void> leave(String organizationId, LeaveOutcome expected) =>
-      _api.postJson('/organizations/$organizationId/leave', {
+      _api.postNoContent('/organizations/$organizationId/leave', {
         'expected_outcome': expected.wire,
       }, timeout: _timeout);
 
@@ -290,10 +306,12 @@ class OrganizationRepository {
       '/organizations/me/invitations',
       timeout: _timeout,
     );
-    return [
-      for (final json in resp.body['data'] as List<dynamic>)
-        MyInvitation.fromJson(json as Map<String, dynamic>),
-    ];
+    return _read(
+      () => [
+        for (final json in resp.body['data'] as List<dynamic>)
+          MyInvitation.fromJson(json as Map<String, dynamic>),
+      ],
+    );
   }
 
   /// Joins the inviting organization, leaving [leaving] in the same step.
@@ -308,7 +326,7 @@ class OrganizationRepository {
       {'leaving_organization_id': leaving, 'expected_outcome': expected?.wire},
       timeout: _timeout,
     );
-    final org = Organization.fromJson(json);
+    final org = _read(() => Organization.fromJson(json));
     _departures++;
     _cache(json, subject);
     return org;
@@ -440,6 +458,7 @@ class OrganizationController extends AsyncNotifier<Organization?> {
       return Completer<Organization?>().future;
     }
     _arrived = null;
+    final departures = _departures;
     // `GET /v1/profile` creates the user, so "no organization" answered before
     // the profile was there may be wrong: ask once more after it (#1073).
     // Read only if there, so a found organization costs no request of its own.
@@ -450,7 +469,14 @@ class OrganizationController extends AsyncNotifier<Organization?> {
         profile != null && profile.hasValue && !profile.isLoading;
     // Taken now: a rebuild while waiting makes this one unmounted.
     final buildRef = ref;
-    final organization = await _fetch();
+    Organization? organization;
+    try {
+      organization = await _fetch();
+    } catch (_) {
+      if (departures == _departures) rethrow;
+    }
+    // Left or joined while asking: the answer is old.
+    if (departures != _departures) return _arrived;
     if (organization != null || profileLoaded || !buildRef.mounted) {
       return organization;
     }
@@ -461,6 +487,7 @@ class OrganizationController extends AsyncNotifier<Organization?> {
       profileFailed = true;
     }
     if (!buildRef.mounted) return null;
+    if (departures != _departures) return _arrived;
     // An organization that arrived meanwhile wins over "none" or an error,
     // which would read as a lost membership and erase the device's data.
     if (profileFailed) return _arrived;
@@ -506,10 +533,13 @@ class OrganizationController extends AsyncNotifier<Organization?> {
 
   /// Asks for the organization again after the server, or a sync token, named
   /// another one than the local store's (#1124). Only a server answer changes
-  /// the state: offline, the live one stays. At most once a minute.
-  Future<void> confirm() async {
+  /// the state: offline, the live one stays. At most once a minute, unless the
+  /// person asked ([now]).
+  Future<void> confirm({bool now = false}) async {
     final since = ref.read(organizationConfirmClockProvider);
-    if (since.isRunning && since.elapsed < const Duration(minutes: 1)) return;
+    if (!now && since.isRunning && since.elapsed < const Duration(minutes: 1)) {
+      return;
+    }
     since
       ..reset()
       ..start();

@@ -146,7 +146,7 @@ class DepartureService {
     _notice.forgetExpectation();
     if (error.statusCode == 409) {
       // Also when the server has the person in another organization.
-      unawaited(_controller.refresh());
+      unawaited(_controller.confirm(now: true));
       return const Departure(DepartureResult.changed);
     }
     return Departure(DepartureResult.notDone, error: error);

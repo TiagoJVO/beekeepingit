@@ -65,6 +65,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(_confirm), findsNothing);
+      expect(find.text('Manage members'), findsOneWidget);
       await _tap(tester, const Key('departure-members-button'));
       expect(h.location, '/organization/members');
     });
@@ -86,7 +87,7 @@ void main() {
       expect(h.server.bodies.single, {
         'expected_outcome': 'delete_organization',
       });
-      expect(find.text('Melargil was deleted.'), findsOneWidget);
+      expect(find.text('You deleted Melargil.'), findsOneWidget);
       expect(h.organization, isNull);
     });
 
@@ -317,7 +318,7 @@ void main() {
         ..offline = false
         ..organization = null;
       await _tap(tester, _checkAgain);
-      expect(find.text('Melargil was deleted.'), findsOneWidget);
+      expect(find.text('You deleted Melargil.'), findsOneWidget);
     });
 
     testWidgets('the outcome changed: nothing happens until checked again', (
@@ -419,6 +420,17 @@ void main() {
   });
 
   group('the invitation card', () {
+    testWidgets('is asked for again when the app comes back', (tester) async {
+      final h = Harness();
+      await h.pump(tester, location: '/member-cards');
+      h.server.invitations = [('inv-1', 'Serra')];
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('You have been invited to Serra'), findsOneWidget);
+    });
+
     testWidgets('of a member opens the confirmation', (tester) async {
       final h = Harness()..server.invitations = [('inv-1', 'Serra')];
       await h.pump(tester, location: '/member-cards');
@@ -508,12 +520,200 @@ void main() {
     });
   });
 
+  group('an answer that is not the server\'s', () {
+    http.Response portal() => http.Response('<html></html>', 200);
+
+    testWidgets('only a 204 means left', (tester) async {
+      final h = Harness();
+      h.server.answers['/leave'] = () async => portal();
+      await h.pump(tester);
+      await _tap(tester, _confirm);
+      expect(find.text('You left Melargil.'), findsNothing);
+      expect(h.organization?.id, 'org-1');
+      expect(h.location, '/organization/leave');
+    });
+
+    testWidgets('an unreadable organization does not spin for ever', (
+      tester,
+    ) async {
+      final h = Harness();
+      await h.pump(tester);
+      h.server.answers['/leave'] = () async =>
+          throw http.ClientException('lost');
+      h.server.answers['/organizations/me'] = () async => portal();
+      await _tap(tester, _confirm);
+      expect(find.byKey(const Key('departure-message')), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets('an unreadable accept is asked about', (tester) async {
+      final h = Harness()..server.invitations = [('inv-1', 'Serra')];
+      h.server.answers['/accept'] = () async {
+        h.server.organization = ('org-2', 'Serra');
+        return portal();
+      };
+      await h.pump(tester, location: '/organization/invitations/inv-1');
+      await _tap(tester, _confirm);
+      expect(h.organization?.name, 'Serra');
+      expect(h.location, '/home');
+    });
+  });
+
+  group('gone on another device', () {
+    testWidgets('a 404 from the check asks for the organization', (
+      tester,
+    ) async {
+      final h = Harness();
+      h.server.answers['/leave-check'] = () async {
+        h.server.organization = null;
+        return FakeServer.problem(404, 'resource.not_found');
+      };
+      await h.pump(tester);
+      expect(h.organization, isNull);
+    });
+
+    testWidgets('so does "Check again"', (tester) async {
+      final h = Harness();
+      h.server.answers['/leave-check'] = () async =>
+          FakeServer.problem(500, 'internal.error');
+      await h.pump(tester);
+      h.server.organization = null;
+      await _tap(tester, _checkAgain);
+      expect(h.organization, isNull);
+    });
+  });
+
+  group('what the person confirmed losing', () {
+    int? said(Harness h) {
+      h.container
+          .read(wipeNoticeProvider.notifier)
+          .report('org-1', 'Melargil', 2);
+      return h.container.read(wipeNoticeProvider)?.count;
+    }
+
+    Harness unsent() =>
+        Harness()..store.changes = const UnsentChanges(queued: 2);
+
+    testWidgets('is not said after a switch either', (tester) async {
+      final h = unsent()..server.invitations = [('inv-1', 'Serra')];
+      await h.pump(tester, location: '/organization/invitations/inv-1');
+      await _tap(tester, _confirm);
+      await _tap(tester, _discard);
+      expect(said(h), isNull);
+    });
+
+    testWidgets('is forgotten when the server refuses', (tester) async {
+      final h = unsent();
+      h.server.answers['/leave'] = () async =>
+          FakeServer.problem(409, 'organization.outcome_changed');
+      await h.pump(tester);
+      await _tap(tester, _confirm);
+      await _tap(tester, _discard);
+      expect(said(h), 2);
+    });
+
+    testWidgets('is forgotten when asking again finds the person there', (
+      tester,
+    ) async {
+      final h = unsent();
+      h.server.answers['/leave'] = () async =>
+          throw http.ClientException('off');
+      await h.pump(tester);
+      await _tap(tester, _confirm);
+      await _tap(tester, _discard);
+      expect(said(h), 2);
+    });
+  });
+
+  group('the discard question', () {
+    testWidgets('looks like the other destructive ones', (tester) async {
+      final h = Harness()..store.changes = const UnsentChanges(queued: 1);
+      await h.pump(tester);
+      await _tap(tester, _confirm);
+      expect(find.text('Discard changes?'), findsOneWidget);
+      expect(find.text('Leave and discard them'), findsOneWidget);
+      final button = tester.widget<TextButton>(find.byKey(_discard));
+      final error = Theme.of(tester.element(find.byKey(_discard)))
+          .colorScheme
+          .error;
+      expect(button.style?.foregroundColor?.resolve({}), error);
+      for (final key in [_discard, const Key('departure-discard-cancel')]) {
+        expectMinTapTarget(tester, find.byKey(key));
+        expect(
+          tester.widget<TextButton>(find.byKey(key)).style?.minimumSize,
+          isNotNull,
+        );
+      }
+    });
+
+    testWidgets('says when it also deletes', (tester) async {
+      final h = Harness()
+        ..server.outcome = 'delete_organization'
+        ..store.changes = const UnsentChanges(queued: 1);
+      await h.pump(tester);
+      await _tap(tester, _tick);
+      await _tap(tester, _confirm);
+      expect(find.text('Delete organisation and discard them'), findsOneWidget);
+    });
+  });
+
+  testWidgets('Sync now says it was asked', (tester) async {
+    final h = Harness()..store.changes = const UnsentChanges(queued: 1);
+    await h.pump(tester);
+    await _tap(tester, const Key('departure-send-button'));
+    expect(find.text('Sync requested.'), findsOneWidget);
+  });
+
+  group('joining without a connection', () {
+    testWidgets('on the switch, says a connection is needed to join', (
+      tester,
+    ) async {
+      final h = Harness()..server.invitations = [('inv-1', 'Serra')];
+      h.server.answers['/accept'] = () async =>
+          throw http.ClientException('off');
+      await h.pump(tester, location: '/organization/invitations/inv-1');
+      await _tap(tester, _confirm);
+      expect(find.text('You need a connection to join.'), findsOneWidget);
+    });
+
+    testWidgets('on a card, says the same', (tester) async {
+      final h = Harness()
+        ..server.organization = null
+        ..server.invitations = [('inv-1', 'Serra')];
+      h.server.answers['/profile'] = () async =>
+          FakeServer.problem(500, 'internal.error');
+      h.server.answers['/accept'] = () async =>
+          throw http.ClientException('off');
+      await h.pump(tester, location: '/cards');
+      await _tap(tester, const Key('invitation-button-inv-1'));
+      expect(find.text('You need a connection to join.'), findsOneWidget);
+    });
+
+    testWidgets('and unconfirmed, claims nothing was left', (tester) async {
+      final h = Harness()
+        ..server.organization = null
+        ..server.invitations = [('inv-1', 'Serra')];
+      h.server.answers['/profile'] = () async =>
+          FakeServer.problem(500, 'internal.error');
+      await h.pump(tester, location: '/cards');
+      h.server.offline = true;
+      await _tap(tester, const Key('invitation-button-inv-1'));
+      expect(
+        find.text('We could not confirm whether you joined.'),
+        findsOneWidget,
+      );
+    });
+  });
+
   testWidgets('in Portuguese', (tester) async {
     final h = Harness()..server.outcome = 'delete_organization';
     await h.pump(tester, locale: const Locale('pt', 'PT'));
     expect(find.text('Sair da organização'), findsOneWidget);
     expect(find.text('Sair elimina Melargil'), findsOneWidget);
     expect(find.textContaining('Não há mais membros.'), findsOneWidget);
-    expect(find.text('Compreendo que não é possível anular'), findsOneWidget);
+    expect(
+      find.text('Compreendo que esta ação não pode ser desfeita'),
+      findsOneWidget,
+    );
   });
 }

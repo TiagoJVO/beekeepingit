@@ -50,7 +50,10 @@ import 'sync_rejection_messages.dart';
 /// that is unknown. A refused new record that has left the device is opened
 /// from what the list holds (#1014) — see [_navigateToFix].
 class SyncNeedsFixScreen extends ConsumerWidget {
-  const SyncNeedsFixScreen({super.key});
+  const SyncNeedsFixScreen({this.backLocation = '/account', super.key});
+
+  /// Where Back goes: Account, or the leaving screen that sent the person here.
+  final String backLocation;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -66,7 +69,7 @@ class SyncNeedsFixScreen extends ConsumerWidget {
           // missing (#639, FR-AX-1): an icon-only control needs an
           // accessible name.
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: () => context.go('/account'),
+          onPressed: () => context.go(backLocation),
         ),
         title: ScreenTitle(l10n.syncNeedsFixTitle),
       ),

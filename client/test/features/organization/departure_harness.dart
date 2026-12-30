@@ -219,8 +219,15 @@ class Harness {
         ),
       ),
     );
-    // The organization is what the screens start from, as behind the router.
-    container.listen(organizationProvider, (_, _) {});
+    // The organization is what the screens start from, as behind the router,
+    // which also takes a person without one to onboarding.
+    container.listen(organizationProvider, (_, next) {
+      if (next.hasValue &&
+          next.value == null &&
+          this.location.startsWith('/organization/leave')) {
+        router.go('/organization/new');
+      }
+    });
     await tester.pumpAndSettle();
   }
 

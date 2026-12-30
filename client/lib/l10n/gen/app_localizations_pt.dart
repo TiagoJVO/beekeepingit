@@ -2610,23 +2610,21 @@ class AppLocalizationsPt extends AppLocalizations {
       'Mais ninguém administra esta organização. Dê a função de administrador a outro membro antes de sair.';
 
   @override
-  String get leaveOpenMembersButton => 'Abrir membros';
-
-  @override
   String leaveDeletesTitle(String name) {
     return 'Sair elimina $name';
   }
 
   @override
   String get leaveDeletesBody =>
-      'Não há mais membros. Ao sair, a organização e todos os seus dados são eliminados: deixam de estar acessíveis de imediato e são apagados no prazo de um dia. As cópias de segurança mantêm-se até expirarem. Não é possível anular.';
+      'Não há mais membros. Ao sair, a organização e todos os seus dados são eliminados: deixam de estar acessíveis de imediato e são apagados no prazo de um dia. As cópias de segurança mantêm-se até expirarem. Esta ação não pode ser desfeita.';
 
   @override
   String get leaveDeletesRecords =>
       'Guardar os registos que a lei exige é da sua responsabilidade. Exporte primeiro os seus dados.';
 
   @override
-  String get leaveDeletesTick => 'Compreendo que não é possível anular';
+  String get leaveDeletesTick =>
+      'Compreendo que esta ação não pode ser desfeita';
 
   @override
   String get leaveDeleteButton => 'Eliminar a organização e sair';
@@ -2700,7 +2698,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String leaveDeletedDone(String name) {
-    return '$name foi eliminada.';
+    return 'Eliminou $name.';
   }
 
   @override
@@ -2736,7 +2734,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get switchUnconfirmed =>
-      'Não foi possível confirmar se a adesão foi feita. As alterações feitas agora podem perder-se.';
+      'Não foi possível confirmar se se juntou à organização. As alterações feitas agora podem perder-se.';
 
   @override
   String switchDone(String name) {
@@ -2766,6 +2764,18 @@ class AppLocalizationsPt extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get leaveDeleteDiscardButton =>
+      'Eliminar a organização e descartá-las';
+
+  @override
+  String get switchOffline =>
+      'Precisa de ligação para se juntar à organização.';
+
+  @override
+  String get joinUnconfirmed =>
+      'Não foi possível confirmar se se juntou à organização.';
 }
 
 /// The translations for Portuguese, as used in Portugal (`pt_PT`).

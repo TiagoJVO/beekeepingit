@@ -44,8 +44,12 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
   bool _saveTried = false;
   String? _error;
 
-  /// The built file, and the organization it is of.
-  (String, ExportFile)? _built;
+  /// The built file, the organization it is of, and how many changes were
+  /// waiting to be sent when it was built.
+  (String, ExportFile, int)? _built;
+
+  /// The queue did not answer in time while building.
+  bool _countFailed = false;
 
   /// A local store that hangs neither opens nor fails.
   static const _countTimeout = Duration(seconds: 10);
@@ -70,6 +74,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
     setState(() {
       _busy = true;
       _error = null;
+      _countFailed = false;
     });
     try {
       // The one held may be old, or from the offline cache.
@@ -91,7 +96,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
       // the warning: read again.
       for (var again = 0; again < 2 && mounted; again++) {
         final left = await _countUnsent();
-        if (left >= waiting) break;
+        if (left == null || waiting == null || left >= waiting) break;
         waiting = left;
         data = await repository.fetch(organization.id);
       }
@@ -109,7 +114,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
         now: DateTime.now(),
       );
       setState(() {
-        _built = (organization.id, file);
+        _built = (organization.id, file, waiting ?? 0);
         _saveTried = false;
       });
     } catch (e, st) {
@@ -125,15 +130,22 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
     }
   }
 
-  /// 0 when it cannot be read, which the screen says.
-  Future<int> _countUnsent() async {
-    if (!mounted) return 0;
+  /// Null when it cannot be read in time, which the screen then says.
+  Future<int?> _countUnsent() async {
+    if (!mounted) return null;
     try {
       return await ref
           .refresh(exportUnsentCountProvider.future)
           .timeout(const Duration(seconds: 2));
-    } catch (_) {
-      return 0;
+    } catch (e, st) {
+      appLog(
+        'unsent changes not counted',
+        name: 'export',
+        error: e,
+        stackTrace: st,
+      );
+      if (mounted) setState(() => _countFailed = true);
+      return null;
     }
   }
 
@@ -192,6 +204,14 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
     final unsentRead = ref.watch(exportUnsentCountProvider);
     final refusedRead = ref.watch(syncNeedsFixCountProvider);
     final unsent = unsentRead.value ?? 0;
+    // Changes sent since the file was built are in neither it nor the warning:
+    // to be built again. One already saved is the person's to keep.
+    ref.listen(exportUnsentCountProvider, (_, next) {
+      final left = next.value;
+      final held = _built;
+      if (held == null || _saveTried || left == null || left >= held.$3) return;
+      setState(() => _built = null);
+    });
     final refused = refusedRead.value ?? 0;
     // Both counts wait while a store that failed to open is retried.
     final storeFailed = ref.watch(powerSyncProvider).hasError;
@@ -202,6 +222,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
     final counted = answered || storeFailed || _gaveUp;
     final uncounted =
         storeFailed ||
+        _countFailed ||
         unsentRead.hasError ||
         refusedRead.hasError ||
         (_gaveUp && !answered);

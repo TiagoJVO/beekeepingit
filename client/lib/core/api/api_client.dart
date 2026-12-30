@@ -66,6 +66,17 @@ class ApiNetworkException implements Exception {
   String toString() => 'ApiNetworkException($cause)';
 }
 
+/// A success that is not the answer asked for: a proxy's or a captive portal's
+/// page in its place. Nothing may be concluded from it.
+class ApiUnreadableResponse implements Exception {
+  const ApiUnreadableResponse(this.cause);
+
+  final Object cause;
+
+  @override
+  String toString() => 'ApiUnreadableResponse($cause)';
+}
+
 /// A decoded 2xx response together with the response's own headers — for the
 /// few callers that need something the JSON body does not carry.
 ///
@@ -175,9 +186,29 @@ class ApiClient {
     String path,
     Map<String, dynamic> body, {
     Duration? timeout,
+  }) async => _decode(await _post(path, body, timeout));
+
+  /// A `POST` that only `204 No Content` answers: any other success came from
+  /// somewhere else (a proxy's page), which is no answer.
+  Future<void> postNoContent(
+    String path,
+    Map<String, dynamic> body, {
+    Duration? timeout,
   }) async {
+    final resp = await _post(path, body, timeout);
+    _decode(resp);
+    if (resp.statusCode != 204) {
+      throw ApiUnreadableResponse('status ${resp.statusCode}, not 204');
+    }
+  }
+
+  Future<http.Response> _post(
+    String path,
+    Map<String, dynamic> body,
+    Duration? timeout,
+  ) async {
     final headers = await _headers();
-    final resp = await _send(() {
+    return _send(() {
       final request = _http.post(
         _uri(path),
         headers: headers,
@@ -185,7 +216,6 @@ class ApiClient {
       );
       return timeout == null ? request : request.timeout(timeout);
     });
-    return _decode(resp);
   }
 
   /// For endpoints with no request body and a `204 No Content` success

@@ -139,6 +139,18 @@ bool _mustLeave(Ref ref) {
       (!organization.isLoading && organization.value == null);
 }
 
+/// `?from=leave` sends Back to the leaving screen, or to the invitation that
+/// sent the person there. Only an id is taken from the query.
+String _backFromLeaving(GoRouterState state) {
+  final query = state.uri.queryParameters;
+  final invitation = query['invitation'];
+  return query['from'] != 'leave'
+      ? '/account'
+      : invitation == null
+      ? '/organization/leave'
+      : '/organization/invitations/${Uri.encodeComponent(invitation)}';
+}
+
 /// Browser Back closes what is open over a page of [branch] and stays on it
 /// (#1004). True when it closed something.
 bool _closeOverlay(BuildContext context, GlobalKey<NavigatorState>? branch) =>
@@ -425,20 +437,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/organization/export',
         name: 'organizationExport',
-        // `?from=leave` sends Back to the leaving screen, or to the invitation
-        // that asked for it. Only an id is taken from the query.
-        builder: (context, state) {
-          final query = state.uri.queryParameters;
-          final invitation = query['invitation'];
-          return ExportScreen(
-            backLocation: query['from'] != 'leave'
-                ? '/account'
-                : invitation == null
-                ? '/organization/leave'
-                : '/organization/invitations/'
-                      '${Uri.encodeComponent(invitation)}',
-          );
-        },
+        builder: (context, state) =>
+            ExportScreen(backLocation: _backFromLeaving(state)),
       ),
       // Leaving, and switching by an invitation (#506, FR-ONB-3).
       GoRoute(
@@ -492,7 +492,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/sync-needs-fix',
         name: 'syncNeedsFix',
         onExit: _closeOverlaysOnExit(ref),
-        builder: (context, state) => const SyncNeedsFixScreen(),
+        builder: (context, state) =>
+            SyncNeedsFixScreen(backLocation: _backFromLeaving(state)),
       ),
       // The app shell (FR-UX-2, #197): 5-tab bottom nav, each tab its own
       // navigation stack via StatefulShellRoute.indexedStack.

@@ -3218,10 +3218,6 @@
   "@leaveHandOverFirst": {
     "description": "Leaving is refused to the only admin of an organization with others"
   },
-  "leaveOpenMembersButton": "Open members",
-  "@leaveOpenMembersButton": {
-    "description": "Goes to the members screen"
-  },
   "leaveDeletesTitle": "Leaving deletes {name}",
   "@leaveDeletesTitle": {
     "description": "Heading for the only member",
@@ -3318,7 +3314,7 @@
       }
     }
   },
-  "leaveDeletedDone": "{name} was deleted.",
+  "leaveDeletedDone": "You deleted {name}.",
   "@leaveDeletedDone": {
     "description": "Toast after the last member left",
     "placeholders": {
@@ -3427,5 +3423,17 @@
         "type": "int"
       }
     }
+  },
+  "leaveDeleteDiscardButton": "Delete organisation and discard them",
+  "@leaveDeleteDiscardButton": {
+    "description": "Confirms discarding changes when the organization is deleted"
+  },
+  "switchOffline": "You need a connection to join.",
+  "@switchOffline": {
+    "description": "The request to join did not reach the server"
+  },
+  "joinUnconfirmed": "We could not confirm whether you joined.",
+  "@joinUnconfirmed": {
+    "description": "The answer to joining was lost, with nothing left behind"
   }
 }

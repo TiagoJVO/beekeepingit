@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/api/api_client.dart';
+import '../../core/l10n/error_messages.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/field_action_button.dart';
 import '../../core/widgets/revealed.dart';
@@ -31,7 +33,7 @@ class InvitationCards extends ConsumerStatefulWidget {
 class _InvitationCardsState extends ConsumerState<InvitationCards> {
   late final AppLifecycleListener _lifecycle;
   String? _joining;
-  DepartureResult? _result;
+  Departure? _last;
 
   @override
   void initState() {
@@ -56,7 +58,7 @@ class _InvitationCardsState extends ConsumerState<InvitationCards> {
     final router = GoRouter.maybeOf(context);
     setState(() {
       _joining = id;
-      _result = null;
+      _last = null;
     });
     final departure = await ask(ref.read(departureServiceProvider));
     if (departure.result == DepartureResult.done) {
@@ -73,7 +75,7 @@ class _InvitationCardsState extends ConsumerState<InvitationCards> {
     }
     setState(() {
       _joining = null;
-      _result = departure.result;
+      _last = departure;
     });
   }
 
@@ -83,12 +85,19 @@ class _InvitationCardsState extends ConsumerState<InvitationCards> {
     final invitations =
         ref.watch(myInvitationsProvider).value ?? const <MyInvitation>[];
     final theme = Theme.of(context);
-    final message = switch (_result) {
+    final message = switch (_last?.result) {
       null || DepartureResult.done => null,
-      DepartureResult.unconfirmed => l10n.switchUnconfirmed,
+      DepartureResult.unconfirmed => l10n.joinUnconfirmed,
       DepartureResult.invitationGone => l10n.invitationGone,
       DepartureResult.changed => l10n.leaveOutcomeChanged,
-      DepartureResult.notDone => '${l10n.switchError} ${l10n.errorTryAgain}',
+      DepartureResult.notDone => switch (_last?.error) {
+        ApiNetworkException() => l10n.switchOffline,
+        final cause => actionErrorMessage(
+          l10n,
+          l10n.switchError,
+          cause ?? Object(),
+        ),
+      },
     };
     if (invitations.isEmpty && message == null) return const SizedBox.shrink();
     return Padding(
@@ -148,7 +157,7 @@ class _InvitationCardsState extends ConsumerState<InvitationCards> {
                 ),
               ),
             ),
-          if (_result == DepartureResult.unconfirmed)
+          if (_last?.result == DepartureResult.unconfirmed)
             SecondaryActionButton(
               key: const Key('invitation-check-again-button'),
               label: l10n.organizationWaitingCheckButton,
