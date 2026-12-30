@@ -44,10 +44,14 @@ test("switch, leave and delete from the app", async ({ browser }) => {
     expect(status, `create ${name}: ${JSON.stringify(json)}`).toBe(201);
     return json.id as string;
   };
-  // A fresh start on the app, which then knows what was made over REST.
+  // A fresh start on the app, which then knows what was made over REST. Home is up once the
+  // session is restored: a route set before that ends at sign-in.
   const restart = async () => {
-    await page.reload();
+    await page.goto("/");
     await enableSemantics(page);
+    await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible({
+      timeout: 60_000,
+    });
   };
   const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
 
@@ -86,7 +90,7 @@ test("switch, leave and delete from the app", async ({ browser }) => {
     await expect(join).toBeDisabled();
     await page.getByRole("checkbox", { name: /cannot be undone/ }).click();
     await join.click();
-    await expect(page.getByText(`You joined ${seedName}.`)).toBeVisible();
+    await expect(page.getByText(`You joined ${seedName}.`).first()).toBeVisible();
     await expect(page).toHaveURL(/#\/home/);
     expect((await mine()).json.id).toBe(seedId);
     expect((await api("GET", `/organizations/${ownId}`)).status).toBe(404);
@@ -97,7 +101,7 @@ test("switch, leave and delete from the app", async ({ browser }) => {
       timeout: 60_000,
     });
     await button("Leave").click();
-    await expect(page.getByText(`You left ${seedName}.`)).toBeVisible();
+    await expect(page.getByText(`You left ${seedName}.`).first()).toBeVisible();
     await expect(page).toHaveURL(/#\/organization\/new/);
     expect((await mine()).status).toBe(404);
     expect((await apiJson(admin.page, admin.token, "GET", "/organizations/me")).status).toBe(200);
@@ -112,7 +116,7 @@ test("switch, leave and delete from the app", async ({ browser }) => {
     await expect(remove).toBeDisabled();
     await page.getByRole("checkbox", { name: /cannot be undone/ }).click();
     await remove.click();
-    await expect(page.getByText(`${last} was deleted.`)).toBeVisible();
+    await expect(page.getByText(`${last} was deleted.`).first()).toBeVisible();
     await expect(page).toHaveURL(/#\/organization\/new/);
     expect((await mine()).status).toBe(404);
   } finally {
