@@ -145,7 +145,7 @@ func TestOrganizationsService_ResolveActiveMembership(t *testing.T) {
 // check (dbaccess.UnscopedTables, shared across services, added in #30) for
 // this service: organizations.organizations is the one documented tenancy
 // exception — it IS the tenant root, not something owned BY a tenant
-// (ADR-0002) — so it's passed as the exempt table; memberships and
+// (ADR-0002) — so it's passed as an exempt table; memberships and
 // invitations are expected to be scoped like any other owned table. A future
 // migration adding some other org-owned table without organization_id fails
 // this test instead of depending on a manual read (#175).
@@ -193,7 +193,9 @@ func TestOrganizationsSchema_OrganizationsIsTheDocumentedTenancyException(t *tes
 	}
 	t.Cleanup(pool.Close)
 
-	unscoped, err := dbaccess.UnscopedTables(ctx, pool, "organizations", "organizations")
+	unscoped, err := dbaccess.UnscopedTables(ctx, pool, "organizations", "organizations",
+		// Deployment-wide, of no organization (#506): send times and job runs.
+		"deleted_delivery_times", "nightly_runs")
 	if err != nil {
 		t.Fatalf("UnscopedTables: %v", err)
 	}

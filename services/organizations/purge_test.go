@@ -81,6 +81,29 @@ func TestPurge_ErasesADeletedOrganization(t *testing.T) {
 		return n
 	}
 
+	finished := func(job string) (ago bool) {
+		t.Helper()
+		if err := db.Admin.QueryRow(ctx,
+			`SELECT finished_at > now() - interval '1 hour' FROM organizations.nightly_runs WHERE job = $1`, job).Scan(&ago); err != nil {
+			t.Fatalf("read nightly run %s: %v", job, err)
+		}
+		return ago
+	}
+	stale := func() {
+		t.Helper()
+		db.Exec(t, `UPDATE organizations.nightly_runs SET finished_at = now() - interval '2 days'`)
+	}
+	stale()
+	if err := runNightlyDone(ctx, []string{"powersync-compact"}); err != nil || !finished("powersync-compact") {
+		t.Errorf("nightly-done: %v", err)
+	}
+	if finished("organization-purge") {
+		t.Error("nightly-done recorded the purge")
+	}
+	if err := runNightlyDone(ctx, []string{"other"}); err == nil {
+		t.Error("an unknown job was recorded")
+	}
+
 	// Younger than 15 minutes: left alone.
 	if ids := list(); len(ids) != 0 {
 		t.Fatalf("a young order was listed: %v", ids)
@@ -99,9 +122,13 @@ func TestPurge_ErasesADeletedOrganization(t *testing.T) {
 	if err := db.Admin.QueryRow(ctx, `SELECT count(*) FROM organizations.deleted_delivery_times`).Scan(&times); err != nil || times != 1 {
 		t.Errorf("delivery times kept = %d (%v), want the recent one", times, err)
 	}
-	// Half-way: the order stays.
+	// Half-way: the order stays, and the run is not recorded.
+	stale()
 	if err := runPurge(ctx, nil); err == nil || orders() != 1 {
 		t.Fatalf("purge without the right = %v, orders %d; want an error and the order kept", err, orders())
+	}
+	if finished("organization-purge") {
+		t.Error("a failed purge was recorded as finished")
 	}
 	db.Exec(t, `GRANT DELETE ON organizations.audit_log TO organizations_migrator`)
 	for range 2 {
@@ -109,6 +136,9 @@ func TestPurge_ErasesADeletedOrganization(t *testing.T) {
 			t.Fatalf("purge: %v", err)
 		}
 		db.RequireErased(t, gone)
+		if !finished("organization-purge") {
+			t.Error("the finished purge was not recorded")
+		}
 		if orders() != 0 {
 			t.Fatalf("orders = %d, want the order closed", orders())
 		}

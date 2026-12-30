@@ -288,11 +288,12 @@ paths:
   /organizations/purge-status:
     get:
       operationId: getPurgeStatus
-      summary: Whether the erasure of a deleted organization is late
+      summary: Whether the nightly erasure or compaction is late
       description: >-
         Public and without identifiers, for the daily maintenance check (NFR-OBS-1):
         `overdue` is true while a deleted organization has waited more than 36 hours for the
-        nightly job to erase its data.
+        nightly job to erase its data, or while a nightly job (that one, or PowerSync's
+        compaction) has not finished for more than 36 hours.
       tags: [Organizations]
       security: []
       responses:

@@ -53,6 +53,15 @@ func main() {
 		return
 	}
 
+	// "nightly-done <job>" records a finished nightly job (#506): purge.go.
+	if len(os.Args) > 1 && os.Args[1] == "nightly-done" {
+		if err := runNightlyDone(ctx, os.Args[2:]); err != nil {
+			slog.Error("fatal", slog.Any("error", err))
+			os.Exit(1)
+		}
+		return
+	}
+
 	if err := run(ctx); err != nil {
 		slog.Error("fatal", slog.Any("error", err))
 		os.Exit(1)

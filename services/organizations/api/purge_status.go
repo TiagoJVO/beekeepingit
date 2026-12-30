@@ -20,7 +20,8 @@ type PurgeStatusResponse struct {
 }
 
 // PurgeStatus answers the daily maintenance check (#506, NFR-OBS-1): whether a
-// deleted organization has waited more than 36 hours for its data to be erased.
+// deleted organization has waited more than 36 hours for its data to be erased,
+// or a nightly job has not finished for as long.
 func PurgeStatus(pool *pgxpool.Pool) http.HandlerFunc {
 	q := sqlcgen.New(pool)
 	return func(w http.ResponseWriter, r *http.Request) {

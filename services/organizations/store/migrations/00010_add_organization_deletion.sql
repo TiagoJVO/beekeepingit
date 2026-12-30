@@ -12,6 +12,15 @@ CREATE TABLE organizations.pending_purges (
     deleted_at      TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 
+-- When each nightly job last finished, for the daily check (NFR-OBS-1).
+-- Seeded, so that a new environment is not late.
+CREATE TABLE organizations.nightly_runs (
+    job         TEXT PRIMARY KEY,
+    finished_at TIMESTAMPTZ NOT NULL
+);
+INSERT INTO organizations.nightly_runs (job, finished_at)
+VALUES ('organization-purge', now()), ('powersync-compact', now());
+
 -- Send times of deleted organizations' invitation emails, so that deleting one
 -- does not free the daily ceiling. Times only, pruned after 24 hours. The key is
 -- what lets the publication replicate the delete.
@@ -29,4 +38,5 @@ ALTER TABLE organizations.invitations
 ALTER TABLE organizations.invitations
     DROP COLUMN requires_acceptance;
 DROP TABLE organizations.deleted_delivery_times;
+DROP TABLE organizations.nightly_runs;
 DROP TABLE organizations.pending_purges;

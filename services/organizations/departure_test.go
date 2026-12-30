@@ -664,6 +664,22 @@ func TestPurgeStatus_IsPublicAndSaysOnlyWhetherOneIsLate(t *testing.T) {
 		t.Fatal(err)
 	}
 	status(`{"overdue":true}`)
+
+	// Or a nightly job that stopped, with nothing waiting.
+	for _, job := range []string{"organization-purge", "powersync-compact"} {
+		if _, err := d.f.pool.Exec(context.Background(), `DELETE FROM organizations.pending_purges`); err != nil {
+			t.Fatal(err)
+		}
+		status(`{"overdue":false}`)
+		if _, err := d.f.pool.Exec(context.Background(),
+			`UPDATE organizations.nightly_runs SET finished_at = now() - interval '37 hours' WHERE job = $1`, job); err != nil {
+			t.Fatal(err)
+		}
+		status(`{"overdue":true}`)
+		if _, err := d.f.pool.Exec(context.Background(), `UPDATE organizations.nightly_runs SET finished_at = now()`); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestDeparture_ResponsesConformToOpenAPIContract(t *testing.T) {

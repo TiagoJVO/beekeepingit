@@ -24,7 +24,8 @@ metadata:
     {{- include "beekeepingit.labels" . | nindent 4 }}
     app.kubernetes.io/name: organization-purge
 spec:
-  schedule: "0 2 * * *"
+  # UTC; an hour before PowerSync's compaction, which then clears the same night.
+  schedule: "30 2 * * *"
   concurrencyPolicy: Forbid
   failedJobsHistoryLimit: 3
   successfulJobsHistoryLimit: 3

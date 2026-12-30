@@ -40,13 +40,14 @@ work. Dates that only a live system knows are looked up as the linked section sa
 
 ### What must be checked
 
-| What                                    | Who                                        | How often                                                                               | How we notice                                                     | What to do                                           |
-| --------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------- |
-| Backups run                             | CloudNativePG, once switched on            | Nightly, and the WAL all day                                                            | [`backup-watch.yml`][watch], hourly: one issue per environment    | [Steps](backups.md#when-the-watch-reports-a-problem) |
-| A backup can be restored                | [`backup-drill.yml`][drill]                | Weekly, on a throwaway cluster                                                          | `maintenance.yml`, daily: an issue when it fails or stops         | [Steps](#a-weekly-check-fails-or-is-off)             |
-| The MinIO image can still be downloaded | `minio-image.yml` in `beekeepingit-gitops` | Weekly                                                                                  | `maintenance.yml`, daily: an issue when it fails or stops         | [Steps](#a-weekly-check-fails-or-is-off)             |
-| Restore of a real one                   | Owner                                      | Once before production; then every 3 months, and before a new major version of Postgres | `#993`; then `maintenance.yml`: an issue when due                 | [Steps](#restore-a-real-backup)                      |
-| Email reputation                        | Owner                                      | Every 3 months                                                                          | `maintenance.yml`: an issue when due; Scaleway also mails bounces | [Steps](#email-reputation)                           |
+| What                                                                 | Who                                        | How often                                                                               | How we notice                                                             | What to do                                           |
+| -------------------------------------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Backups run                                                          | CloudNativePG, once switched on            | Nightly, and the WAL all day                                                            | [`backup-watch.yml`][watch], hourly: one issue per environment            | [Steps](backups.md#when-the-watch-reports-a-problem) |
+| A backup can be restored                                             | [`backup-drill.yml`][drill]                | Weekly, on a throwaway cluster                                                          | `maintenance.yml`, daily: an issue when it fails or stops                 | [Steps](#a-weekly-check-fails-or-is-off)             |
+| The MinIO image can still be downloaded                              | `minio-image.yml` in `beekeepingit-gitops` | Weekly                                                                                  | `maintenance.yml`, daily: an issue when it fails or stops                 | [Steps](#a-weekly-check-fails-or-is-off)             |
+| Restore of a real one                                                | Owner                                      | Once before production; then every 3 months, and before a new major version of Postgres | `#993`; then `maintenance.yml`: an issue when due                         | [Steps](#restore-a-real-backup)                      |
+| Email reputation                                                     | Owner                                      | Every 3 months                                                                          | `maintenance.yml`: an issue when due; Scaleway also mails bounces         | [Steps](#email-reputation)                           |
+| Deleted organizations are erased, and PowerSync's old copies cleared | Two CronJobs in the cluster                | Nightly                                                                                 | `maintenance.yml`, daily: an issue per environment when late for 36 hours | [Steps](#a-nightly-job-is-late)                      |
 
 [maintenance]: ../../.github/workflows/maintenance.yml
 [table]: ../../.github/maintenance.json
@@ -262,6 +263,31 @@ the issue.
   the failed run. Otherwise fix it: the issue closes after the next Monday run.
 - **Deploy token check.** The run says why. Replace `DEPLOY_NOTIFY_TOKEN`
   ([steps](#replace-keys-and-passwords)) unless GitHub did not answer, then **Run workflow**.
+
+## A nightly job is late
+
+The answer of `/v1/organizations/purge-status` is `overdue` while a deleted organization has waited
+more than 36 hours to be erased, or while `organization-purge` (the erasure, `#506`) or PowerSync's
+compaction has not finished for as long. It names neither: look in the cluster. A paused cluster is
+not asked, nor one that `cluster-ops` started that day.
+
+```sh
+kubectl -n <namespace> get cronjobs,jobs
+kubectl -n <namespace> logs job/<job> --all-containers --prefix
+```
+
+The erasure's pod runs one container per service, in sequence: the first that failed is the cause,
+and the orders stay until a run succeeds. After the repair, run it now rather than wait for the
+night:
+
+```sh
+kubectl -n <namespace> create job purge-now --from=cronjob/organization-purge
+```
+
+More than 20 deletions waiting: each run takes 20 and ends as failed until none are left. Deletions
+that nobody asked for mean the `organizations` service may be compromised: suspend the CronJob
+(`kubectl -n <namespace> patch cronjob organization-purge -p '{"spec":{"suspend":true}}'`) before
+looking further.
 
 ## The backup watch does not run
 

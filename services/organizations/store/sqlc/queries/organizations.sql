@@ -98,8 +98,16 @@ LIMIT sqlc.arg('limit');
 -- name: DeletePendingPurge :exec
 DELETE FROM organizations.pending_purges WHERE organization_id = $1;
 
+-- name: RecordNightlyRun :exec
+INSERT INTO organizations.nightly_runs (job, finished_at) VALUES ($1, clock_timestamp())
+ON CONFLICT (job) DO UPDATE SET finished_at = excluded.finished_at;
+
 -- name: HasOverduePurge :one
-SELECT EXISTS (
+-- An order that waits, or a nightly job that has not finished, for 36 hours.
+SELECT (EXISTS (
     SELECT 1 FROM organizations.pending_purges
     WHERE deleted_at < clock_timestamp() - INTERVAL '36 hours'
-);
+) OR EXISTS (
+    SELECT 1 FROM organizations.nightly_runs
+    WHERE finished_at < clock_timestamp() - INTERVAL '36 hours'
+))::boolean AS overdue;

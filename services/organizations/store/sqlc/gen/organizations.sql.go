@@ -105,17 +105,21 @@ func (q *Queries) GetOrganizationForUpdate(ctx context.Context, id pgtype.UUID) 
 }
 
 const hasOverduePurge = `-- name: HasOverduePurge :one
-SELECT EXISTS (
+SELECT (EXISTS (
     SELECT 1 FROM organizations.pending_purges
     WHERE deleted_at < clock_timestamp() - INTERVAL '36 hours'
-)
+) OR EXISTS (
+    SELECT 1 FROM organizations.nightly_runs
+    WHERE finished_at < clock_timestamp() - INTERVAL '36 hours'
+))::boolean AS overdue
 `
 
+// An order that waits, or a nightly job that has not finished, for 36 hours.
 func (q *Queries) HasOverduePurge(ctx context.Context) (bool, error) {
 	row := q.db.QueryRow(ctx, hasOverduePurge)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+	var overdue bool
+	err := row.Scan(&overdue)
+	return overdue, err
 }
 
 const hasPendingPurge = `-- name: HasPendingPurge :one
@@ -251,6 +255,16 @@ func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordNightlyRun = `-- name: RecordNightlyRun :exec
+INSERT INTO organizations.nightly_runs (job, finished_at) VALUES ($1, clock_timestamp())
+ON CONFLICT (job) DO UPDATE SET finished_at = excluded.finished_at
+`
+
+func (q *Queries) RecordNightlyRun(ctx context.Context, job string) error {
+	_, err := q.db.Exec(ctx, recordNightlyRun, job)
+	return err
 }
 
 const updateOrganization = `-- name: UpdateOrganization :one

@@ -54,6 +54,11 @@ type OrganizationsMembership struct {
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
+type OrganizationsNightlyRun struct {
+	Job        string             `json:"job"`
+	FinishedAt pgtype.Timestamptz `json:"finished_at"`
+}
+
 type OrganizationsOrganization struct {
 	ID                 pgtype.UUID        `json:"id"`
 	Name               string             `json:"name"`

@@ -24,7 +24,31 @@ const (
 	purgeGrace = 15 * time.Minute
 	// deliveryTimesKept is the daily invitation ceiling's window.
 	deliveryTimesKept = 24 * time.Hour
+
+	// The jobs of organizations.nightly_runs.
+	purgeJob   = "organization-purge"
+	compactJob = "powersync-compact"
 )
+
+// runNightlyDone records that a nightly job that runs no code of ours finished:
+// the last container of charts/powersync's compaction CronJob (#506).
+func runNightlyDone(ctx context.Context, args []string) error {
+	if len(args) != 1 || args[0] != compactJob {
+		return fmt.Errorf("unknown nightly job %q", args)
+	}
+	dbCfg, err := config.LoadDB()
+	if err != nil {
+		return fmt.Errorf("load db config: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, orgpurge.Timeout)
+	defer cancel()
+	pool, err := orgpurge.Connect(ctx, dbCfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	return sqlcgen.New(pool).RecordNightlyRun(ctx, args[0])
+}
 
 var errMoreWaiting = errors.New("more deletions are waiting than one run erases; they go in the next runs")
 
@@ -97,12 +121,12 @@ func closePurges(ctx context.Context, dbCfg dbaccess.Config, path string) error 
 	if err != nil {
 		return err
 	}
+	pool, err := orgpurge.Connect(ctx, dbCfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
 	if len(ids) > 0 {
-		pool, err := orgpurge.Connect(ctx, dbCfg)
-		if err != nil {
-			return err
-		}
-		defer pool.Close()
 		err = orgpurge.Purge(ctx, pool, dbCfg.SearchPath, ids, "pending_purges",
 			func(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 				return sqlcgen.New(tx).DeletePendingPurge(ctx, pgtype.UUID{Bytes: id, Valid: true})
@@ -110,6 +134,9 @@ func closePurges(ctx context.Context, dbCfg dbaccess.Config, path string) error 
 		if err != nil {
 			return err
 		}
+	}
+	if err := sqlcgen.New(pool).RecordNightlyRun(ctx, purgeJob); err != nil {
+		return fmt.Errorf("record the run: %w", err)
 	}
 	slog.InfoContext(ctx, "purge orders closed", slog.Int("count", len(ids)))
 	if more {

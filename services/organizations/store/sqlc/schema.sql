@@ -69,6 +69,12 @@ CREATE TABLE organizations.pending_purges (
     deleted_at      TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 
+-- 00010 (#506): when each nightly job last finished.
+CREATE TABLE organizations.nightly_runs (
+    job         TEXT PRIMARY KEY,
+    finished_at TIMESTAMPTZ NOT NULL
+);
+
 -- 00010 (#506): send times kept from deleted organizations for the daily ceiling.
 CREATE TABLE organizations.deleted_delivery_times (
     id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
