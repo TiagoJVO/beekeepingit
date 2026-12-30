@@ -299,9 +299,9 @@ To accept, open BeekeepingIT and sign in, or create an account if you do not hav
 {{.SignUpURL}}
 
 Use this email address: {{.InviteeEmail}}
-You join the organisation the first time you sign in with that address. There is nothing else to do here.
+If you do not belong to an organisation yet, you join this one when you sign in with that address. If you already belong to one, nothing changes until you accept: open Account in BeekeepingIT to see the invitation.
 
-If you were not expecting this invitation, you can ignore this message. Nothing happens until you sign in.
+If you were not expecting this invitation, you can ignore this message.
 
 BeekeepingIT
 `,
@@ -312,8 +312,8 @@ BeekeepingIT
 			"To accept, open BeekeepingIT and sign in, or create an account if you do not have one yet.",
 			"Open BeekeepingIT",
 			"Use this email address:",
-			"You join the organisation the first time you sign in with that address. There is nothing else to do here.",
-			"If you were not expecting this invitation, you can ignore this message. Nothing happens until you sign in.",
+			"If you do not belong to an organisation yet, you join this one when you sign in with that address. If you already belong to one, nothing changes until you accept: open Account in BeekeepingIT to see the invitation.",
+			"If you were not expecting this invitation, you can ignore this message.",
 			"If the button does not work, copy this link into your browser:",
 		),
 	},
@@ -330,9 +330,9 @@ Para aceitar, abra o BeekeepingIT e inicie sessão, ou crie uma conta, caso aind
 {{.SignUpURL}}
 
 Utilize este endereço de email: {{.InviteeEmail}}
-Passa a fazer parte da organização na primeira vez que iniciar sessão com esse endereço. Não há mais nada a fazer aqui.
+Se ainda não pertence a nenhuma organização, passa a fazer parte desta quando iniciar sessão com esse endereço. Se já pertence a uma, nada muda enquanto não aceitar: abra a Conta no BeekeepingIT para ver o convite.
 
-Se não estava à espera deste convite, pode ignorar esta mensagem. Nada acontece enquanto não iniciar sessão.
+Se não estava à espera deste convite, pode ignorar esta mensagem.
 
 BeekeepingIT
 `,
@@ -343,8 +343,8 @@ BeekeepingIT
 			"Para aceitar, abra o BeekeepingIT e inicie sessão, ou crie uma conta, caso ainda não tenha.",
 			"Abrir o BeekeepingIT",
 			"Utilize este endereço de email:",
-			"Passa a fazer parte da organização na primeira vez que iniciar sessão com esse endereço. Não há mais nada a fazer aqui.",
-			"Se não estava à espera deste convite, pode ignorar esta mensagem. Nada acontece enquanto não iniciar sessão.",
+			"Se ainda não pertence a nenhuma organização, passa a fazer parte desta quando iniciar sessão com esse endereço. Se já pertence a uma, nada muda enquanto não aceitar: abra a Conta no BeekeepingIT para ver o convite.",
+			"Se não estava à espera deste convite, pode ignorar esta mensagem.",
 			"Se o botão não funcionar, copie esta ligação para o navegador:",
 		),
 	},
