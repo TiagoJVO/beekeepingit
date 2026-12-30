@@ -286,6 +286,21 @@ void main() {
       expect(h.location, '/organization/new');
     });
 
+    testWidgets('a deletion confirmed by checking again says deleted', (
+      tester,
+    ) async {
+      final h = Harness()..server.outcome = 'delete_organization';
+      await h.pump(tester);
+      await _tap(tester, _tick);
+      h.server.offline = true;
+      await _tap(tester, _confirm);
+      h.server
+        ..offline = false
+        ..organization = null;
+      await _tap(tester, _checkAgain);
+      expect(find.text('Melargil was deleted.'), findsOneWidget);
+    });
+
     testWidgets('the outcome changed: nothing happens until checked again', (
       tester,
     ) async {

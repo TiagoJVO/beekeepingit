@@ -38,6 +38,7 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
   /// What is being left, held while the request runs: the answer changes it.
   Organization? _from;
   MyInvitation? _joining;
+  LeaveOutcome? _outcome;
 
   Future<void> _confirm(
     Organization from,
@@ -75,6 +76,7 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
       _last = null;
       _from = from;
       _joining = invitation;
+      _outcome = outcome;
     });
     final service = ref.read(departureServiceProvider);
     final finish = _finisher(from, outcome);
@@ -93,7 +95,7 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
   Future<void> _recheck() async {
     final from = _from!;
     setState(() => _busy = true);
-    final finish = _finisher(from, null);
+    final finish = _finisher(from, _outcome);
     finish(
       await ref
           .read(departureServiceProvider)
