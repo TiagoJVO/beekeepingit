@@ -66,6 +66,7 @@ CREATE TABLE organizations.invitations (
 -- 00010 (#506): deleted organizations waiting for the nightly purge.
 CREATE TABLE organizations.pending_purges (
     organization_id UUID PRIMARY KEY,
+    deleted_by      UUID NOT NULL,
     deleted_at      TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 

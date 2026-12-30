@@ -313,7 +313,7 @@ func TestLeave_CreateRacingTheDeletionIsRefused(t *testing.T) {
 	for _, q := range []string{
 		`DELETE FROM organizations.memberships WHERE organization_id = $1`,
 		`DELETE FROM organizations.organizations WHERE id = $1`,
-		`INSERT INTO organizations.pending_purges (organization_id) VALUES ($1)`,
+		`INSERT INTO organizations.pending_purges (organization_id, deleted_by) VALUES ($1, gen_random_uuid())`,
 	} {
 		if _, err := tx.Exec(ctx, q, d.orgB); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -325,6 +325,33 @@ func TestLeave_CreateRacingTheDeletionIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantStatus(t, "racing create", <-done, http.StatusConflict, "")
+}
+
+// One account cannot fill the purge queue, or reset its mail limits without
+// end, by creating and deleting.
+func TestLeave_ThreeWaitingDeletionsBlockAFourthOrganization(t *testing.T) {
+	d := newDepartFixture(t)
+	id := func(i int) string { return "b0000000-0000-7000-8000-0000005060d" + string(rune('0'+i)) }
+	for i := range 3 {
+		d.create(t, d.dave, id(i), "Again", http.StatusCreated)
+		wantStatus(t, "delete", d.f.do(t, http.MethodPost, leavePath(id(i)), d.dave.bearer, expect("delete_organization")), 204, "")
+	}
+	rec := d.f.do(t, http.MethodPost, "/v1/organizations", d.dave.bearer, map[string]string{"id": id(3), "name": "Fourth"})
+	wantStatus(t, "fourth", rec, http.StatusTooManyRequests, "organization.too_many_deletions")
+	if rec.Header().Get("Retry-After") == "" || d.membershipStatus(t, id(3), d.dave) != "" ||
+		d.count(t, `SELECT count(*) FROM organizations.organizations WHERE id = $1`, id(3)) != 0 {
+		t.Error("no Retry-After, or the refused create left rows")
+	}
+	if n := d.count(t, `SELECT count(*) FROM organizations.pending_purges WHERE deleted_by = $1`, d.dave.id); n != 3 {
+		t.Errorf("orders by dave = %d, want 3", n)
+	}
+	d.create(t, d.erin, id(4), "Someone else", http.StatusCreated)
+	// The purge closes an order.
+	if _, err := d.f.pool.Exec(context.Background(),
+		`DELETE FROM organizations.pending_purges WHERE organization_id = $1`, id(0)); err != nil {
+		t.Fatal(err)
+	}
+	d.create(t, d.dave, id(3), "Fourth", http.StatusCreated)
 }
 
 func TestLeave_DeletingDoesNotFreeTheDailyMailCeiling(t *testing.T) {
@@ -655,7 +682,8 @@ func TestPurgeStatus_IsPublicAndSaysOnlyWhetherOneIsLate(t *testing.T) {
 		}
 	}
 	status(`{"overdue":false}`)
-	if _, err := d.f.pool.Exec(context.Background(), `INSERT INTO organizations.pending_purges VALUES ($1, now() - interval '35 hours')`,
+	if _, err := d.f.pool.Exec(context.Background(), `INSERT INTO organizations.pending_purges (organization_id, deleted_by, deleted_at)
+		VALUES ($1, gen_random_uuid(), now() - interval '35 hours')`,
 		uuid.New()); err != nil {
 		t.Fatal(err)
 	}

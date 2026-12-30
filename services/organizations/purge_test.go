@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -94,8 +95,16 @@ func TestPurge_ErasesADeletedOrganization(t *testing.T) {
 		db.Exec(t, `UPDATE organizations.nightly_runs SET finished_at = now() - interval '2 days'`)
 	}
 	stale()
+	t.Setenv("DB_USER", db.Svc.User)
+	t.Setenv("DB_PASSWORD", db.Svc.Password)
+	for range 2 { // the second run updates the row, or inserts over it
+		if err := runNightlyDone(ctx, []string{"powersync-compact"}); err != nil || !finished("powersync-compact") {
+			t.Errorf("nightly-done as the runtime role: %v", err)
+		}
+	}
+	db.Exec(t, `DELETE FROM organizations.nightly_runs WHERE job = 'powersync-compact'`)
 	if err := runNightlyDone(ctx, []string{"powersync-compact"}); err != nil || !finished("powersync-compact") {
-		t.Errorf("nightly-done: %v", err)
+		t.Errorf("nightly-done without its row: %v", err)
 	}
 	if finished("organization-purge") {
 		t.Error("nightly-done recorded the purge")
@@ -103,6 +112,8 @@ func TestPurge_ErasesADeletedOrganization(t *testing.T) {
 	if err := runNightlyDone(ctx, []string{"other"}); err == nil {
 		t.Error("an unknown job was recorded")
 	}
+	t.Setenv("DB_USER", db.Migrator.User)
+	t.Setenv("DB_PASSWORD", db.Migrator.Password)
 
 	// Younger than 15 minutes: left alone.
 	if ids := list(); len(ids) != 0 {
@@ -150,9 +161,22 @@ func TestPurge_ErasesADeletedOrganization(t *testing.T) {
 	}
 	db.RequireRuntimeCannotEraseHistory(t)
 
+	// An order whose organization exists (the dev seed can put one back) is
+	// never carried out, and shows as late.
+	db.Exec(t, `INSERT INTO organizations.pending_purges (organization_id, deleted_by, deleted_at)
+		VALUES ('`+kept.String()+`', gen_random_uuid(), now() - interval '2 days')`)
+	if ids := list(); len(ids) != 0 {
+		t.Fatalf("an existing organization was listed for erasure: %v", ids)
+	}
+	wantStatus(t, "purge status", f.do(t, http.MethodGet, "/v1/organizations/purge-status", "", nil), 200, "")
+	if rec := f.do(t, http.MethodGet, "/v1/organizations/purge-status", "", nil); !strings.Contains(rec.Body.String(), "true") {
+		t.Errorf("purge status = %s, want overdue", rec.Body.String())
+	}
+	db.Exec(t, `DELETE FROM organizations.pending_purges`)
+
 	// More than a night's worth: 20 go, the run says so, the rest follow.
-	db.Exec(t, `INSERT INTO organizations.pending_purges (organization_id, deleted_at)
-		SELECT gen_random_uuid(), now() - interval '1 day' FROM generate_series(1, 21)`)
+	db.Exec(t, `INSERT INTO organizations.pending_purges (organization_id, deleted_by, deleted_at)
+		SELECT gen_random_uuid(), gen_random_uuid(), now() - interval '1 day' FROM generate_series(1, 21)`)
 	if ids := list(); len(ids) != orgpurge.MaxOrders {
 		t.Fatalf("listed %d orders, want %d", len(ids), orgpurge.MaxOrders)
 	}

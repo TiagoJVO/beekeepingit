@@ -1219,22 +1219,16 @@ D-3). What bounds the surface is what already ships:
   caller is asking about their **own** account state, not another organization's existence, and
   the client's onboarding needs a distinguishable "verify your address first" signal.
 - **One organization per account stays the cap** — `idx_memberships_one_active_per_user`
-  (organizations migration `00004`, §8.7) makes it 1 by construction, so no separate per-account
-  limit is needed.
+  (organizations migration `00004`, §8.7) makes it 1 at a time by construction. Since #506 an
+  organization can be deleted, so creating is also refused (`429
+organization.too_many_deletions`) while 3 of the account's deletions wait to be erased (§8.28).
 - **Abuse response is the platform tier, not a new gate** — an operator lists every organization
   with its member count (#467, D-32) and disables the offending account at the IdP (D-7).
   Per-address organization caps and disposable-address policy are NFR-RL-1's mechanism, deferred
   by D-4; revisit at public launch. Throttling the **sign-up endpoint** itself is a separate
   concern, built in [#416](https://github.com/TiagoJVO/beekeepingit/issues/416) (§8.21).
-- **The single-active-membership dead end is now recorded, not emergent.** A user who already has
-  an active membership and is **then** invited elsewhere never joins: §8.7's accept-on-login
-  fallback only runs for a caller with **no** active membership, there is no self-service accept
-  endpoint, and the last-admin guard (§5.3, D-3) forbids a sole admin — which an organization's
-  only member always is — removing themselves. The invitation stays `pending` indefinitely. That
-  is the correct outcome for the invariant; making it **exitable** (a sole member may leave, then
-  the ordinary accept-on-login path joins them to the inviting org) is tracked as
-  [#506](https://github.com/TiagoJVO/beekeepingit/issues/506), scheduled before public
-  launch and out of M1.1 scope.
+- **An invitation to somebody who already belongs to an organization** waits until they accept it
+  explicitly, leaving theirs in the same step, and a member can leave (#506, §8.28).
 - **Tests (NFR-TST-1).** `services/organizations/organization_creation_email_verified_test.go` —
   a table test over a verified and an unverified caller (`201` vs `403`, the `403` validated
   against the OpenAPI contract), plus a regression that a rejected create writes **no**
@@ -2943,6 +2937,9 @@ The server side; the routes are in `contracts/openapi/organizations.openapi.yaml
 - **Nobody is moved by surprise**: a leave or a deletion marks the invitations to the caller's
   address that were already waiting at other organizations `requires_acceptance`. Sign-in (§8.7)
   skips those. An invitation made later joins at sign-in, as before. An admin's removal marks nothing.
+- **Deletion limit**: an order keeps the opaque id of who deleted, until it closes; with 3 open
+  ones that account cannot create another organization, so a create and delete loop neither fills the
+  20-a-night queue nor keeps resetting the per-organization mail limits.
 - **Public route**: `GET /v1/organizations/purge-status` takes no token and answers
   `{"overdue": bool}`, no identifier and no count, for the daily maintenance check.
 

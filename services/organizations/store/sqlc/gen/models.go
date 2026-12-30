@@ -72,5 +72,6 @@ type OrganizationsOrganization struct {
 
 type OrganizationsPendingPurge struct {
 	OrganizationID pgtype.UUID        `json:"organization_id"`
+	DeletedBy      pgtype.UUID        `json:"deleted_by"`
 	DeletedAt      pgtype.Timestamptz `json:"deleted_at"`
 }

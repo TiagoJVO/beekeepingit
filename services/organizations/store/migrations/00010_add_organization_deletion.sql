@@ -1,14 +1,19 @@
 -- +goose Up
 -- #506 (FR-ONB-3, FR-TEN-2, D-3): leaving and deleting an organization.
 --
--- Rollout (ADR-0023): new pods take traffic before this has run. Until it has,
--- creating an organization, joining one at sign-in and counting the daily
--- invitation ceiling fail.
+-- Rollout (ADR-0023): new pods take traffic before this has run, for seconds to
+-- minutes, until the migrate hook has. Until then GET /organizations/me answers
+-- 500 instead of 404 to everybody with a verified address and no membership, and
+-- creating an organization, creating or resending an invitation (with a daily
+-- ceiling), leaving, deleting and purge-status fail. Once production is open,
+-- such a change ships one release before the code that needs it.
 
 -- One row per deleted organization until the nightly purge has erased its data
 -- in every schema (history.md §7.1).
 CREATE TABLE organizations.pending_purges (
     organization_id UUID PRIMARY KEY,
+    -- The opaque id of who deleted it, for the per-account limit. Goes with the order.
+    deleted_by      UUID NOT NULL,
     deleted_at      TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 

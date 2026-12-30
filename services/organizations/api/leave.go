@@ -99,7 +99,7 @@ func departTx(ctx context.Context, txq *sqlcgen.Queries, orgID, userID pgtype.UU
 	}
 	deleted := outcome == outcomeDeleteOrganization
 	if deleted {
-		err = deleteOrganizationTx(ctx, txq, orgID)
+		err = deleteOrganizationTx(ctx, txq, orgID, userID)
 	} else {
 		err = leaveTx(ctx, txq, current, address)
 	}
@@ -138,7 +138,7 @@ func leaveTx(ctx context.Context, txq *sqlcgen.Queries, current sqlcgen.Organiza
 
 // deleteOrganizationTx removes the organization and orders the purge of the
 // rest. No history row: nothing of the organization is kept.
-func deleteOrganizationTx(ctx context.Context, txq *sqlcgen.Queries, orgID pgtype.UUID) error {
+func deleteOrganizationTx(ctx context.Context, txq *sqlcgen.Queries, orgID, userID pgtype.UUID) error {
 	// Its emails still count against the daily ceiling (#417); the lock order
 	// is the send path's.
 	if err := txq.LockInvitationDailyCeiling(ctx); err != nil {
@@ -161,7 +161,7 @@ func deleteOrganizationTx(ctx context.Context, txq *sqlcgen.Queries, orgID pgtyp
 	if err := txq.DeleteOrganization(ctx, orgID); err != nil {
 		return fmt.Errorf("delete organization: %w", err)
 	}
-	if err := txq.InsertPendingPurge(ctx, orgID); err != nil {
+	if err := txq.InsertPendingPurge(ctx, sqlcgen.InsertPendingPurgeParams{OrganizationID: orgID, DeletedBy: userID}); err != nil {
 		return fmt.Errorf("order the purge: %w", err)
 	}
 	return nil

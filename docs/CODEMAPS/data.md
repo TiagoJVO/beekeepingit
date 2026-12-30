@@ -51,7 +51,7 @@ invitations   (id PK, organization_id FK→organizations, email, role,
                last_delivery_at — the outbound-email axis, #641; delivery_attempt_times, #864)
 audit_log     (… entity_type[organization|membership|invitation], change JSONB)
 invitations.requires_acceptance — not accepted at sign-in (#506)
-pending_purges (organization_id PK, deleted_at) · deleted_delivery_times (id PK, attempted_at)
+pending_purges (organization_id PK, deleted_by, deleted_at) · deleted_delivery_times (id PK, attempted_at)
 nightly_runs   (job PK, finished_at)
 ```
 

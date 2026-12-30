@@ -11,6 +11,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countPendingPurgesBy = `-- name: CountPendingPurgesBy :one
+SELECT count(*) FROM organizations.pending_purges WHERE deleted_by = $1
+`
+
+func (q *Queries) CountPendingPurgesBy(ctx context.Context, deletedBy pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countPendingPurgesBy, deletedBy)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createOrganization = `-- name: CreateOrganization :one
 INSERT INTO organizations.organizations (id, name, address, locale, created_by)
 VALUES ($1, $2, $3, $4, $5)
@@ -134,18 +145,24 @@ func (q *Queries) HasPendingPurge(ctx context.Context, organizationID pgtype.UUI
 }
 
 const insertPendingPurge = `-- name: InsertPendingPurge :exec
-INSERT INTO organizations.pending_purges (organization_id) VALUES ($1)
+INSERT INTO organizations.pending_purges (organization_id, deleted_by) VALUES ($1, $2)
 `
 
-func (q *Queries) InsertPendingPurge(ctx context.Context, organizationID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, insertPendingPurge, organizationID)
+type InsertPendingPurgeParams struct {
+	OrganizationID pgtype.UUID `json:"organization_id"`
+	DeletedBy      pgtype.UUID `json:"deleted_by"`
+}
+
+func (q *Queries) InsertPendingPurge(ctx context.Context, arg InsertPendingPurgeParams) error {
+	_, err := q.db.Exec(ctx, insertPendingPurge, arg.OrganizationID, arg.DeletedBy)
 	return err
 }
 
 const listDuePurges = `-- name: ListDuePurges :many
-SELECT organization_id FROM organizations.pending_purges
-WHERE deleted_at < $1::timestamptz
-ORDER BY deleted_at
+SELECT p.organization_id FROM organizations.pending_purges p
+WHERE p.deleted_at < $1::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM organizations.organizations o WHERE o.id = p.organization_id)
+ORDER BY p.deleted_at
 LIMIT $2
 `
 
@@ -154,6 +171,8 @@ type ListDuePurgesParams struct {
 	Limit  int32              `json:"limit"`
 }
 
+// Never one whose organization exists (the dev seed can put one back): it stays,
+// and shows as overdue.
 func (q *Queries) ListDuePurges(ctx context.Context, arg ListDuePurgesParams) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, listDuePurges, arg.Before, arg.Limit)
 	if err != nil {

@@ -96,7 +96,8 @@ paths:
         account). The `403` covers both an unverified email and a caller the
         identity service does not know; the `detail` field distinguishes them.
         `409` also when the id is that of a deleted organization whose data is still being
-        erased.
+        erased. `429` with code `organization.too_many_deletions` while 3 organizations that the
+        caller deleted are still waiting to be erased (the erasure runs nightly).
       tags: [Organizations]
       parameters:
         - $ref: './_shared/components.openapi.yaml#/components/parameters/IdempotencyKeyHeader'
@@ -126,6 +127,8 @@ paths:
           $ref: './_shared/components.openapi.yaml#/components/responses/Conflict'
         '422':
           $ref: './_shared/components.openapi.yaml#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: './_shared/components.openapi.yaml#/components/responses/TooManyRequests'
 
   /organizations/me:
     get:

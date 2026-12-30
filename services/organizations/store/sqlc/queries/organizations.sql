@@ -84,15 +84,21 @@ LIMIT $1;
 DELETE FROM organizations.organizations WHERE id = $1;
 
 -- name: InsertPendingPurge :exec
-INSERT INTO organizations.pending_purges (organization_id) VALUES ($1);
+INSERT INTO organizations.pending_purges (organization_id, deleted_by) VALUES ($1, $2);
+
+-- name: CountPendingPurgesBy :one
+SELECT count(*) FROM organizations.pending_purges WHERE deleted_by = $1;
 
 -- name: HasPendingPurge :one
 SELECT EXISTS (SELECT 1 FROM organizations.pending_purges WHERE organization_id = $1);
 
 -- name: ListDuePurges :many
-SELECT organization_id FROM organizations.pending_purges
-WHERE deleted_at < sqlc.arg(before)::timestamptz
-ORDER BY deleted_at
+-- Never one whose organization exists (the dev seed can put one back): it stays,
+-- and shows as overdue.
+SELECT p.organization_id FROM organizations.pending_purges p
+WHERE p.deleted_at < sqlc.arg(before)::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM organizations.organizations o WHERE o.id = p.organization_id)
+ORDER BY p.deleted_at
 LIMIT sqlc.arg('limit');
 
 -- name: DeletePendingPurge :exec
