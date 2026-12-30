@@ -248,6 +248,8 @@ case "$*" in
   *" get jobs -l cnpg.io/cluster=beekeepingit-postgres "*) printf %s "${RECOVERY_JOBS:-}" ;;
   *" get jobs -l cnpg.io/cluster=authentik-db "*) ;;
   *" get clusters.postgresql.cnpg.io "*status.phase*) printf %s "${CLUSTER_PHASE:-Setting up primary}" ;;
+  *" get cronjobs -l app.kubernetes.io/part-of=beekeepingit,"*) printf '%s\n' cronjob.batch/organization-purge cronjob.batch/beekeepingit-powersync-compact ;;
+  *" patch cronjob.batch/"*) ;;
   *" scale deployment -l app.kubernetes.io/part-of=beekeepingit,"* | *" delete deployment -l app.kubernetes.io/part-of=beekeepingit,"*) ;;
   *" exec beekeepingit-postgres-1 -c postgres -- rm -rf "*) [ -z "${RM_FAILS:-}" ] ;;
   *" exec beekeepingit-postgres-1 -c postgres -- sh -c "*) ;;
@@ -969,10 +971,14 @@ says "stop"
 scenario "stop takes the services and PowerSync away"
 switch ok -- staging stop
 called "deployment -l app.kubernetes.io/part-of=beekeepingit,app.kubernetes.io/name notin (pwa,admin,mailpit)"
+called "get cronjobs -l app.kubernetes.io/part-of=beekeepingit,app.kubernetes.io/name notin (pwa,admin,mailpit)"
+called 'patch cronjob.batch/organization-purge -p {"spec":{"suspend":true}}'
+called 'patch cronjob.batch/beekeepingit-powersync-compact -p {"spec":{"suspend":true}}'
 
 scenario "stop needs the release suspended"
 switch fail SUSPENDED= -- staging stop
 not_called "deployment -l"
+not_called "patch cronjob"
 
 scenario "stop waits until the pods are gone"
 switch fail APP_PODS=pod/sync-x BK_BACKUP_WAIT_SECONDS=1 -- staging stop

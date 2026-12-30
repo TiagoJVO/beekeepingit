@@ -24,9 +24,16 @@ metadata:
 spec:
   schedule: {{ .Values.compact.schedule | quote }}
   concurrencyPolicy: Forbid
+  # Said, so that applying the release resumes what `scw-backup-switch.sh stop` suspended.
+  suspend: false
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
   jobTemplate:
+    # So that `scw-backup-switch.sh stop` sees a Job between two pods.
+    metadata:
+      labels:
+        {{- include "beekeepingit.labels" . | nindent 8 }}
+        app.kubernetes.io/name: powersync-compact
     spec:
       backoffLimit: 1
       activeDeadlineSeconds: {{ .Values.compact.activeDeadlineSeconds }}

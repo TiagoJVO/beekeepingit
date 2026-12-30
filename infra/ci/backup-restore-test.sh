@@ -732,6 +732,8 @@ spec:
 YAML
 k -n "$ns" wait --for=condition=Failed job/identity-migrate --timeout=300s
 switch stop
+suspended() { k -n "$ns" get cronjob "$cluster-heartbeat" -o 'jsonpath={.spec.suspend}'; }
+[ "$(suspended)" = true ] || fail "stop left a CronJob running"
 switch save
 saved="$(echo "$saved_home"/beekeepingit-restore/*)"
 
@@ -753,6 +755,8 @@ delete_databases
 switch gone
 install "${on[@]}" --set-string global.backups.folder=5 --set-string global.backups.restore.from=4-clean \
   --set-string "global.backups.restore.targetTime=$target"
+# What `stop` suspended runs again once the release is applied: the chart says `suspend: false`.
+[ "$(suspended)" = false ] || fail "the CronJob stayed suspended after the release was applied"
 wait_ready
 assert_markers before,second,off,off,off,on-again
 rto=$((SECONDS - restore_started))

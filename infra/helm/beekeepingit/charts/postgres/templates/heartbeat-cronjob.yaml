@@ -18,6 +18,8 @@ metadata:
 spec:
   schedule: {{ $.Values.backup.heartbeatSchedule | quote }}
   concurrencyPolicy: Forbid
+  # Said, so that applying the release resumes what `scw-backup-switch.sh stop` suspended.
+  suspend: false
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 1
   jobTemplate:

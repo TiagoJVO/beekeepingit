@@ -494,7 +494,7 @@ and stops.
 **Right before deleting the databases** (steps 3 and 4 of
 [the cluster that is still there](#if-the-cluster-is-still-there)). `stop` takes the services and
 PowerSync away first, so that devices keep their work instead of sending it to a database that is
-about to go:
+about to go, and suspends the CronJobs, so that no nightly job starts meanwhile:
 
 ```bash
 mise exec -- infra/cluster/scw-backup-switch.sh <env> stop
@@ -515,7 +515,8 @@ from them.
 
 To give up after `stop`, before anything is deleted:
 `flux resume hr beekeepingit -n flux-system`, then
-`flux reconcile helmrelease beekeepingit -n flux-system --force`, which starts the services again.
+`flux reconcile helmrelease beekeepingit -n flux-system --force`, which starts the services again and
+resumes the CronJobs.
 
 ### The change
 
@@ -695,13 +696,19 @@ Then, still before reopening:
   Secrets are new ones that the restored accounts do not have. Then
   [end every session](../../infra/README.md#end-every-session-980), everybody.
 
-### Deleted organizations come back
+### Deleted organizations and the purge after a restore
 
-A restore to a time before a deletion (`#506`) brings the organization, its members and its data
-back, and nothing in the restored database says that it was deleted. Before the environment opens
-again, look for `organization deleted` in the logs since the restore point, and ask each of those
-people again. An order that was still waiting at that time is purged by the next night's job, which
-does not run during the restore.
+The databases go back to one moment, the list of orders (`organizations.pending_purges`) with them.
+
+- **An organization deleted after that moment is back**, with its members, its data and its pending
+  invitations, and no order: nothing erases it, and nothing in the database says that it was
+  deleted. `save` does not hold it, so `close-invitations` leaves its invitations open. Before the
+  environment opens again, look for `organization deleted` in the logs since the restore point, and
+  ask each of those people again.
+- **An order that was waiting at that moment is back**, also when the purge had run since: the next
+  night's job erases that organization's rows again. No such job runs while `restore` is set.
+- The nightly jobs' last finished runs are as old as the backup, so the daily check may report them
+  late until the next night.
 
 ## Rehearsal
 

@@ -27,9 +27,16 @@ spec:
   # UTC; an hour before PowerSync's compaction, which then clears the same night.
   schedule: "30 2 * * *"
   concurrencyPolicy: Forbid
+  # Said, so that applying the release resumes what `scw-backup-switch.sh stop` suspended.
+  suspend: false
   failedJobsHistoryLimit: 3
   successfulJobsHistoryLimit: 3
   jobTemplate:
+    # So that `scw-backup-switch.sh stop` sees a Job between two pods.
+    metadata:
+      labels:
+        {{- include "beekeepingit.labels" . | nindent 8 }}
+        app.kubernetes.io/name: organization-purge
     spec:
       # No retry: a second pod would take the next 20 orders, past the night's
       # bound. The command itself waits for Postgres.

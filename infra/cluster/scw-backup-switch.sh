@@ -9,7 +9,7 @@
 #   first-backup                                AFTER it: takes a base backup of each and waits
 # Restoring
 #   restore-check <new folder> <from> <time>    reads only: can the restore work?
-#   stop                                        takes the services and PowerSync away
+#   stop                                        takes the services, PowerSync and CronJobs away
 #   save [without-app|-authentik|-<table>]...   keeps what the restore loses, before the databases go
 #   gone                                        is the release suspended and nothing left?
 #   resume <new folder> <from> <time>           resumes the release, when it says what was checked
@@ -263,7 +263,12 @@ refuse_while_services_run() {
 }
 
 stop() {
+  local cronjobs cronjob
   release_suspended
+  # First, so that no nightly job starts meanwhile (#506). The chart's `suspend: false` gives them
+  # back when the release is applied again.
+  cronjobs="$(k get cronjobs -l "$writers" -o name)" || die "cannot list the CronJobs"
+  for cronjob in $cronjobs; do k patch "$cronjob" -p '{"spec":{"suspend":true}}'; done
   k scale deployment -l "$writers" --replicas=0
   poll nothing_writes || die "pods are still there: $(writing)"
   echo "ok: the services and PowerSync have no pods. Removing \`restore\` from gitops gives them back"
