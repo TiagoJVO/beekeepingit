@@ -249,9 +249,13 @@ for database in "${backup_paths[@]}"; do
   plugin="$(kubectl -n "$namespace" get clusters.postgresql.cnpg.io "$backed_up" --ignore-not-found \
     -o 'jsonpath={.spec.plugins[?(@.name=="barman-cloud.cloudnative-pg.io")].parameters.serverName}')"
   if [ -n "$plugin" ]; then
-    echo "error: $backed_up is being backed up, and $name is not the key its backups are written with (another one, or none, in GitHub). Switch backups off first (docs/operations/backups.md)" >&2
+    echo "error: $backed_up is being backed up, and $name is not the key its backups are written with (another one, or none, in GitHub).
+  Lost or wrong in GitHub: put your key file in place, delete the secret if there is one, run scw-backup-setup.sh and answer 'use'.
+  Replaced on purpose: switch backups off first (docs/operations/backups.md, \"Replace the encryption keys\")." >&2
     exit 1
   fi
+  [ -z "$backup_keys" ] ||
+    echo "the encryption key of the $database database is replaced in the cluster: the folders written so far open only with the old key's file"
 done
 if [ -n "$backup_keys" ]; then
   kubectl create namespace "$namespace" --dry-run=client -o yaml | kubectl apply -f -

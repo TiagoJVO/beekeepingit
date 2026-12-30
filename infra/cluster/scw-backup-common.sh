@@ -97,7 +97,8 @@ stored_in() {
 
 # s3_request <method> <path and query> [file to send]: prints the HTTP status and leaves the answer
 # in the file S3_ANSWER. Fails only when the store cannot be reached. An object is read and written
-# with S3_SSE_KEY when that is set. S3_COPY_SOURCE=<bucket/key> makes a PUT a copy of that object.
+# with S3_SSE_KEY when that is set. S3_COPY_SOURCE=<bucket/key> makes a PUT a copy of that object,
+# and changes no other request.
 s3_request() {
   local method="$1" path="$2" file="${3:-/dev/null}" sse="" hash
   local sign=(--aws-sigv4 "aws:amz:$backup_region:s3")
@@ -106,7 +107,7 @@ s3_request() {
   if [ "$file" != /dev/null ]; then
     headers+=(-H "Content-MD5: $(openssl dgst -md5 -binary "$file" | base64)" --data-binary "@$file")
   fi
-  if [ -n "${S3_COPY_SOURCE:-}" ]; then
+  if [ "$method" = PUT ] && [ -n "${S3_COPY_SOURCE:-}" ]; then
     headers+=(-H "x-amz-copy-source: /$S3_COPY_SOURCE" -H "Content-Length: 0")
   fi
   # Never on a listing, the policy or the expiry.
@@ -211,7 +212,7 @@ finished_backup() {
       END { exit !found }' <<<"$list" || continue
     status="$(s3_request GET "$backup_bucket/$prefix/base/$id/backup.info")" || return 1
     if [ "$status" != 200 ]; then
-      echo "error: could not read $prefix/base/$id/backup.info (HTTP $status): the folder may have been written with another encryption key" >&2
+      echo "error: could not read $prefix/base/$id/backup.info (HTTP $status): it was written with another encryption key, or overwritten: see 'Get back overwritten files' in docs/operations/backups.md" >&2
       return 1
     fi
     grep -q '^status=DONE' "$S3_ANSWER" || continue

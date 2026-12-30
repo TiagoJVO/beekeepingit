@@ -209,6 +209,12 @@ drop_object() {
 own=""
 case "$user" in SCWAPP) own=app ;; SCWAUTHENTIK) own=authentik ;; esac
 own_path() { [[ "$1" == */*/"$own"/* ]]; }
+# late <read|copy|write>: until the policy applies, IAM lets the key do it in the whole project.
+late() {
+  local left
+  left="$(cat "$FAKE/late-$1" 2>/dev/null || echo 0)"
+  [ "$left" -gt 0 ] && echo $((left - 1)) >"$FAKE/late-$1"
+}
 case "$method $query" in
   "PUT lifecycle="*) cp "$body" "$FAKE/lifecycle"; answer 200 "" ;;
   "PUT policy="*)
@@ -237,7 +243,8 @@ case "$method $query" in
       fi
       has_object "$path" || answer 404 ""
     fi
-    if [ -n "$own" ] && ! own_path "$path" && [ -z "${KEY_CAN_READ_OTHER:-}" ]; then answer 403 ""; fi
+    if [ -n "$own" ] && ! own_path "$path" && [ -z "${KEY_CAN_READ_OTHER:-}" ]; then late read || answer 403 ""; fi
+    [ -z "$own" ] || [ -z "${ABSENT_IS_403:-}" ] || has_object "$path" || answer 403 ""
     has_object "$path" || [ -e "$FAKE/body/$path" ] || answer 404 ""
     if [ -e "$FAKE/sse/$path" ]; then
       [ -n "$sse" ] || answer 400 ""
@@ -255,11 +262,11 @@ case "$method $query" in
     if [ -z "$own" ]; then put_object "$path"; answer 200 ""; fi
     if [ -n "$copy" ]; then
       own_path "$path" || answer 403 ""
-      own_path "$copy" || [ -n "${KEY_CAN_COPY:-}" ] || answer 403 ""
+      own_path "$copy" || [ -n "${KEY_CAN_COPY:-}" ] || late copy || answer 403 ""
       put_object "$path"; answer 200 ""
     fi
     if ! own_path "$path"; then
-      [ -n "${KEY_CAN_WRITE_OTHER:-}" ] || answer 403 ""
+      [ -n "${KEY_CAN_WRITE_OTHER:-}" ] || late write || answer 403 ""
     fi
     # A new policy takes a moment to reach Object Storage.
     left="$(cat "$FAKE/not-yet" 2>/dev/null || echo 0)"
@@ -530,6 +537,38 @@ setup ok staging <<<new
 [ "$(find "$key_dir" -name 'staging-app-*' | wc -l)" = 2 ] || fail "expected a second file"
 has "${FAKE}/gh-staging-gate" "BACKUP_APP_SSE_KEY=$(cat "$(key_file app)")"
 
+scenario "with several files, 'use' wants the name of one, and never takes the last by name"
+owner_file app "$app_sse"
+owner_file app "$other_sse" 20260201T000000Z
+setup fail staging <<<use
+says "staging-app-20260201T000000Z.key"
+if grep -q BACKUP_APP_SSE_KEY "${FAKE}/gh-staging-gate"; then fail "a key was stored without its name"; fi
+setup fail staging <<<$'use\nnot-a-file.key'
+if grep -q BACKUP_APP_SSE_KEY "${FAKE}/gh-staging-gate"; then fail "a key was stored"; fi
+setup ok staging <<<$'use\nstaging-app-20260101T000000Z.key'
+has "${FAKE}/gh-staging-gate" "BACKUP_APP_SSE_KEY=${app_sse}"
+
+scenario "one key for both databases is refused before it is stored"
+owner_file app "$app_sse"
+owner_file authentik "$app_sse"
+setup fail staging <<<use
+says "same"
+if grep -q "_SSE_KEY=" "${FAKE}/gh-staging-gate"; then fail "stored"; fi
+no_probe_left
+
+scenario "no secret, no file, but files in the store: no new key without a typed 'new'"
+echo "beekeepingit-backups-staging/staging/app/1/base/x" >>"${FAKE}/objects"
+setup fail staging </dev/null
+says "use"
+[ -z "$(key_file app)" ] || fail "a new key was made"
+not_called "gh secret set BACKUP_APP_SSE_KEY"
+setup ok staging <<<new
+[ -n "$(key_file app)" ] || fail "no key was made"
+
+scenario "probes left in the store are no reason to stop"
+echo "beekeepingit-backups-staging/staging/app/probe/left" >>"${FAKE}/objects"
+setup ok staging </dev/null
+
 scenario "a file that does not hold a key is not stored"
 owner_file app "not-a-key"
 setup fail staging <<<use
@@ -542,6 +581,20 @@ setup fail staging
 says "beekeepingit-backup-app"
 says "replace"
 not_called "gh secret set BACKUP_APP_SSE_KEY"
+# The command it prints leaves no key file when the cluster gives nothing.
+recover="$(grep -F "(umask 077" "${FAKE}/out" | head -n 1)"
+env PATH="${tmp}/bin:${PATH}" FAKE="${FAKE}" NO_SECRET=1 bash -c "$recover" >/dev/null 2>&1 || true
+[ -z "$(key_file app)" ] || fail "an empty key file was left"
+env PATH="${tmp}/bin:${PATH}" FAKE="${FAKE}" CLUSTER_APP_SSE="$app_sse" bash -c "$recover" >/dev/null 2>&1 || true
+[ "$(cat "$(key_file app)")" = "$app_sse" ] || fail "the command does not get the key back"
+[ "$(stat -c %a "$(key_file app)")" = 600 ] || fail "the file is not 600"
+rm -rf "$key_dir"
+
+scenario "a secret and a file that is not a key: it does not count"
+printf 'BACKUP_APP_SSE_KEY=x\n' >"${FAKE}/gh-staging-gate"
+owner_file app "not-a-key"
+setup fail staging
+says "beekeepingit-backup-app"
 
 scenario "setup also makes the watch: a key that only lists, in an environment only main can use"
 setup ok staging
@@ -634,6 +687,7 @@ for can in KEY_CAN_DELETE=1 KEY_CAN_WRITE_OTHER=1 KEY_CAN_READ_OTHER=1 KEY_CAN_C
   called "iam api-key delete SCWAPP"
   [ ! -e "${FAKE}/gh-staging-gate" ] || fail "the key was stored"
   no_probe_left
+  if grep -q "s3 DELETE .* copy of " "${FAKE}/log"; then fail "a delete carried the copy header"; fi
 done
 # The copy is tried as CopyObject, of an object of yours in the other path.
 grep -q "copy of beekeepingit-backups-staging/staging/authentik/probe/" "${FAKE}/log" || fail "no copy was tried"
@@ -651,6 +705,24 @@ scenario "a policy that takes a moment is waited for"
 echo 2 >"${FAKE}/not-yet"
 setup ok staging
 has "${FAKE}/gh-staging-gate" "BACKUP_APP_ACCESS_KEY=SCWAPP"
+
+scenario "a policy that is late for the other path is waited for, and the keys are stored"
+for op in read copy write; do echo 2 >"${FAKE}/late-$op"; done
+setup ok staging
+has "${FAKE}/gh-staging-gate" "BACKUP_APP_ACCESS_KEY=SCWAPP"
+has "${FAKE}/gh-staging-gate" "BACKUP_AUTHENTIK_ACCESS_KEY=SCWAUTHENTIK"
+no_probe_left
+
+scenario "a new database key is told that a name in its own path is not there"
+setup ok staging
+[ "$(grep -c "s3 GET .*/staging/app/probe/.* as SCWAPP" "${FAKE}/log")" -ge 1 ] || fail "no missing name was asked for"
+
+scenario "a store that answers 403 for a missing name makes the watch's test worth nothing: stop"
+setup fail staging ABSENT_IS_403=1
+says "404"
+called "iam api-key delete SCWAPP"
+not_called "gh secret set"
+no_probe_left
 
 scenario "rights that cannot be set stop the setup"
 setup fail staging IAM_REFUSED=1
@@ -690,6 +762,40 @@ backup_of() {
   printf 'status=%s\nbegin_wal=000000010000000000000003\nend_time=%s\n' "${4:-DONE}" "$3" >"${FAKE}/body/$dir/backup.info"
   md5_of "$key" >"${FAKE}/sse/$dir/backup.info"
 }
+
+# --- a secret that is kept ----------------------------------------------------
+# both_secrets: GitHub holds both encryption keys, as after a first run.
+both_secrets() { printf 'BACKUP_APP_SSE_KEY=x\nBACKUP_AUTHENTIK_SSE_KEY=y\n' >"${FAKE}/gh-staging-gate"; }
+owners_two() {
+  owner_file app "$app_sse"
+  owner_file authentik "$authentik_sse"
+}
+
+scenario "with no backup yet, setup says that the copy was not compared"
+both_secrets
+owners_two
+setup ok staging
+says "NOT compared"
+says "scw-backup-switch.sh staging check"
+
+scenario "with backups, setup proves that a file opens the newest one"
+both_secrets
+owners_two
+backup_of app 1 "2026-01-02 02:00:10+00:00"
+backup_of authentik 1 "2026-01-02 02:00:10+00:00"
+setup ok staging
+says "staging-app-20260101T000000Z.key opens"
+not_said "NOT compared"
+
+scenario "setup stops when no file opens the newest backup, whatever opens an older one"
+both_secrets
+owners_two
+backup_of app 9 "2026-01-02 02:00:10+00:00"
+backup_of app 10 "2026-01-03 02:00:10+00:00" DONE "$other_sse"
+sed -i 's|\(app/10/base/.*/backup.info 200\)|\1 2026-01-03T02:00:00.000Z|' "${FAKE}/objects"
+setup fail staging
+says "app/10/base"
+says "none of your files"
 
 # --- the check of the owner's copy -------------------------------------------
 key_check() { # key_check <want> <folder> [VAR=value ...]
@@ -816,6 +922,7 @@ gitops true 1
 running
 up ok "${keys[@]}" "THERE_APP=${app_sse}" "THERE_AUTHENTIK=${authentik_sse}" SERVER_NAME=1 AUTHENTIK_SERVER_NAME=1
 started
+not_said "is replaced"
 
 for database in APP AUTHENTIK; do
   plugin=SERVER_NAME=1
@@ -825,6 +932,7 @@ for database in APP AUTHENTIK; do
   running
   up fail "${keys[@]}" "THERE_$database=${other_sse}" "$plugin"
   says "switch backups off"
+  says "answer 'use'"
   not_called "create secret generic beekeepingit-backup"
   not_called "gitops applied"
 
@@ -841,6 +949,8 @@ gitops false 1
 running
 up ok "${keys[@]}" "THERE_APP=${other_sse}"
 has "${FAKE}/k8s-secret" "beekeepingit-backup-app SSE_KEY=${app_sse}"
+says "the encryption key of the app database is replaced"
+not_said "key of the authentik database is replaced"
 
 scenario "backups on and no restore: no new cluster without confirmation"
 gitops true 1
@@ -910,6 +1020,7 @@ both
 up fail "${keys[@]}" "BACKUP_AUTHENTIK_SSE_KEY=${other_sse}"
 not_called "k8s cluster create"
 says "another encryption key"
+says "Get back overwritten files"
 
 scenario "a restore that cannot work is refused before the cluster is made"
 gitops true 2 1

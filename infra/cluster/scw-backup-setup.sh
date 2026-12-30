@@ -23,7 +23,9 @@
 #     the date each key ends.
 # The storage keys end after 400 days. Each key is tried before it is stored; a storage key that can
 # do more than it should is deleted. What the keys are tried with is deleted again. No key is ever
-# shown.
+# shown. It asks before it does what could leave backups that nobody can read: which file to store,
+# or whether to make a new key while the store holds files. A secret that is there is held against
+# your files: one of them has to open the newest backup.
 #
 # Safe to run again: the expiry, the rights and the policy are set again, and no new key is made
 # while its secrets exist. To replace a storage key: delete one of its secrets, run this again, run
@@ -94,9 +96,23 @@ owner_secret="${SCW_SECRET_KEY:-$(scw config get secret-key)}"
 # id_of <name>: the id of the entry of exactly that name in the JSON list on stdin, or nothing.
 id_of() { jq -r --arg name "$1" 'map(select(.name == $name)) | .[0].id // empty'; }
 
+# opening_file <database> <object>: the first of your files of that database, the last by name first,
+# whose key the object is stored with, or nothing. Fails when the store cannot be asked.
+opening_file() {
+  local file problem
+  while read -r file; do
+    if [ -z "$file" ] || ! is_sse_key "$(file_key "$file")"; then continue; fi
+    problem="$(S3_SSE_KEY="$(file_key "$file")" encryption_problem "$backup_bucket/$2")" || return 1
+    if [ -z "$problem" ]; then
+      echo "$file"
+      return 0
+    fi
+  done < <(find "$backup_key_dir" -name "$env_name-$1-*.key" 2>/dev/null | LC_ALL=C sort -r)
+}
+
 # key_check: does a file of yours open the newest base backup of each database in the folder?
 key_check() {
-  local project_id path prefix list object file opened problem failed="" S3_ACCESS S3_SECRET S3_SSE_KEY
+  local project_id path prefix list object opened failed="" S3_ACCESS S3_SECRET S3_SSE_KEY
   project_id="$(scw account project list name="$project" -o json | id_of "$project")"
   [ -n "$project_id" ] || die "there is no Scaleway project '$project'"
   S3_ACCESS="$owner_access@$project_id" S3_SECRET="$owner_secret"
@@ -109,16 +125,7 @@ key_check() {
       failed=1
       continue
     fi
-    opened=""
-    while read -r file; do
-      if [ -z "$file" ] || ! is_sse_key "$(file_key "$file")"; then continue; fi
-      S3_SSE_KEY="$(file_key "$file")"
-      problem="$(encryption_problem "$backup_bucket/$object")" || return 1
-      if [ -z "$problem" ]; then
-        opened="$file"
-        break
-      fi
-    done < <(find "$backup_key_dir" -name "$env_name-$path-*.key" 2>/dev/null | LC_ALL=C sort -r)
+    opened="$(opening_file "$path" "$object")" || return 1
     if [ -n "$opened" ]; then
       echo "ok: $opened opens $object"
     else
@@ -312,12 +319,12 @@ has_secrets() { grep -qx "${2}ACCESS_KEY" <<<"$1" && grep -qx "${2}SECRET_KEY" <
 upper="$(tr '[:lower:]' '[:upper:]' <<<"$env_name")"
 echo probe >"$work/probe"
 
-# must_refuse <what> <s3_request arguments>
+# must_refuse <what> <s3_request arguments>: waits for the refusal. Until the bucket policy applies,
+# the key's IAM rights let it read, write and copy in the whole project.
 must_refuse() {
   local what="$1"
   shift
-  status="$(s3_request "$@")"
-  [ "$status" = 403 ] || die "the new key was not refused $what (HTTP $status) — removing it"
+  answers 403 "$@" || die "the new key was not refused $what (HTTP $status) — removing it"
 }
 
 # A database's: it must write and list its own path, must not delete, and must neither read, write
@@ -338,7 +345,14 @@ storage_key() { # <database> <application id> <the other database>
   mine="$probe"
   answers 200 PUT "$mine" "$work/probe" || die "the new key cannot write to '$backup_bucket' (HTTP $status)"
   stored_backups "$backup_env_path/$1/probe/" >/dev/null
-  must_refuse "a delete" DELETE "$mine"
+  # A name that is not there, in its own path: a key that may read and list is told so (404). A
+  # store that answers 403 there would make the watch key's 403 below prove nothing.
+  probe_in "$1"
+  answers 404 GET "$probe" ||
+    die "the new key was not told that a name in its own path is not there (HTTP $status, not 404), so a refused read proves nothing — removing it"
+  # One try: its IAM rights hold no delete, with or without the policy.
+  status="$(s3_request DELETE "$mine")"
+  [ "$status" = 403 ] || die "the new key was not refused a delete (HTTP $status) — removing it"
   must_refuse "a read in the other path" GET "$theirs"
   probe_in "$1"
   S3_COPY_SOURCE="$theirs" must_refuse "a copy from the other path" PUT "$probe"
@@ -379,30 +393,77 @@ fi
 
 # 7. The encryption keys. A file of yours first, then the secret, from that file.
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-encryption_key() { # <database>
-  local name="BACKUP_${1^^}_SSE_KEY" files file="" answer problem
+
+# kept_key <database> <valid files>: the secret is there and cannot be read back. Is your copy of it?
+kept_key() {
+  local database="$1" name="BACKUP_${1^^}_SSE_KEY" list object opened recover
+  shift
+  local to="$backup_key_dir/$env_name-$database-$stamp.key"
+  recover="Put your copy from the password manager back as $to, or get it from the
+cluster (in a shell with its kubeconfig):
+  (umask 077; mkdir -p $backup_key_dir; kubectl -n beekeepingit-$env_name get secret beekeepingit-backup-$database -o jsonpath='{.data.SSE_KEY}' | base64 -d >$to.tmp && [ -s $to.tmp ] && mv $to.tmp $to)
+Where neither has it, replace the key (docs/operations/backups.md, \"Replace the encryption keys\")."
+  [ $# -gt 0 ] || die "the '$gate' environment holds $name, and this machine has no copy of it, which GitHub cannot show.
+$recover"
+  as_owner
+  list="$(stored_list "$backup_env_path/$database/")"
+  # The newest base backup of any folder.
+  object="$(sed -nE "s|^($backup_env_path/$database/[^/]+/base/[^/]+/backup\.info) [0-9]+ (.*)|\2 \1|p" <<<"$list" |
+    LC_ALL=C sort | tail -n 1 | cut -d' ' -f2)"
+  if [ -z "$object" ]; then
+    echo "the '$gate' environment already holds $name — keeping it. There is no backup yet, so your copy was NOT compared with it: \`scw-backup-switch.sh $env_name check <folder>\` does that"
+    return
+  fi
+  opened="$(opening_file "$database" "$object")"
+  [ -n "$opened" ] || die "the '$gate' environment holds $name, and none of your files opens the newest backup, '$object'. The secret may hold a key you have no copy of, or the backup is from before the key was replaced and its file is missing.
+$recover"
+  echo "the '$gate' environment already holds $name — keeping it ($opened opens $object)"
+}
+
+encryption_key() { # <database> <the other database>
+  local name="BACKUP_${1^^}_SSE_KEY" files valid=() one file="" answer list others problem
   shopt -s nullglob
   files=("$backup_key_dir/$env_name-$1-"*.key)
   shopt -u nullglob
-  [ "${#files[@]}" = 0 ] || file="${files[-1]}"
+  for one in "${files[@]}"; do
+    ! is_sse_key "$(file_key "$one")" || valid+=("$one")
+  done
 
   if grep -qx "$name" <<<"$gate_secrets"; then
-    [ -n "$file" ] || die "the '$gate' environment holds $name, and this machine has no copy of it, which GitHub cannot show.
-Put your copy from the password manager back as $backup_key_dir/$env_name-$1-$stamp.key, or get it from the
-cluster (in a shell with its kubeconfig):
-  (umask 077; mkdir -p $backup_key_dir; kubectl -n beekeepingit-$env_name get secret beekeepingit-backup-$1 -o jsonpath='{.data.SSE_KEY}' | base64 -d >$backup_key_dir/$env_name-$1-$stamp.key)
-Where neither has it, replace the key (docs/operations/backups.md, \"Replace the encryption keys\")."
-    echo "the '$gate' environment already holds $name — keeping it (your newest file: $file)"
+    kept_key "$1" "${valid[@]}"
     return
   fi
-  if [ -n "$file" ]; then
-    echo "'$file' is there and '$gate' has no $name. Type 'use' to store the key of that file, or 'new' to make another one (the file stays)."
+  if [ "${#files[@]}" != 0 ]; then
+    echo "'$gate' has no $name, and you have:"
+    printf '  %s\n' "${files[@]##*/}"
+    echo "Type 'use' to store the key of one of them, or 'new' to make another one (the files stay)."
     read -r answer || answer=""
     case "$answer" in
-      use) ;;
-      new) file="" ;;
+      use)
+        file="${files[0]}"
+        if [ "${#files[@]}" != 1 ]; then
+          echo "Which one? Type its name."
+          read -r answer || answer=""
+          file=""
+          for one in "${files[@]}"; do
+            [ "${one##*/}" != "$answer" ] || file="$one"
+          done
+          [ -n "$file" ] || die "'$answer' is not one of them: nothing was stored"
+        fi
+        ;;
+      new) ;;
       *) die "nothing was stored" ;;
     esac
+  else
+    # Files in the store are there for a key that was made before: a new one opens none of them.
+    as_owner
+    list="$(stored_list "$backup_env_path/$1/")"
+    others="$(cut -d' ' -f1 <<<"$list" | grep -v "^$backup_env_path/$1/probe/" || true)"
+    if [ -n "$others" ]; then
+      echo "the store already holds files of the $1 database, and there is no $name and no file of yours. A new key does not open them. Put the old file back as $backup_key_dir/$env_name-$1-$stamp.key, run this again and answer 'use'; or type 'new' to make a new key all the same."
+      read -r answer || answer=""
+      [ "$answer" = new ] || die "nothing was stored"
+    fi
   fi
   if [ -z "$file" ]; then
     file="$backup_key_dir/$env_name-$1-$stamp.key"
@@ -414,6 +475,8 @@ Where neither has it, replace the key (docs/operations/backups.md, \"Replace the
   as_owner
   S3_SSE_KEY="$(file_key "$file")"
   is_sse_key "$S3_SSE_KEY" || die "'$file' does not hold a key: 32 bytes in base64"
+  ! owner_has_key "$2" "$S3_SSE_KEY" ||
+    die "'$file' holds the same key as a file of the $2 database: each database has its own"
   probe_in "$1"
   answers 200 PUT "$probe" "$work/probe" ||
     die "the store does not take a file encrypted with the key (HTTP $status)"
@@ -422,8 +485,8 @@ Where neither has it, replace the key (docs/operations/backups.md, \"Replace the
   file_key "$file" | gh secret set "$name" --env "$gate" --repo "$repo"
   S3_SSE_KEY=""
 }
-encryption_key app
-encryption_key authentik
+encryption_key app authentik
+encryption_key authentik app
 
 cat <<EOF
 
