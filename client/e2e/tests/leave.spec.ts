@@ -54,6 +54,8 @@ test("switch, leave and delete from the app", async ({ browser }) => {
     });
   };
   const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
+  const todoId = randomUUID();
+  const todo = `E2E leave: rever as alças ${Date.now()}`;
 
   try {
     await page.setViewportSize({ width: 1280, height: 3000 });
@@ -64,6 +66,15 @@ test("switch, leave and delete from the app", async ({ browser }) => {
     expect(seed.status).toBe(200);
     const seedId = seed.json.id as string;
     const seedName = seed.json.name as string;
+
+    // Overdue, so that Home lists it once this device holds the seed organization's data.
+    const made = await apiJson(admin.page, admin.token, "POST", "/todos", {
+      id: todoId,
+      title: todo,
+      priority: "high",
+      due_date: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10),
+    });
+    expect(made.status, JSON.stringify(made.json)).toBeLessThan(300);
 
     // Switch: a person with an organization is not moved by the invitation.
     const own = `E2E own ${Date.now()}`;
@@ -95,6 +106,10 @@ test("switch, leave and delete from the app", async ({ browser }) => {
     expect((await mine()).json.id).toBe(seedId);
     expect((await api("GET", `/organizations/${ownId}`)).status).toBe(404);
 
+    // The store is reopened and read again: until then, what is unsent cannot be counted and
+    // leaving would ask about it.
+    await expect(page.getByText(todo).first()).toBeVisible({ timeout: 90_000 });
+
     // Leave: the others stay, and the account is back at onboarding.
     await open(page, "/organization/leave");
     await expect(page.getByText(`You will lose access to ${seedName}.`)).toBeVisible({
@@ -116,10 +131,11 @@ test("switch, leave and delete from the app", async ({ browser }) => {
     await expect(remove).toBeDisabled();
     await page.getByRole("checkbox", { name: /cannot be undone/ }).click();
     await remove.click();
-    await expect(page.getByText(`${last} was deleted.`).first()).toBeVisible();
+    await expect(page.getByText(`You deleted ${last}.`).first()).toBeVisible();
     await expect(page).toHaveURL(/#\/organization\/new/);
     expect((await mine()).status).toBe(404);
   } finally {
+    await apiJson(admin.page, admin.token, "DELETE", `/todos/${todoId}`).catch(() => {});
     await member.context.close();
     await admin.context.close();
   }
