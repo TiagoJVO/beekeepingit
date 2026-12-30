@@ -127,6 +127,10 @@ config and back while two devices hold an apiary they could not send. It needs
 CI runs it when something that can change the answer moved. The other config is the released one
 without its last query.
 
+**`tests/export.spec.ts`** (#69, #294, FR-IE-1) makes an apiary, a journey and a harvest over REST,
+saves the organization's data as CSV and as JSON from the export screen, opens the zips and compares
+them with those records.
+
 **`tests/phone-look.spec.ts`** (#1081, FR-UX-1, FR-AX-1, NFR-I18N-1, D-18) opens every main screen as
 two phones show it (a Pixel 7 and a 360 by 800 Android), light and dark, in English and Portuguese, at
 100% and 200% text, in four passes that cover each value twice, and the sign-in and home screens at 320 pixels. It

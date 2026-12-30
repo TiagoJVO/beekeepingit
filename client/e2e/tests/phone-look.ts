@@ -114,6 +114,7 @@ const screens = ({ apiaryId, activityId, journeyId, todoId }: Records): Screen[]
     { name: "account", route: "/account", shows: /@/, noBar: true },
     { name: "profile", route: "/profile", noBar: true, ...save },
     { name: "organization", route: "/organization/details", noBar: true, ...save },
+    { name: "export", route: "/organization/export", shows: /Export|Exportar/, noBar: true },
     { name: "members", route: "/organization/members", shows: /Admin/, noBar: true },
     {
       name: "stock-declarations",
