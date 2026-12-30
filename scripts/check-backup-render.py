@@ -27,6 +27,8 @@ AUTHENTIK_SECRET = "beekeepingit-authentik-db"
 SLOT_WAL_LIMIT = {"dev": "512MB", "staging": "4096MB", "prod": "4096MB"}
 # Each database: its Cluster, its folder in the store, and the database and owner inside it.
 APP = (CLUSTER, "app", "beekeepingit")
+# The nightly purge of deleted organizations (#506), not a part of the backups.
+PURGE = ("CronJob", "organization-purge")
 AUTHENTIK = (AUTHENTIK_CLUSTER, "authentik", "authentik")
 PLUGIN = "barman-cloud.cloudnative-pg.io"
 # The dev seed users get new ids and password hashes on every render.
@@ -106,8 +108,9 @@ def check_environment(env, authentik):
     clusters = {("Cluster", name) for name, _, _ in databases}
     flag = own(authentik)
     off = render(env, flag)
+    check(PURGE in off, f"{env}: the purge of deleted organizations does not render")
     for kind, name in off:
-        check(kind not in ("ObjectStore", "ScheduledBackup", "CronJob"),
+        check((kind, name) == PURGE or kind not in ("ObjectStore", "ScheduledBackup", "CronJob"),
               f"{env}: {kind}/{name} renders with backups off")
     check({key for key in off if key[0] == "Cluster"} == clusters, f"{env}: unexpected Clusters")
     for cluster in clusters:
@@ -159,6 +162,7 @@ def check_environment(env, authentik):
               f"{env}: the ScheduledBackup of {name} is not named by folder")
 
     restore = render(env, flag + RESTORE)
+    check(PURGE not in restore, f"{env}: deleted organizations are purged during a restore")
     hooks = {key for key, doc in off.items() if is_hook(doc)}
     check(any(name.endswith("-migrate") for _, name in hooks), f"{env}: no migrate hook found")
     check(("Job", f"{CLUSTER}-schema-grants") in hooks, f"{env}: no grants hook found")

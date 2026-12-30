@@ -477,6 +477,12 @@ edges:
   # The CNPG operator itself (cluster-scoped, its own namespace, ADR-0010) —
   # needed for the Cluster to reconcile (replication, health) regardless of
   # app traffic.
+  # The nightly purge of deleted organizations (#506,
+  # charts/services/templates/purge-cronjob.yaml): Postgres and nothing else.
+  - name: organization-purge-to-postgres
+    from: { app.kubernetes.io/component: purge }
+    to: { cnpgCluster: true }
+    port: 5432
   - name: cnpg-operator-to-postgres
     from: { namespaceSelector: cnpg-system }
     to: { cnpgCluster: true }

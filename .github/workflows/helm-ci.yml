@@ -470,7 +470,41 @@ jobs:
                               got |= {peer(f) for f in rule.get("from", [])} or {"anyone"}
                   if got != allowed:
                       found.append(f"{service}: reachable from {sorted(got)}, expected {sorted(allowed)}")
+              found += purge_problems(docs)
               return found
+
+          # The nightly purge of deleted organizations (#506): no Service selects its pod, and
+          # every schema with organization data takes part. identity holds none.
+          def purge_problems(docs):
+              jobs = [d for d in docs
+                      if d["kind"] == "CronJob" and d["metadata"]["name"] == "organization-purge"]
+              if not jobs:
+                  return ["no purge CronJob"]
+              pod = jobs[0]["spec"]["jobTemplate"]["spec"]["template"]
+              found = [f"Service {d['metadata']['name']} selects the purge pod" for d in docs
+                       if d["kind"] == "Service" and d["spec"].get("selector")
+                       and selects({"matchLabels": d["spec"]["selector"]}, pod["metadata"]["labels"])]
+              def schemas(containers):
+                  return {e["value"] for c in containers for e in c.get("env", [])
+                          if e["name"] == "DB_SEARCH_PATH"}
+              served = set()
+              for d in docs:
+                  if d["kind"] == "Deployment" and d["metadata"]["name"] in callers:
+                      served |= schemas(d["spec"]["template"]["spec"]["containers"])
+              purged = schemas(pod["spec"]["initContainers"] + pod["spec"]["containers"])
+              if purged != served - {"identity"}:
+                  found.append(f"the purge covers {sorted(purged)}, not {sorted(served - {'identity'})}")
+              return found
+
+          def select_purge(docs):
+              docs.append({"kind": "Service", "metadata": {"name": "extra"}, "spec": {
+                  "selector": {"app.kubernetes.io/component": "purge"}}})
+
+          def forgotten_schema(docs):
+              for d in docs:
+                  if d["kind"] == "CronJob" and d["metadata"]["name"] == "organization-purge":
+                      pod = d["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+                      pod["initContainers"] = [c for c in pod["initContainers"] if c["name"] != "todos"]
 
           def route(docs, path):
               for d in docs:
@@ -522,6 +556,8 @@ jobs:
                                     ("a / route to identity", lambda d: route(d, "/")),
                                     ("a contract without its route", lambda d: no_route(d, "todos")),
                                     ("an extra caller", extra_caller),
+                                    ("a Service for the purge pod", select_purge),
+                                    ("a schema left out of the purge", forgotten_schema),
                                     ("an unlisted Go service", new_service),
                                     ("an IngressRoute to identity", ingress_route(
                                         lambda r: r["services"][0].update(name="identity"))),

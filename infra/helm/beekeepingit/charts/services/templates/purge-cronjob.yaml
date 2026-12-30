@@ -1,0 +1,111 @@
+{{/*
+The nightly purge of deleted organizations (#506, history.md §7.1): each
+service's own image, in a `purge` command, as its schema's migrator role — the
+only roles that may delete history. No running service gets that right.
+
+One pod, containers in sequence, so that no service needs a route to another:
+  1. init `organizations` writes the ids of the orders that are due;
+  2. init containers, one per other schema, erase those ids;
+  3. `organizations` erases its own and closes exactly those orders.
+Kubernetes reaches 3 only when all before it succeeded: that is the
+acknowledgement. A failed night keeps its orders for the next one.
+
+Which services take part: `holdsOrganizationData` in values.yaml. Not during a
+restore (#92), like the migrate Jobs.
+*/}}
+{{- if and .Values.enabled (not ((.Values.global.backups).restore)) }}
+{{- $root := . }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: organization-purge
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "beekeepingit.labels" . | nindent 4 }}
+    app.kubernetes.io/name: organization-purge
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  failedJobsHistoryLimit: 3
+  successfulJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # No retry: a second pod would take the next 20 orders, past the night's
+      # bound. The command itself waits for Postgres.
+      backoffLimit: 0
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            {{- include "beekeepingit.labels" . | nindent 12 }}
+            # No Service selects these (asserted by helm-ci), and the network
+            # rules let them reach Postgres only.
+            app.kubernetes.io/name: organization-purge
+            app.kubernetes.io/component: purge
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+          volumes:
+            - name: orders
+              emptyDir:
+                sizeLimit: 1Mi
+          initContainers:
+            {{- include "services.purgeContainer" (dict "root" $root "name" "organizations" "args" (list "purge" "list") "readOnly" false) | nindent 12 }}
+            {{- range $name, $svc := .Values.services }}
+            {{- if and $svc.holdsOrganizationData (ne $name "organizations") }}
+            {{- include "services.purgeContainer" (dict "root" $root "name" $name "args" (list "purge") "readOnly" true) | nindent 12 }}
+            {{- end }}
+            {{- end }}
+          containers:
+            {{- include "services.purgeContainer" (dict "root" $root "name" "organizations" "args" (list "purge") "readOnly" true "as" "organizations-close") | nindent 12 }}
+{{- end }}
+
+{{- define "services.purgeContainer" -}}
+{{- $root := .root -}}
+{{- $svc := index $root.Values.services .name -}}
+- name: {{ .as | default .name }}
+  securityContext:
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+  image: "{{ $root.Values.image.registry }}/{{ $svc.component }}:{{ $svc.tag | default $root.Values.image.tag }}"
+  imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+  args: {{ .args | toJson }}
+  volumeMounts:
+    - name: orders
+      mountPath: /purge
+      {{- if .readOnly }}
+      readOnly: true
+      {{- end }}
+  env:
+    - name: PURGE_ORDERS_FILE
+      value: /purge/orders
+    - name: DB_HOST
+      value: {{ $root.Values.db.host | quote }}
+    - name: DB_PORT
+      value: {{ $root.Values.db.port | quote }}
+    - name: DB_NAME
+      value: {{ $root.Values.db.name | quote }}
+    - name: DB_SSLMODE
+      value: {{ $root.Values.db.sslmode | quote }}
+    - name: DB_SEARCH_PATH
+      value: {{ $svc.db.schema | quote }}
+    # This schema's migrator, as the migrate Job's: never the runtime role.
+    - name: DB_USER
+      valueFrom:
+        secretKeyRef:
+          name: {{ printf "%s-migrator-credentials" $svc.db.schema }}
+          key: username
+    - name: DB_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: {{ printf "%s-migrator-credentials" $svc.db.schema }}
+          key: password
+  resources:
+    {{- index $root.Values.global.resources $root.Values.resourceTier | toYaml | nindent 4 }}
+{{- end }}
