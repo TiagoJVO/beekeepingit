@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Back up the app database and Authentik's, restore them, switch backups off and on again, on a
-# throwaway k3d cluster with an object store inside it (NFR-DR-1, #92). Run by backup-drill.yml
-# after infra/cluster/up.sh.
+# throwaway k3d cluster with an object store inside it (NFR-DR-1, #92). On the way it replaces the
+# databases' certificates (#1103), tries the restore commands of infra/cluster/scw-backup-switch.sh,
+# has the watch read the store (#1024), gets overwritten files back with the runbook's own commands,
+# and measures how old the newest stored data is and how long a restore takes. Run by
+# backup-drill.yml after infra/cluster/up.sh. It needs rclone, jq, python3 and openssl.
 #
 # The postgres chart is installed with its network policies and the authentik chart, which holds
 # Secrets and ConfigMaps only: no Authentik runs here, pods with its labels stand in for it (that it
@@ -27,6 +30,8 @@ clusters=("$cluster" "$ak")
 # The digest services/shared/objectstore/store_test.go uses; it holds the server and `mc` (ADR-0012).
 store_image=cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
 store_password="$(openssl rand -hex 16)"
+# The name the chart would give the bucket of this environment, so that the runbook's paths fit.
+bucket=beekeepingit-backups-dev
 
 step_name="setup"
 step() {
@@ -41,6 +46,15 @@ fail() {
   exit 1
 }
 trap 'fail "command failed at line $LINENO: $BASH_COMMAND"' ERR
+
+node="" forward_pid=""
+saved_home="$(mktemp -d)"
+cleanup() {
+  [ -z "$node" ] || k uncordon "$node" >/dev/null 2>&1 || true
+  [ -z "$forward_pid" ] || kill "$forward_pid" 2>/dev/null || true
+  rm -rf "$saved_home"
+}
+trap cleanup EXIT
 
 k() { kubectl --context "$context" "$@"; }
 
@@ -79,13 +93,16 @@ assert_markers() {
 }
 current_wal() { sql_on "$1" "SELECT pg_walfile_name(pg_current_wal_lsn())"; }
 archived() { sql_is "$1" "SELECT last_archived_wal >= '$2' FROM pg_stat_archiver" t; }
-# Ends the current WAL file of both databases and waits until the store has it.
+# Ends the current WAL file of both databases and waits until the store has it. `shipped` keeps
+# which one of each it was.
+declare -A shipped
 ship_wal() {
   local of segment
   for of in "${clusters[@]}"; do
     segment="$(current_wal "$of")"
     sql_on "$of" "SELECT pg_switch_wal()" >/dev/null
     retry "$1" archived "$of" "$segment" || fail "$of: WAL $segment was never archived"
+    shipped[$of]="$segment"
   done
 }
 
@@ -130,7 +147,7 @@ install() {
   helm --kube-context "$context" upgrade --install "$release" infra/helm/beekeepingit \
     -f infra/helm/beekeepingit/environments/dev.yaml \
     --set "global.namespace=$ns" "${off[@]}" \
-    --set postgres.backup.bucket=drill \
+    --set "postgres.backup.bucket=$bucket" \
     --set "postgres.backup.endpointURL=http://minio.$store_ns:9000" \
     --set-string 'postgres.backup.heartbeatSchedule=* * * * *' \
     --namespace "$ns" --timeout 10m "$@"
@@ -166,9 +183,14 @@ YAML
 store_exec() { k -n "$store_ns" exec deploy/minio -- "$@"; }
 make_bucket() {
   store_exec mc alias set local http://localhost:9000 drill "$store_password" >/dev/null &&
-    store_exec mc mb --ignore-existing local/drill
+    store_exec mc mb --ignore-existing "local/$bucket" &&
+    # Like the real one: what is overwritten stays as an older version.
+    store_exec mc version enable "local/$bucket" &&
+    # The owner's key, under the name the runbook's commands give it: <access key>@<project id>.
+    store_exec mc admin user add local drill@drill "$store_password" &&
+    store_exec mc admin policy attach local readwrite --user drill@drill
 }
-stored_objects() { store_exec mc ls --recursive local/drill | wc -l; }
+stored_objects() { store_exec mc ls --recursive "local/$bucket" | wc -l; }
 
 backup_phase() { k -n "$ns" get backups.postgresql.cnpg.io "$@" -o jsonpath='{.items[*].status.phase}'; }
 backup_ended() { case " $(backup_phase "$@") " in *" completed "* | *" failed "*) ;; *) return 1 ;; esac }
@@ -215,6 +237,141 @@ assert_roles_connect() {
     fail "a role cannot connect, or lacks its grant"
   }
   cat "$probe_log"
+}
+
+# When the store got a WAL file of a database, in epoch seconds.
+stored_at() { # <cluster> <folder> <segment>
+  local path=app at
+  [ "$1" != "$ak" ] || path=authentik
+  at="$(store_exec mc ls --recursive --json "local/$bucket/dev/$path/$2/wals/" |
+    jq -r --arg name "$3.gz" 'select(.key | endswith($name)) | .lastModified')"
+  [ -n "$at" ] || return 1
+  date -u -d "$at" +%s
+}
+
+# The restore commands, as the owner runs them, against this namespace and store. The clusters have
+# no Flux here, and the drill does not wait 10 minutes for WAL. `save` writes to HOME, so kubectl is
+# told where its config is.
+export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
+switch() {
+  HOME="$saved_home" BK_BACKUP_OVERRIDE=1 BK_BACKUP_NAMESPACE="$ns" BK_BACKUP_ENDPOINT="$store_url" BK_BACKUP_BUCKET="$bucket" \
+    BK_BACKUP_ENV_PATH=dev BK_BACKUP_NO_FLUX=1 BK_BACKUP_WAL_MARGIN_SECONDS=1 \
+    infra/cluster/scw-backup-switch.sh staging "$@"
+}
+# refused <what it has to say> <switch arguments...>
+refused() {
+  local text="$1" out
+  shift
+  if out="$(switch "$@" 2>&1)"; then fail "'$1' passed: $out"; fi
+  grep -qF -- "$text" <<<"$out" || fail "'$1' was refused for another reason: $out"
+}
+
+# watch_sees <folder>: what the watch (backup-watch.py) reads in the store agrees with the backups
+# the cluster says it took and the WAL the drill had shipped.
+watch_sees() {
+  local found of path latest wal seen
+  found="$(BACKUP_ACCESS_KEY=drill BACKUP_SECRET_KEY="$store_password" \
+    python3 -B scripts/backup-watch.py newest "$store_url" "$bucket" dev "$1")"
+  echo "the watch reads: $found"
+  for of in "${clusters[@]}"; do
+    path=app
+    [ "$of" != "$ak" ] || path=authentik
+    latest="$(k -n "$ns" get backups.postgresql.cnpg.io -o json | jq -r --arg of "$of" \
+      '[.items[] | select(.spec.cluster.name == $of and .status.phase == "completed") | .status.backupId] | max')"
+    seen="$(jq -r --arg d "$path" '.[$d].base.name' <<<"$found")"
+    [ "$seen" = "$latest" ] || fail "the watch sees base backup '$seen' of $of, the newest is '$latest'"
+    wal="$(jq -r --arg d "$path" '.[$d].wal.name // "" | rtrimstr(".gz")' <<<"$found")"
+    [[ -n "$wal" && ! "$wal" < "${shipped[$of]}" ]] ||
+      fail "the watch sees WAL '$wal' of $of, the drill shipped ${shipped[$of]}"
+  done
+}
+
+# Every file of both databases in a folder is replaced with rubbish, as a leaked key could.
+overwrite_folder() {
+  local path key files
+  for path in app authentik; do
+    files="$(store_exec mc find "local/$bucket/dev/$path/$1")"
+    grep -q '/base/.*/data\.tar' <<<"$files" || fail "$path: no base backup file to overwrite"
+    grep -q '/wals/' <<<"$files" || fail "$path: no WAL file to overwrite"
+    while read -r key; do
+      k -n "$store_ns" exec -i deploy/minio -- mc pipe --quiet "$key" <<<rubbish >/dev/null
+    done <<<"$files"
+  done
+}
+
+# The commands of the runbook's "Get back overwritten files", as they are written there, with the
+# placeholders filled in, the drill's store in place of Scaleway's and a stand-in for `scw`.
+get_back() { # <folder> <time>
+  local commands
+  commands="$(awk '/^### Get back overwritten files$/ { here = 1 }
+    here && /^```bash$/ { code = 1; next }
+    code && /^```$/ { exit }
+    code' docs/operations/backups.md)"
+  commands="${commands//<env>/dev}"
+  commands="${commands//<folder>/$1}"
+  commands="${commands//<time>/$2}"
+  commands="${commands//s3.fr-par.scw.cloud/$store_url}"
+  grep -q 'rclone copy' <<<"$commands" || fail "the runbook's commands were not found"
+  mkdir -p "$saved_home/bin"
+  cat >"$saved_home/bin/scw" <<'SCW'
+#!/usr/bin/env bash
+case "$*" in
+  "account project list "*) echo '[{"id":"drill"}]' ;;
+  "config get access-key") echo drill ;;
+  "config get secret-key") echo "$DRILL_STORE_PASSWORD" ;;
+  *) exit 1 ;;
+esac
+SCW
+  chmod +x "$saved_home/bin/scw"
+  PATH="$saved_home/bin:$PATH" DRILL_STORE_PASSWORD="$store_password" bash <<<"$commands" 2>&1 |
+    tee "$saved_home/copy"
+  grep -qx 'both copies are good' "$saved_home/copy" || fail "the runbook's copy failed"
+}
+
+# The tables of a service, as its migrations make them and owned as theirs are.
+migrate() {
+  local file
+  for file in "services/$1/store/migrations"/*.sql; do
+    { echo "SET ROLE $1_migrator;" && sed '/+goose Down/,$d' "$file"; } |
+      k -n "$ns" exec -i "$cluster-1" -c postgres -- \
+        psql -U postgres -d beekeepingit -qX -v ON_ERROR_STOP=1 >/dev/null
+  done
+}
+
+# Ids of the organization test rows: people a1.., organizations b1.., memberships c1..
+id() { echo "00000000-0000-7000-8000-0000000000$1"; }
+user_row() { # <id> <name>
+  echo "INSERT INTO identity.users (id, oidc_sub, name, email) VALUES ('$(id "$1")', 'sub-$2', '$2', '$2@example.test');"
+}
+organization_row() { # <id> <name>
+  echo "INSERT INTO organizations.organizations (id, name) VALUES ('$(id "$1")', '$2');"
+}
+invitation_row() { # <id> <name>: to organization A, by alice
+  echo "INSERT INTO organizations.invitations (id, organization_id, email, invited_by)
+    VALUES ('$(id "$1")', '$(id b1)', '$2@example.test', '$(id a1)');"
+}
+invitations() { sql "SELECT string_agg(split_part(email, '@', 1) || ' ' || status, ',' ORDER BY email) FROM organizations.invitations"; }
+member_row() { # <id> <organization> <person> <role> <status>
+  echo "INSERT INTO organizations.memberships (id, organization_id, user_id, role, status)
+    VALUES ('$(id "$1")', '$(id "$2")', '$(id "$3")', '$4', '$5');"
+}
+audit_row() { # <schema> <organization> <entity type> <entity> <change type>
+  local organization=NULL
+  [ -z "$2" ] || organization="'$(id "$2")'"
+  echo "INSERT INTO $1.audit_log (id, organization_id, entity_type, entity_id, change_type, occurred_at, change)
+    VALUES (gen_random_uuid(), $organization, '$3', '$(id "$4")', '$5', now(), '{}');"
+}
+active_members() {
+  sql "SELECT string_agg(u.name || '@' || o.name, ',' ORDER BY u.name)
+    FROM organizations.memberships m JOIN identity.users u ON u.id = m.user_id
+    JOIN organizations.organizations o ON o.id = m.organization_id WHERE m.status = 'active'"
+}
+# Everything bring-back may write, to see that a second run changes nothing.
+rows() {
+  sql "SELECT md5(string_agg(r, ',' ORDER BY r)) FROM (
+    SELECT u::text AS r FROM identity.users u UNION ALL SELECT o::text FROM organizations.organizations o
+    UNION ALL SELECT m::text FROM organizations.memberships m
+    UNION ALL SELECT a::text FROM organizations.audit_log a UNION ALL SELECT i::text FROM identity.audit_log i) t"
 }
 
 owner_password() { k -n "$ns" get secret "$cluster-app" -o jsonpath='{.data.password}' | base64 -d; }
@@ -359,6 +516,17 @@ for of in "${clusters[@]}"; do
 done
 assert_only_authentik
 
+step "4b. Replace the certificates of the databases, the operator, cert-manager and the plugin"
+for part in databases operator cert-manager plugin; do
+  infra/cluster/replace-certificates.sh "$ns" "$part" 2>&1 | tee "$saved_home/certificates"
+  if grep -q '^warning' "$saved_home/certificates"; then fail "$part: the certificates did not work before"; fi
+done
+# Backups and the archive work with the new ones; every restore below runs on them too.
+wait_ready
+for of in "${clusters[@]}"; do backup_by_hand certificates "$of"; done
+sql_both "CREATE TABLE public.drill_certificates (id int)"
+ship_wal 300
+
 step "5. Write a row on each side of the time to restore to"
 sql_both "CREATE TABLE public.drill_marker (id serial, note text NOT NULL)"
 sql_both "INSERT INTO public.drill_marker (note) VALUES ('before')"
@@ -377,7 +545,6 @@ k delete namespace "$ns" --timeout=600s
 prepare_namespace
 # Nothing new can be scheduled, so the restore waits longer than the grants Job's 300 s.
 node="$(k get nodes -o name)"
-trap 'k uncordon "$node" >/dev/null 2>&1 || true' EXIT
 k cordon "$node"
 install "${on[@]}" "${restore[@]}"
 hooks="$(helm --kube-context "$context" -n "$ns" get hooks "$release")"
@@ -410,6 +577,11 @@ assert_only_authentik
 
 step "8. Restore idle databases to shortly before their newest point"
 sql_both "INSERT INTO public.drill_marker (note) VALUES ('second')"
+declare -A committed written
+for of in "${clusters[@]}"; do
+  committed[$of]="$(sql_on "$of" "SELECT floor(extract(epoch FROM clock_timestamp()))")"
+  written[$of]="$(current_wal "$of")"
+done
 sleep 5
 target="$(now_utc)"
 # From here nothing writes but the heartbeat, and nothing forces the WAL out: archive_timeout does.
@@ -418,6 +590,14 @@ for of in "${clusters[@]}"; do
     fail "$of: no heartbeat after $target"
   segment="$(current_wal "$of")"
   retry 600 archived "$of" "$segment" || fail "the idle $of never archived WAL $segment"
+done
+# The data that would be lost had the cluster been destroyed just after that commit.
+rpo=""
+for of in "${clusters[@]}"; do
+  at="$(stored_at "$of" 2 "${written[$of]}")" || fail "$of: the store has no WAL ${written[$of]}"
+  seconds=$((at - ${committed[$of]}))
+  [ "$seconds" -lt 900 ] || fail "$of: the commit reached the store only after $seconds s (limit 900)"
+  rpo="$rpo $of ${seconds} s;"
 done
 delete_databases
 install "${on[@]}" --set-string global.backups.folder=3 --set-string global.backups.restore.from=2 \
@@ -461,22 +641,181 @@ install "${on[@]}" --set-string global.backups.folder=4
 retry 600 sidecars present || fail "a database never got the backup sidecar again"
 wait_ready
 for of in "${clusters[@]}"; do backup_by_hand again "$of"; done
+migrate identity
+migrate organizations
+# Stand-ins for the two tables of Authentik that the commands read.
+sql_on "$ak" "CREATE TABLE authentik_core_user (attributes jsonb NOT NULL);
+  CREATE TABLE authentik_events_event (action text NOT NULL, created timestamptz NOT NULL DEFAULT now());
+  INSERT INTO authentik_core_user SELECT jsonb_build_object('upn', 'sub-' || n)
+    FROM unnest(ARRAY['alice','bob','carol','dave','erin']) n"
+# Organization A at the time restored to: alice (admin), bob, carol (removed), dave and erin.
+sql "$(organization_row b1 A)
+  $(user_row a1 alice) $(user_row a2 bob) $(user_row a3 carol) $(user_row a4 dave) $(user_row a5 erin)
+  $(member_row c1 b1 a1 admin active) $(member_row c2 b1 a2 admin active) $(member_row c3 b1 a3 user removed)
+  $(member_row c4 b1 a4 user active) $(member_row c5 b1 a5 user active)
+  $(invitation_row d1 heidi) $(invitation_row d2 ivan) $(invitation_row d3 judy)"
 sql_both "INSERT INTO public.drill_marker (note) VALUES ('on-again')"
 sleep 3
 target="$(now_utc)"
 sleep 3
 sql_both "INSERT INTO public.drill_marker (note) VALUES ('late')"
+# Since then: carol is back, erin is removed, bob is an admin no more, frank made organization B and
+# dave moved to it, gina made organization C, which the owner will not name, heidi's invitation was
+# revoked, ivan used his, and a migration added columns.
+sql "ALTER TABLE identity.users ADD COLUMN drill_added text NOT NULL DEFAULT 'new';
+  ALTER TABLE organizations.memberships ADD COLUMN drill_added text;
+  ALTER TABLE organizations.invitations ADD COLUMN drill_added text;
+  UPDATE organizations.memberships SET role = 'user', updated_at = now() WHERE id = '$(id c2)';
+  UPDATE organizations.invitations SET status = 'revoked', updated_at = now() WHERE id = '$(id d1)';
+  UPDATE organizations.invitations SET status = 'accepted', updated_at = now() WHERE id = '$(id d2)';
+  UPDATE organizations.memberships SET status = 'active', updated_at = now() WHERE id = '$(id c3)';
+  $(audit_row organizations b1 membership c3 update)
+  UPDATE organizations.memberships SET status = 'removed', updated_at = now() WHERE id IN ('$(id c4)', '$(id c5)');
+  $(audit_row organizations b1 membership c4 update)
+  $(audit_row organizations b1 membership c5 update)
+  $(user_row a6 frank) $(audit_row identity "" user a6 create)
+  $(organization_row b2 B) $(audit_row organizations b2 organization b2 create)
+  $(member_row c6 b2 a6 admin active) $(audit_row organizations b2 membership c6 create)
+  $(member_row c7 b2 a4 user active) $(audit_row organizations b2 membership c7 create)
+  $(user_row a7 gina) $(organization_row b3 C) $(audit_row organizations b3 organization b3 create)
+  $(member_row c8 b3 a7 admin active)"
 ship_wal 300
+
+forward_log="$saved_home/port-forward"
+k -n "$store_ns" port-forward svc/minio :9000 >"$forward_log" 2>&1 &
+forward_pid=$!
+retry 60 grep -q '^Forwarding' "$forward_log" || fail "no way to the store: $(cat "$forward_log")"
+store_url="http://127.0.0.1:$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\).*/\1/p' "$forward_log")"
+
+switch restore-check 5 4 "$target"
+refused "no finished base backup" restore-check 5 4 2020-01-01T00:00:00Z
+refused "without a gap" restore-check 5 4 2099-01-01T00:00:00Z
+refused "already used" restore-check 3 4 "$target"
+checked="$(switch restore-check 5 4 "$target")"
+if grep -q "not checked" <<<"$checked"; then fail "restore-check did not ask the databases"; fi
+refused "still there" gone
+
+# Stand-ins for the services, which this cluster does not run: `stop` takes them away first.
+for name in identity powersync; do
+  k -n "$ns" apply -f - >/dev/null <<YAML
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: $name
+  labels: { app.kubernetes.io/part-of: beekeepingit, app.kubernetes.io/name: $name }
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: $name } }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/part-of: beekeepingit, app.kubernetes.io/name: $name }
+    spec:
+      containers: [{ name: pause, image: "rancher/mirrored-pause:3.6" }]
+YAML
+  k -n "$ns" rollout status "deployment/$name" --timeout=300s
+done
+refused "stop" save
+# A migrate Job that failed leaves its pod behind, which writes nothing.
+k -n "$ns" apply -f - >/dev/null <<YAML
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: identity-migrate
+  labels: { app.kubernetes.io/part-of: beekeepingit, app.kubernetes.io/name: identity-migrate }
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: { app.kubernetes.io/part-of: beekeepingit, app.kubernetes.io/name: identity-migrate }
+    spec:
+      restartPolicy: Never
+      containers: [{ name: fails, image: "rancher/mirrored-library-busybox:1.37.0", command: ["false"] }]
+YAML
+k -n "$ns" wait --for=condition=Failed job/identity-migrate --timeout=300s
+switch stop
+switch save
+saved="$(echo "$saved_home"/beekeepingit-restore/*)"
+
+watch_sees 4
+
+# The leak: the folder as it was at this time is what the runbook gets back.
+sleep 2
+before_leak="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+sleep 2
+overwrite_folder 4
+refused "no finished base backup" restore-check 5 4 "$target"
+get_back 4 "$before_leak"
+switch restore-check 5 4-clean "$target"
+
+size="$(sql "SELECT pg_size_pretty(pg_database_size(current_database()))")"
+ak_size="$(sql_on "$ak" "SELECT pg_size_pretty(pg_database_size(current_database()))")"
+restore_started=$SECONDS
 delete_databases
-install "${on[@]}" --set-string global.backups.folder=5 --set-string global.backups.restore.from=4 \
+switch gone
+install "${on[@]}" --set-string global.backups.folder=5 --set-string global.backups.restore.from=4-clean \
   --set-string "global.backups.restore.targetTime=$target"
 wait_ready
 assert_markers before,second,off,off,off,on-again
+rto=$((SECONDS - restore_started))
+[ "$rto" -lt 1800 ] || fail "the data was back only after $rto s (limit 1800)"
+{
+  echo "### Backup drill, idle databases of $size (app) and $ak_size (Authentik)"
+  echo "- From a commit to its WAL file in the store:$rpo limit 900 s."
+  echo "- From deleting the databases to the data being back: $rto s, limit 1800 s."
+} | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+scheduled_backups 5
+switch restored
+
+step "10b. Bring back the organizations made since the time restored to"
+[ "$(active_members)" = "alice@A,bob@A,dave@A,erin@A" ] || fail "unexpected members after the restore: $(active_members)"
+differences="$(switch differences "$saved" 2>&1)"
+echo "$differences"
+grep -q "left out of saved_users: drill_added" <<<"$differences" || fail "the added column was not reported"
+# Each as "what the restored database says | what was saved".
+expect_difference() {
+  grep -qE "$1@example.test .*\| $2 +\| $3 *$" <<<"$differences" || fail "differences: $1 is not '$2' then '$3'"
+}
+expect_difference bob "admin active" "user active"
+expect_difference carol "user removed" "user active"
+expect_difference erin "user active" "user removed"
+expect_difference frank "no row" "admin active"
+expect_difference gina "no row" "admin active"
+expect_difference dave "user active" "user removed"
+expect_difference dave "no row" "user active"
+if grep -q "alice@example.test" <<<"$differences"; then fail "differences lists alice, who did not change"; fi
+before="$(rows)"
+refused "nothing was changed" bring-back "$saved" "$(id b2)" "$(id ff)"
+[ "$(rows)" = "$before" ] || fail "a refused bring-back changed rows"
+switch bring-back "$saved" "$(id b2)" "$(id b1)"
+# carol is back in A, dave moved to B with its new admin; erin's removal is redone in the app, and C
+# was not named.
+[ "$(active_members)" = "alice@A,bob@A,carol@A,dave@B,erin@A,frank@B" ] ||
+  fail "unexpected members: $(active_members)"
+[ "$(sql "SELECT status FROM organizations.memberships WHERE id = '$(id c4)'")" = removed ] ||
+  fail "dave is still in organization A"
+[ "$(sql "SELECT count(*) FROM organizations.organizations")" = 2 ] || fail "organization C was brought back"
+[ "$(sql "SELECT count(*) FROM identity.users WHERE name = 'gina'")" = 0 ] || fail "gina was brought back"
+audited="$(sql "SELECT string_agg(right(entity_id::text, 2), ',' ORDER BY entity_id) FROM organizations.audit_log")"
+[ "$audited" = "b2,c3,c4,c6,c7" ] || fail "unexpected history: $audited"
+[ "$(sql "SELECT count(*) FROM identity.audit_log")" = 1 ] || fail "frank's history is missing"
+before="$(rows)"
+switch bring-back "$saved" "$(id b2)" "$(id b1)"
+[ "$(rows)" = "$before" ] || fail "a second bring-back changed rows"
+[ "$(invitations)" = "heidi pending,ivan pending,judy pending" ] || fail "unexpected invitations: $(invitations)"
+switch close-invitations "$saved"
+[ "$(invitations)" = "heidi revoked,ivan accepted,judy pending" ] || fail "unexpected invitations: $(invitations)"
+[ "$(sql "SELECT count(*) FROM organizations.audit_log WHERE entity_type = 'invitation' AND change->'status'->>'from' = 'pending'")" = 2 ] ||
+  fail "the closed invitations have no history"
+# As after a lost cluster, with nothing saved.
+switch close-invitations all
+[ "$(invitations)" = "heidi revoked,ivan accepted,judy revoked" ] || fail "unexpected invitations: $(invitations)"
 
 step "11. Turn Authentik's own database off and on again: Helm does not delete it"
 # Backups off first, so that the database that stays behind needs nothing of the release.
 install --set-string global.backups.folder=5
 retry 600 sidecars absent || fail "a database kept the backup sidecar"
+refused "no restore set" restored
+refused "nothing is written back" bring-back "$saved" "$(id b2)"
+refused "nothing is written back" close-invitations all
 wait_ready
 install --set-string global.backups.folder=5 --set global.authentikCnpgCluster=false
 k -n "$ns" get cluster.postgresql.cnpg.io "$ak" -o name >/dev/null || fail "Helm deleted $ak"

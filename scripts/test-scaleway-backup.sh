@@ -3,7 +3,8 @@
 # scw-backup-setup.sh (project, bucket, expiry, the bucket policy, a key that cannot delete, a key
 # that cannot read, the GitHub environment of the watch), the credentials Secret and
 # the refusal to start empty over backups in scaleway-up.sh, the plugin in the prerequisites, and
-# scw-backup-switch.sh.
+# scw-backup-switch.sh, with its restore commands. What the commands that bring organizations back do
+# inside a database is backup-drill.yml's to prove.
 #
 # Offline: `scw`, `gh`, `curl`, `kubectl`, `helm` and `flux` are stubs that keep a tiny fake cloud
 # in a temp dir and log their arguments. The scripts are COPIED there, so a developer's
@@ -38,7 +39,8 @@ watch_secret=watch-secret-value
 # $FAKE/apps         application names  $FAKE/policy-<name>  an IAM policy's rules
 # $FAKE/bucket-policy  the bucket's policy  $FAKE/branches    who may use `backup-watch`
 # $FAKE/gh-<env>     `NAME=value` per GitHub environment secret, $FAKE/var-<env> per variable
-# $FAKE/objects      one `bucket/key` per stored object
+# $FAKE/objects      one `bucket/key [size] [last modified]` per stored object
+# $FAKE/body/<bucket/key>  what an object holds
 # $FAKE/cluster      the Kubernetes cluster exists
 # $FAKE/database     the CNPG Cluster exists
 # AUTHENTIK_DB=1     Authentik's own CNPG Cluster exists too
@@ -172,14 +174,28 @@ case "$method $query" in
     cp "$body" "$FAKE/bucket-policy"; answer 204 "" ;;
   "GET list-type=2"*)
     [ -z "${S3_REFUSED:-}" ] || { answer 403 "<Error><Code>AccessDenied</Code></Error>"; exit 0; }
-    prefix="${query##*prefix=}" prefix="${prefix//%2F//}" count=0
-    ! grep -q "^$path/$prefix" "$FAKE/objects" 2>/dev/null || count=1
-    answer 200 "<ListBucketResult><KeyCount>$count</KeyCount></ListBucketResult>" ;;
+    param() { tr '&' '\n' <<<"$query" | sed -n "s/^$1=//p" | sed 's|%2F|/|g'; }
+    max="$(param max-keys)" max="${max:-${FAKE_PAGE:-1000}}"
+    found="$(LC_ALL=C sort "$FAKE/objects" | LC_ALL=C awk -v p="$path/$(param prefix)" -v a="$path/$(param start-after)" 'index($1, p) == 1 && $1 > a')"
+    total="$(grep -c . <<<"$found" || true)" count=0 xml=""
+    while read -r key size modified; do
+      [ -n "$key" ] && [ "$count" -lt "$max" ] || break
+      xml+="<Contents><Key>${key#"$path"/}</Key><LastModified>${modified:-2026-01-01T00:00:00.000Z}</LastModified><Size>${size:-1}</Size></Contents>"
+      count=$((count + 1))
+    done <<<"$found"
+    truncated=false
+    [ "$total" -le "$count" ] || truncated=true
+    answer 200 "<ListBucketResult><KeyCount>$count</KeyCount><IsTruncated>$truncated</IsTruncated>$xml</ListBucketResult>" ;;
   "GET ")
-    case "$user" in
-      SCWWATCH) if [ -n "${WATCH_CAN_READ:-}" ]; then answer 200 probe; else answer 403 ""; fi ;;
-      *) answer 200 probe ;;
-    esac ;;
+    if [ "$user" = SCWWATCH ]; then
+      if [ -n "${WATCH_CAN_READ:-}" ]; then answer 200 probe; else answer 403 ""; fi
+    elif [ -e "$FAKE/body/$path" ]; then
+      answer 200 "$(cat "$FAKE/body/$path")"
+    elif grep -qxF "$path" "$FAKE/objects"; then
+      answer 200 probe
+    else
+      answer 404 ""
+    fi ;;
   "PUT ")
     case "$user" in
       SCWWATCH) if [ -n "${WATCH_CAN_WRITE:-}" ]; then answer 200 ""; else answer 403 ""; fi; exit 0 ;;
@@ -200,7 +216,7 @@ set -euo pipefail
 echo "kubectl $*" >>"$FAKE/log"
 b64() { printf %s "$1" | base64 | tr -d '\n'; }
 case "$*" in
-  "config current-context") echo fake-context ;;
+  "config current-context") echo "${CONTEXT:-fake-context}" ;;
   cluster-info) ;;
   "create namespace "* | *" create secret generic "*)
     # The values come through process substitution: keep what they held.
@@ -212,6 +228,45 @@ case "$*" in
     applied="$(cat)"
     case "$applied" in *"kind: Backup"*) printf '%s\n' "$applied" >>"$FAKE/backup" ;; esac ;;
   "apply -f "*) echo "gitops applied" >>"$FAKE/log" ;;
+  *" get clusters.postgresql.cnpg.io beekeepingit-postgres authentik-db --ignore-not-found -o name")
+    printf %s "${LEFT_CLUSTERS:-}" ;;
+  *" get pods,pvc -l cnpg.io/cluster in (beekeepingit-postgres,authentik-db) -o name") printf %s "${LEFT_PODS:-}" ;;
+  *" get helmrelease beekeepingit -o jsonpath={.spec.suspend}") printf %s "${SUSPENDED-true}" ;;
+  *" get helmrelease beekeepingit -o jsonpath="*restore*) printf %s "${RELEASE_VALUES:-}" ;;
+  *" get clusters.postgresql.cnpg.io "*conditions*) printf %s "${READY:-True}" ;;
+  *" get clusters.postgresql.cnpg.io "*externalClusters*) printf %s "${RESTORE_FROM-1}" ;;
+  *" get clusters.postgresql.cnpg.io "*creationTimestamp*) printf %s "${CREATED:-2026-01-02T03:30:00Z}" ;;
+  *" get clusters.postgresql.cnpg.io "*recoveryTarget*) printf %s 2026-01-02T03:04:05Z ;;
+  # APP_PODS: "name phase", one a line; APP_JOBS: "job/name [condition]".
+  *" get pods -l app.kubernetes.io/part-of=beekeepingit,"*)
+    while read -r pod phase; do
+      [ -n "$pod" ] || continue
+      [[ "$*" != *"status.phase!=${phase:-Running}"* ]] || continue
+      echo "$pod"
+    done <<<"${APP_PODS:-}" ;;
+  *" get jobs -l app.kubernetes.io/part-of=beekeepingit,"*) printf %s "${APP_JOBS:-}" ;;
+  *" get jobs -l cnpg.io/cluster=beekeepingit-postgres "*) printf %s "${RECOVERY_JOBS:-}" ;;
+  *" get jobs -l cnpg.io/cluster=authentik-db "*) ;;
+  *" get clusters.postgresql.cnpg.io "*status.phase*) printf %s "${CLUSTER_PHASE:-Setting up primary}" ;;
+  *" scale deployment -l app.kubernetes.io/part-of=beekeepingit,"* | *" delete deployment -l app.kubernetes.io/part-of=beekeepingit,"*) ;;
+  *" exec beekeepingit-postgres-1 -c postgres -- rm -rf "*) [ -z "${RM_FAILS:-}" ] ;;
+  *" exec beekeepingit-postgres-1 -c postgres -- sh -c "*) ;;
+  *" exec -i beekeepingit-postgres-1 -c postgres -- sh -c "*) cat >/dev/null ;;
+  *" exec -i "*" psql "*)
+    input="$(cat)"
+    echo "-- $*" >>"$FAKE/sql"
+    printf '%s\n' "$input" >>"$FAKE/sql"
+    if [ -n "${PSQL_FAIL:-}" ] && grep -qF -- "$PSQL_FAIL" <<<"$* $input"; then
+      echo "psql: error: it does not answer" >&2
+      exit 2
+    fi
+    case "$*" in
+      *to_regclass*) echo "${HAS_TABLE-t}" ;;
+      *pg_ls_archive_statusdir*) echo "${WAITING_WAL-0}" ;;
+      *last_archived_wal*) echo "${LAST_WAL-000000010000000000000005}" ;;
+    esac
+    # `save` names each file before the rows that go into it.
+    sed -n 's/^\\echo \(beekeepingit-save .*\)/\1/p' <<<"$input" ;;
   *" get clusters.postgresql.cnpg.io beekeepingit-postgres --ignore-not-found -o name")
     [ ! -e "$FAKE/database" ] || echo cluster.postgresql.cnpg.io/beekeepingit-postgres ;;
   *" get clusters.postgresql.cnpg.io beekeepingit-postgres -o jsonpath="*) printf %s "${SERVER_NAME:-}" ;;
@@ -234,13 +289,27 @@ case "$*" in
   *" get secret beekeepingit-authentik-"*"-o jsonpath="*) ;;
   *" get helmrelease beekeepingit "*) ;;
   *" exec deploy/authentik-worker "*BKI_BLUEPRINT*) echo "BKI_BLUEPRINT=successful" ;;
+  # replace-certificates.sh, `site`: one site certificate, its issuer and its Secret.
+  *" get certificate beekeepingit-gateway-tls -o jsonpath="*issuerRef*) printf %s letsencrypt-prod ;;
+  *" get certificate beekeepingit-gateway-tls -o jsonpath="*dnsNames*) printf %s site.test ;;
+  *" get certificate beekeepingit-gateway-tls -o jsonpath="*secretName*) printf %s site-tls ;;
+  "get clusterissuer letsencrypt-prod -o jsonpath="*privateKeySecretRef*) printf %s account-key ;;
+  "get clusterissuer letsencrypt-prod -o jsonpath="*status.acme.uri*) printf %s "${ACCOUNT_URI:-https://acme.test/acct/old}" ;;
+  "get clusterissuer letsencrypt-prod -o jsonpath="*Ready*) printf %s True ;;
+  "get clusterissuer letsencrypt-prod -o jsonpath="*) printf %s https://acme.test/x ;;
+  *" get secret account-key --ignore-not-found "*) printf %s some-uid ;;
+  *" get secret account-key -o jsonpath={.data.tls\\.key}") printf %s key | base64 ;;
+  "-n cert-manager delete secret account-key"*) ;;
+  *" get secret site-tls -o jsonpath={.data.tls\\.crt}") base64 <"$FAKE/tls.crt" | tr -d '\n' ;;
+  *" get secret site-tls -o jsonpath={.data.tls\\.key}") base64 <"$FAKE/tls.key" | tr -d '\n' ;;
   *) echo "unexpected: kubectl $*" >&2; exit 1 ;;
 esac
 STUB
 
 # shellcheck disable=SC2016 # expanded by the stub
 printf '#!/usr/bin/env bash\necho "helm $*" >>"$FAKE/log"\n' >"${tmp}/bin/helm"
-printf '#!/usr/bin/env bash\n' >"${tmp}/bin/flux"
+# shellcheck disable=SC2016 # expanded by the stub
+printf '#!/usr/bin/env bash\necho "flux $*" >>"$FAKE/log"\n' >"${tmp}/bin/flux"
 # The cases share a cluster name; the real lock would run them one by one.
 printf '#!/usr/bin/env bash\n' >"${tmp}/bin/flock"
 chmod +x "${tmp}"/bin/*
@@ -291,6 +360,7 @@ run() {
 called() { grep -qF -- "$1" "${FAKE}/log" || fail "expected a call with '$1'"; }
 not_called() { if grep -qF -- "$1" "${FAKE}/log"; then fail "unexpected call with '$1'"; fi; }
 says() { grep -qiF -- "$1" "${FAKE}/out" || fail "output does not mention '$1'"; }
+not_said() { if grep -qiF -- "$1" "${FAKE}/out"; then fail "output mentions '$1'"; fi; }
 has() { grep -qF -- "$2" "$1" 2>/dev/null || fail "$(basename "$1") does not hold '$2'"; }
 
 # --- the setup script -------------------------------------------------------
@@ -527,11 +597,47 @@ up fail "${keys[@]}"
 not_called "k8s cluster create"
 says "start empty"
 
+# backup_of <database> <folder> <ended> [status]: a base backup that started with WAL segment 3.
+backup_of() {
+  local dir="beekeepingit-backups-staging/staging/$1/$2/base/20260102T020000"
+  echo "$dir/data.tar.gz 500" >>"${FAKE}/objects"
+  echo "$dir/backup.info 200" >>"${FAKE}/objects"
+  mkdir -p "${FAKE}/body/$dir"
+  printf 'status=%s\nbegin_wal=000000010000000000000003\nend_time=%s\n' "${4:-DONE}" "$3" >"${FAKE}/body/$dir/backup.info"
+}
+# wal <database> <folder> <segment name> <stored at>
+wal() {
+  echo "beekeepingit-backups-staging/staging/$1/$2/wals/${3:0:16}/$3.gz 100 $4" >>"${FAKE}/objects"
+}
+# restorable [database...]: what a restore of folder 1 to 03:04:05 needs, and no more.
+restorable() {
+  local database
+  for database in "${@:-app authentik}"; do
+    backup_of "$database" 1 "2026-01-02 02:00:10.000000+00:00"
+    wal "$database" 1 000000010000000000000003 2026-01-02T02:00:11.000Z
+    wal "$database" 1 000000010000000000000004 2026-01-02T03:00:00.000Z
+    wal "$database" 1 000000010000000000000005 2026-01-02T03:14:05.000Z
+  done
+}
+both() { restorable app && restorable authentik; }
+
 scenario "a restore into an unused folder needs no confirmation"
 gitops true 2 1
-stored 1
+both
 up ok "${keys[@]}"
 started
+
+scenario "a restore that cannot work is refused before the cluster is made"
+gitops true 2 1
+restorable app
+up fail "${keys[@]}"
+not_called "k8s cluster create"
+says "authentik"
+
+scenario "a restore that cannot work is not confirmed away"
+gitops true 2 1
+up fail "${keys[@]}" BK_START_EMPTY=backup-test
+not_called "k8s cluster create"
 
 scenario "a restore into a used folder is refused"
 gitops true 2 1
@@ -665,6 +771,334 @@ scenario "first-backup needs backups to be on"
 switch fail -- staging first-backup
 says "not on"
 
+# --- restoring ---------------------------------------------------------------
+at=2026-01-02T03:04:05Z
+restore_check() { # restore_check <want> [VAR=value ...]
+  local want="$1"
+  shift
+  switch "$want" "$@" -- staging restore-check 2 1 "$at"
+}
+
+scenario "restore-check passes with WAL up to 10 minutes after the time"
+both
+restore_check ok
+says "ok"
+
+scenario "restore-check reads every page of a listing"
+both
+restore_check ok FAKE_PAGE=2
+
+scenario "restore-check refuses WAL that ends a second too early"
+both
+sed -i 's/03:14:05/03:14:04/' "${FAKE}/objects"
+restore_check fail
+says "10 minutes"
+
+scenario "restore-check refuses a gap in the WAL"
+both
+sed -i '/authentik\/1\/wals.*000000010000000000000004/d' "${FAKE}/objects"
+restore_check fail
+says "authentik"
+
+scenario "restore-check counts WAL across the end of a log file and of a timeline"
+for database in app authentik; do
+  backup_of "$database" 1 "2026-01-02 02:00:10+00:00"
+  sed -i 's/^begin_wal=.*/begin_wal=0000000100000000000000FF/' \
+    "${FAKE}/body/beekeepingit-backups-staging/staging/$database/1/base/20260102T020000/backup.info"
+  wal "$database" 1 0000000100000000000000FF 2026-01-02T02:00:11.000Z
+  wal "$database" 1 000000020000000100000000 2026-01-02T03:14:05.000Z
+done
+restore_check ok
+
+scenario "restore-check needs the WAL the backup started with"
+both
+sed -i '/app\/1\/wals.*000000010000000000000003/d' "${FAKE}/objects"
+restore_check fail
+
+scenario "restore-check accepts a backup that ended just before the time"
+both
+sed -i 's/^end_time=.*/end_time=2026-01-02 03:04:04.000000+00:00/' \
+  "${FAKE}"/body/beekeepingit-backups-staging/staging/*/1/base/*/backup.info
+restore_check ok
+
+scenario "restore-check refuses a backup that ended after the time"
+both
+sed -i 's/^end_time=.*/end_time=2026-01-02 03:04:06.000000+00:00/' \
+  "${FAKE}/body/beekeepingit-backups-staging/staging/app/1/base/20260102T020000/backup.info"
+restore_check fail
+says "base backup"
+
+scenario "restore-check refuses a backup that did not finish"
+restorable app
+backup_of authentik 1 "2026-01-02 02:00:10+00:00" FAILED
+wal authentik 1 000000010000000000000003 2026-01-02T03:14:05.000Z
+restore_check fail
+
+scenario "restore-check refuses a backup without its data"
+both
+sed -i '/app\/1\/base.*data.tar/d' "${FAKE}/objects"
+restore_check fail
+
+scenario "restore-check refuses a new folder that is used"
+both
+stored 2
+restore_check fail
+says "used"
+
+for refused in S3_DOWN=1 S3_REFUSED=1 NO_SECRET=1; do
+  scenario "restore-check refuses: $refused"
+  both
+  restore_check fail "$refused"
+done
+
+scenario "restore-check refuses a time it cannot read, and the same folder twice"
+both
+switch fail -- staging restore-check 2 1 "2026-01-02 03:04"
+switch fail -- staging restore-check 1 1 "$at"
+
+scenario "gone passes with the release suspended and nothing left"
+switch ok -- staging gone
+called "-n flux-system get helmrelease beekeepingit"
+
+for left in SUSPENDED= LEFT_CLUSTERS=cluster.postgresql.cnpg.io/authentik-db LEFT_PODS=persistentvolumeclaim/authentik-db-1; do
+  scenario "gone refuses: $left"
+  switch fail "$left" -- staging gone
+done
+
+release="1 $at 2 true"
+scenario "resume resumes a release that restores what was checked"
+switch ok RELEASE_VALUES="$release" -- staging resume 2 1 "$at"
+called "flux resume hr beekeepingit -n flux-system"
+
+for wrong in "1 $at 3 true" "9 $at 2 true" "1 2026-01-02T03:00:00Z 2 true" "  2 true" "1 $at 2 false"; do
+  scenario "resume refuses a release with: $wrong"
+  switch fail RELEASE_VALUES="$wrong" -- staging resume 2 1 "$at"
+  not_called "flux resume"
+done
+
+scenario "resume refuses while a database is left"
+switch fail RELEASE_VALUES="$release" LEFT_PODS=pod/authentik-db-1 -- staging resume 2 1 "$at"
+not_called "flux resume"
+
+new_backups() {
+  backup_of app 2 "2026-01-02 03:05:00+00:00"
+  backup_of authentik 2 "2026-01-02 03:05:00+00:00"
+}
+
+scenario "restored passes with both ready, a backup each and restore still set"
+new_backups
+switch ok SERVER_NAME=2 AUTHENTIK_SERVER_NAME=2 -- staging restored
+says "minutes"
+
+for wrong in READY=False RESTORE_FROM= AUTHENTIK_SERVER_NAME=; do
+  scenario "restored refuses: $wrong"
+  new_backups
+  switch fail SERVER_NAME=2 AUTHENTIK_SERVER_NAME=2 "$wrong" -- staging restored
+done
+
+scenario "restored refuses without a backup of Authentik's database"
+backup_of app 2 "2026-01-02 03:05:00+00:00"
+switch fail SERVER_NAME=2 AUTHENTIK_SERVER_NAME=2 -- staging restored
+says "authentik"
+
+closed=(RESTORE_FROM=1)
+saved_in="${tmp}/home/beekeepingit-restore"
+saved_file() { [ -n "$(find "$saved_in" -name "$1" 2>/dev/null)" ]; }
+save() { # save <want> [VAR=value ...] [-- arguments]
+  local want="$1" vars=()
+  shift
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do
+    vars+=("$1")
+    shift
+  done
+  [ $# -eq 0 ] || shift
+  rm -rf "$saved_in"
+  switch "$want" "${vars[@]}" -- staging save "$@"
+}
+
+scenario "save keeps everything, in one snapshot of each database"
+save ok
+for file in identity-users organizations-organizations organizations-memberships organizations-invitations \
+  organizations-audit identity-audit authentik-events; do
+  saved_file "$file.csv" || fail "$file.csv was not saved"
+done
+has "${FAKE}/sql" "REPEATABLE READ"
+if grep -q "recorded_at >=\|created >=" "${FAKE}/sql"; then fail "only a part of the history was saved"; fi
+
+for broken in PSQL_FAIL=organizations.audit_log PSQL_FAIL=authentik-db-1 PSQL_FAIL=identity.users HAS_TABLE= HAS_TABLE=maybe; do
+  scenario "save does not say it saved when psql fails: $broken"
+  save fail "$broken"
+  not_said "saved in:"
+  if saved_file '*.csv'; then fail "a part was left as if it were saved"; fi
+done
+
+scenario "save can leave out a database that is dead, and says so"
+save ok PSQL_FAIL=authentik-db-1 -- without-authentik
+says "NOT saved: authentik"
+saved_file organizations-memberships.csv || fail "the app's rows were not saved"
+save ok PSQL_FAIL=beekeepingit-postgres-1 -- without-app
+says "NOT saved: app"
+saved_file authentik-events.csv || fail "Authentik's events were not saved"
+save fail -- without-everything
+
+scenario "stop and save are not held up by a Job that is over"
+save ok $'APP_PODS=pod/identity-migrate-x Failed\npod/todos-migrate-y Succeeded' $'APP_JOBS=job/identity-migrate Failed\njob/todos-migrate Complete'
+switch ok $'APP_PODS=pod/identity-migrate-x Failed' $'APP_JOBS=job/identity-migrate FailureTarget Failed' -- staging stop
+
+scenario "a Job that will try again counts as writing"
+save fail $'APP_JOBS=job/identity-migrate '
+says "job/identity-migrate"
+switch fail $'APP_JOBS=job/identity-migrate ' BK_BACKUP_WAIT_SECONDS=1 -- staging stop
+
+scenario "save can leave out a table by name, and says so"
+save ok PSQL_FAIL=organizations.invitations -- without-organizations.invitations
+says "NOT saved: organizations.invitations"
+saved_file organizations-memberships.csv || fail "the memberships were not saved"
+if saved_file organizations-invitations.csv; then fail "the table left out was saved"; fi
+save ok -- without-organizations.audit_log without-organizations.invitations
+says "NOT saved: organizations.audit_log"
+save fail -- without-organizations.invitation
+save fail PSQL_FAIL=organizations.invitations
+says "without-"
+
+scenario "save refuses while the services run"
+save fail APP_PODS=pod/identity-x
+says "stop"
+[ ! -e "${FAKE}/sql" ] || fail "a database was read"
+
+scenario "stop takes the services and PowerSync away"
+switch ok -- staging stop
+called "deployment -l app.kubernetes.io/part-of=beekeepingit,app.kubernetes.io/name notin (pwa,admin,mailpit)"
+
+scenario "stop needs the release suspended"
+switch fail SUSPENDED= -- staging stop
+not_called "deployment -l"
+
+scenario "stop waits until the pods are gone"
+switch fail APP_PODS=pod/sync-x BK_BACKUP_WAIT_SECONDS=1 -- staging stop
+
+# A folder as `save` leaves it.
+saved() {
+  mkdir -p "${FAKE}/saved"
+  local file
+  for file in identity-users organizations-organizations organizations-memberships organizations-invitations; do
+    echo id,name >"${FAKE}/saved/$file.csv"
+  done
+}
+organization=01890000-0000-7000-8000-000000000001
+scenario "differences, bring-back and close-invitations need what save wrote"
+switch fail "${closed[@]}" -- staging differences "${tmp}/nowhere"
+switch fail "${closed[@]}" -- staging bring-back "${tmp}/nowhere" "$organization"
+switch fail "${closed[@]}" -- staging close-invitations "${tmp}/nowhere"
+
+scenario "bring-back takes only organization ids, and at least one"
+saved
+switch fail "${closed[@]}" -- staging bring-back "${FAKE}/saved"
+switch fail "${closed[@]}" -- staging bring-back "${FAKE}/saved" "x'; DROP TABLE identity.users; --"
+[ ! -e "${FAKE}/sql" ] || fail "SQL was run"
+
+scenario "a column name that is not one is not put into SQL"
+saved
+echo 'id,"x) from pg_user; --"' >"${FAKE}/saved/organizations-organizations.csv"
+switch fail "${closed[@]}" -- staging bring-back "${FAKE}/saved" "$organization"
+says "column"
+[ ! -e "${FAKE}/sql" ] || fail "SQL was run"
+
+for open in RESTORE_FROM= APP_PODS=pod/organizations-x; do
+  scenario "nothing is written back into an open environment: $open"
+  saved
+  switch fail "${closed[@]}" "$open" -- staging bring-back "${FAKE}/saved" "$organization"
+  switch fail "${closed[@]}" "$open" -- staging close-invitations "${FAKE}/saved"
+  switch fail "${closed[@]}" "$open" -- staging close-invitations all
+  [ ! -e "${FAKE}/sql" ] || fail "SQL was run"
+done
+
+scenario "each command asks only for the files it reads"
+saved
+rm "${FAKE}"/saved/organizations-invitations.csv
+switch ok "${closed[@]}" -- staging differences "${FAKE}/saved"
+switch ok "${closed[@]}" -- staging bring-back "${FAKE}/saved" "$organization"
+switch fail "${closed[@]}" -- staging close-invitations "${FAKE}/saved"
+says "close-invitations all"
+
+scenario "without the app's rows, only close-invitations all is left"
+mkdir -p "${FAKE}/saved"
+echo id >"${FAKE}/saved/authentik-events.csv"
+switch fail "${closed[@]}" -- staging close-invitations "${FAKE}/saved"
+says "close-invitations all"
+switch fail "${closed[@]}" -- staging differences "${FAKE}/saved"
+says "not saved"
+
+scenario "close-invitations all needs nothing saved"
+switch ok "${closed[@]}" -- staging close-invitations all
+has "${FAKE}/sql" "status = 'revoked'"
+
+scenario "only the files a command reads go into the pod, and a failed removal is loud"
+saved
+echo id >"${FAKE}/saved/authentik-events.csv"
+echo id >"${FAKE}/saved/apiaries-audit.csv"
+switch ok "${closed[@]}" RM_FAILS=1 -- staging bring-back "${FAKE}/saved" "$organization"
+called "organizations-memberships.csv"
+not_called "authentik-events.csv"
+not_called "apiaries-audit.csv"
+says "personal data"
+
+scenario "restored says that a restore is still running"
+new_backups
+switch fail READY=False "RECOVERY_JOBS=beekeepingit-postgres-1-full-recovery " -- staging restored
+says "Setting up primary"
+says "still running"
+
+scenario "restored says that a restore has failed"
+new_backups
+switch fail READY=False "RECOVERY_JOBS=beekeepingit-postgres-1-full-recovery True" -- staging restored
+says "Setting up primary"
+says "If the restore fails"
+
+scenario "restored refuses a database that was made before the time restored to"
+new_backups
+switch fail SERVER_NAME=2 AUTHENTIK_SERVER_NAME=2 CREATED=2026-01-02T03:00:00Z -- staging restored
+says "nothing was restored"
+
+live=(SERVER_NAME=1 AUTHENTIK_SERVER_NAME=1)
+scenario "restore-check asks the running databases what they have archived"
+both
+restore_check ok "${live[@]}"
+not_said "not checked"
+
+scenario "restore-check refuses while WAL waits to be archived"
+both
+restore_check fail "${live[@]}" WAITING_WAL=3
+says "archived"
+
+scenario "restore-check refuses when the store lacks the last archived WAL"
+both
+restore_check fail "${live[@]}" LAST_WAL=000000010000000000000009
+says "000000010000000000000009"
+
+scenario "restore-check says when a database could not be asked"
+both
+restore_check ok "${live[@]}" PSQL_FAIL=pg_ls_archive_statusdir
+says "not checked"
+
+for override in BK_BACKUP_NAMESPACE=x BK_BACKUP_ENDPOINT=http://x BK_BACKUP_BUCKET=x BK_BACKUP_ENV_PATH=x \
+  BK_BACKUP_NO_FLUX=1 BK_BACKUP_WAL_MARGIN_SECONDS=1; do
+  scenario "an override is refused outside k3d: $override"
+  switch fail BK_BACKUP_OVERRIDE=1 "$override" -- staging gone
+  says "k3d"
+  not_called "get pods,pvc"
+done
+
+scenario "without the switch no override is taken"
+switch fail BK_BACKUP_NAMESPACE=drill BK_BACKUP_NO_FLUX=1 SUSPENDED= -- staging gone
+says "not suspended"
+not_called "-n drill"
+
+scenario "overrides work on k3d"
+switch ok CONTEXT=k3d-x BK_BACKUP_OVERRIDE=1 BK_BACKUP_NAMESPACE=drill BK_BACKUP_NO_FLUX=1 SUSPENDED= -- staging gone
+called "-n drill get pods,pvc"
+not_called "helmrelease"
+
 # --- the store's address ------------------------------------------------------
 # What the drill overrides, and only when it says so.
 cat >"${tmp}/cluster/where.sh" <<'SH'
@@ -682,13 +1116,75 @@ says "https://s3.fr-par.scw.cloud beekeepingit-backups-staging staging"
 not_called "store.test"
 
 scenario "the drill overrides the store's address"
-run ok where.sh BK_BACKUP_OVERRIDE=1 "${elsewhere[@]}"
+run ok where.sh CONTEXT=k3d-x BK_BACKUP_OVERRIDE=1 "${elsewhere[@]}"
 says "http://store.test drill dev"
 called "s3 GET http://store.test/drill?list-type=2&max-keys=1&prefix=dev%2Fapp%2F1%2F "
 
 scenario "the setup never takes another address"
-setup ok staging BK_BACKUP_OVERRIDE=1 "${elsewhere[@]}"
+setup ok staging CONTEXT=k3d-x BK_BACKUP_OVERRIDE=1 "${elsewhere[@]}"
 not_called "store.test"
+
+scenario "bring-up never takes another address"
+gitops false 1
+up ok "${keys[@]}" CONTEXT=k3d-x BK_BACKUP_OVERRIDE=1 "${elsewhere[@]}"
+not_called "store.test"
+
+scenario "the store's address is not overridden outside k3d"
+run fail where.sh BK_BACKUP_OVERRIDE=1 "${elsewhere[@]}"
+says "k3d"
+not_called "s3 "
+
+# --- certificates --------------------------------------------------------------
+scenario "a key that does not come through whole changes nothing and replaces nothing kept"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=site.test -keyout "${FAKE}/good.key" -out "${FAKE}/tls.crt" 2>/dev/null
+: >"${FAKE}/tls.key"
+kept="${FAKE}/kept/$(openssl x509 -noout -serial -in "${FAKE}/tls.crt" | cut -d= -f2)"
+mkdir -p "$kept"
+cp "${FAKE}/good.key" "$kept/tls.key"
+cp "${FAKE}/tls.crt" "$kept/tls.crt"
+run fail replace-certificates.sh BK_PYTHON=true BK_CERTIFICATE_DIR="${FAKE}/kept" -- drill site
+says "do not match"
+not_called "delete secret"
+not_called "patch certificate"
+cmp -s "${FAKE}/good.key" "$kept/tls.key" || fail "the good key was overwritten"
+
+# `site` as far as the look at what the site serves, which nothing answers here: an earlier run of
+# the last day renewed, so only the account is left to do.
+cat >"${tmp}/bin/acme-python" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = -c ] || echo "acme $4" >>"$FAKE/log"
+STUB
+chmod +x "${tmp}/bin/acme-python"
+account_run() { # account_run [VAR=value ...]; the old account recorded when $1 asks
+  run fail replace-certificates.sh BK_PYTHON="${tmp}/bin/acme-python" BK_CERTIFICATE_DIR="${FAKE}/kept" \
+    BK_CERTIFICATE_WAIT_SECONDS=1 BK_SITE_ADDRESS=127.0.0.1:1 "$@" -- drill site
+}
+site_after_renewal() {
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=site.test -keyout "${FAKE}/tls.key" -out "${FAKE}/tls.crt" 2>/dev/null
+  mkdir -p "${FAKE}/kept"
+  echo 0123 >"${FAKE}/kept/renewing"
+}
+
+scenario "the ACME account is deactivated, then its Secret removed"
+site_after_renewal
+account_run
+called "acme deactivate"
+called "delete secret account-key"
+
+scenario "a run that stopped after removing the old account does not take the new one for leaked"
+site_after_renewal
+echo https://acme.test/acct/old >"${FAKE}/kept/old-account"
+account_run ACCOUNT_URI=https://acme.test/acct/new
+not_called "acme deactivate"
+not_called "delete secret"
+says "to serve the new certificate"
+
+scenario "a run that stopped before removing the old account only removes it"
+site_after_renewal
+echo https://acme.test/acct/old >"${FAKE}/kept/old-account"
+account_run
+not_called "acme deactivate"
+called "delete secret account-key"
 
 if [ "${failures}" -gt 0 ]; then
   printf '✗ [scaleway-backup-test] %s checks failed (%s cases)\n' "${failures}" "${cases}" >&2
