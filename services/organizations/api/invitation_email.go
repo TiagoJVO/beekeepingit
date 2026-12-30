@@ -299,7 +299,7 @@ To accept, open BeekeepingIT and sign in, or create an account if you do not hav
 {{.SignUpURL}}
 
 Use this email address: {{.InviteeEmail}}
-If you do not belong to an organisation yet, you join this one when you sign in with that address. If you already belong to one, nothing changes until you accept: open Account in BeekeepingIT to see the invitation.
+If you do not belong to an organisation yet, you join this one when you sign in with that address. If you already belong to one, nothing changes until you accept: open Account settings in BeekeepingIT to see the invitation.
 
 If you were not expecting this invitation, you can ignore this message.
 
@@ -312,7 +312,7 @@ BeekeepingIT
 			"To accept, open BeekeepingIT and sign in, or create an account if you do not have one yet.",
 			"Open BeekeepingIT",
 			"Use this email address:",
-			"If you do not belong to an organisation yet, you join this one when you sign in with that address. If you already belong to one, nothing changes until you accept: open Account in BeekeepingIT to see the invitation.",
+			"If you do not belong to an organisation yet, you join this one when you sign in with that address. If you already belong to one, nothing changes until you accept: open Account settings in BeekeepingIT to see the invitation.",
 			"If you were not expecting this invitation, you can ignore this message.",
 			"If the button does not work, copy this link into your browser:",
 		),
@@ -330,7 +330,7 @@ Para aceitar, abra o BeekeepingIT e inicie sessão, ou crie uma conta, caso aind
 {{.SignUpURL}}
 
 Utilize este endereço de email: {{.InviteeEmail}}
-Se ainda não pertence a nenhuma organização, passa a fazer parte desta quando iniciar sessão com esse endereço. Se já pertence a uma, nada muda enquanto não aceitar: abra a Conta no BeekeepingIT para ver o convite.
+Se ainda não pertence a nenhuma organização, passa a fazer parte desta quando iniciar sessão com esse endereço. Se já pertence a uma, nada muda enquanto não aceitar: abra as Definições da conta no BeekeepingIT para ver o convite.
 
 Se não estava à espera deste convite, pode ignorar esta mensagem.
 
@@ -343,7 +343,7 @@ BeekeepingIT
 			"Para aceitar, abra o BeekeepingIT e inicie sessão, ou crie uma conta, caso ainda não tenha.",
 			"Abrir o BeekeepingIT",
 			"Utilize este endereço de email:",
-			"Se ainda não pertence a nenhuma organização, passa a fazer parte desta quando iniciar sessão com esse endereço. Se já pertence a uma, nada muda enquanto não aceitar: abra a Conta no BeekeepingIT para ver o convite.",
+			"Se ainda não pertence a nenhuma organização, passa a fazer parte desta quando iniciar sessão com esse endereço. Se já pertence a uma, nada muda enquanto não aceitar: abra as Definições da conta no BeekeepingIT para ver o convite.",
 			"Se não estava à espera deste convite, pode ignorar esta mensagem.",
 			"Se o botão não funcionar, copie esta ligação para o navegador:",
 		),

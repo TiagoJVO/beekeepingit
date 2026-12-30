@@ -456,14 +456,14 @@ func TestInvitationEmail_TellsMembersToAcceptFromAccount(t *testing.T) {
 		localeEN: {
 			say: []string{
 				"If you do not belong to an organisation yet, you join this one when you sign in with that address.",
-				"If you already belong to one, nothing changes until you accept: open Account in BeekeepingIT to see the invitation.",
+				"If you already belong to one, nothing changes until you accept: open Account settings in BeekeepingIT to see the invitation.",
 			},
 			unsaid: []string{"nothing else to do", "Nothing happens until you sign in"},
 		},
 		localePT: {
 			say: []string{
 				"Se ainda não pertence a nenhuma organização, passa a fazer parte desta quando iniciar sessão com esse endereço.",
-				"Se já pertence a uma, nada muda enquanto não aceitar: abra a Conta no BeekeepingIT para ver o convite.",
+				"Se já pertence a uma, nada muda enquanto não aceitar: abra as Definições da conta no BeekeepingIT para ver o convite.",
 			},
 			unsaid: []string{"Não há mais nada a fazer", "Nada acontece enquanto não iniciar sessão"},
 		},
