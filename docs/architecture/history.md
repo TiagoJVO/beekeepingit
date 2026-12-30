@@ -353,7 +353,10 @@ the regulated record are different data**, and erasure only reaches the first.
    **Built by #506:** the last member's leave, confirmed (`auth.md` §8.28). The data stops being
    reachable at once and is erased within a day; copies in backups expire as D-40 says. Nothing of
    the organization is kept, so the **audit record of a full deletion is one log line**,
-   `organization deleted`, with the organization id and the opaque user id.
+   `organization deleted`, with the organization id and the opaque user id. Where no log store is
+   installed (staging and production today), that line lives only as long as the pod's log. After a
+   restore, what `save` kept still tells which organizations had been deleted
+   ([backups](../operations/backups.md#deleted-organizations-and-the-purge-after-a-restore)).
 
 **The design constraint this leaves for the deferred purge work (#586, §7.2).** v1 satisfies
 all of the above by doing nothing to an organization that exists: deletes are soft-delete tombstones
