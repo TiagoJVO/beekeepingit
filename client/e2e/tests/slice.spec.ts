@@ -46,6 +46,101 @@ const apiaryName = `Encosta Nova ${Date.now()}`;
 // server has content.
 const apiaryNotes = "South slope, morning sun; check the water trough";
 
+// Self-hosted PowerSync keeps the operation that holds a deleted row's data until `compact` runs.
+// This runs the chart's nightly job by hand (#506, NFR-CMP-1, FR-TEN-2).
+test("compaction erases a deleted row from PowerSync's storage (#506)", async ({ page }) => {
+  const namespace = process.env.E2E_KUBE_NAMESPACE;
+  test.skip(!namespace, "E2E_KUBE_NAMESPACE not set — no cluster to run the job in");
+  test.setTimeout(900_000);
+  const ns = namespace!;
+
+  let token = "";
+  page.on("request", (req) => {
+    const auth = req.headers()["authorization"];
+    if (auth?.startsWith("Bearer ") && req.url().includes("/v1/")) {
+      token = auth.slice("Bearer ".length);
+    }
+  });
+  await login(page);
+  await expect.poll(() => token, { timeout: 30_000 }).not.toBe("");
+
+  const createTodo = async (title: string) => {
+    const id = randomUUID();
+    const res = await apiJson(page, token, "POST", "/todos", { id, title, priority: "low" });
+    expect(res.status).toBe(201);
+    return id;
+  };
+  const marker = `compaction-marker-${randomUUID()}`;
+  const inBuckets = () =>
+    Number(
+      psql(
+        ns,
+        "powersync_storage",
+        `SELECT count(*) FROM powersync.bucket_data WHERE data LIKE '%${marker}%'`,
+      ),
+    );
+  // Every table. Some keep the row as bytes, which a dump writes in hex.
+  const anywhere = () => {
+    const dump = inPrimary(ns, "pg_dump", "-U", "postgres", "--data-only", "powersync_storage");
+    return dump.includes(marker) || dump.includes(Buffer.from(marker).toString("hex"));
+  };
+
+  const id = await createTodo(marker);
+  await expect.poll(inBuckets, { timeout: 90_000 }).toBeGreaterThan(0);
+  const deleted = await apiJson(page, token, "DELETE", `/todos/${id}`);
+  expect(deleted.status).toBe(204);
+  // The job only compacts what a checkpoint covers.
+  await expect
+    .poll(
+      () =>
+        psql(
+          ns,
+          "powersync_storage",
+          "SELECT count(*) FROM powersync.bucket_data d JOIN powersync.sync_rules r " +
+            "ON r.id = d.group_id AND r.state = 'ACTIVE' " +
+            `WHERE d.row_id = '${id}' AND d.op = 'REMOVE' AND d.op_id <= r.last_checkpoint`,
+        ),
+      { timeout: 90_000 },
+    )
+    .not.toBe("0");
+  // Deleted, and its data still there.
+  expect(inBuckets()).toBeGreaterThan(0);
+  expect(anywhere()).toBe(true);
+
+  const job = `compaction-e2e-${Date.now()}`;
+  kubectl(ns, "create", "job", job, "--from=cronjob/beekeepingit-powersync-compact");
+  try {
+    const ended = "jsonpath={.status.conditions[?(@.status=='True')].type}";
+    // `kubectl wait` for "complete" would wait on after a failure.
+    await expect
+      .poll(() => kubectl(ns, "get", "job", job, "-o", ended), { timeout: 300_000 })
+      .toMatch(/Complete|Failed/);
+    expect(kubectl(ns, "get", "job", job, "-o", ended)).toContain("Complete");
+    const log = kubectl(ns, "logs", `job/${job}`, "-c", "compact");
+    expect(log).toContain("Successfully compacted storage");
+    // It exits 0 and logs success even when it skips.
+    expect(log).not.toContain("Skipping compacting");
+  } catch (error) {
+    console.log(kubectl(ns, "logs", `job/${job}`, "--all-containers", "--tail=200"));
+    throw error;
+  }
+  expect(inBuckets()).toBe(0);
+
+  // A delete in the app keeps the row in its table (a tombstone), and PowerSync keeps its copy of
+  // the table's rows. Once the row is gone from the database, as a purge does, nothing is left.
+  psql(ns, "beekeepingit", `DELETE FROM todos.todos WHERE id = '${id}'`);
+  await expect.poll(anywhere, { timeout: 90_000 }).toBe(false);
+
+  // Sync still works.
+  const later = `After compaction ${Date.now()}`;
+  await createTodo(later);
+  await expect(async () => {
+    const titles = (await downloadSync(page, token)).rows.map((row) => row.columns.title);
+    expect(titles).toContain(later);
+    expect(titles).not.toContain(marker);
+  }).toPass({ timeout: 90_000, intervals: [2_000] });
+});
+
 // Test-data teardown (#162): the create test leaves an apiary behind server-side.
 // Harmless against an ephemeral per-run cluster (CI deletes the whole namespace/
 // cluster afterwards, see helm-e2e.yml's "Tear down the cluster" step), but the
@@ -984,96 +1079,6 @@ async function serverApiary(
 // Best-effort: if the create test never got far enough to populate
 // `createdApiaryId` (e.g. it failed before syncing), there's nothing to
 // clean up. Runs even if a test failed, so a red run still doesn't leak data.
-// Self-hosted PowerSync keeps the operation that holds a deleted row's data until `compact` runs.
-// This runs the chart's nightly job by hand (#506, NFR-CMP-1, FR-TEN-2).
-test("compaction erases a deleted row from PowerSync's storage (#506)", async ({ page }) => {
-  const namespace = process.env.E2E_KUBE_NAMESPACE;
-  test.skip(!namespace, "E2E_KUBE_NAMESPACE not set — no cluster to run the job in");
-  test.setTimeout(900_000);
-  const ns = namespace!;
-
-  let token = "";
-  page.on("request", (req) => {
-    const auth = req.headers()["authorization"];
-    if (auth?.startsWith("Bearer ") && req.url().includes("/v1/")) {
-      token = auth.slice("Bearer ".length);
-    }
-  });
-  await login(page);
-  await expect.poll(() => token, { timeout: 30_000 }).not.toBe("");
-
-  const createTodo = async (title: string) => {
-    const id = randomUUID();
-    const res = await apiJson(page, token, "POST", "/todos", { id, title, priority: "low" });
-    expect(res.status).toBe(201);
-    return id;
-  };
-  const marker = `compaction-marker-${randomUUID()}`;
-  const inBuckets = () =>
-    Number(
-      psql(
-        ns,
-        "powersync_storage",
-        `SELECT count(*) FROM powersync.bucket_data WHERE data LIKE '%${marker}%'`,
-      ),
-    );
-  // Every table. Some keep the row as bytes, which a dump writes in hex.
-  const anywhere = () => {
-    const dump = inPrimary(ns, "pg_dump", "-U", "postgres", "--data-only", "powersync_storage");
-    return dump.includes(marker) || dump.includes(Buffer.from(marker).toString("hex"));
-  };
-
-  const id = await createTodo(marker);
-  await expect.poll(inBuckets, { timeout: 90_000 }).toBeGreaterThan(0);
-  const deleted = await apiJson(page, token, "DELETE", `/todos/${id}`);
-  expect(deleted.status).toBe(204);
-  // The job only compacts what a checkpoint covers.
-  await expect
-    .poll(
-      () =>
-        psql(
-          ns,
-          "powersync_storage",
-          "SELECT count(*) FROM powersync.bucket_data d JOIN powersync.sync_rules r " +
-            "ON r.id = d.group_id AND r.state = 'ACTIVE' " +
-            `WHERE d.row_id = '${id}' AND d.op = 'REMOVE' AND d.op_id <= r.last_checkpoint`,
-        ),
-      { timeout: 90_000 },
-    )
-    .not.toBe("0");
-  // Deleted, and its data still there.
-  expect(inBuckets()).toBeGreaterThan(0);
-  expect(anywhere()).toBe(true);
-
-  const job = `compaction-e2e-${Date.now()}`;
-  kubectl(ns, "create", "job", job, "--from=cronjob/beekeepingit-powersync-compact");
-  try {
-    kubectl(ns, "wait", "--for=condition=complete", `job/${job}`, "--timeout=600s");
-    const log = kubectl(ns, "logs", `job/${job}`, "-c", "compact");
-    expect(log).toContain("Successfully compacted storage");
-    // It exits 0 and logs success even when it skips.
-    expect(log).not.toContain("Skipping compacting");
-  } catch (error) {
-    console.log(kubectl(ns, "logs", `job/${job}`, "--all-containers", "--tail=200"));
-    throw error;
-  }
-  expect(inBuckets()).toBe(0);
-
-  // A delete in the app keeps the row in its table (a tombstone), and PowerSync keeps its copy of
-  // the table's rows. Once the row is gone from the database, as a purge does, nothing is left.
-  psql(ns, "beekeepingit", `DELETE FROM todos.todos WHERE id = '${id}'`);
-  await expect.poll(anywhere, { timeout: 90_000 }).toBe(false);
-
-  // Sync still works.
-  const later = `After compaction ${Date.now()}`;
-  await createTodo(later);
-  await expect(async () => {
-    const titles = (await downloadSync(page, token)).rows.map((row) => row.columns.title);
-    expect(titles).toContain(later);
-    expect(titles).not.toContain(marker);
-  }).toPass({ timeout: 90_000, intervals: [2_000] });
-});
-
 test.afterAll(async ({ browser }) => {
   if (!createdApiaryId || !cleanupToken) return;
   const apiURL = process.env.E2E_API_URL ?? "";
