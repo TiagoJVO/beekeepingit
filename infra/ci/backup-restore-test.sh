@@ -278,10 +278,12 @@ assert_keys_apart() {
     answered 403 "$database writes the other path" "${key[@]}" PUT "$bucket/dev/$other/probe/mine" "$saved_home/probe"
     COPY="$theirs" answered 403 "$database copies from the other path" "${key[@]}" PUT "$bucket/dev/$database/probe/copy"
     answered 403 "$database deletes" "${key[@]}" DELETE "$mine"
-    info="$(store_mc find "local/$bucket/dev/$database/1/base" --name backup.info | head -n 1)"
+    # The whole list, then its first line: `head` would break the pipe.
+    info="$(store_mc find "local/$bucket/dev/$database/1/base" --name backup.info)"
+    data="$(store_mc find "local/$bucket/dev/$database/1/base" --name 'data.tar*')"
+    wal="$(store_mc find "local/$bucket/dev/$database/1/wals" --name '*.gz')"
+    info="${info%%$'\n'*}" data="${data%%$'\n'*}" wal="${wal%%$'\n'*}"
     [ -n "$info" ] || fail "no backup.info of $database"
-    data="$(store_mc find "local/$bucket/dev/$database/1/base" --name 'data.tar*' | head -n 1)"
-    wal="$(store_mc find "local/$bucket/dev/$database/1/wals" --name '*.gz' | head -n 1)"
     [ -n "$data" ] && [ -n "$wal" ] || fail "no data or WAL file of $database"
     # The data and the WAL too, not only the file about them.
     for file in "$info" "$data" "$wal"; do

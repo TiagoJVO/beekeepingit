@@ -396,15 +396,15 @@ stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 
 # kept_key <database> <valid files>: the secret is there and cannot be read back. Is your copy of it?
 kept_key() {
-  local database="$1" name="BACKUP_${1^^}_SSE_KEY" list object opened recover
+  local database="$1" name="BACKUP_${1^^}_SSE_KEY" list object opened recover answer
   shift
   local to="$backup_key_dir/$env_name-$database-$stamp.key"
   recover="Put your copy from the password manager back as $to, or get it from the
 cluster (in a shell with its kubeconfig):
-  (umask 077; mkdir -p $backup_key_dir; kubectl -n beekeepingit-$env_name get secret beekeepingit-backup-$database -o jsonpath='{.data.SSE_KEY}' | base64 -d >$to.tmp && [ -s $to.tmp ] && mv $to.tmp $to)
-Where neither has it, replace the key (docs/operations/backups.md, \"Replace the encryption keys\")."
+  (umask 077; mkdir -p $backup_key_dir; kubectl -n beekeepingit-$env_name get secret beekeepingit-backup-$database -o jsonpath='{.data.SSE_KEY}' | base64 -d >$to.tmp && [ -s $to.tmp ] && mv $to.tmp $to)"
   [ $# -gt 0 ] || die "the '$gate' environment holds $name, and this machine has no copy of it, which GitHub cannot show.
-$recover"
+$recover
+Where neither has it, replace the key (docs/operations/backups.md, \"Replace the encryption keys\")."
   as_owner
   list="$(stored_list "$backup_env_path/$database/")"
   # The newest base backup of any folder.
@@ -415,9 +415,17 @@ $recover"
     return
   fi
   opened="$(opening_file "$database" "$object")"
-  [ -n "$opened" ] || die "the '$gate' environment holds $name, and none of your files opens the newest backup, '$object'. The secret may hold a key you have no copy of, or the backup is from before the key was replaced and its file is missing.
+  if [ -n "$opened" ]; then
+    echo "the '$gate' environment already holds $name — keeping it ($opened opens $object)"
+    return
+  fi
+  # Not a reason to stop for good: after a lost copy, no file opens what was written before.
+  echo "your copy of $name was NOT proven: none of your files opens the newest backup, '$object'. Either the key was replaced and there is no backup with the new one yet, and the old file is lost; or the secret holds a key you have no file of."
+  echo "Type 'keep' only if the key was replaced and the old file is lost."
+  read -r answer || answer=""
+  [ "$answer" = keep ] || die "put the right file back and run this again.
 $recover"
-  echo "the '$gate' environment already holds $name — keeping it ($opened opens $object)"
+  echo "the '$gate' environment already holds $name — keeping it, NOT proven"
 }
 
 encryption_key() { # <database> <the other database>

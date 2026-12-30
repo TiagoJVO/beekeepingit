@@ -100,8 +100,9 @@ manager (any name `<env>-<database>-<anything>.key`):
 of each database with your files. `scw-backup-switch.sh check` also compares them with the cluster's
 keys, and refuses without them.
 
-The setup script, run again, checks that one of your files opens the newest backup of each database,
-and stops if none does. If GitHub lost a secret, or holds a wrong one (delete it first), put your
+The setup script, run again, checks that one of your files opens the newest backup of each database.
+If none does, it goes on only when you type `keep`: right only where the key was replaced and the old
+file is lost. If GitHub lost a secret, or holds a wrong one (delete it first), put your
 file in place, run the setup script and answer `use`; with several files it asks for the name.
 
 ## Switch on

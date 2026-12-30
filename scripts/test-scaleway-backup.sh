@@ -793,9 +793,26 @@ owners_two
 backup_of app 9 "2026-01-02 02:00:10+00:00"
 backup_of app 10 "2026-01-03 02:00:10+00:00" DONE "$other_sse"
 sed -i 's|\(app/10/base/.*/backup.info 200\)|\1 2026-01-03T02:00:00.000Z|' "${FAKE}/objects"
-setup fail staging
+setup fail staging </dev/null
 says "app/10/base"
 says "none of your files"
+says "NOT proven"
+says "keep"
+says "put the right file back"
+not_said "replace the key"
+not_said "Replace the encryption keys"
+
+scenario "keys replaced, old files lost, a run stopped between the databases: the next ends with 'keep'"
+backup_of app 1 "2026-01-02 02:00:10+00:00" DONE "$other_sse"
+backup_of authentik 1 "2026-01-02 02:00:10+00:00" DONE "$other_sse"
+setup fail staging <<<new
+has "${FAKE}/gh-staging-gate" "BACKUP_APP_SSE_KEY="
+if grep -q BACKUP_AUTHENTIK_SSE_KEY "${FAKE}/gh-staging-gate"; then fail "the first run did not stop"; fi
+setup fail staging <<<""
+if grep -q BACKUP_AUTHENTIK_SSE_KEY "${FAKE}/gh-staging-gate"; then fail "an empty answer went on"; fi
+setup ok staging <<<$'keep\nnew'
+has "${FAKE}/gh-staging-gate" "BACKUP_AUTHENTIK_SSE_KEY="
+says "NOT proven"
 
 # --- the check of the owner's copy -------------------------------------------
 key_check() { # key_check <want> <folder> [VAR=value ...]
