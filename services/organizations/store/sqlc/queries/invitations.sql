@@ -74,6 +74,9 @@ RETURNING id, organization_id, email, role, status, delivery_status, delivery_er
 -- able to join. Delivery state drives what the ADMIN sees, never who may
 -- accept.
 --
+-- One that was waiting when the address left another organization is accepted
+-- only explicitly (#506, requires_acceptance).
+--
 -- An invitation made before this user was removed from its organization never
 -- matches (#459): it must not bring them back. The test belongs here, not only
 -- in the accept transaction: the oldest invitation wins, so a stale one would
@@ -82,6 +85,7 @@ SELECT id, organization_id, email, role, status, delivery_status, delivery_error
        delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
 FROM organizations.invitations
 WHERE lower(email) = lower(sqlc.arg(email)) AND status = 'pending'
+  AND NOT requires_acceptance
   AND NOT EXISTS (
     SELECT 1
     FROM organizations.memberships m
@@ -203,8 +207,70 @@ SELECT pg_advisory_xact_lock(hashtext('organizations.invitation_daily_ceiling'))
 -- organizations on purpose and returns a number only, no organization's data.
 -- ClaimInvitationDeliverySlot writes last_delivery_at with every attempt time, so
 -- no row last used before `since` has a time to count, and none is unnested.
-SELECT count(*) AS used
+-- Deleted organizations' sends still count (#506).
+SELECT ((
+    SELECT count(*)
+    FROM organizations.invitations i
+    CROSS JOIN LATERAL unnest(i.delivery_attempt_times) AS a(at)
+    WHERE i.last_delivery_at >= sqlc.arg(since)::timestamptz
+      AND a.at >= sqlc.arg(since)::timestamptz
+) + (
+    SELECT count(*)
+    FROM organizations.deleted_delivery_times d
+    WHERE d.attempted_at >= sqlc.arg(since)::timestamptz
+))::bigint AS used;
+
+-- name: GetInvitationForAddress :one
+-- One pending invitation to a verified address, not older than this user's
+-- removal from its organization (#459, #506).
+SELECT id, organization_id, email, role, status, delivery_status, delivery_error,
+       delivery_attempts, last_delivery_at, invited_by, created_at, updated_at
+FROM organizations.invitations
+WHERE invitations.id = $1 AND lower(email) = lower(sqlc.arg(email)) AND invitations.status = 'pending'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM organizations.memberships m
+    WHERE m.organization_id = invitations.organization_id
+      AND m.user_id = sqlc.arg(user_id)
+      AND m.status = 'removed'
+      AND m.updated_at >= invitations.created_at
+  );
+
+-- name: ListInvitationsForAddress :many
+-- The same invitations, for the person to choose from, without their own
+-- organization's (#506). Crosses organizations by the verified address only.
+SELECT i.id, o.name AS organization_name, i.role, i.created_at
+FROM organizations.invitations i
+JOIN organizations.organizations o ON o.id = i.organization_id
+WHERE lower(i.email) = lower(sqlc.arg(email)) AND i.status = 'pending'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM organizations.memberships m
+    WHERE m.organization_id = i.organization_id
+      AND m.user_id = sqlc.arg(user_id)
+      AND (m.status = 'active' OR (m.status = 'removed' AND m.updated_at >= i.created_at))
+  )
+  AND (sqlc.narg('cursor')::uuid IS NULL OR i.id < sqlc.narg('cursor')::uuid)
+ORDER BY i.id DESC
+LIMIT sqlc.arg('limit');
+
+-- name: RequireAcceptanceElsewhere :exec
+-- On a leave or a deletion: what was already waiting at other organizations must
+-- be accepted explicitly (#506). updated_at stays: the invitation did not change.
+UPDATE organizations.invitations
+SET requires_acceptance = true
+WHERE organization_id <> $1 AND lower(email) = lower(sqlc.arg(email)) AND status = 'pending';
+
+-- name: KeepDeliveryTimes :exec
+INSERT INTO organizations.deleted_delivery_times (attempted_at)
+SELECT a.at
 FROM organizations.invitations i
 CROSS JOIN LATERAL unnest(i.delivery_attempt_times) AS a(at)
-WHERE i.last_delivery_at >= sqlc.arg(since)::timestamptz
-  AND a.at >= sqlc.arg(since)::timestamptz;
+WHERE i.organization_id = $1 AND a.at >= sqlc.arg(since)::timestamptz;
+
+-- name: PruneDeletedDeliveryTimes :exec
+DELETE FROM organizations.deleted_delivery_times
+WHERE attempted_at < sqlc.arg(before)::timestamptz;
+
+-- name: DeleteOrganizationInvitations :exec
+DELETE FROM organizations.invitations WHERE organization_id = $1;

@@ -103,6 +103,7 @@ case "$*" in
   "k8s cluster create "*) : >"$FAKE/cluster"; echo cluster-id ;;
   "k8s cluster wait "* | "k8s kubeconfig install "*) ;;
   "k8s pool list "*) echo pool-id ;;
+  "k8s pool update "*) ;;
   "k8s cluster delete "*) rm -f "$FAKE/cluster" ;;
   *) echo "unexpected: scw $*" >&2; exit 1 ;;
 esac
@@ -228,6 +229,14 @@ case "$*" in
     applied="$(cat)"
     case "$applied" in *"kind: Backup"*) printf '%s\n' "$applied" >>"$FAKE/backup" ;; esac ;;
   "apply -f "*) echo "gitops applied" >>"$FAKE/log" ;;
+  "get nodes --no-headers") echo "node-1 Ready" ;;
+  "get nodes -o name") echo node/node-1 ;;
+  "uncordon "*) ;;
+  *" rollout status deployment/organizations "* | *" rollout status deployment/beekeepingit-powersync "*) [ -z "${NOT_READY:-}" ] ;;
+  *" get cronjob organization-purge -o "* | *" get cronjob beekeepingit-powersync-compact -o "*)
+    [ -z "${NO_CRONJOBS:-}" ] || exit 1
+    printf %s "${CRON_SUSPEND-false}" ;;
+  *" create job "*) [ -z "${JOB_FAILS:-}" ] ;;
   *" get clusters.postgresql.cnpg.io beekeepingit-postgres authentik-db --ignore-not-found -o name")
     printf %s "${LEFT_CLUSTERS:-}" ;;
   *" get pods,pvc -l cnpg.io/cluster in (beekeepingit-postgres,authentik-db) -o name") printf %s "${LEFT_PODS:-}" ;;
@@ -248,6 +257,8 @@ case "$*" in
   *" get jobs -l cnpg.io/cluster=beekeepingit-postgres "*) printf %s "${RECOVERY_JOBS:-}" ;;
   *" get jobs -l cnpg.io/cluster=authentik-db "*) ;;
   *" get clusters.postgresql.cnpg.io "*status.phase*) printf %s "${CLUSTER_PHASE:-Setting up primary}" ;;
+  *" get cronjobs -l app.kubernetes.io/part-of=beekeepingit,"*) printf '%s\n' cronjob.batch/organization-purge cronjob.batch/beekeepingit-powersync-compact ;;
+  *" patch cronjob.batch/"*) ;;
   *" scale deployment -l app.kubernetes.io/part-of=beekeepingit,"* | *" delete deployment -l app.kubernetes.io/part-of=beekeepingit,"*) ;;
   *" exec beekeepingit-postgres-1 -c postgres -- rm -rf "*) [ -z "${RM_FAILS:-}" ] ;;
   *" exec beekeepingit-postgres-1 -c postgres -- sh -c "*) ;;
@@ -969,10 +980,14 @@ says "stop"
 scenario "stop takes the services and PowerSync away"
 switch ok -- staging stop
 called "deployment -l app.kubernetes.io/part-of=beekeepingit,app.kubernetes.io/name notin (pwa,admin,mailpit)"
+called "get cronjobs -l app.kubernetes.io/part-of=beekeepingit,app.kubernetes.io/name notin (pwa,admin,mailpit)"
+called 'patch cronjob.batch/organization-purge -p {"spec":{"suspend":true}}'
+called 'patch cronjob.batch/beekeepingit-powersync-compact -p {"spec":{"suspend":true}}'
 
 scenario "stop needs the release suspended"
 switch fail SUSPENDED= -- staging stop
 not_called "deployment -l"
+not_called "patch cronjob"
 
 scenario "stop waits until the pods are gone"
 switch fail APP_PODS=pod/sync-x BK_BACKUP_WAIT_SECONDS=1 -- staging stop
@@ -985,6 +1000,33 @@ saved() {
     echo id,name >"${FAKE}/saved/$file.csv"
   done
 }
+# A paused environment missed its night (#506): the start runs both jobs, and never fails for them.
+scale_up() { # scale_up [VAR=value ...]
+  : >"${FAKE}/cluster"
+  run ok scaleway-scale-up.sh "$@"
+}
+purge_job="create job organization-purge-start-"
+compact_job="create job beekeepingit-powersync-compact-start-"
+
+scenario "scale-up runs the nightly jobs once the release answers, the purge first"
+scale_up
+called "rollout status deployment/organizations"
+called "$purge_job"
+called "$compact_job"
+[ "$(grep -n "create job" "${FAKE}/log" | head -n 1 | grep -c organization-purge)" = 1 ] || fail "the purge is not first"
+
+for held in NO_CRONJOBS=1 CRON_SUSPEND=true NOT_READY=1; do
+  scenario "scale-up starts no nightly job: $held"
+  scale_up "$held"
+  not_called "create job"
+  says "not started"
+done
+
+scenario "a nightly job that cannot be created does not fail the start"
+scale_up JOB_FAILS=1
+called "$compact_job"
+says "not started"
+
 organization=01890000-0000-7000-8000-000000000001
 scenario "differences, bring-back and close-invitations need what save wrote"
 switch fail "${closed[@]}" -- staging differences "${tmp}/nowhere"
@@ -1032,6 +1074,13 @@ says "not saved"
 scenario "close-invitations all needs nothing saved"
 switch ok "${closed[@]}" -- staging close-invitations all
 has "${FAKE}/sql" "status = 'revoked'"
+
+scenario "differences and close-invitations see an organization deleted since the time restored to"
+saved
+switch ok "${closed[@]}" -- staging differences "${FAKE}/saved"
+has "${FAKE}/sql" "NOT EXISTS (SELECT 1 FROM saved_organizations s WHERE s.id = o.id)"
+switch ok "${closed[@]}" -- staging close-invitations "${FAKE}/saved"
+has "${FAKE}/sql" "NOT EXISTS (SELECT 1 FROM saved_invitations s WHERE s.id = i.id)"
 
 scenario "only the files a command reads go into the pod, and a failed removal is loud"
 saved

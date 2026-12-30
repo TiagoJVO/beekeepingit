@@ -4,6 +4,8 @@
 #   * .github/maintenance.json: one row per task with a date. Closing its issue means done.
 #   * The staging and prod sites answer, with a certificate that has more than a quarter of its
 #     lifetime left. A cluster whose latest `cluster-ops` run is `scale-down` or `down` is paused.
+#   * The nightly erasure of deleted organizations and PowerSync's compaction are not 36 hours late
+#     (#506); not asked on the day a cluster was started.
 #   * The token that opens the release pull request does not end within 30 days.
 #   * The backup drill, and the MinIO image and deploy token checks of the gitops repository, are
 #     switched on, ran in the last 10 days and passed.

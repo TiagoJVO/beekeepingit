@@ -118,6 +118,14 @@ section covers the _why_.
   internal flows span four vendored third-party charts whose pod labels/ports need live-cluster
   verification before they can be enumerated as edges; tracked on `#89`.
 
+### Nightly jobs (#506)
+
+Two CronJobs, both off during a restore. `organization-purge` (02:30 UTC, `charts/services`) erases
+deleted organizations: one pod, one container per service in sequence, as each schema's migrator.
+`beekeepingit-powersync-compact` (03:30 UTC, `templates/`, the PowerSync values) compacts
+PowerSync's storage and then records the run. The daily maintenance check reports either one late
+([maintenance](../operations/maintenance.md#a-nightly-job-is-late)).
+
 ## Observability
 
 Stack per `requirements/tech-stack.md`: **OpenTelemetry Collector → Prometheus (metrics) /

@@ -37,6 +37,7 @@ class GitHub:
     def __init__(self):
         self.issues, self.comments, self.runs, self.broken = {}, {}, [], ""
         self.started = []  # run_started_at per run; by default the list is newest first
+        self.ended = None  # the day every run's job ended
         self.today = TODAY
         self.weekly, self.asked = {}, []  # per workflow file: what differs from a healthy one
 
@@ -64,6 +65,7 @@ class GitHub:
             name, conclusion, *runner = self.runs[int(path.split("/")[-2])]
             return {"jobs": [{"name": "validate & route", "conclusion": "success"},
                              {"name": name, "conclusion": conclusion,
+                              "completed_at": self.ended and f"{self.ended}T08:00:00Z",
                               "runner_id": runner[0] if runner else 0}]}
         if "/comments" in path:
             number = int(path.split("/")[-2])
@@ -103,13 +105,15 @@ class Base(unittest.TestCase):
         self.github = GitHub()
         self.sites = {}
         self.sync = {}  # per app host: what is wrong with PowerSync
+        self.nightly = {}  # per app host: what nightly_jobs answers, "" by default
 
     def run_maintenance(self, tasks=(), today=TODAY, hosts=None, **env):
         self.github.today = today
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = m.run(list(tasks), hosts or {}, {**ENV, **env}, today, self.github,
-                         lambda host, _: self.sites.get(host), self.sync.get)
+                         lambda host, _: self.sites.get(host), self.sync.get,
+                         lambda host: self.nightly.get(host, ""))
         self.out = out.getvalue()
         return code
 
@@ -247,6 +251,34 @@ class Sites(Base):
         self.sync = {"app.test": "PowerSync is not ready"}
         self.github.runs = [("scale-down staging cluster", "success")]
         self.assertEqual(self.check(), 0)
+
+    def test_a_late_nightly_job_has_its_own_issue_which_closes(self):
+        self.nightly = {"app.test": "A job is late."}
+        self.assertEqual(self.check(), 1)
+        [issue] = self.github.open
+        self.assertEqual(issue["title"], "The staging nightly erasure or compaction is late")
+        self.assertIn("#a-nightly-job-is-late", issue["body"])
+        self.nightly = {}
+        self.assertEqual(self.check(), 0)
+        self.assertEqual(self.github.open, [])
+
+    def test_nightly_jobs_are_not_judged_on_a_paused_or_just_started_cluster(self):
+        self.nightly = {"app.test": "A job is late."}
+        self.github.runs = [("scale-down staging cluster", "success")]
+        self.assertEqual(self.check(), 0)
+        self.github.runs, self.github.ended = [("scale-up staging cluster", "success")], TODAY
+        self.assertEqual(self.check(), 0)
+        self.assertEqual(self.github.open, [])
+        self.github.ended = TODAY - timedelta(1)
+        self.assertEqual(self.check(), 1)
+
+    def test_an_open_issue_stays_while_the_nightly_jobs_are_not_looked_at(self):
+        self.nightly = {"app.test": "A job is late."}
+        self.check()
+        for self.nightly, self.sites in (({"app.test": None}, {}), ({}, {"app.test": "no answer"})):
+            self.check()
+            self.assertIn("The staging nightly erasure or compaction is late",
+                          [i["title"] for i in self.github.open])
 
     def test_an_outsiders_issue_is_not_ours(self):
         # The API filter by creator leaves it out; a bot issue without our marker is not ours.
@@ -540,6 +572,30 @@ class SyncHealth(unittest.TestCase):
 
     def test_one_good_try_is_enough(self):
         self.assertIsNone(self.health(TimeoutError(), (200, b'{"ready": true}')))
+
+
+class NightlyJobs(unittest.TestCase):
+    def ask(self, *answers):
+        answers = list(answers)
+
+        def fetch(host, path):
+            self.assertEqual(path, "/v1/organizations/purge-status")
+            answer = answers.pop(0) if len(answers) > 1 else answers[0]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        return m.nightly_jobs("app.test", fetch, lambda _: None)
+
+    def test_on_time_late_and_not_there(self):
+        self.assertEqual(self.ask((200, b'{"overdue":false}')), "")
+        self.assertIn("36 hours", self.ask((200, b'{"overdue":true}')))
+        self.assertIsNone(self.ask((401, b'{}')))
+        self.assertEqual(self.ask(OSError(), (200, b'{"overdue":false}')), "")
+
+    def test_an_answer_that_cannot_be_read_is_a_fault(self):
+        for answer in (OSError(), (500, b""), (200, b"<html>"), (200, b'{"overdue":"no"}'), (200, b"[]")):
+            self.assertIn("could not be read", self.ask(answer), answer)
 
 
 class Token(unittest.TestCase):

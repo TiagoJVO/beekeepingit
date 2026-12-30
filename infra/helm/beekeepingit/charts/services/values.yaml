@@ -76,6 +76,9 @@ services:
         schema: organizations,
       }
     hasDevSeed: true
+    # Takes part in the nightly purge of deleted organizations (#506). A new
+    # service with organization data sets this.
+    holdsOrganizationData: true
     # #641: organizations is the one service that sends email today — the
     # organization invitation, the moment an admin creates it. The `smtp:` block
     # below plus global.appOrigin are rendered into its Deployment only because
@@ -87,6 +90,7 @@ services:
     component: services-apiaries
     port: 8080
     db: { enabled: true, role: apiaries_svc, secret: apiaries-svc-credentials, schema: apiaries }
+    holdsOrganizationData: true
     env:
       INTERNAL_IDENTITY_URL: http://identity:8080
       INTERNAL_ORGANIZATIONS_URL: http://organizations:8080
@@ -105,6 +109,7 @@ services:
         secret: activities-svc-credentials,
         schema: activities,
       }
+    holdsOrganizationData: true
     env:
       INTERNAL_IDENTITY_URL: http://identity:8080
       INTERNAL_ORGANIZATIONS_URL: http://organizations:8080
@@ -123,6 +128,7 @@ services:
     component: services-journeys
     port: 8080
     db: { enabled: true, role: journeys_svc, secret: journeys-svc-credentials, schema: journeys }
+    holdsOrganizationData: true
     env:
       INTERNAL_IDENTITY_URL: http://identity:8080
       INTERNAL_ORGANIZATIONS_URL: http://organizations:8080
@@ -138,6 +144,7 @@ services:
     component: services-todos
     port: 8080
     db: { enabled: true, role: todos_svc, secret: todos-svc-credentials, schema: todos }
+    holdsOrganizationData: true
     env:
       INTERNAL_IDENTITY_URL: http://identity:8080
       INTERNAL_ORGANIZATIONS_URL: http://organizations:8080

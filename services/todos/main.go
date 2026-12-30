@@ -51,6 +51,15 @@ func main() {
 		return
 	}
 
+	// "purge" is the nightly purge of deleted organizations (#506): purge.go.
+	if len(os.Args) > 1 && os.Args[1] == "purge" {
+		if err := runPurge(ctx); err != nil {
+			slog.Error("fatal", slog.Any("error", err))
+			os.Exit(1)
+		}
+		return
+	}
+
 	if err := run(ctx); err != nil {
 		slog.Error("fatal", slog.Any("error", err))
 		os.Exit(1)

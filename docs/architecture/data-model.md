@@ -266,7 +266,10 @@ service in v1. Model, capture, immutability, retention and the FR-HIS view are d
 
 **Tenancy exception:** `identity.users` is a _global_ identity (a person, not org property);
 org membership lives in `organizations.memberships`. Every **other** owned table carries
-`organization_id`.
+`organization_id`, except two of `organizations` that belong to no organization (#506):
+`deleted_delivery_times` (send times kept for the daily mail ceiling, 24 hours) and `nightly_runs`
+(when each nightly job last finished). `pending_purges` lists deleted organizations (with who
+deleted each, an opaque id) until the nightly job has erased their rows in every schema.
 
 ---
 

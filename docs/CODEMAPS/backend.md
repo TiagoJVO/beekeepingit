@@ -42,6 +42,12 @@ GET    /v1/organizations/{orgId}/invitations      → listInvitations     api/in
 POST   /v1/organizations/{orgId}/invitations      → createInvitation    api/invitations.go (admin or platform operator, #1115)
 POST   /v1/organizations/{orgId}/invitations/{id}/resend → resendInvitation api/invitations.go (admin, #641)
 DELETE /v1/organizations/{orgId}/invitations/{id} → revokeInvitation    api/invitations.go (admin)
+GET    /v1/organizations/{orgId}/leave-check      → leaveCheck          api/leave.go (#506)
+POST   /v1/organizations/{orgId}/leave            → leave/delete        api/leave.go (#506)
+GET    /v1/organizations/me/invitations           → listMyInvitations   api/my_invitations.go (#506)
+POST   /v1/organizations/me/invitations/{id}/accept → accept/switch     api/my_invitations.go (#506)
+GET    /v1/organizations/purge-status             → PurgeStatus         api/purge_status.go (public, #506)
+CLI    purge list | purge | nightly-done          → purge.go (nightly job; other services: purge)
 GET    /internal/memberships/active               → getActiveMembership api/memberships.go
 ```
 

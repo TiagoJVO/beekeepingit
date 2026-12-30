@@ -247,6 +247,12 @@ now fixed here.
 - **Corrections are new rows**, never edits — the record of "what the system believed and when"
   stays intact.
 - Purge for retention (§7.2) is a **separate, privileged** maintenance role, not the service role.
+- **One purge exists: of a deleted organization** (#506, §7.4 point 4). The nightly
+  `organization-purge` CronJob runs each service's image with that schema's **migrator** credential,
+  which is therefore used every night and no longer only at a release. It deletes every row of the
+  listed organizations, history included. No runtime role gains any right. What it adds to the risk:
+  a compromised `organizations` service can list organizations that nobody deleted. It can order
+  whole organizations only, and every service takes at most 20 a run.
 
 **What this guarantee does and does not cover.** It is a guarantee against the service's **runtime
 role** — the credential the serving process holds while answering requests. It is **not** a
@@ -268,7 +274,7 @@ not read as broader than it is.
 ### 7.2 Retention — retain in v1, purge policy deferred
 
 - **v1 retains history indefinitely** (it is immutable and small relative to domain data). No
-  automatic purge ships in v1.
+  retention purge ships in v1: history goes only with its whole organization (§7.4 point 4).
 - A **configurable retention window** and **legal-hold** semantics are **deferred to the compliance
   epic (#586, EPIC-14 #15)**; nothing in this design blocks adding a purge job later (it operates via the
   privileged role of §7.1). Tombstone/soft-delete physical purge is the same concern.
@@ -344,10 +350,17 @@ the regulated record are different data**, and erasure only reaches the first.
    asking for it — but it is the case where step 1's export is load-bearing rather than a courtesy,
    because after it the app holds no copy at all. #90 should therefore treat a full-tenant erasure
    as an explicit, confirmed, audited act with the export offered first, not as a bulk `DELETE`.
+   **Built by #506:** the last member's leave, confirmed (`auth.md` §8.28). The data stops being
+   reachable at once and is erased within a day; copies in backups expire as D-40 says. Nothing of
+   the organization is kept, so the **audit record of a full deletion is one log line**,
+   `organization deleted`, with the organization id and the opaque user id. Where no log store is
+   installed (staging and production today), that line lives only as long as the pod's log. After a
+   restore, what `save` kept still tells which organizations had been deleted
+   ([backups](../operations/backups.md#deleted-organizations-and-the-purge-after-a-restore)).
 
 **The design constraint this leaves for the deferred purge work (#586, §7.2).** v1 satisfies
-all of the above by doing nothing: deletes are soft-delete tombstones
-([data-model.md](data-model.md) §2), no physical purge ships, and history is retained indefinitely.
+all of the above by doing nothing to an organization that exists: deletes are soft-delete tombstones
+([data-model.md](data-model.md) §2), no retention purge ships, and history is retained indefinitely.
 The constraint bites when an automatic retention window is actually built:
 
 - A purge job **MUST NOT** physically remove a Treatment activity, its tombstone, or its `audit_log`

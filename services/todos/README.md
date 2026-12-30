@@ -223,3 +223,9 @@ never from a client-supplied field — neither `todoCreateRequest`/
 (the user picks who to assign / which apiary this relates to) — accepted on
 the wire and written, but always ownership-verified first (above). Covered
 by `TestTodosRest_Attribution_ActorFromClaimsNeverClientSupplied`.
+
+## Purge
+
+`purge` erases the organizations listed in `PURGE_ORDERS_FILE` from this schema, history included, as
+its migrator role: the nightly job of #506 (`history.md` §7.1). A new table with an
+`organization_id` needs a row in `testdata/purge_fixture.sql`.

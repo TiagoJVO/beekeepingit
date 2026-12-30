@@ -11,6 +11,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countPendingPurgesBy = `-- name: CountPendingPurgesBy :one
+SELECT count(*) FROM organizations.pending_purges WHERE deleted_by = $1
+`
+
+func (q *Queries) CountPendingPurgesBy(ctx context.Context, deletedBy pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countPendingPurgesBy, deletedBy)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createOrganization = `-- name: CreateOrganization :one
 INSERT INTO organizations.organizations (id, name, address, locale, created_by)
 VALUES ($1, $2, $3, $4, $5)
@@ -57,6 +68,24 @@ func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganization
 	return i, err
 }
 
+const deleteOrganization = `-- name: DeleteOrganization :exec
+DELETE FROM organizations.organizations WHERE id = $1
+`
+
+func (q *Queries) DeleteOrganization(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteOrganization, id)
+	return err
+}
+
+const deletePendingPurge = `-- name: DeletePendingPurge :exec
+DELETE FROM organizations.pending_purges WHERE organization_id = $1
+`
+
+func (q *Queries) DeletePendingPurge(ctx context.Context, organizationID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deletePendingPurge, organizationID)
+	return err
+}
+
 const getOrganizationForUpdate = `-- name: GetOrganizationForUpdate :one
 SELECT id, name, address, registration_number, locale, created_by, created_at, updated_at
 FROM organizations.organizations
@@ -84,6 +113,84 @@ func (q *Queries) GetOrganizationForUpdate(ctx context.Context, id pgtype.UUID) 
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const hasOverduePurge = `-- name: HasOverduePurge :one
+SELECT (EXISTS (
+    SELECT 1 FROM organizations.pending_purges
+    WHERE deleted_at < clock_timestamp() - INTERVAL '36 hours'
+) OR EXISTS (
+    SELECT 1 FROM organizations.nightly_runs
+    WHERE finished_at < clock_timestamp() - INTERVAL '36 hours'
+))::boolean AS overdue
+`
+
+// An order that waits, or a nightly job that has not finished, for 36 hours.
+func (q *Queries) HasOverduePurge(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOverduePurge)
+	var overdue bool
+	err := row.Scan(&overdue)
+	return overdue, err
+}
+
+const hasPendingPurge = `-- name: HasPendingPurge :one
+SELECT EXISTS (SELECT 1 FROM organizations.pending_purges WHERE organization_id = $1)
+`
+
+func (q *Queries) HasPendingPurge(ctx context.Context, organizationID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPendingPurge, organizationID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const insertPendingPurge = `-- name: InsertPendingPurge :exec
+INSERT INTO organizations.pending_purges (organization_id, deleted_by) VALUES ($1, $2)
+`
+
+type InsertPendingPurgeParams struct {
+	OrganizationID pgtype.UUID `json:"organization_id"`
+	DeletedBy      pgtype.UUID `json:"deleted_by"`
+}
+
+func (q *Queries) InsertPendingPurge(ctx context.Context, arg InsertPendingPurgeParams) error {
+	_, err := q.db.Exec(ctx, insertPendingPurge, arg.OrganizationID, arg.DeletedBy)
+	return err
+}
+
+const listDuePurges = `-- name: ListDuePurges :many
+SELECT p.organization_id FROM organizations.pending_purges p
+WHERE p.deleted_at < $1::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM organizations.organizations o WHERE o.id = p.organization_id)
+ORDER BY p.deleted_at
+LIMIT $2
+`
+
+type ListDuePurgesParams struct {
+	Before pgtype.Timestamptz `json:"before"`
+	Limit  int32              `json:"limit"`
+}
+
+// Never one whose organization exists (the dev seed can put one back): it stays,
+// and shows as overdue.
+func (q *Queries) ListDuePurges(ctx context.Context, arg ListDuePurgesParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listDuePurges, arg.Before, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var organization_id pgtype.UUID
+		if err := rows.Scan(&organization_id); err != nil {
+			return nil, err
+		}
+		items = append(items, organization_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listOrganizations = `-- name: ListOrganizations :many
@@ -167,6 +274,16 @@ func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordNightlyRun = `-- name: RecordNightlyRun :exec
+INSERT INTO organizations.nightly_runs (job, finished_at) VALUES ($1, clock_timestamp())
+ON CONFLICT (job) DO UPDATE SET finished_at = excluded.finished_at
+`
+
+func (q *Queries) RecordNightlyRun(ctx context.Context, job string) error {
+	_, err := q.db.Exec(ctx, recordNightlyRun, job)
+	return err
 }
 
 const updateOrganization = `-- name: UpdateOrganization :one
