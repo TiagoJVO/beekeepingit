@@ -44,3 +44,29 @@ func TestHTTPUserResolver_ResolveEmailByID(t *testing.T) {
 		})
 	}
 }
+
+// Only identity's own 404 says the caller is unknown: the app now asks often enough to meet a
+// rollout's 404 (#506).
+func TestHTTPUserResolver_Resolve_NotFound(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		body        string
+		wantUnknown bool
+	}{
+		{name: "unknown user", body: `{"code":"resource.not_found"}`, wantUnknown: true},
+		{name: "identity without the route", body: "404 page not found\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+
+			_, err := NewHTTPUserResolver(srv.URL, nil).Resolve(context.Background(), "Bearer t", "s1")
+			if err == nil || errors.Is(err, ErrUnknownUser) != tc.wantUnknown {
+				t.Errorf("Resolve = %v", err)
+			}
+		})
+	}
+}

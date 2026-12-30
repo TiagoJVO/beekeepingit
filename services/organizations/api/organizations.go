@@ -237,6 +237,13 @@ func NewHTTPUserResolver(identityBaseURL string, client *http.Client) *HTTPUserR
 // and the other means identity itself is unreachable or erroring.
 var ErrUnknownUser = errors.New("api: identity has no user for the resolved subject")
 
+// isUnknownUser reports whether a 404 is identity's own. A gateway, or an
+// identity without the route during a rollout, answers 404 too.
+func isUnknownUser(body []byte) bool {
+	var p problem.Problem
+	return json.Unmarshal(body, &p) == nil && p.Code == problem.NotFound("").Code
+}
+
 // Resolve maps a verified OIDC subject to its identity.users row via
 // identity's internal GET /internal/users/by-sub/{sub} (auth.md section 5.1 step
 // 1), the one internal call this route needs before it can own anything --
@@ -254,7 +261,7 @@ func (h *HTTPUserResolver) Resolve(ctx context.Context, bearer, sub string) (Res
 	if err != nil {
 		return ResolvedUser{}, fmt.Errorf("resolve user by sub: call identity: %w", err)
 	}
-	if status == http.StatusNotFound {
+	if status == http.StatusNotFound && isUnknownUser(body) {
 		return ResolvedUser{}, ErrUnknownUser
 	}
 	if status != http.StatusOK {
@@ -307,13 +314,8 @@ func (h *HTTPUserResolver) ResolveEmailByID(ctx context.Context, bearer, userID 
 	if err != nil {
 		return "", fmt.Errorf("resolve email by id: call identity: %w", err)
 	}
-	if status == http.StatusNotFound {
-		// Only identity's own 404 means "no such user". An identity older than
-		// this route also answers 404, during a rollout.
-		var p problem.Problem
-		if json.Unmarshal(body, &p) == nil && p.Code == problem.NotFound("").Code {
-			return "", ErrUnknownUser
-		}
+	if status == http.StatusNotFound && isUnknownUser(body) {
+		return "", ErrUnknownUser
 	}
 	if status != http.StatusOK {
 		return "", fmt.Errorf("resolve email by id: identity responded %d", status)
