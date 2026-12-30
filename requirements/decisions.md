@@ -117,6 +117,17 @@ _Last updated: 2026-12-26._
   additionally **warns** that creating an organization blocks a later invitation until #506 lands,
   so the one-way choice is made knowingly. Net effect: the dead end stays a dead end and stays
   recorded — it is simply no longer the default destination. _(FR-ONB-2 amended to match.)_
+- **Decided by the owner, 2026-12-30 (#506): the block is exitable, and the last member's leave
+  deletes the organization.** A member can leave, and can accept an invitation explicitly, which
+  leaves and joins in one step. The only admin of an organization with others hands the role over
+  first: the last-admin guard holds **while other members remain**. When the last member leaves, the
+  organization stops being usable at once and a nightly job erases its data in every service,
+  history included, within about a day; copies in backups expire as D-40 says. The job uses each
+  schema's migrator credential, no running service gets the right to delete history, and somebody
+  who took over the organizations service could order the erasure of whole organizations, at most 20
+  a night. A second nightly job compacts PowerSync's storage, and the daily maintenance check opens
+  an issue when a job stops. Keeping the records that the law requires is the beekeeper's duty.
+  (`auth.md` §8.29; the app's screens follow.)
 - **Still open:** invitation expiry (minor — for planning detail).
 
 ## D-4 — v1 scope deferrals

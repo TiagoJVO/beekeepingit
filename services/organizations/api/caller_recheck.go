@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	sqlcgen "github.com/TiagoJVO/beekeepingit/services/organizations/store/sqlc/gen"
 	"github.com/TiagoJVO/beekeepingit/services/servicetemplate/problem"
@@ -18,7 +19,24 @@ var (
 	errCallerGone = errors.New("caller is no longer a member of the organization")
 	// errCallerNotAdmin -- the caller stopped being an admin meanwhile.
 	errCallerNotAdmin = errors.New("caller is no longer an admin of the organization")
+	// errOrganizationGone -- the organization was deleted while the request was
+	// in flight (#506). It is a pgx.ErrNoRows, which every path already treats
+	// as "nothing there".
+	errOrganizationGone = fmt.Errorf("organization was deleted: %w", pgx.ErrNoRows)
 )
+
+// lockOrganization takes the per-organization lock every transaction on an
+// organization starts with.
+func lockOrganization(ctx context.Context, txq *sqlcgen.Queries, orgID pgtype.UUID) error {
+	_, err := txq.LockOrganizationForUpdate(ctx, orgID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errOrganizationGone
+	}
+	if err != nil {
+		return fmt.Errorf("lock organization: %w", err)
+	}
+	return nil
+}
 
 // recheckAdmin reads the caller's membership again, inside a transaction that
 // already holds the organization lock. The check at the top of a request is
@@ -49,7 +67,7 @@ func recheckAdmin(ctx context.Context, txq *sqlcgen.Queries, caller callerMember
 // have, and reports whether it wrote a response.
 func writeCallerError(w http.ResponseWriter, r *http.Request, err error) bool {
 	switch {
-	case errors.Is(err, errCallerGone):
+	case errors.Is(err, errCallerGone), errors.Is(err, errOrganizationGone):
 		problem.Write(w, r, problem.NotFound("no organisation found for the caller"))
 	case errors.Is(err, errCallerNotAdmin):
 		problem.Write(w, r, problem.Forbidden("only an organisation admin may perform this action"))

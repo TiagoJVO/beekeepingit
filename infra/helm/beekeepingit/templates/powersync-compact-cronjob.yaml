@@ -2,8 +2,16 @@
 PowerSync does not compact by itself when self-hosted: after a row is deleted, the earlier
 operation that holds its data stays in bucket storage (NFR-CMP-1, #506). Off during a restore,
 like the service itself.
+
+`compact` is an init container, so that the last container runs only after it succeeded: the
+organizations service records the finished run for the daily check (NFR-OBS-1).
+
+Here and not in charts/powersync because that record runs the organizations image, which only the
+umbrella sees next to PowerSync's values: everything else is the powersync subchart's.
 */}}
-{{- if and .Values.enabled (not ((.Values.global.backups).restore)) }}
+{{- if and .Values.powersync.enabled .Values.services.enabled (not ((.Values.global.backups).restore)) }}
+{{- $services := .Subcharts.services }}
+{{- with .Subcharts.powersync }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -16,9 +24,16 @@ metadata:
 spec:
   schedule: {{ .Values.compact.schedule | quote }}
   concurrencyPolicy: Forbid
+  # Said, so that applying the release resumes what `scw-backup-switch.sh stop` suspended.
+  suspend: false
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
   jobTemplate:
+    # So that `scw-backup-switch.sh stop` sees a Job between two pods.
+    metadata:
+      labels:
+        {{- include "beekeepingit.labels" . | nindent 8 }}
+        app.kubernetes.io/name: powersync-compact
     spec:
       backoffLimit: 1
       activeDeadlineSeconds: {{ .Values.compact.activeDeadlineSeconds }}
@@ -59,7 +74,6 @@ spec:
                   drop: ["ALL"]
               resources:
                 {{- toYaml .Values.compact.resources | nindent 16 }}
-          containers:
             - name: compact
               image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
               # No --incremental-only: Postgres storage does nothing with it.
@@ -82,6 +96,8 @@ spec:
                   mountPath: /app/.probes
               resources:
                 {{- toYaml .Values.compact.resources | nindent 16 }}
+          containers:
+            {{- include "services.purgeContainer" (dict "root" $services "name" "organizations" "as" "record" "secret" $services.Values.services.organizations.db.secret "args" (list "nightly-done" "powersync-compact")) | nindent 12 }}
           volumes:
             - name: config
               configMap:
@@ -89,4 +105,5 @@ spec:
             - name: probes
               emptyDir:
                 sizeLimit: 16Mi
+{{- end }}
 {{- end }}

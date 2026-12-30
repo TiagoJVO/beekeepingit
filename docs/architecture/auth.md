@@ -667,6 +667,9 @@ middleware but deliberately doesn't:
 
 ## 8.7 As built (#27)
 
+Since #506 sign-in does not accept an invitation marked `requires_acceptance`, and a person with a
+membership can switch explicitly (§8.29).
+
 Org membership listing + email invitations (FR-ONB-3, FR-TEN-2, NFR-ROL-1, D-3) landed as
 `organizations.invitations` (new table, `data-model.md` §3's `INVITATIONS` shape) plus four
 admin-only routes and one accept-on-login step:
@@ -1215,22 +1218,16 @@ D-3). What bounds the surface is what already ships:
   caller is asking about their **own** account state, not another organization's existence, and
   the client's onboarding needs a distinguishable "verify your address first" signal.
 - **One organization per account stays the cap** — `idx_memberships_one_active_per_user`
-  (organizations migration `00004`, §8.7) makes it 1 by construction, so no separate per-account
-  limit is needed.
+  (organizations migration `00004`, §8.7) makes it 1 at a time by construction. Since #506 an
+  organization can be deleted, so creating is also refused (`429
+organization.too_many_deletions`) while 3 of the account's deletions wait to be erased (§8.29).
 - **Abuse response is the platform tier, not a new gate** — an operator lists every organization
   with its member count (#467, D-32) and disables the offending account at the IdP (D-7).
   Per-address organization caps and disposable-address policy are NFR-RL-1's mechanism, deferred
   by D-4; revisit at public launch. Throttling the **sign-up endpoint** itself is a separate
   concern, built in [#416](https://github.com/TiagoJVO/beekeepingit/issues/416) (§8.21).
-- **The single-active-membership dead end is now recorded, not emergent.** A user who already has
-  an active membership and is **then** invited elsewhere never joins: §8.7's accept-on-login
-  fallback only runs for a caller with **no** active membership, there is no self-service accept
-  endpoint, and the last-admin guard (§5.3, D-3) forbids a sole admin — which an organization's
-  only member always is — removing themselves. The invitation stays `pending` indefinitely. That
-  is the correct outcome for the invariant; making it **exitable** (a sole member may leave, then
-  the ordinary accept-on-login path joins them to the inviting org) is tracked as
-  [#506](https://github.com/TiagoJVO/beekeepingit/issues/506), scheduled before public
-  launch and out of M1.1 scope.
+- **An invitation to somebody who already belongs to an organization** waits until they accept it
+  explicitly, leaving theirs in the same step, and a member can leave (#506, §8.29).
 - **Tests (NFR-TST-1).** `services/organizations/organization_creation_email_verified_test.go` —
   a table test over a verified and an unverified caller (`201` vs `403`, the `403` validated
   against the OpenAPI contract), plus a regression that a rejected create writes **no**
@@ -2992,6 +2989,37 @@ only passes the password step, and the providers offer no password or client-cre
 - Codes are shown once, with no copy or download button.
 - A passkey is bound to the host name of the sign-in server.
 - Lost devices: the runbook is in [infra/README.md](../../infra/README.md#two-step-verification-a-lost-device).
+
+## 8.29 As built (#506) — leaving, switching and deleting an organization
+
+The server side; the routes are in `contracts/openapi/organizations.openapi.yaml`.
+
+- **Leave** ends the caller's own membership, as a removal does, with them as the actor, and
+  withdraws the organization's pending invitation to their verified address. Only their own
+  membership authorizes it: anything else, a platform operator included, is `404`.
+- **Outcomes**, computed under the organization lock: `leave`; `hand_over_first` (the only admin of
+  an organization with others: `409 organization.last_admin`); `delete_organization` (the only
+  member). The request says which the person saw, and any difference is
+  `409 organization.outcome_changed`.
+- **Delete**: the organization, its memberships and invitations go in that transaction, with a
+  `pending_purges` row for the nightly job ([history.md §7](history.md#7-immutability--retention-resolves-q-his)).
+  Its invitation send times of the last 24 hours are kept, without the organization, so deleting does
+  not free the daily mail ceiling (§8.21). The id cannot be claimed again until the purge closes.
+  A request that waited for the lock of a deleted organization is `404`.
+- **Switch**: `POST /v1/organizations/me/invitations/{id}/accept` leaves and joins in one
+  transaction, locking both organizations in id order. `GET /v1/organizations/me/invitations` lists
+  what can be accepted, by the token's **verified** address.
+- **Nobody is moved by surprise**: a leave or a deletion marks the invitations to the caller's
+  address that were already waiting at other organizations `requires_acceptance`. Sign-in (§8.7)
+  skips those. An invitation made later joins at sign-in, as before. An admin's removal marks nothing.
+- **Deletion limit**: an order keeps the opaque id of who deleted, until it closes; with 3 open
+  ones that account cannot create another organization, so a create and delete loop neither fills the
+  20-a-night queue nor keeps resetting the per-organization mail limits.
+- **Public route**: `GET /v1/organizations/purge-status` takes no token and answers
+  `{"overdue": bool}`, no identifier and no count, for the daily maintenance check.
+
+The other services keep a caller's organization for 60 seconds, so a write can still land just after
+a deletion. The purge takes orders older than 15 minutes, which removes it.
 
 ---
 

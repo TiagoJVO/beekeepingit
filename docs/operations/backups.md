@@ -496,7 +496,7 @@ and stops.
 **Right before deleting the databases** (steps 3 and 4 of
 [the cluster that is still there](#if-the-cluster-is-still-there)). `stop` takes the services and
 PowerSync away first, so that devices keep their work instead of sending it to a database that is
-about to go:
+about to go, and suspends the CronJobs, so that no nightly job starts meanwhile:
 
 ```bash
 mise exec -- infra/cluster/scw-backup-switch.sh <env> stop
@@ -517,7 +517,8 @@ from them.
 
 To give up after `stop`, before anything is deleted:
 `flux resume hr beekeepingit -n flux-system`, then
-`flux reconcile helmrelease beekeepingit -n flux-system --force`, which starts the services again.
+`flux reconcile helmrelease beekeepingit -n flux-system --force`, which starts the services again and
+resumes the CronJobs.
 
 ### The change
 
@@ -604,7 +605,8 @@ mise exec -- $switch <env> bring-back <saved folder> <organization id> [<organiz
 mise exec -- $switch <env> differences <saved folder>
 ```
 
-- `differences` only reads. It lists the organizations that are missing, and each member who is not
+- `differences` only reads. It lists the organizations that are missing, those that are back after
+  being deleted, and each member who is not
   as when `save` ran: what the restored database says, and what was saved.
 - Name only organizations you know to be real: the missing ones, and existing ones that somebody
   joined or came back to. After a compromise, name nothing that you do not recognise.
@@ -698,6 +700,22 @@ Then, still before reopening:
   of step 4 there, for those two usernames only): after a lost cluster the passwords in the cluster's
   Secrets are new ones that the restored accounts do not have. Then
   [end every session](../../infra/README.md#end-every-session-980), everybody.
+
+### Deleted organizations and the purge after a restore
+
+The databases go back to one moment, the list of orders (`organizations.pending_purges`) with them.
+
+- **An organization deleted after that moment is back**, with its members, its data and its pending
+  invitations, and no order: nothing erases it, and nothing in the restored database says that it was
+  deleted. What `save` kept does: [`differences`](#organizations-made-since-the-time-restored-to)
+  lists those organizations, and `close-invitations <saved folder>` closes their invitations. Before
+  the environment opens again, tell their former members, who can delete them again. With nothing
+  saved, only the line `organization deleted` in the logs says so, and it lives as long as the pod's
+  log where no log store is installed.
+- **An order that was waiting at that moment is back**, also when the purge had run since: the next
+  night's job erases that organization's rows again. No such job runs while `restore` is set.
+- The nightly jobs' last finished runs are as old as the backup, so the daily check may report them
+  late until the next night.
 
 ## Rehearsal
 

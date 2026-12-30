@@ -58,7 +58,28 @@ CREATE TABLE organizations.invitations (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     -- #864 (migration 00009): one entry per delivery attempt.
-    delivery_attempt_times TIMESTAMPTZ[] NOT NULL DEFAULT '{}'
+    delivery_attempt_times TIMESTAMPTZ[] NOT NULL DEFAULT '{}',
+    -- 00010 (#506): set on a leave, never accepted at sign-in.
+    requires_acceptance BOOLEAN NOT NULL DEFAULT false
+);
+
+-- 00010 (#506): deleted organizations waiting for the nightly purge.
+CREATE TABLE organizations.pending_purges (
+    organization_id UUID PRIMARY KEY,
+    deleted_by      UUID NOT NULL,
+    deleted_at      TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+-- 00010 (#506): when each nightly job last finished.
+CREATE TABLE organizations.nightly_runs (
+    job         TEXT PRIMARY KEY,
+    finished_at TIMESTAMPTZ NOT NULL
+);
+
+-- 00010 (#506): send times kept from deleted organizations for the daily ceiling.
+CREATE TABLE organizations.deleted_delivery_times (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    attempted_at TIMESTAMPTZ NOT NULL
 );
 
 -- organizations.audit_log (00003, #165) — append-only history for

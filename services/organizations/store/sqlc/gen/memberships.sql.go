@@ -27,6 +27,20 @@ func (q *Queries) CountActiveAdmins(ctx context.Context, organizationID pgtype.U
 	return count, err
 }
 
+const countActiveMembers = `-- name: CountActiveMembers :one
+SELECT count(*)
+FROM organizations.memberships
+WHERE organization_id = $1 AND status = 'active'
+`
+
+// Under the organization lock, like CountActiveAdmins (#506).
+func (q *Queries) CountActiveMembers(ctx context.Context, organizationID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveMembers, organizationID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createMembership = `-- name: CreateMembership :one
 INSERT INTO organizations.memberships (id, organization_id, user_id, role, status)
 VALUES ($1, $2, $3, 'admin', 'active')
@@ -92,6 +106,15 @@ func (q *Queries) CreateMembershipWithRole(ctx context.Context, arg CreateMember
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const deleteOrganizationMemberships = `-- name: DeleteOrganizationMemberships :exec
+DELETE FROM organizations.memberships WHERE organization_id = $1
+`
+
+func (q *Queries) DeleteOrganizationMemberships(ctx context.Context, organizationID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteOrganizationMemberships, organizationID)
+	return err
 }
 
 const getActiveMembership = `-- name: GetActiveMembership :one
@@ -338,8 +361,8 @@ FOR UPDATE
 // closing the TOCTOU race that would otherwise let two concurrent demotions each
 // see "two admins" and together leave the org with zero. Locking the org row
 // (rather than the admin membership rows) also avoids spuriously blocking on / by
-// an unrelated promotion. The caller is already an admin of this exact org
-// (requireOrgAdmin), so the row always exists.
+// an unrelated promotion. No row means the organization was deleted
+// meanwhile (#506): lockOrganization answers that with a 404.
 func (q *Queries) LockOrganizationForUpdate(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
 	row := q.db.QueryRow(ctx, lockOrganizationForUpdate, id)
 	var id_2 pgtype.UUID

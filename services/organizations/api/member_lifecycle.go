@@ -100,8 +100,8 @@ func removeMemberHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver UserRe
 
 			// Serialize this org's lifecycle writes before reading the target,
 			// so the last-admin count below is stable (D-3).
-			if _, err := txq.LockOrganizationForUpdate(r.Context(), actor.OrgID); err != nil {
-				return fmt.Errorf("lock organization: %w", err)
+			if err := lockOrganization(r.Context(), txq, actor.OrgID); err != nil {
+				return err
 			}
 			if err := recheckAdmin(r.Context(), txq, actor); err != nil {
 				return err
@@ -210,8 +210,8 @@ func changeMemberRoleHandler(pool *pgxpool.Pool, q *sqlcgen.Queries, resolver Us
 
 			// Serialize this org's lifecycle writes before reading the target,
 			// so the last-admin count below is stable (D-3).
-			if _, err := txq.LockOrganizationForUpdate(r.Context(), actor.OrgID); err != nil {
-				return fmt.Errorf("lock organization: %w", err)
+			if err := lockOrganization(r.Context(), txq, actor.OrgID); err != nil {
+				return err
 			}
 			if err := recheckAdmin(r.Context(), txq, actor); err != nil {
 				return err

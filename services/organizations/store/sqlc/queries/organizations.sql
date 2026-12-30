@@ -79,3 +79,41 @@ WHERE (sqlc.narg('cursor')::uuid IS NULL OR o.id < sqlc.narg('cursor')::uuid)
   AND (sqlc.narg('q')::text IS NULL OR o.name ILIKE sqlc.narg('q')::text ESCAPE '\')
 ORDER BY o.id DESC
 LIMIT $1;
+
+-- name: DeleteOrganization :exec
+DELETE FROM organizations.organizations WHERE id = $1;
+
+-- name: InsertPendingPurge :exec
+INSERT INTO organizations.pending_purges (organization_id, deleted_by) VALUES ($1, $2);
+
+-- name: CountPendingPurgesBy :one
+SELECT count(*) FROM organizations.pending_purges WHERE deleted_by = $1;
+
+-- name: HasPendingPurge :one
+SELECT EXISTS (SELECT 1 FROM organizations.pending_purges WHERE organization_id = $1);
+
+-- name: ListDuePurges :many
+-- Never one whose organization exists (the dev seed can put one back): it stays,
+-- and shows as overdue.
+SELECT p.organization_id FROM organizations.pending_purges p
+WHERE p.deleted_at < sqlc.arg(before)::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM organizations.organizations o WHERE o.id = p.organization_id)
+ORDER BY p.deleted_at
+LIMIT sqlc.arg('limit');
+
+-- name: DeletePendingPurge :exec
+DELETE FROM organizations.pending_purges WHERE organization_id = $1;
+
+-- name: RecordNightlyRun :exec
+INSERT INTO organizations.nightly_runs (job, finished_at) VALUES ($1, clock_timestamp())
+ON CONFLICT (job) DO UPDATE SET finished_at = excluded.finished_at;
+
+-- name: HasOverduePurge :one
+-- An order that waits, or a nightly job that has not finished, for 36 hours.
+SELECT (EXISTS (
+    SELECT 1 FROM organizations.pending_purges
+    WHERE deleted_at < clock_timestamp() - INTERVAL '36 hours'
+) OR EXISTS (
+    SELECT 1 FROM organizations.nightly_runs
+    WHERE finished_at < clock_timestamp() - INTERVAL '36 hours'
+))::boolean AS overdue;

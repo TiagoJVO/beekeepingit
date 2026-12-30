@@ -44,6 +44,24 @@ func main() {
 		return
 	}
 
+	// "purge" is the nightly purge of deleted organizations (#506): purge.go.
+	if len(os.Args) > 1 && os.Args[1] == "purge" {
+		if err := runPurge(ctx, os.Args[2:]); err != nil {
+			slog.Error("fatal", slog.Any("error", err))
+			os.Exit(1)
+		}
+		return
+	}
+
+	// "nightly-done <job>" records a finished nightly job (#506): purge.go.
+	if len(os.Args) > 1 && os.Args[1] == "nightly-done" {
+		if err := runNightlyDone(ctx, os.Args[2:]); err != nil {
+			slog.Error("fatal", slog.Any("error", err))
+			os.Exit(1)
+		}
+		return
+	}
+
 	if err := run(ctx); err != nil {
 		slog.Error("fatal", slog.Any("error", err))
 		os.Exit(1)
@@ -117,6 +135,8 @@ func run(ctx context.Context) error {
 	}
 	options := append(mailOptions(logger), api.WithDailyCeiling(dailyCeiling))
 	srv.Mount("/v1", authnMW(api.PublicRouter(pool, userResolver, options...)))
+	// Outside authnMW: the daily maintenance check has no token (#506).
+	srv.Router().Get(api.PurgeStatusPath, api.PurgeStatus(pool))
 
 	return srv.Run(ctx)
 }

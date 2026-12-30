@@ -9,7 +9,7 @@
 #   first-backup                                AFTER it: takes a base backup of each and waits
 # Restoring
 #   restore-check <new folder> <from> <time>    reads only: can the restore work?
-#   stop                                        takes the services and PowerSync away
+#   stop                                        takes the services, PowerSync and CronJobs away
 #   save [without-app|-authentik|-<table>]...   keeps what the restore loses, before the databases go
 #   gone                                        is the release suspended and nothing left?
 #   resume <new folder> <from> <time>           resumes the release, when it says what was checked
@@ -263,7 +263,12 @@ refuse_while_services_run() {
 }
 
 stop() {
+  local cronjobs cronjob
   release_suspended
+  # First, so that no nightly job starts meanwhile (#506). The chart's `suspend: false` gives them
+  # back when the release is applied again.
+  cronjobs="$(k get cronjobs -l "$writers" -o name)" || die "cannot list the CronJobs"
+  for cronjob in $cronjobs; do k patch "$cronjob" -p '{"spec":{"suspend":true}}'; done
   k scale deployment -l "$writers" --replicas=0
   poll nothing_writes || die "pods are still there: $(writing)"
   echo "ok: the services and PowerSync have no pods. Removing \`restore\` from gitops gives them back"
@@ -516,6 +521,9 @@ differences() {
 \echo 'Organizations that are not in the restored database:'
 SELECT s.id, s.name, s.created_at FROM saved_organizations s
 WHERE NOT EXISTS (SELECT 1 FROM organizations.organizations o WHERE o.id = s.id) ORDER BY s.created_at;
+\echo 'Organizations that are back and had been deleted when `save` ran:'
+SELECT o.id, o.name FROM organizations.organizations o
+WHERE NOT EXISTS (SELECT 1 FROM saved_organizations s WHERE s.id = o.id) ORDER BY o.name;
 \echo 'Members who are not as they were when `save` ran (restored: what this database says; saved: then):'
 SELECT coalesce(s.email, u.email) AS email, coalesce(s.oidc_sub, u.oidc_sub) AS oidc_sub,
   organization_id, coalesce(so.name, o.name) AS organization,
@@ -533,7 +541,7 @@ SQL
 }
 
 # The service accepts any pending invitation at the next sign-in, so one that was revoked or used since
-# the time restored to would let its person (back) in. This only takes access away. `all`: with nothing
+# the time restored to, or deleted with its organization (#506), would let its person (back) in. This only takes access away. `all`: with nothing
 # saved, every pending one is revoked. The history is as the service's own revoke leaves it, with
 # nobody as the actor.
 close_invitations() {
@@ -563,6 +571,11 @@ SQL
 WITH c AS (
   UPDATE organizations.invitations i SET status = s.status, updated_at = s.updated_at
   FROM saved_invitations s WHERE s.id = i.id AND i.status = 'pending' AND s.status <> 'pending'
+  RETURNING i.id, i.organization_id, i.email, i.status)
+INSERT INTO closed SELECT * FROM c;
+WITH c AS (
+  UPDATE organizations.invitations i SET status = 'revoked', updated_at = now()
+  WHERE i.status = 'pending' AND NOT EXISTS (SELECT 1 FROM saved_invitations s WHERE s.id = i.id)
   RETURNING i.id, i.organization_id, i.email, i.status)
 INSERT INTO closed SELECT * FROM c;
 SQL

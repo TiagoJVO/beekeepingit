@@ -300,6 +300,11 @@ gone. Its store stays pending, so nothing queued on it, a purge included, runs. 
 Web Locks, or an error from them, opens the store as before. Tabs from before #1067 hold no lock
 and are not seen.
 
+**A deleted organization (#506).** Its deletion removes the memberships at once, so uploads and
+sync tokens are refused as for any removed member. The nightly purge then deletes its rows for good,
+not as tombstones; PowerSync sends the removals, and compaction (§3.7) clears the data it kept.
+Nobody is a member who could receive or upload against them.
+
 ### 3.6 Changing the sync config: what devices see (#1056)
 
 Any change to what PowerSync reads in the config (a query, a column, an option) is a new config.
