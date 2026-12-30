@@ -30,7 +30,8 @@ class DepartureScreen extends ConsumerStatefulWidget {
 }
 
 class _DepartureScreenState extends ConsumerState<DepartureScreen> {
-  bool _ticked = false;
+  /// The organization the box was ticked for.
+  String? _tickedFor;
   bool _busy = false;
   Departure? _last;
 
@@ -130,7 +131,7 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
       }
       setState(() {
         _busy = false;
-        _ticked = false;
+        _tickedFor = null;
         _last = departure;
       });
     };
@@ -141,7 +142,7 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
     ref.invalidate(myInvitationsProvider);
     setState(() {
       _last = null;
-      _ticked = false;
+      _tickedFor = null;
     });
   }
 
@@ -366,10 +367,12 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
           contentPadding: EdgeInsets.zero,
           controlAffinity: ListTileControlAffinity.leading,
           title: Text(l10n.leaveDeletesTick),
-          value: _ticked,
+          value: _tickedFor == organization.id,
           onChanged: _busy
               ? null
-              : (value) => setState(() => _ticked = value ?? false),
+              : (value) => setState(
+                  () => _tickedFor = value == true ? organization.id : null,
+                ),
         ),
         const SizedBox(height: 16),
       ],
@@ -378,7 +381,7 @@ class _DepartureScreenState extends ConsumerState<DepartureScreen> {
         label: label,
         destructive: true,
         busy: _busy,
-        onPressed: deletes && !_ticked
+        onPressed: deletes && _tickedFor != organization.id
             ? null
             // Its future keeps a second tap out while the question is open.
             : () => _confirm(organization, outcome, invitation),

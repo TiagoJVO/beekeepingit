@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../auth/auth_controller.dart';
 import '../diagnostics/log.dart';
 import '../storage/local_prefs.dart';
 import 'local_store.dart';
@@ -27,6 +28,8 @@ class WipeNoticeController extends Notifier<WipeNotice?> {
 
   @override
   WipeNotice? build() {
+    // A sign-out forgets the stored one with the other per-user keys.
+    ref.watch(isAuthenticatedProvider);
     try {
       final stored = _prefs.read(kRemovedChangesKey);
       if (stored == null) return null;
@@ -55,9 +58,11 @@ class WipeNoticeController extends Notifier<WipeNotice?> {
     }
     if (removed == 0) return;
     state = WipeNotice(count: removed, organizationName: name);
-    _prefs.write(
-      kRemovedChangesKey,
-      jsonEncode({'count': removed, 'name': name}),
+    _quietly(
+      () => _prefs.write(
+        kRemovedChangesKey,
+        jsonEncode({'count': removed, 'name': name}),
+      ),
     );
   }
 
@@ -99,12 +104,25 @@ Future<void> wipeReporting({
   _rememberName(prefs);
 }
 
-void _rememberName(LocalPrefs prefs) {
+void _rememberName(LocalPrefs prefs) => _quietly(() {
+  final cached = jsonDecode(prefs.read(kOrganizationCacheKey) ?? 'null');
+  final name = cached is Map ? cached['name'] : null;
+  if (name is String) prefs.write(kLocalStoreOrgNameKey, name);
+});
+
+/// Storage that refuses (blocked, or full) must not turn a finished wipe into a
+/// failed one, which would keep the person out.
+void _quietly(void Function() write) {
   try {
-    final cached = jsonDecode(prefs.read(kOrganizationCacheKey) ?? 'null');
-    final name = cached is Map ? cached['name'] : null;
-    if (name is String) prefs.write(kLocalStoreOrgNameKey, name);
-  } on FormatException {
-    prefs.remove(kLocalStoreOrgNameKey);
+    write();
+  } on Object catch (e, st) {
+    if (e is Error) rethrow;
+    appLog(
+      'the wipe notice could not be stored',
+      name: 'sync',
+      level: LogLevel.error,
+      error: e,
+      stackTrace: st,
+    );
   }
 }

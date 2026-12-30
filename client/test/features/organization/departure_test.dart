@@ -1,6 +1,7 @@
 import 'package:beekeepingit_client/core/sync/unsent_changes.dart';
 import 'package:beekeepingit_client/core/sync/wipe_notice.dart';
 import 'package:beekeepingit_client/core/widgets/field_action_button.dart';
+import 'package:beekeepingit_client/features/organization/organization_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -87,6 +88,23 @@ void main() {
       });
       expect(find.text('Melargil was deleted.'), findsOneWidget);
       expect(h.organization, isNull);
+    });
+
+    testWidgets('a tick for one organization is not one for another', (
+      tester,
+    ) async {
+      final h = Harness()..server.outcome = 'delete_organization';
+      await h.pump(tester);
+      await _tap(tester, _tick);
+      expect(_onConfirm(tester), isNotNull);
+
+      // Another device switched: asked again on resume.
+      h.server.organization = ('org-9', 'Outra');
+      await h.container.read(organizationProvider.notifier).refresh();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Leaving deletes Outra'), findsOneWidget);
+      expect(_onConfirm(tester), isNull);
     });
 
     testWidgets('the export comes back here', (tester) async {

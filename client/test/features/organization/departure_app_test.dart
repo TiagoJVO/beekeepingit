@@ -72,6 +72,45 @@ void main() {
     expect(container.read(organizationProvider).value, isNull);
   });
 
+  test('a sign-out takes the notice with it', () async {
+    final prefs = FakeLocalPrefs();
+    var signedIn = true;
+    final container = ProviderContainer(
+      overrides: [
+        isAuthenticatedProvider.overrideWith((ref) => signedIn),
+        localPrefsProvider.overrideWithValue(prefs),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(wipeNoticeProvider, (_, _) {});
+    container.read(wipeNoticeProvider.notifier).report('org-1', 'A', 2);
+    expect(container.read(wipeNoticeProvider), isNotNull);
+
+    clearPerUserPrefs(prefs);
+    signedIn = false;
+    container.invalidate(isAuthenticatedProvider);
+    await pumpEventQueue();
+
+    expect(container.read(wipeNoticeProvider), isNull);
+  });
+
+  test('a storage that refuses writes does not fail the wipe', () async {
+    final prefs = _FullPrefs();
+    final container = ProviderContainer(
+      overrides: [
+        isAuthenticatedProvider.overrideWithValue(true),
+        localPrefsProvider.overrideWithValue(prefs),
+      ],
+    );
+    addTearDown(container.dispose);
+    final notice = container.read(wipeNoticeProvider.notifier);
+
+    notice.report('org-1', 'A', 2);
+
+    // Said all the same, if only until a reload.
+    expect(container.read(wipeNoticeProvider)?.count, 2);
+  });
+
   for (final (locale, title, body) in [
     (
       const Locale('en', 'GB'),
@@ -130,6 +169,11 @@ void main() {
       expect(prefs.read(kRemovedChangesKey), isNull);
     });
   }
+}
+
+class _FullPrefs extends FakeLocalPrefs {
+  @override
+  void write(String key, String value) => throw Exception('quota');
 }
 
 class _Auth extends AuthController {
