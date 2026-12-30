@@ -64,7 +64,7 @@ func listMyInvitationsHandler(q *sqlcgen.Queries, resolver UserResolver) http.Ha
 			return
 		}
 		rows, err := q.ListInvitationsForAddress(r.Context(), sqlcgen.ListInvitationsForAddressParams{
-			Email: address, UserID: userID, Cursor: cursor, Limit: int32(limit) + 1,
+			Email: address, UserID: userID, Cursor: cursor, Limit: int32(limit + 1), //nolint:gosec // clamped to [1,200]
 		})
 		if err != nil {
 			logging.FromContext(r.Context()).ErrorContext(r.Context(), "list my invitations failed", slog.Any("error", err))

@@ -49,12 +49,12 @@ func WriteOrders(path string, ids []uuid.UUID, more bool) error {
 		b.WriteString(id.String() + "\n")
 	}
 	if more {
-		if err := os.WriteFile(path+moreSuffix, nil, 0o644); err != nil {
+		if err := os.WriteFile(path+moreSuffix, nil, 0o600); err != nil {
 			return fmt.Errorf("orgpurge: write marker: %w", err)
 		}
 	}
 	// Renamed into place, so that a half-written list is never read.
-	if err := os.WriteFile(path+".tmp", []byte(b.String()), 0o644); err != nil {
+	if err := os.WriteFile(path+".tmp", []byte(b.String()), 0o600); err != nil {
 		return fmt.Errorf("orgpurge: write orders: %w", err)
 	}
 	if err := os.Rename(path+".tmp", path); err != nil {

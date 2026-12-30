@@ -97,32 +97,43 @@ func departTx(ctx context.Context, txq *sqlcgen.Queries, orgID, userID pgtype.UU
 	if outcome != expected {
 		return false, errOutcomeChanged
 	}
-	// Nobody is moved by surprise: what was already waiting elsewhere now
-	// needs an explicit accept.
-	if address != "" {
-		if err := txq.RequireAcceptanceElsewhere(ctx, sqlcgen.RequireAcceptanceElsewhereParams{
-			OrganizationID: orgID, Email: address,
-		}); err != nil {
-			return false, fmt.Errorf("require acceptance elsewhere: %w", err)
-		}
+	deleted := outcome == outcomeDeleteOrganization
+	if deleted {
+		err = deleteOrganizationTx(ctx, txq, orgID)
+	} else {
+		err = leaveTx(ctx, txq, current, address)
 	}
-	if outcome == outcomeDeleteOrganization {
-		return true, deleteOrganizationTx(ctx, txq, orgID)
+	if err != nil || address == "" {
+		return deleted, err
 	}
+	// Nobody is moved by surprise: what was already waiting elsewhere now needs
+	// an explicit accept. After the deletion's daily-ceiling lock: a resend
+	// holds that one while it writes an invitation.
+	if err := txq.RequireAcceptanceElsewhere(ctx, sqlcgen.RequireAcceptanceElsewhereParams{
+		OrganizationID: orgID, Email: address,
+	}); err != nil {
+		return false, fmt.Errorf("require acceptance elsewhere: %w", err)
+	}
+	return deleted, nil
+}
 
+// leaveTx removes the caller's membership while others stay, and withdraws the
+// organization's pending invitation to their address, as a removal does.
+func leaveTx(ctx context.Context, txq *sqlcgen.Queries, current sqlcgen.OrganizationsMembership, address string) error {
+	orgID, userID := current.OrganizationID, current.UserID
 	now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 	removed, err := txq.RemoveMembership(ctx, sqlcgen.RemoveMembershipParams{OrganizationID: orgID, UserID: userID})
 	if err != nil {
-		return false, fmt.Errorf("remove membership: %w", err)
+		return fmt.Errorf("remove membership: %w", err)
 	}
 	if err := writeAuditLog(ctx, txq, orgID, entityTypeMembership, removed.ID, userID, actorScopeMember, now,
 		history.ChangeUpdate, membershipFields(current), membershipFields(removed)); err != nil {
-		return false, fmt.Errorf("write membership audit log: %w", err)
+		return fmt.Errorf("write membership audit log: %w", err)
 	}
 	if address == "" {
-		return false, nil
+		return nil
 	}
-	return false, withdrawInvitations(ctx, txq, callerMembership{OrgID: orgID, UserID: userID}, address, now)
+	return withdrawInvitations(ctx, txq, callerMembership{OrgID: orgID, UserID: userID}, address, now)
 }
 
 // deleteOrganizationTx removes the organization and orders the purge of the
