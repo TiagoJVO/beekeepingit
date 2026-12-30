@@ -28,6 +28,12 @@ onException:    any unmatched location → /home/not-found (#638; logs the attem
 /organization/new          OrganizationScreen     features/organization (onboarding FR-ONB-2)
 /organization/waiting      OrganizationWaitingScreen features/organization (onboarding FR-ONB-2 —
                                                   invited user awaiting approval)
+/organization/leave        DepartureScreen        features/organization (#506 — leave; the last
+                                                  member's leave deletes the organization)
+/organization/invitations/:id DepartureScreen     features/organization (#506 — the same screen,
+                                                  leaving and joining in one step)
+(cover, no route)          RemovedChangesNotice   shell/removed_changes_notice.dart (a wipe removed
+                                                  unsent changes — #506)
 /organization/members      MembersScreen          features/members   (admin, #27)
 /account                   AccountScreen          features/account   (FR-AU-1)
   licences                 LicencesScreen         features/account   (#1088; `client/NOTICES`)
@@ -45,13 +51,14 @@ onException:    any unmatched location → /home/not-found (#638; logs the attem
                                                   keeps ?from=needs-fix)
   NOTE (#639, FR-UX-2/FR-AX-1): the routes above sit OUTSIDE the shell, so they have neither
   bottom navigation nor the rail, and the installed PWA (D-10, display: standalone) has no
-  browser back button. The five NON-GATE ones (/organization/members, /account,
-  /sync-needs-fix, /organization/details, /organization/export, /stock-declarations) therefore each owe their OWN
+  browser back button. The NON-GATE ones (/organization/members, /account,
+  /sync-needs-fix, /organization/details, /organization/export,
+  /organization/leave, /organization/invitations/:id, /stock-declarations) therefore each owe their OWN
   AppBar `leading` back control with a tooltip. One rule says where it lands (#820):
   Back goes to the leaf's parent. Account's parent is /home; every screen listed in Account has
   /account. A second entry point may name itself in the URL, and Back then returns there
   (/stock-declarations?from=needs-fix, the needs-fix list's "Fix", goes back to
-  /sync-needs-fix, #819). The four
+  /sync-needs-fix, #819; /organization/export?from=leave goes back to the leaving screen). The four
   redirect gates (/login,
   /profile, /organization/new, /organization/waiting) are exempt: the redirect above bounces
   the user straight back, so there is no exit to offer. Swept by
@@ -265,6 +272,8 @@ from the list it sits in.
 | `homeSummaryProvider`                      | features/home/home_providers         | live `HomeSummary` for the landing screen (#658, D-35) — composes todos/journeys/apiaries/activities streams, reading each as `.value ?? const []` **without awaiting** (the `journeysViewModelProvider` pattern) so Home paints immediately and a cold or errored stream degrades to an empty section; org scoping is inherited, it adds no query of its own; `now` computed once per rebuild |
 | `journeyStatusFilterProvider`              | features/journeys/journey_filters    | open/closed/all status filter for the journeys list, seeded from `?status=` (#658)                                                                                                                                                                                                                                                                                                             |
 | `membershipLossPurgeProvider`              | core/sync/local_data_purge           | wipes local data on org loss (#125)                                                                                                                                                                                                                                                                                                                                                            |
+| `wipeNoticeProvider`                       | core/sync/wipe_notice                | says once what a wipe removed unsent (#506)                                                                                                                                                                                                                                                                                                                                                    |
+| `departureServiceProvider`                 | features/organization/departure      | leave, switch, join and their lost answers (#506)                                                                                                                                                                                                                                                                                                                                              |
 | `localPrefsProvider`                       | core/sync/powersync_service          | durable `LocalPrefs` seam for the local-store owner marker (#664, D-38)                                                                                                                                                                                                                                                                                                                        |
 | `storeOwnerProvider`                       | core/sync/powersync_service          | `StoreOwner` — awaits the auth session, classifies it signed-out / unproven / known `sub` (#664, D-38)                                                                                                                                                                                                                                                                                         |
 

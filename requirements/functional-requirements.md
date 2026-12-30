@@ -286,8 +286,8 @@ harvest, which requires visiting all apiaries).
     self-registered user** with a **verified email** — no invitation, approval
     or review gate — and an account holds **at most one** active membership
     (DB-enforced cap of 1; zero until onboarding completes). A user who already
-    belongs to an organization cannot accept an invitation to another one; see
-    D-3.
+    belongs to an organization can accept an invitation to another one by
+    leaving theirs in the same step (FR-ONB-3, D-3).
   - _Amended (D-3 / #365 live testing, user-confirmed):_ organization
     completion stays **enforced** — no main feature is reachable without an
     active membership — but organization **creation is no longer the only
@@ -297,21 +297,32 @@ harvest, which requires visiting all apiaries).
     organization: the client re-checks `GET /v1/organizations/me` on
     resume/refresh, and that call already performs the accept-on-login step
     (FR-ONB-3), so the moment a matching invitation exists the user is joined.
-    **No new endpoint and no new server-side state.**
-  - _Warning (D-3 / #506):_ because an account holds **at most one** active
-    membership and there is **no leave path yet** (#506), creating an
-    organization **blocks** accepting a pending invitation to another one. The
-    create path must say so **before** the user commits — the choice is
-    one-way until #506 lands.
+    **No new endpoint and no new server-side state** for the waiting itself.
+    Invitations waiting for the person are also offered on the onboarding
+    screens (FR-ONB-3).
 
 - **FR-ONB-3** — **Organization membership & invitations**: the org admin can
   **invite members by email**; invited users join the existing organization. The
   org creator is the first admin (see NFR-ROL-1). _(Detail still open: invite
   expiry, transferring admin.)_
-  - _Clarified (D-3 / #362):_ an invitation is claimed on login **only** by a
-    caller with **no** active membership. An invitation sent to someone who
-    already belongs to an organization stays `pending` and is never
-    auto-claimed — the single-active-membership invariant wins.
+  - _Clarified (D-3 / #362, #506):_ signing in joins an invited person only
+    when they have **no** active membership. Somebody who belongs to an
+    organization sees the invitation in their account settings and accepts it
+    explicitly, which leaves their organization and joins the other in one step.
+    The invitation email says so.
+  - _Leaving (D-3 / #506, decided 2026-12-29 and 2026-12-30):_ a member can
+    **leave** their organization. The only admin of an organization with other
+    members gives the role to another member first. When the **last member**
+    leaves, or switches, the organization and all its data are deleted: before
+    confirming, the app says that it cannot be undone and that keeping the legal
+    records is theirs to do, offers the **export** of the data (FR-IE-1) and asks
+    for a tick. Invitations that were already waiting are not accepted by signing
+    in after a leave: the person accepts one explicitly.
+  - _Unsent changes (D-3 / #506):_ leaving or switching never drops changes that
+    were not sent without saying so: the app shows how many there are, offers to
+    send or fix them and asks before discarding them. When a device learns that
+    the person no longer belongs to the organization and unsent changes are
+    removed, it says so once.
   - _Clarified (D-3 / #459):_ an admin can **re-invite a removed member**, who
     comes back on their old membership at the new invitation's role. Only an
     invitation made **after** the removal does that: an older one still pending

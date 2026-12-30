@@ -210,7 +210,8 @@ PowerSync types directly.
   organization, the app asks for its organization again (`OrganizationController.confirm()`, at
   most once a minute; offline the current one stays). The answer then leads to the wipe above,
   which discards the old organization's unsent work (D-38). A `403` does not ask: it could wipe the
-  work of a person removed by mistake. Not covered: a move in the milliseconds between the check
+  work of a person removed by mistake. The app also asks when it comes back to the front, so a leave
+  or a switch on another device is found without an upload (#506). Not covered: a move in the milliseconds between the check
   and the write, app versions that do not send the header, a store with no organization marker yet
   (a cached start on a device from before #990), and direct calls inside the cluster.
 - **Subject change on a shared device (D-38, #664)** —
@@ -247,15 +248,18 @@ PowerSync types directly.
   question of whose rows are on this disk — a forged value can only cause a purge of the forger's
   own device.
 
-**Pending writes at purge time: discarded, not blocked-and-warned**, on all these paths.
+**Pending writes at purge time: discarded** on all these paths.
 `disconnectAndClear` drops the upload queue along with the replicated rows. This is a deliberate
 trade-off, not an oversight:
 
 - **Logout** is a _user-initiated_ action — the field-first UX (D-10) favors a fast,
   always-available logout over a screen that can get stuck offline waiting to flush before it
   lets the user leave. Logout itself is the confirmation; there is no separate prompt in v1.
-- **Membership-loss purge** is _not_ a user action — it fires from a background re-fetch, with no
-  user present to prompt. Keeping stale/inaccessible data around instead would violate the very
+- **Membership-loss and organization-change wipes** are not a user action on this device, so there
+  is nobody to ask first; when the upload queue or the refused list is not empty, the app says
+  afterwards, once: "You no longer belong to {name}. {count} unsent changes on this device were
+  removed." (#506, `wipe_notice.dart`). The notice is kept until dismissed, and nothing is said of
+  changes the person confirmed discarding when leaving or switching. Keeping stale/inaccessible data around instead would violate the very
   guarantee the purge exists to enforce. Moreover, a removed member's unsynced writes were never
   going to be accepted server-side anyway — the next sync re-checks membership and rejects the
   push regardless (auth.md §6.4, "gains nothing server-side"). The server-side conflict log (§4.2)
