@@ -106,8 +106,10 @@ def check_environment(env, authentik):
     clusters = {("Cluster", name) for name, _, _ in databases}
     flag = own(authentik)
     off = render(env, flag)
+    compact = ("CronJob", "beekeepingit-powersync-compact")
+    check(compact in off, f"{env}: no PowerSync compaction job")
     for kind, name in off:
-        check(kind not in ("ObjectStore", "ScheduledBackup", "CronJob"),
+        check(kind not in ("ObjectStore", "ScheduledBackup", "CronJob") or (kind, name) == compact,
               f"{env}: {kind}/{name} renders with backups off")
     check({key for key in off if key[0] == "Cluster"} == clusters, f"{env}: unexpected Clusters")
     for cluster in clusters:
@@ -165,6 +167,7 @@ def check_environment(env, authentik):
     check((("Job", f"{AUTHENTIK_CLUSTER}-grants") in hooks) == authentik,
           f"{env}: unexpected grants hook for {AUTHENTIK_CLUSTER}")
     check(not any(is_hook(doc) for doc in restore.values()), f"{env}: hooks render during a restore")
+    check(compact not in restore, f"{env}: the compaction job renders during a restore")
     before = replicas(off)
     held = {name for name, count in replicas(restore).items() if count == 0}
     want = set(before) - {"pwa", "admin", "beekeepingit-mailpit"}

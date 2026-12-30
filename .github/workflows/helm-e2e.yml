@@ -146,6 +146,7 @@ jobs:
             sync_config:
               - 'infra/helm/beekeepingit/charts/powersync/**'
               - 'infra/helm/beekeepingit/charts/postgres/**'
+              - 'infra/helm/beekeepingit/charts/networkpolicy/**'
               - 'infra/helm/beekeepingit/values.yaml'
               - 'infra/cluster/**'
               - 'infra/ci/powersync-slot-test.sh'
@@ -983,6 +984,18 @@ jobs:
         run: |
           sleep 35
           npx playwright test slice.spec.ts --grep "sync config change"
+
+      # PowerSync's nightly compaction job, run by hand (#506, NFR-CMP-1). Same condition as above.
+      - name: Verify that compaction erases a deleted row from PowerSync's storage
+        if: >-
+          steps.changes.outputs.e2e == 'true' &&
+          (steps.changes.outputs.sync_config == 'true' || github.event_name == 'push')
+        working-directory: client/e2e
+        env:
+          E2E_KUBE_NAMESPACE: beekeepingit-dev
+        run: |
+          sleep 35
+          npx playwright test slice.spec.ts --grep "compaction erases"
 
       - name: Upload the pictures of the sign-in pages
         if: always() && steps.changes.outputs.e2e == 'true'

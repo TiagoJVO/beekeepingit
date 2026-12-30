@@ -9,6 +9,18 @@ image:
 resourceTier: medium
 port: 8080
 
+# The nightly `compact` run (templates/compact-cronjob.yaml). UTC. An hour after the 02:30 slot
+# kept for the organization purge, so that a purge leaves bucket storage the same night.
+compact:
+  schedule: "30 3 * * *"
+  activeDeadlineSeconds: 1800
+  # Raise both together. Under this memory limit 256 makes a heap limit of 304MB, so one bucket
+  # (about one organization) tracks some 700,000 rows, the most recently changed first.
+  maxOldSpaceMb: 256
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 640Mi }
+
 # Real sync-token JWKS (#23/#106, replaces #22's OIDC-realm stopgap): the
 # `sync` service mints the short-TTL, org-scoped PowerSync token
 # (GET /v1/sync/token) and serves the matching public keys here. `audience`
