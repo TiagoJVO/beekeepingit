@@ -122,16 +122,16 @@ that registry's: read them by name. The values are the stored ones, not translat
 
 ### `journeys.csv`
 
-| Column                     | Type | Notes                                    |
-| -------------------------- | ---- | ---------------------------------------- |
-| `id`                       | UUID |                                          |
-| `name`                     | text |                                          |
-| `main_activity_type`       | text |                                          |
-| `status`                   | text | `open` or `closed`                       |
-| `default_attributes`       | JSON | Empty when there are none                |
-| `apiary_ids`               | JSON | The planned apiaries, in the order added |
-| `created_at`, `updated_at` | time |                                          |
-| `deleted_at`               | time | Set for a deleted journey                |
+| Column                     | Type | Notes                                        |
+| -------------------------- | ---- | -------------------------------------------- |
+| `id`                       | UUID |                                              |
+| `name`                     | text |                                              |
+| `main_activity_type`       | text |                                              |
+| `status`                   | text | `open` or `closed`                           |
+| `default_attributes`       | JSON | Empty when there are none                    |
+| `apiary_ids`               | JSON | The planned apiaries, in no particular order |
+| `created_at`, `updated_at` | time |                                              |
+| `deleted_at`               | time | Set for a deleted journey                    |
 
 ### `stock_declarations.csv`
 

@@ -293,7 +293,7 @@ components:
           type: [object, "null"]
         apiary_ids:
           type: array
-          description: The planned apiaries, in the order they were added.
+          description: The planned apiaries.
           items:
             $ref: './_shared/components.openapi.yaml#/components/schemas/Uuid'
         created_at:

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -99,9 +100,13 @@ func TestJourneysExport_EveryFieldOfTheCallersOrganizationOnly(t *testing.T) {
 		byID[j["id"]] = j
 	}
 	got := byID[live]
+	// A set: apiaries added in one upload have no order.
+	planned := []string{first, second}
+	slices.Sort(planned)
+	slices.SortFunc(got["apiary_ids"].([]any), func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
 	want := map[string]any{
 		"id": live, "name": oddText, "main_activity_type": "feeding", "status": "open",
-		"default_attributes": defaults, "apiary_ids": []any{first, second},
+		"default_attributes": defaults, "apiary_ids": []any{planned[0], planned[1]},
 		"created_at": got["created_at"], "updated_at": "2026-07-16T10:00:00Z", "deleted_at": nil,
 	}
 	if !reflect.DeepEqual(got, want) {
