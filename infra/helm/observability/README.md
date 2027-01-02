@@ -64,8 +64,8 @@ done
 ```
 
 From chart 90 the stack also keeps a long-lived token of the Prometheus service account in the
-Secret `kube-prometheus-stack-prometheus-token`: the control-plane `ServiceMonitor`s authenticate
-with it, since the chart no longer points them at the token file inside the Prometheus pod.
+Secret `kube-prometheus-stack-prometheus-token`: the control-plane `ServiceMonitor`s that scrape
+over https authenticate with it, since the chart no longer points them at the token file inside the Prometheus pod.
 
 ## Credentials
 
