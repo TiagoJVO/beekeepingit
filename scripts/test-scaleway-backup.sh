@@ -101,6 +101,10 @@ case "$*" in
       echo '[{"access_key":"SCWOTHER","user_id":"other"},{"access_key":"SCWOWNER","user_id":"owner-user-id"}]'
     fi ;;
   "iam api-key create "*)
+    # The organization's security settings refuse a key that lives more than a year.
+    life="$(value expires-at "$@")"
+    [[ "$life" =~ ^\+([0-9]+)d$ ]] && [ "${BASH_REMATCH[1]}" -lt 365 ] ||
+      { echo "expiration date is too far in the future" >&2; exit 1; }
     case "$(value application-id "$@")" in
       *-watch) echo '{"access_key":"SCWWATCH","secret_key":"watch-secret-value","expires_at":"2028-02-03T10:00:00Z"}' ;;
       *-app) echo '{"access_key":"SCWAPP","secret_key":"backup-secret-value","expires_at":"2028-02-03T10:00:00Z"}' ;;
@@ -612,7 +616,7 @@ setup ok staging
 watch_policy="${FAKE}/policy-beekeepingit-backups-staging-watch"
 has "$watch_policy" "rules.0.permission-set-names.0=ObjectStorageObjectsRead"
 [ "$(grep -c permission-set-names "$watch_policy")" = 1 ] || fail "the watch got more than one permission set"
-[ "$(grep -c "api-key create .*expires-at=+400d" "${FAKE}/log")" = 3 ] || fail "all three keys must end in 400 days"
+[ "$(grep -c "api-key create .*expires-at=+360d" "${FAKE}/log")" = 3 ] || fail "all three keys must end in 360 days"
 called "gh api -X PUT repos/TiagoJVO/beekeepingit/environments/backup-watch -F deployment_branch_policy[protected_branches]=false -F deployment_branch_policy[custom_branch_policies]=true"
 called "deployment-branch-policies -f name=main -f type=branch"
 has "${FAKE}/gh-backup-watch" "STAGING_WATCH_ACCESS_KEY=SCWWATCH"
