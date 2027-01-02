@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 from unittest import mock
-from urllib.parse import parse_qs, quote, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from uuid import uuid4
 
 from django.apps import apps
@@ -2426,6 +2426,36 @@ def set_up_from_the_account_page():
         is_page(f"account page by {via}: a passkey", page, "ak-stage-authenticator-webauthn")
 
 
+def the_app_entry_names_the_environment():
+    """#1159: the name an authenticator app saves, and nothing else, says which environment it is."""
+    named = "BeekeepingIT (dev)"
+
+    def check_entry(what, page, user):
+        address = urlsplit(page.get("config_url", ""))
+        saved = (unquote(address.path).strip("/"), parse_qs(address.query).get("issuer"))
+        check(f"app entry, {what}", None if saved == (f"{named}:{user.username}", [named]) else f"{saved}")
+
+    for how, slug, start in PATHS:
+        user = operator(f"entry-{how}")
+        browser = Browser()
+        page = start(browser, user)
+        check_entry(f"{how} sign-in", page, user)
+        page = browser.flow(slug, data={"component": APP_PAGE, "code": "000000"})
+        check_entry(f"{how} sign-in, after a wrong code", page, user)
+
+    for slug in (TOTP_SETUP, STATIC_SETUP):
+        user = account(f"entry-{slug}")
+        browser = Browser()
+        by_password(browser, user)
+        check_entry(slug, browser.flow(slug), user)
+        # Authentik keeps the brand in memory and gives the same one to every request.
+        title = Browser().get("/api/v3/core/brands/current/").json()["branding_title"]
+        check(f"after {slug}: the pages keep their name", None if title == "BeekeepingIT" else title)
+        page = browser.flow(WEBAUTHN_SETUP)
+        name = page.get("registration", {}).get("rp", {}).get("name")
+        check(f"after {slug}: a passkey keeps its name", None if name == "BeekeepingIT" else f"{name}")
+
+
 def a_password_reset_keeps_the_second_step():
     user = account("reset-with-app")
     device = with_app(user)
@@ -2571,6 +2601,7 @@ for scenario in (
     a_new_superuser_is_judged_as_one,
     a_google_sign_up_made_an_operator_is_judged_as_one,
     set_up_from_the_account_page,
+    the_app_entry_names_the_environment,
     a_password_reset_keeps_the_second_step,
     an_app_password_is_no_second_step,
     the_google_second_step_is_locked_out_too,

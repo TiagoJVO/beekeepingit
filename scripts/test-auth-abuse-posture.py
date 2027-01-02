@@ -788,6 +788,7 @@ class PolicyCase(unittest.TestCase):
             model_.objects.clear()
 
     daily_ceiling = 0
+    no_brand = False
     result = False
 
     def evaluate(
@@ -798,7 +799,10 @@ class PolicyCase(unittest.TestCase):
         stage = stage or Obj(name="stage")
         plan = Obj(context=context, bindings=[Obj(stage=stage)])
         visitor = signed_in or Obj(is_authenticated=False, pk=None)
-        http = Obj(method=method, LANGUAGE_CODE=lang, user=visitor)
+        self.brand = Obj(branding_title="BeekeepingIT")
+        # The flow executor's wrapper: a stage reads the brand from the request inside it.
+        self.inner = Obj() if self.no_brand else Obj(brand=self.brand)
+        http = Obj(method=method, LANGUAGE_CODE=lang, user=visitor, _request=self.inner)
         if session is not None:
             http.session = session
         # The flow executor's request, whose view holds this request's copy of the flow.
@@ -809,8 +813,9 @@ class PolicyCase(unittest.TestCase):
         code = f"def handler(request, {name}ak_client_ip, ak_logger):\n" + re.sub(
             r"^", "    ", expression(BLUEPRINT.read_text(encoding="utf-8"), self.policy), flags=re.M
         )
-        # The one Helm value inside a policy, filled in as the chart would (#417).
+        # The Helm values inside a policy, filled in as the chart would (#417, #1159).
         code = code.replace("{{ .Values.email.dailyCeiling | int }}", str(self.daily_ceiling))
+        code = code.replace("{{ .Values.global.environment }}", "staging")
         self.messages = []
         scope = {
             "ak_message": self.messages.append,
@@ -1777,6 +1782,28 @@ class TwoStepSetUp(PolicyCase):
             codes(user)
             self.assertFalse(shown("codes", APP_SETUP))
             self.assertTrue(shown("codes", CODES_SETUP), "new codes on request")
+
+    def test_only_the_page_of_the_app_names_the_environment(self):
+        """#1159: on a copy, because every request shares the brand Authentik holds."""
+        operator, person = account(pk=8, is_superuser=True), account(pk=9)
+        for who, stage, slug, title in (
+            (operator, "app", SIGN_IN_FLOW, "BeekeepingIT (staging)"),
+            (person, "app", APP_SETUP, "BeekeepingIT (staging)"),
+            (person, "app", CODES_SETUP, "BeekeepingIT (staging)"),
+            (person, "app", SIGN_IN_FLOW, "BeekeepingIT"),
+            (person, "passkey", PASSKEY_SETUP, "BeekeepingIT"),
+            (person, "codes", CODES_SETUP, "BeekeepingIT"),
+        ):
+            with self.subTest(stage=stage, slug=slug, who=who.pk):
+                self.shown(stage, who, slug)
+                self.assertEqual(self.inner.brand.branding_title, title)
+                self.assertEqual(self.brand.branding_title, "BeekeepingIT")
+
+    def test_an_entry_without_a_name_still_sets_the_app_up(self):
+        """Without that page, a privileged account could not sign in."""
+        self.no_brand = True
+        self.assertTrue(self.shown("app", account(is_superuser=True)))
+        self.assertTrue(self.warnings)
 
     def test_what_an_earlier_person_left_in_the_session_goes_first(self):
         user = account()
