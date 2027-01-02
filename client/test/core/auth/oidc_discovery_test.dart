@@ -17,8 +17,17 @@ const _metadata = '''
   "id_token_signing_alg_values_supported": ["RS256"]
 }''';
 
-http.Response _json(String body, [int status = 200]) =>
-    http.Response(body, status, headers: {'content-type': 'application/json'});
+/// With the request set, as a real client does: openid_client reads it.
+http.Response _json(
+  http.BaseRequest request,
+  String body, [
+  int status = 200,
+]) => http.Response(
+  body,
+  status,
+  request: request,
+  headers: {'content-type': 'application/json'},
+);
 
 /// Discovery is also how the app learns that the provider cannot be reached
 /// (offline sign-out, #830), so every call must be a real request: a cache
@@ -30,7 +39,7 @@ void main() {
     final asked = <Uri>[];
     final client = MockClient((request) async {
       asked.add(request.url);
-      return _json(_metadata);
+      return _json(request, _metadata);
     });
 
     await http.runWithClient(() async {
@@ -48,7 +57,7 @@ void main() {
     var online = true;
     final client = MockClient((request) async {
       if (!online) throw http.ClientException('offline', request.url);
-      return _json(_metadata);
+      return _json(request, _metadata);
     });
 
     await http.runWithClient(() async {
@@ -63,7 +72,9 @@ void main() {
     var calls = 0;
     final client = MockClient((request) {
       calls++;
-      return calls == 1 ? never.future : Future.value(_json(_metadata));
+      return calls == 1
+          ? never.future
+          : Future.value(_json(request, _metadata));
     });
 
     await http.runWithClient(() async {
@@ -76,16 +87,21 @@ void main() {
   });
 
   test('every bad answer is an Exception, so callers can catch it', () async {
-    final answers = [
-      _json('{"error":"nope"}', 500),
-      http.Response('<html>Sign in to the Wi-Fi</html>', 200),
-      _json('["not", "an", "object"]'),
-      _json('not json'),
+    final answers = <http.Response Function(http.BaseRequest)>[
+      (r) => _json(r, '{"error":"nope"}', 500),
+      (r) =>
+          http.Response('<html>Sign in to the Wi-Fi</html>', 200, request: r),
+      (r) => _json(r, '["not", "an", "object"]'),
+      (r) => _json(r, 'not json'),
+      // A proxy's own JSON, or a document with no endpoints to use.
+      (r) => _json(r, '{"error":"temporarily_unavailable"}'),
+      (r) => _json(r, '{"status":"login"}'),
+      (r) => _json(r, '{"issuer":"https://idp.example/","jwks_uri":123}'),
     ];
     for (final answer in answers) {
       await http.runWithClient(
         () => expectLater(discoverIssuer(issuer), throwsA(isA<Exception>())),
-        () => MockClient((_) async => answer),
+        () => MockClient((request) async => answer(request)),
       );
     }
   });
@@ -94,7 +110,7 @@ void main() {
     var online = true;
     final client = MockClient((request) async {
       if (!online) throw http.ClientException('offline', request.url);
-      return _json(_metadata);
+      return _json(request, _metadata);
     });
 
     await http.runWithClient(() async {

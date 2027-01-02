@@ -165,6 +165,17 @@ Future<Issuer> discoverIssuer(Uri issuer) async {
     if (document is! Map<String, dynamic>) {
       throw const FormatException('OIDC discovery is not a JSON object');
     }
+    // Nor is any JSON object the document: without its endpoints a sign-in
+    // would fail where nothing catches it, and a pending revocation would be
+    // dropped as "this provider cannot revoke" (#830).
+    final complete =
+        document['issuer'] is String &&
+        document['authorization_endpoint'] is String &&
+        document['token_endpoint'] is String &&
+        document['jwks_uri'] is String?;
+    if (!complete) {
+      throw const FormatException('OIDC discovery lacks its endpoints');
+    }
     return Issuer(OpenIdProviderMetadata.fromJson(document));
   } finally {
     client.close();
