@@ -5,7 +5,7 @@ enabled: true
 
 image:
   repository: axllent/mailpit
-  tag: "v1.30.5"
+  tag: "v1.35.2"
 
 # Container ports. The Service publishes both under the stable name `mailpit`
 # (charts/authentik's `email.host` default and the NetworkPolicy edges both
