@@ -12,7 +12,7 @@
 [tools]
 # --- Language toolchains (baseline for the first services/apps) ---
 go = "1.27.5"   # current stable. Carries the 1.27.2-1.27.5 stdlib CVE fixes govulncheck flags (net/http, crypto/tls, crypto/x509, html/template, mime/multipart, encoding/json) as well as the 1.26.6 stdlib CVE fixes (CVE-2026-56862/-56860/-56859 — crypto/tls, net/url, encoding/xml DoS) and the earlier GO-2026-5856 crypto/tls fix, so this is no longer a CVE pin holding us back but simply the version we track; 1.25+ needed since #85 (pgx v5/minio-go v7)
-node = "24"
+node = "26"
 flutter = "3.50.4"   # client/ (#21) — stable channel; bundles a matching Dart SDK, no separate pin needed. Was 3.44.8, itself bumped from 3.35.5 for #23 (PowerSync's powersync_core needs a Dart with `Deprecated.subclass` (>=3.10), which 3.35.5's Dart 3.9.2 lacks — still satisfied here). Moving this pin is also the ONLY way `intl` in client/pubspec.yaml can move: flutter_localizations from this SDK depends on an exact intl version, so the two travel together (#680 broke main by bumping intl alone).
 
 # --- Task runner & git hooks ---
@@ -25,7 +25,7 @@ golangci-lint = "2.16.0"   # Go meta-linter (see .golangci.yml). v2 (ADR-0008 fo
                             # go1.25+ modules — a hard blocker once real go.mod's landed).
 
 # --- Go backend service tooling (services/shared — #85; grows with each service) ---
-sqlc = "1.31.1"                                          # typed SQL query codegen (pgx/sqlc)
+sqlc = "1.32.0"                                          # typed SQL query codegen (pgx/sqlc)
 "go:github.com/pressly/goose/v3/cmd/goose" = "3.30.2"    # versioned Postgres migrations
 "go:golang.org/x/vuln/cmd/govulncheck" = "latest"        # Go vuln scanner (`task go:vuln`, CI #88)
 
@@ -39,7 +39,7 @@ yq = "4"                     # YAML query/extraction (scripts/check-deploy-url-d
 
 # --- API contract tooling (contracts/openapi/ — #153, ADR-0003 §11) ---
 "npm:@redocly/cli" = "2.99.0"                                            # OpenAPI lint (recommended ruleset) + bundle (resolves split $ref before oasdiff/codegen)
-"go:github.com/oasdiff/oasdiff" = "1.46.0"                               # breaking-change diff gate on PRs touching contracts/openapi/**
+"go:github.com/oasdiff/oasdiff" = "1.47.0"                               # breaking-change diff gate on PRs touching contracts/openapi/**
 "go:github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen" = "2.9.0"  # Go server-stub + models codegen (no-ops until a service adds internal/api/oapi-codegen.yaml)
 
 # --- Infra toolchain (infra/ — single-cluster k8s platform, #83/EPIC-13) ---
@@ -48,7 +48,7 @@ kubectl = "latest"
 k3d = "latest"
 "aqua:fluxcd/flux2" = "2.10.2"   # `flux install` puts the controllers of this CLI version in the cluster
 rclone = "1.76.1"  # gets overwritten database backups back (docs/operations/backups.md, "After a leak")
-"aqua:scaleway/scaleway-cli" = "2.69.0"   # `scw` — Kapsule staging/prod cluster ops (D-26; infra/cluster/scaleway-*.sh, cluster-ops.yml)
+"aqua:scaleway/scaleway-cli" = "2.70.0"   # `scw` — Kapsule staging/prod cluster ops (D-26; infra/cluster/scaleway-*.sh, cluster-ops.yml)
 
 [settings]
 # Trust this config without an interactive prompt in CI/agent contexts.
