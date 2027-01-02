@@ -20,7 +20,7 @@ appVersion: "0.1.0"
 # a top-level key matching its `name` (see values.yaml).
 dependencies:
   - name: kube-prometheus-stack
-    version: "87.10.0"
+    version: "97.3.1"
     repository: "https://prometheus-community.github.io/helm-charts"
     condition: kube-prometheus-stack.enabled
   - name: loki
