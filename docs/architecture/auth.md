@@ -2966,6 +2966,11 @@ All in the [blueprint](../../infra/helm/beekeepingit/charts/authentik/files/beek
   A renamed Authentik module refuses only privileged accounts.
 - **Each sign-in shows a secret of its own.** Authentik would show again the one that an abandoned
   sign-in left in the browser, which somebody else may have noted.
+- **The app's entry names the environment** (#1159): `BeekeepingIT (staging): <username>`, and plain
+  `BeekeepingIT` in production. Authentik has no setting for it and uses the brand's title, so the
+  set-up policy gives that page alone a copy of the brand with the other title. Tabs, error pages,
+  mails and passkeys keep `BeekeepingIT`. An entry saved earlier keeps its name; the person can
+  rename it in the app.
 - **Codes are not slowed down** (`static_otp_throttling_factor: 0`): Authentik tries a typed code on
   the codes first, so app codes would count as failures there. The lockout (§8.21) still counts
   wrong codes, on the Google path too.

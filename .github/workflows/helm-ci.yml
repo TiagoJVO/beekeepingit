@@ -273,6 +273,22 @@ jobs:
             fi
           done
 
+      # The name an authenticator app saves: the environment's, and the plain one in prod (#1159).
+      # Without this line in the policy, Authentik uses the brand's title, `BeekeepingIT`.
+      - name: helm template (the authenticator app entry names the environment)
+        if: steps.changes.outputs.helm == 'true'
+        run: |
+          set -euo pipefail
+          for want in "dev:BeekeepingIT (dev)" "staging:BeekeepingIT (staging)" "prod:"; do
+            out="$(helm template beekeepingit . -f "environments/${want%%:*}.yaml" \
+              --show-only charts/authentik/templates/blueprint-configmap.yaml)"
+            got="$(sed -nE 's/^ +brand\.branding_title = "(.*)"$/\1/p' <<<"$out")"
+            if [ "$got" != "${want#*:}" ] || ! grep -qE '^ +branding_title: BeekeepingIT$' <<<"$out"; then
+              echo "::error::${want%%:*}: the app entry is named '$got', expected '${want#*:}', or the brand is not BeekeepingIT"
+              exit 1
+            fi
+          done
+
       # Email (#417). Both senders (Authentik, organizations) must agree on the relay, staging
       # must use a real one over TLS with a way out to it, and dev must stay on the Mailpit sink.
       - name: helm template (email relay settings)

@@ -3781,6 +3781,23 @@ entries:
         app_stage = isinstance(stage, AuthenticatorTOTPStage)
         codes_stage = isinstance(stage, AuthenticatorStaticStage)
 
+        def show_app():
+            # Always yes. The app saves its entry under the brand's title, so outside production the
+            # title names the environment, on this page only (#1159). On a copy: every request shares
+            # the brand Authentik holds. On `_request`: the stage reads it there. An error must not
+            # skip the stage.
+            # {{- if ne .Values.global.environment "prod" }}
+            try:
+                from copy import copy
+
+                brand = copy(http_request._request.brand)
+                brand.branding_title = "BeekeepingIT ({{ .Values.global.environment }})"
+                http_request._request.brand = brand
+            except Exception as exc:
+                ak_logger.warning("app entry without the environment", exc=str(exc))
+            # {{- end }}
+            return True
+
         if slug not in ("default-authentication-flow", "beekeepingit-source-authentication"):
             # Authentik's set-up flows, opened from the account page.
             static_flow = slug == "default-authenticator-static-setup"
@@ -3788,8 +3805,8 @@ entries:
                 # On request there; after a first app or passkey only when none are left. Never
                 # codes alone: they run out, and then nothing lets the person in.
                 return strong and (static_flow or not codes)
-            if app_stage and static_flow:
-                return not strong
+            if app_stage:
+                return not (static_flow and strong) and show_app()
             return True
 
         if not (person.is_superuser or person.all_groups().filter(name="platform-operator").exists()):
@@ -3814,7 +3831,7 @@ entries:
                 )
                 session["totp_device"] = held
                 flow_plan.context["beekeepingit_two_step_key"] = held.key
-            return True
+            return show_app()
         key = flow_plan.context.get("beekeepingit_two_step_key")
         fresh = bool(key) and confirmed(TOTPDevice).filter(key=key).exists()
         # Codes open the account, so they are shown only to somebody who has shown a second step.
