@@ -278,6 +278,13 @@ case "$method $query" in
     if [ "$left" -gt 0 ]; then echo $((left - 1)) >"$FAKE/not-yet"; answer 403 ""; fi
     put_object "$path"; answer 200 "" ;;
   "DELETE ")
+    # A connection that fails now and then, or never comes.
+    left="$(cat "$FAKE/delete-down" 2>/dev/null || echo 0)"
+    if [ "$left" -gt 0 ] && [ -z "$own" ]; then
+      echo $((left - 1)) >"$FAKE/delete-down"
+      echo "curl: (7) Failed to connect" >&2
+      exit 7
+    fi
     if [ -n "$own" ] && [ -z "${KEY_CAN_DELETE:-}" ]; then answer 403 ""; fi
     drop_object "$path"; answer 204 "" ;;
   *) echo "unexpected: curl $method $url" >&2; exit 1 ;;
@@ -583,6 +590,19 @@ setup ok staging <<<new
 scenario "probes left in the store are no reason to stop"
 echo "beekeepingit-backups-staging/staging/app/probe/left" >>"${FAKE}/objects"
 setup ok staging </dev/null
+
+scenario "the store cannot be reached for a moment at the end: the probes still go"
+echo 2 >"${FAKE}/delete-down"
+setup ok staging
+no_probe_left
+if grep -q "could not delete" "${FAKE}/out"; then fail "it gave up after one try"; fi
+
+scenario "the store stays away at the end: it says which files to delete, and ends"
+echo 9999 >"${FAKE}/delete-down"
+setup ok staging
+says "could not delete 'beekeepingit-backups-staging/staging/app/probe/"
+tries="$((9999 - $(cat "${FAKE}/delete-down")))"
+[ "$tries" -le 20 ] || fail "it tried $tries times to delete while the store was away"
 
 scenario "a file that does not hold a key is not stored"
 owner_file app "not-a-key"

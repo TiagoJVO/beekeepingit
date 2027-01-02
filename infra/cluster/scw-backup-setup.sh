@@ -255,16 +255,24 @@ watch_secrets="$(gh secret list --env "$watch_env" --repo "$repo" --json name --
 pending=""
 probes=()
 cleanup() {
-  local one status
+  local one status retries=5
   if [ -n "$pending" ]; then
     scw iam api-key delete "$pending" >/dev/null ||
       echo "error: could not delete the new API key; delete it in the console (project '$project')" >&2
   fi
   export S3_ANSWER="$work/answer"
   for one in "${probes[@]}"; do
-    status="$(S3_ACCESS="$owner_access@$project_id" S3_SECRET="$owner_secret" s3_request DELETE "$one")" || status=""
-    [ "$status" = 204 ] ||
-      echo "error: could not delete '$one' (HTTP $status); delete it in the console, or a new database will think there are backups" >&2
+    # A connection can fail for a moment. The tries again are shared, so that a store that stays
+    # away does not hold the end up for every file.
+    until status="$(S3_ACCESS="$owner_access@$project_id" S3_SECRET="$owner_secret" s3_request DELETE "$one")" &&
+      [ "$status" = 204 ]; do
+      if [ "$retries" = 0 ]; then
+        echo "error: could not delete '$one' (HTTP $status). If it is there, delete it in the console: until it expires, a new database will think there are backups" >&2
+        break
+      fi
+      retries=$((retries - 1))
+      sleep "${BK_BACKUP_POLL_SECONDS:-10}"
+    done
   done
   rm -rf "$work"
 }
