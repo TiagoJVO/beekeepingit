@@ -35,6 +35,8 @@ PLUGIN = "barman-cloud.cloudnative-pg.io"
 # The dev seed users get new ids and password hashes on every render.
 RANDOM = re.compile(r'bcrypt_sha256[^"]+|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 
+# What an overlay itself says about backups follows its environment, so each render states it.
+OFF = ["--set", "global.backups.enabled=false"]
 ON = ["--set", "global.backups.enabled=true"]
 RESTORE = ON + [
     "--set-string", "global.backups.folder=2",
@@ -50,7 +52,7 @@ def helm(env, args):
 
 
 def render(env, args=()):
-    result = helm(env, list(args))
+    result = helm(env, OFF + list(args))
     check(result.returncode == 0, f"{env} {args}: render failed\n{result.stderr}")
     docs = {}
     for doc in yaml.safe_load_all(RANDOM.sub("random", result.stdout)):
