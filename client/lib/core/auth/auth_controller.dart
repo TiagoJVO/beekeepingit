@@ -143,7 +143,8 @@ final oidcIssuerProvider = FutureProvider<Issuer>((ref) {
 /// the provider is unreachable and stays in the app (#830), and how a retry
 /// avoids waiting for a request that stalled (#237).
 ///
-/// Fails only with an [Exception], which is what every caller catches.
+/// An answer that is not the provider's document fails with an [Exception],
+/// which is what every caller catches.
 Future<Issuer> discoverIssuer(Uri issuer) async {
   final segments = issuer.pathSegments.toList();
   if (segments.isNotEmpty && segments.last.isEmpty) segments.removeLast();
