@@ -150,7 +150,8 @@ release name. Config lives in that chart's `values.yaml` under each dependency's
 - **`prometheus-community/kube-prometheus-stack`** bundles Prometheus, Alertmanager,
   Grafana, kube-state-metrics and node-exporter (plus the `PrometheusRule`/
   `ServiceMonitor`/etc. CRDs, shipped as its own `crds` sub-dependency so `helm install`
-  handles their lifecycle) — one chart covers metrics, infra metrics (via
+  handles their lifecycle; an upgrade does not, see the chart's
+  [README](../../infra/helm/observability/README.md#upgrading-kube-prometheus-stack)) — one chart covers metrics, infra metrics (via
   kube-state-metrics/node-exporter), Grafana, and the alerting machinery. Chosen over
   hand-rolling any of this: it's the standard, well-tested way to get this exact
   combination, and using the operator's `PrometheusRule`/Alertmanager-config values

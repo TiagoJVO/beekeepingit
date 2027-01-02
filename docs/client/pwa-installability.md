@@ -15,10 +15,12 @@ real browser actually offers the install prompt).
 ## 1. Automated audit (CI)
 
 `client/lighthouserc.json` runs [Lighthouse CI](https://github.com/GoogleChrome/lighthouse-ci)
-(`@lhci/cli`, pinned `0.13.0`) against the built `client/build/web` artifact, as a step in the
+(`@lhci/cli`, pinned `0.13.0` and held there by `renovate.json`: from `0.14` it runs Lighthouse 12,
+which removed the `pwa` category and five of the six audits below) against the built `client/build/web` artifact, as a step in the
 `build` job of [`.github/workflows/build-publish.yml`](../../.github/workflows/build-publish.yml)
 (`if: matrix.component == 'client'`), right after `flutter build web`. It runs on every PR/push
-that touches `client/` (the existing path-filtered matrix), using LHCI's own static file server
+that touches `client/` or moves the Flutter or Node pin in `mise.toml` (the existing path-filtered
+matrix), using LHCI's own static file server
 against the build output — no live cluster or gateway needed.
 
 **Scope — installability only, not full Lighthouse:** `onlyCategories: ["pwa"]` restricts

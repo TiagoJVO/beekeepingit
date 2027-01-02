@@ -240,7 +240,7 @@ jobs:
         if: startsWith(matrix.component, 'client')
         working-directory: ${{ matrix.path }}
         # Stays at 0.13 (renovate.json): 0.14 and later run Lighthouse 12+, which has no
-        # `pwa` category and none of the audits client/lighthouserc.json asserts.
+        # `pwa` category and only one of the six audits client/lighthouserc.json asserts.
         # renovate: datasource=npm depName=@lhci/cli
         run: npx --yes @lhci/cli@0.13.0 autorun --config=./lighthouserc.json
 

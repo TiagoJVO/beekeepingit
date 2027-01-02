@@ -137,6 +137,7 @@ Two bots open pull requests, assigned to the repository owner. Nothing merges by
 | CloudNativePG operator                                        | Held until [#890](https://github.com/TiagoJVO/beekeepingit/issues/890)                                           | —                |
 | A new major of Postgres                                       | Renovate; `task lint` fails until [its steps](../operations/maintenance.md#move-postgres-to-a-new-major-version) | Weekly           |
 | A new major of `typescript` (npm)                             | Held until [#910](https://github.com/TiagoJVO/beekeepingit/issues/910)                                           | —                |
+| `@lhci/cli` after 0.13 (workflow pin)                         | Held: Lighthouse 12 dropped the PWA audits of the [installability check](../client/pwa-installability.md)        | —                |
 | A new major of `@types/node`                                  | By hand, with the Node major in `mise.toml`                                                                      | —                |
 
 No bot watches test images, `NEXT_CNPG_*`, the distroless tag, the Authentik `appVersion` or the
