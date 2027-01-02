@@ -150,7 +150,8 @@ release name. Config lives in that chart's `values.yaml` under each dependency's
 - **`prometheus-community/kube-prometheus-stack`** bundles Prometheus, Alertmanager,
   Grafana, kube-state-metrics and node-exporter (plus the `PrometheusRule`/
   `ServiceMonitor`/etc. CRDs, shipped as its own `crds` sub-dependency so `helm install`
-  handles their lifecycle) — one chart covers metrics, infra metrics (via
+  handles their lifecycle; an upgrade does not, see the chart's
+  [README](../../infra/helm/observability/README.md#upgrading-kube-prometheus-stack)) — one chart covers metrics, infra metrics (via
   kube-state-metrics/node-exporter), Grafana, and the alerting machinery. Chosen over
   hand-rolling any of this: it's the standard, well-tested way to get this exact
   combination, and using the operator's `PrometheusRule`/Alertmanager-config values
@@ -166,9 +167,9 @@ release name. Config lives in that chart's `values.yaml` under each dependency's
   in its own config, since its config loader (unlike Loki's) doesn't fall back to them itself.
 - **`open-telemetry/opentelemetry-collector`** runs as a single `Deployment` (not a
   per-node `DaemonSet` — unnecessary on a single-node cluster), receiving OTLP
-  (gRPC 4317 / HTTP 4318) and exporting: traces → Tempo (`otlp`), metrics → Prometheus
+  (gRPC 4317 / HTTP 4318) and exporting: traces → Tempo (`otlp_grpc`), metrics → Prometheus
   (`prometheusremotewrite`, via `prometheus.prometheusSpec.enableRemoteWriteReceiver`),
-  logs → Loki (`otlphttp`, Loki's native OTLP ingestion at `/otlp/v1/logs`, Loki 3.x+).
+  logs → Loki (`otlp_http`, Loki's native OTLP ingestion at `/otlp/v1/logs`, Loki 3.x+).
 
 **Resource sizing deviation:** unlike our own custom subcharts, the vendored charts don't
 use `global.resources.{small,medium,large}` — those tiers are sized for tiny Go services

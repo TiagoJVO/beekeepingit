@@ -6,7 +6,7 @@ description: >-
   — every opening fence needs a language tag, and this repo's convention is a `text` tag for
   non-code content. Also use whenever markdownlint or any Node-based repo tool fails with an ESM
   `SyntaxError: Invalid regular expression flags` — that means the mise.toml toolchain pins
-  (Node 22) aren't active in your shell, not that the target files are broken.
+  (Node 26) aren't active in your shell, not that the target files are broken.
 ---
 
 # Markdown fences & mise toolchain gotchas
@@ -20,7 +20,7 @@ root `README.md`). The **closing** fence stays bare.
 
 ## `mise` may not be active in a non-interactive/tool-spawned shell
 
-`mise.toml` pins `node = "22"` for this repo. If you invoke `npx markdownlint-cli2` (or any
+`mise.toml` pins `node = "26"` for this repo. If you invoke `npx markdownlint-cli2` (or any
 Node-based repo tool) from a shell where `mise` isn't on `PATH` — which happens in some
 non-interactive/tool-spawned shells — it silently falls back to whatever system Node is
 installed, which may be much older.

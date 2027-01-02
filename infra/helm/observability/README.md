@@ -43,6 +43,30 @@ No `environments/` overlays — per-environment config lives on the Flux `HelmRe
 standalone-`HelmRelease` pattern of Authentik/MinIO (`infra/README.md`): apply its
 `HelmRelease` manifest directly.
 
+## Upgrading kube-prometheus-stack
+
+Helm installs the Prometheus Operator CRDs but never upgrades them, and the dev `HelmRelease` sets
+no `upgrade.crds` policy, so Flux does not either. The dev cluster follows `main`: a merge that
+moves `kube-prometheus-stack` to a version with a newer operator upgrades a **running** dev
+cluster to that operator on the old CRDs. A cluster created after the merge gets the new CRDs and
+needs nothing.
+
+On a running cluster, apply the CRDs of the operator version the new chart ships (the
+`prometheus-operator` image tag in `helm template`; `v0.96.0` for chart 97.3.1), or recreate the
+cluster:
+
+```sh
+for crd in alertmanagerconfigs alertmanagers podmonitors probes prometheusagents prometheuses \
+  prometheusrules scrapeconfigs servicemonitors thanosrulers; do
+  kubectl apply --server-side --force-conflicts -f \
+    "https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.96.0/example/prometheus-operator-crd/monitoring.coreos.com_${crd}.yaml"
+done
+```
+
+From chart 90 the stack also keeps a long-lived token of the Prometheus service account in the
+Secret `kube-prometheus-stack-prometheus-token`: the control-plane `ServiceMonitor`s that scrape
+over https authenticate with it, since the chart no longer points them at the token file inside the Prometheus pod.
+
 ## Credentials
 
 Loki/Tempo read MinIO's generated `root-credentials` Secret via

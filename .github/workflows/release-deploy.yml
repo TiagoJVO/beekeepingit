@@ -150,7 +150,7 @@ jobs:
       - name: Set up toolchains from mise.toml
         id: mise
         continue-on-error: true
-        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
 
       # Retried once. The mise setup downloads a release binary from GitHub and
       # has failed transiently in CI: release-deploy run 33490109770 lost an
@@ -162,7 +162,7 @@ jobs:
       # again. A second failure fails the job, as it should.
       - name: Set up toolchains from mise.toml (retry)
         if: steps.mise.outcome == 'failure'
-        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
 
       - name: Lint, test & build artifact (release can be cut from any commit)
         env:
@@ -234,7 +234,7 @@ jobs:
       - name: Set up toolchains from mise.toml
         id: mise
         continue-on-error: true
-        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
 
       # Retried once. The mise setup downloads a release binary from GitHub and
       # has failed transiently in CI: release-deploy run 33490109770 lost an
@@ -246,7 +246,7 @@ jobs:
       # again. A second failure fails the job, as it should.
       - name: Set up toolchains from mise.toml (retry)
         if: steps.mise.outcome == 'failure'
-        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
 
       - name: Compute image ref (ghcr requires a lowercased owner)
         id: img
@@ -371,7 +371,7 @@ jobs:
       - name: Set up toolchains from mise.toml
         id: mise
         continue-on-error: true
-        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
 
       # Retried once. The mise setup downloads a release binary from GitHub and
       # has failed transiently in CI: release-deploy run 33490109770 lost an
@@ -383,7 +383,7 @@ jobs:
       # again. A second failure fails the job, as it should.
       - name: Set up toolchains from mise.toml (retry)
         if: steps.mise.outcome == 'failure'
-        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
 
       - name: Compute image ref (ghcr requires a lowercased owner)
         id: img
@@ -526,7 +526,7 @@ jobs:
           done
 
       - name: Open the promotion PR
-        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8.1.5
         with:
           token: ${{ secrets.GITOPS_PR_TOKEN }}
           branch: deploy/${{ github.event.release.tag_name }}

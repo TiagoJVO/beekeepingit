@@ -53,6 +53,9 @@
     },
     // Held until #890: a new operator restarts the database, and staging has no backup.
     { "matchDepNames": ["ghcr.io/cloudnative-pg/charts/cloudnative-pg"], "enabled": false },
+    // Held at 0.13: from 0.14 it runs Lighthouse 12, which dropped five of the six audits that the
+    // installability check in build-publish.yml is made of (client/lighthouserc.json).
+    { "matchDepNames": ["@lhci/cli"], "allowedVersions": "<0.14.0" },
     // Our own images move with a release.
     { "matchPackageNames": ["ghcr.io/tiagojvo/**"], "enabled": false }
   ]
