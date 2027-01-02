@@ -20,11 +20,11 @@ appVersion: "0.1.0"
 # a top-level key matching its `name` (see values.yaml).
 dependencies:
   - name: kube-prometheus-stack
-    version: "87.10.0"
+    version: "87.21.0"
     repository: "https://prometheus-community.github.io/helm-charts"
     condition: kube-prometheus-stack.enabled
   - name: loki
-    version: "7.0.0"
+    version: "7.8.0"
     repository: "https://grafana.github.io/helm-charts"
     condition: loki.enabled
   - name: tempo
@@ -32,7 +32,7 @@ dependencies:
     repository: "https://grafana.github.io/helm-charts"
     condition: tempo.enabled
   - name: opentelemetry-collector
-    version: "0.162.0"
+    version: "0.185.2"
     repository: "https://open-telemetry.github.io/opentelemetry-helm-charts"
     condition: opentelemetry-collector.enabled
   - name: alert-webhook-sink
