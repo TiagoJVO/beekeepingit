@@ -12,6 +12,10 @@ global:
   namespace: beekeepingit-staging
   # Authentik's database on its own CNPG cluster (#92), with `postgresql.enabled: false` in its release.
   authentikCnpgCluster: true
+  # Database backups to object storage (#92, D-40). `folder` changes only with a restore.
+  backups:
+    enabled: true
+    folder: "1"
   # No resources override here — staging currently runs the umbrella's base
   # small/medium/large defaults (values.yaml) unchanged; DEV1-L (D-26) has
   # enough headroom that this hasn't needed tuning yet.
