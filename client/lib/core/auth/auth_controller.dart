@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -129,8 +130,58 @@ const _kRestartState = 'restart.';
 /// generic background-retry policy meant for best-effort data fetches — is
 /// what decides how to degrade offline.
 final oidcIssuerProvider = FutureProvider<Issuer>((ref) {
-  return Issuer.discover(Uri.parse(AppConfig.oidcIssuer));
+  return discoverIssuer(Uri.parse(AppConfig.oidcIssuer));
 }, retry: (retryCount, error) => null);
+
+/// Fetches the provider's `.well-known/openid-configuration`, with a real
+/// request on every call.
+///
+/// Not openid_client's `Issuer.discover`: since 0.4.10+2 that keeps every
+/// answer, and every request still under way, for the life of the page. The
+/// app needs neither. [oidcIssuerProvider] is its cache, and invalidating it
+/// must mean asking the provider again: that is how an offline sign-out learns
+/// the provider is unreachable and stays in the app (#830), and how a retry
+/// avoids waiting for a request that stalled (#237).
+///
+/// An answer that is not the provider's document fails with an [Exception],
+/// which is what every caller catches.
+Future<Issuer> discoverIssuer(Uri issuer) async {
+  final segments = issuer.pathSegments.toList();
+  if (segments.isNotEmpty && segments.last.isEmpty) segments.removeLast();
+  final wellKnown = issuer.replace(
+    pathSegments: [...segments, '.well-known', 'openid-configuration'],
+  );
+
+  final client = http.Client();
+  try {
+    final response = await client.get(wellKnown);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw http.ClientException(
+        'OIDC discovery answered HTTP ${response.statusCode}',
+        wellKnown,
+      );
+    }
+    // A captive portal answers 200 with a page, not the document.
+    final Object? document = jsonDecode(response.body);
+    if (document is! Map<String, dynamic>) {
+      throw const FormatException('OIDC discovery is not a JSON object');
+    }
+    // Nor is any JSON object the document: without its endpoints a sign-in
+    // would fail where nothing catches it, and a pending revocation would be
+    // dropped as "this provider cannot revoke" (#830).
+    final complete =
+        document['issuer'] is String &&
+        document['authorization_endpoint'] is String &&
+        document['token_endpoint'] is String &&
+        document['jwks_uri'] is String?;
+    if (!complete) {
+      throw const FormatException('OIDC discovery lacks its endpoints');
+    }
+    return Issuer(OpenIdProviderMetadata.fromJson(document));
+  } finally {
+    client.close();
+  }
+}
 
 /// A logged-in session (OIDC tokens). The refresh + id token live in durable
 /// `localStorage` (survives a browser restart, #390) — acceptable for the
@@ -239,7 +290,7 @@ final linkKeptSessionProvider = StateProvider<bool>((ref) => false);
 /// server session in the skeleton).
 class AuthController extends AsyncNotifier<AuthSession?> {
   /// Test-only seams: production always uses the defaults (`createAuthPlatform()`,
-  /// the [oidcIssuerProvider]'s real `Issuer.discover`, and a real `http.Client`);
+  /// the [oidcIssuerProvider]'s real [discoverIssuer], and a real `http.Client`);
   /// unit tests pass a fake [AuthPlatform], override [oidcIssuerProvider] with a
   /// fake [Issuer], and a `package:http/testing.dart` `MockClient` to stub the
   /// token endpoint (via `authControllerProvider.overrideWith(() =>

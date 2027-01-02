@@ -257,8 +257,10 @@ optional.
 
 - **Discovery-driven** — one knob **`OIDC_ISSUER`** (the auth-host issuer); every endpoint read
   from the cached `.well-known` doc. `GATEWAY_BASE_URL` (app host) is for APIs/sync only.
-- **Library** — `openid_client` **core** (`Issuer.discover` + `Flow.authorizationCodeWithPKCE`)
-  behind the existing `AuthPlatform` seam. **Not** `openid_client_browser` (implicit flow).
+- **Library** — `openid_client` **core** (`Flow.authorizationCodeWithPKCE`) behind the existing
+  `AuthPlatform` seam. The app fetches the `.well-known` doc itself (`discoverIssuer`), because the
+  library's `Issuer.discover` never asks the provider twice and the app needs a real request to
+  learn that the provider is unreachable. **Not** `openid_client_browser` (implicit flow).
 - **Logout** — persist the **`id_token`**; front-channel **GET** to `end_session_endpoint` with
   `id_token_hint` + `post_logout_redirect_uri` (clear local state **first** for offline-degrade);
   the refresh token is revoked separately at the discovered `revocation_endpoint`, retried until the
