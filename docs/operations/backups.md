@@ -182,7 +182,7 @@ versions stay as long again, so the files are gone after 14 days (staging) or 28
 
 ## Replace the key
 
-This is about the three storage keys: one per database, and the watch's. Each ends 400 days after it
+This is about the three storage keys: one per database, and the watch's. Each ends 360 days after it
 is made, and the watch warns 30 days before. The [encryption keys](#the-encryption-keys) do not end,
 and replacing a storage key does not touch them.
 

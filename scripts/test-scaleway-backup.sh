@@ -101,6 +101,10 @@ case "$*" in
       echo '[{"access_key":"SCWOTHER","user_id":"other"},{"access_key":"SCWOWNER","user_id":"owner-user-id"}]'
     fi ;;
   "iam api-key create "*)
+    # The organization's security settings refuse a key that lives more than a year.
+    life="$(value expires-at "$@")"
+    [[ "$life" =~ ^\+([0-9]+)d$ ]] && [ "${BASH_REMATCH[1]}" -lt 365 ] ||
+      { echo "expiration date is too far in the future" >&2; exit 1; }
     case "$(value application-id "$@")" in
       *-watch) echo '{"access_key":"SCWWATCH","secret_key":"watch-secret-value","expires_at":"2028-02-03T10:00:00Z"}' ;;
       *-app) echo '{"access_key":"SCWAPP","secret_key":"backup-secret-value","expires_at":"2028-02-03T10:00:00Z"}' ;;
@@ -274,6 +278,13 @@ case "$method $query" in
     if [ "$left" -gt 0 ]; then echo $((left - 1)) >"$FAKE/not-yet"; answer 403 ""; fi
     put_object "$path"; answer 200 "" ;;
   "DELETE ")
+    # A connection that fails now and then, or never comes.
+    left="$(cat "$FAKE/delete-down" 2>/dev/null || echo 0)"
+    if [ "$left" -gt 0 ] && [ -z "$own" ]; then
+      echo $((left - 1)) >"$FAKE/delete-down"
+      echo "curl: (7) Failed to connect" >&2
+      exit 7
+    fi
     if [ -n "$own" ] && [ -z "${KEY_CAN_DELETE:-}" ]; then answer 403 ""; fi
     drop_object "$path"; answer 204 "" ;;
   *) echo "unexpected: curl $method $url" >&2; exit 1 ;;
@@ -580,6 +591,19 @@ scenario "probes left in the store are no reason to stop"
 echo "beekeepingit-backups-staging/staging/app/probe/left" >>"${FAKE}/objects"
 setup ok staging </dev/null
 
+scenario "the store cannot be reached for a moment at the end: the probes still go"
+echo 2 >"${FAKE}/delete-down"
+setup ok staging
+no_probe_left
+if grep -q "could not delete" "${FAKE}/out"; then fail "it gave up after one try"; fi
+
+scenario "the store stays away at the end: it says which files to delete, and ends"
+echo 9999 >"${FAKE}/delete-down"
+setup ok staging
+says "could not delete 'beekeepingit-backups-staging/staging/app/probe/"
+tries="$((9999 - $(cat "${FAKE}/delete-down")))"
+[ "$tries" -le 20 ] || fail "it tried $tries times to delete while the store was away"
+
 scenario "a file that does not hold a key is not stored"
 owner_file app "not-a-key"
 setup fail staging <<<use
@@ -612,7 +636,7 @@ setup ok staging
 watch_policy="${FAKE}/policy-beekeepingit-backups-staging-watch"
 has "$watch_policy" "rules.0.permission-set-names.0=ObjectStorageObjectsRead"
 [ "$(grep -c permission-set-names "$watch_policy")" = 1 ] || fail "the watch got more than one permission set"
-[ "$(grep -c "api-key create .*expires-at=+400d" "${FAKE}/log")" = 3 ] || fail "all three keys must end in 400 days"
+[ "$(grep -c "api-key create .*expires-at=+360d" "${FAKE}/log")" = 3 ] || fail "all three keys must end in 360 days"
 called "gh api -X PUT repos/TiagoJVO/beekeepingit/environments/backup-watch -F deployment_branch_policy[protected_branches]=false -F deployment_branch_policy[custom_branch_policies]=true"
 called "deployment-branch-policies -f name=main -f type=branch"
 has "${FAKE}/gh-backup-watch" "STAGING_WATCH_ACCESS_KEY=SCWWATCH"

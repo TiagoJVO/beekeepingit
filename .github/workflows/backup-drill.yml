@@ -1,8 +1,8 @@
 name: Backup drill
 
 # Backups and restore of the app database and Authentik's, end to end on k3d with an object store
-# inside the cluster (NFR-DR-1, #92). Backups are off in every environment, so this is what keeps the
-# mechanism working until they are on. Weekly, and on pull requests that change what it tests.
+# inside the cluster (NFR-DR-1, #92). No live environment restores on a schedule, so this is what
+# keeps the restore working. Weekly, and on pull requests that change what it tests.
 # Not a required check, so the path filter can sit on the trigger.
 
 on:

@@ -21,11 +21,12 @@
 #     ~/beekeepingit-backup-keys/. WITHOUT THAT KEY THE BACKUPS CANNOT BE READ BY ANYBODY;
 #   - the GitHub environment `backup-watch`, which only `main` can use, with the watch's secrets and
 #     the date each key ends.
-# The storage keys end after 400 days. Each key is tried before it is stored; a storage key that can
-# do more than it should is deleted. What the keys are tried with is deleted again. No key is ever
-# shown. It asks before it does what could leave backups that nobody can read: which file to store,
-# or whether to make a new key while the store holds files. A secret that is there is held against
-# your files: one of them has to open the newest backup.
+# The storage keys end after 360 days: the organization refuses a key of more than a year. Each key
+# is tried before it is stored; a storage key that can do more than it should is deleted. What the
+# keys are tried with is deleted again. No key is ever shown. It asks before it does what could
+# leave backups that nobody can read: which file to store, or whether to make a new key while the
+# store holds files. A secret that is there is held against your files: one of them has to open the
+# newest backup.
 #
 # Safe to run again: the expiry, the rights and the policy are set again, and no new key is made
 # while its secrets exist. To replace a storage key: delete one of its secrets, run this again, run
@@ -254,16 +255,24 @@ watch_secrets="$(gh secret list --env "$watch_env" --repo "$repo" --json name --
 pending=""
 probes=()
 cleanup() {
-  local one status
+  local one status retries=5
   if [ -n "$pending" ]; then
     scw iam api-key delete "$pending" >/dev/null ||
       echo "error: could not delete the new API key; delete it in the console (project '$project')" >&2
   fi
   export S3_ANSWER="$work/answer"
   for one in "${probes[@]}"; do
-    status="$(S3_ACCESS="$owner_access@$project_id" S3_SECRET="$owner_secret" s3_request DELETE "$one")" || status=""
-    [ "$status" = 204 ] ||
-      echo "error: could not delete '$one' (HTTP $status); delete it in the console, or a new database will think there are backups" >&2
+    # A connection can fail for a moment. The tries again are shared, so that a store that stays
+    # away does not hold the end up for every file.
+    until status="$(S3_ACCESS="$owner_access@$project_id" S3_SECRET="$owner_secret" s3_request DELETE "$one")" &&
+      [ "$status" = 204 ]; do
+      if [ "$retries" = 0 ]; then
+        echo "error: could not delete '$one' (HTTP $status). If it is there, delete it in the console: until it expires, a new database will think there are backups" >&2
+        break
+      fi
+      retries=$((retries - 1))
+      sleep "${BK_BACKUP_POLL_SECONDS:-10}"
+    done
   done
   rm -rf "$work"
 }
@@ -279,7 +288,7 @@ as_owner() { S3_ACCESS="$owner_access@$project_id" S3_SECRET="$owner_secret" S3_
 # new_key <application id> <description>: sets S3_ACCESS, S3_SECRET and key_ends.
 new_key() {
   local key
-  key="$(scw iam api-key create application-id="$1" default-project-id="$project_id" expires-at=+400d description="$2" -o json)"
+  key="$(scw iam api-key create application-id="$1" default-project-id="$project_id" expires-at=+360d description="$2" -o json)"
   S3_ACCESS="$(jq -er .access_key <<<"$key")"
   pending="$S3_ACCESS"
   S3_SECRET="$(jq -er .secret_key <<<"$key")"
